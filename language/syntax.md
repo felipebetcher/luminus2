@@ -315,7 +315,9 @@ bare, `.Yes`, or `.()` where it has no name. A function call keeps its
 parentheses: `open_heap()`. Entries written the other way, by position at a
 counted callee or by name at an erased one, and an implicit entry before the
 written ones, are read as if written so: entries by position fill the written
-binders in order.
+binders in order. The entries by name are read first, so a bare name is the
+binder of its name where that binder is written and no entry gave it, and an
+entry by position otherwise.
 
 An entry by name that names no binder of the callee is LUS2009, and so is a
 name that the binders of a lambda give twice. More entries by position than
@@ -414,7 +416,7 @@ what is found or written for it is closed
 argument of class `ghost` is a new binder with no name: `read: Access(vector,
 held, part = _)` takes an access of any part. In the tuple type of a result
 it is a field with no name, `-> (piece: Access(element, _))`. A result that
-is no tuple has no field to add, so `-> Frozen(at, _)` is an error.
+is no tuple has no field to add, so `-> Frozen(at, _)` is LUS2002.
 
 **A written trace where one is found.** A function value whose type writes the
 trace of its `Effects`, as `puts` gives `Effects(.Prepend(.Put(bytes), done))`,

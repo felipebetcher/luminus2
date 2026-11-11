@@ -269,6 +269,54 @@ What phase 6 leaves to those after it:
   member of its block, since the classes of a block are asked once every
   member is declared.
 
+What phase 7 leaves to those after it:
+
+- The end of a statement is one function, `settle_statement`
+  (`luminus_elaborator`, `unify.rs`): each unknown the statement made
+  that is still open goes to the first stage that answers for it, in the
+  order of `syntax.md`. The stages with no filler are named there. Phase
+  24 fills a token (an unknown of role `Token`, which no comparison
+  solves and which is LUS9003 today) and the `tracked` result tuple found
+  at each exit; phases 11, 15 and 17 a hypothesis in scope, an instance
+  and a decided goal. A filler answers a value for an unknown and adds no
+  pass. An unknown says what it stands for (`Role`), and LUS2002 names
+  the binder.
+- A step of the walk that reads the head of a type asks first whether the
+  type waits (`Check::waits_on`) and, where it does, is kept as a `Step`
+  (`walk.rs`) and taken up from its start. A new form that reads a type
+  the same way adds a `Step`, and walks nothing before it asks. A walk
+  taken up runs in its own scope with the count's log spliced where it
+  stood (`Check::later`, `Check::resume`).
+- A rule that takes arguments hands its driver a `Parameter`
+  (`luminus_kernel`, `typing.rs`), and whoever reads entries goes through
+  `read_entries` and `argument` (`call.rs`): an operator of phase 13 and
+  what the search builds are calls written this way, and find what they
+  leave out the same way. The invariants of a `loop` are binders read so
+  too.
+- "No value" is the tuple type of no field, which no source writes: the
+  result of a function with no `->`, and the type of a block with no
+  value (`Check::gives_nothing`). `syntax.md` says a list of none is the
+  prelude's `Unit`, a `type` of one constructor with no field. The two
+  are different types, both with one value, and they meet in two places
+  once a program imports the prelude (phase 12): a block with no value
+  where a `Unit` is expected, which `block_value` refuses today
+  (LUS2012), and a function with no `->` given where `-> Unit` is asked.
+  `Check::one_value` builds the value of either, so the first is one more
+  case of `block_value`; the second is a question for `language/`.
+- A name held `ghost` by the class of its type alone is no erased
+  position: only an argument for a binder held `ghost` and a name written
+  `ghost` are (`count.rs`, `Given`). A `_` asks where it stands
+  (`Check::standing`).
+- Not built: the warning LUS2053, which needs what a proposition, a fact
+  and a trait are; the value unification would give in LUS2021, which
+  needs a term written in a message; keys, some-types, the written
+  trace. A default on a field of a constructor is not judged against
+  whether the field runs, since the class of a `type` is known with its
+  last constructor.
+- A declared type, and the signature of a definition, are closed before
+  the body is read: a `_` there that nothing in the type fixes is
+  LUS2002, whatever the body would say.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

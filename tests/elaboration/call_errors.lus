@@ -40,3 +40,4 @@ wrong_default: Type = function (n: Natural = Sized.Make) -> Natural; //~ ERROR L
 // have yet.
 take = function (token: Token = _) -> Token { token };
 searched = function (token: Token) -> Token { take() }; //~ ERROR LUS9003
+asked_of_search = function (token: Token) -> Token { take(token = _) }; //~ ERROR LUS9003

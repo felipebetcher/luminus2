@@ -51,6 +51,27 @@ walks a finished term; the elaborator's walks the source and writes the
 term as each part is typed. So the elaborator never types a term, and a
 rule has one text.
 
+## A call
+
+The kernel is shown every argument of a call and searches for none. What
+a call of the source leaves out, the elaborator finds and writes. The
+rule of a call hands its driver each binder with its type under the
+arguments before it and its default as a value there; the elaborator's
+driver answers the entry the source writes, or an unknown for a binder
+left out. The entries of a call, a constructor, a tuple, a lambda and a
+pattern are read against the binders in one place: by name, a bare name
+as the binder of its name where the callee is counted, and the rest by
+position over the binders that write no default.
+
+An unknown made for a binder left out carries what fills it. When its
+statement ends, each unknown the statement made that unification left
+open is given to the first stage that answers for it: the value of its
+type where the type has one, the search for a token, the decisions of
+proofs with the instances and the hypotheses in scope, then its default.
+A stage that a later phase builds has its place there. What no stage
+fills stays open until the definition ends, and is then named in the
+error.
+
 ## A sequence
 
 A block of statements is one term, a sequence: statements that each bind
@@ -93,10 +114,22 @@ An unknown belongs to the scope it was made in and is applied to nothing.
 Its term says how many binders were opened since, its value holds the
 environment it is read in, and its solution is a term of its scope,
 written by quoting the other side of a comparison at that depth. Freezing
-writes each solution in place of its unknown, so a block holds none. A
-comparison that waits on an unknown is asked again when the unknown is
-solved, and one that is tried and given up is rolled back, the region of
-values and the solutions together.
+writes each solution in place of its unknown, so a block holds none.
+Read in another environment than that of its scope, an unknown is solved
+where each binder whose value differs holds a variable met once: the
+other side is written with each such variable named as its binder.
+
+What waits on an unknown hangs on a list of that unknown, and solving it
+wakes that list and nothing else. A comparison that waits is asked
+again. A step of the walk that reads a type not known yet, a lambda
+against the type expected of it, a field of a value, is kept with the
+parts it has walked and with where it stood, and an unknown stands for
+its term; when it wakes it goes on from that step, in its own scope,
+which is entered again in the binders between the two scopes. The log of
+the count holds an event where such a part stands and replays the events
+of its walk there, so the uses are counted in the order of the source.
+A comparison that is tried and given up is rolled back, the region of
+values and the solutions together, and no walk is taken up inside one.
 
 The elaborator reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which tells

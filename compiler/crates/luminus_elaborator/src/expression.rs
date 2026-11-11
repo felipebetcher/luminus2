@@ -7,10 +7,19 @@
 //! writing its term on the way. What a rule refuses is blamed on the node
 //! of the form that asked it.
 //!
-//! The entries of a call, of a constructor and of a pattern are read by
-//! position, and by name where they write `name =`: which of the two a
-//! callee asks is told by the class of its type, which no rule here reads
-//! yet.
+//! The entries of a call, of a constructor, of a tuple, of a lambda and
+//! of a pattern are read in one place (`call.rs`), and a binder they
+//! leave out is an unknown that the end of its statement fills
+//! (`unify.rs`). A step that reads the head of a type that is not known
+//! yet, a lambda, a constructor or a tuple against the type expected, a
+//! field, a call or a `match` on a value, is kept and taken up when the
+//! type is (`walk.rs`): it asks first whether the type waits, so it is
+//! entered again from its start with nothing walked.
+//!
+//! The binders of a function type are those the source writes and, before
+//! each, one with no name for every `_` in the place of an argument of
+//! its type. A function with no `->` gives the tuple of no field, and so
+//! does a block with no value.
 //!
 //! A block is a loop over its statements, each by the rule of a statement
 //! of a sequence, and is written as one sequence. A pattern that takes a

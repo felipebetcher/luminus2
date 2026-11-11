@@ -28,7 +28,13 @@
 //! **Positions.** A use counts by where it stands: nowhere where it is
 //! erased, once where it runs or is tracked, and as a copy where it flows
 //! into a binder held `free`. The result of a function is a use that
-//! counts once, and so is each field of a tuple written there. A part a
+//! counts once, and so is each field of a tuple written there. An
+//! argument for a binder held `ghost` and the value of a name written
+//! `ghost` are erased. A name, or a result, held `ghost` by the class of
+//! its type alone is not: nothing is counted of the value that flows into
+//! it, and a call there runs and counts its own arguments. The rules keep
+//! the positions entered, so that a driver can ask where a `_` it reads
+//! stands (`Check::standing`). A part a
 //! rule looks at, the function of a call, the scrutinee of a `match`, a
 //! value opened by a pattern or read by a field, is a subject: its driver
 //! asks for a `Subject` before it walks the part, and the rule says what

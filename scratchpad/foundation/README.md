@@ -103,11 +103,22 @@ built yet, and what is open.
   is sound for the machine; the rules of the checker, the pairing of an
   `external` with its lemma and the lowering to the machine are trusted.
 - Typing is shared in full between kernel and elaborator for the rules of
-  block 1 and for the classes and the count of uses
-  (`compiler/architecture.md`, Who runs the rules, Classes and the count
-  of uses). Whether it holds for the rules to come is shown by each:
-  implicit binders and defaults at a call and the refinement of a `match`
-  are the ones that ask most of an elaborator.
+  block 1, for the classes and the count of uses, and for the rule of a
+  call with implicit binders and defaults (`compiler/architecture.md`, Who
+  runs the rules, A call, Classes and the count of uses). Whether it holds
+  for the rules to come is shown by each: the refinement of a `match` is
+  the one that asks most of an elaborator.
+- A call whose callee has no type yet when its statement ends, and which
+  then turns out to take or give a value used once, is refused (LUS2002):
+  the statement bound its name as the value of the call before the walk
+  of the call was taken up (`luminus_elaborator`, `walk.rs`;
+  `tests/elaboration/order.lus`). It is a valid program the compiler
+  refuses. Phase 7a binds a call that is no term in front of its
+  statement, and may then leave the name open until the call is typed.
+- The kind of a function type written in a block is found when the type
+  is written, so a result or a binder left to be found there is LUS2002
+  where its class decides the kind. A kind that waits as a walk does
+  would accept it.
 - The class of a `type` that mentions itself at other arguments, as
   `Nest(T)` holding a `Nest((T, T))`, is expanded until the bound of the
   check and then refused, never accepted: a valid program the compiler
@@ -118,10 +129,6 @@ built yet, and what is open.
   writes the kind the constructors so far give and refuses where the
   whole `type` gives another; `language/` does not say which is the
   rule.
-- An unknown read in an environment other than that of its scope waits on
-  itself (`luminus_elaborator`, `unify.rs`). Solving it there is inverting
-  the frames that differ; the rule of a call with implicit binders leans on
-  it.
 - A definition declared ahead does not unfold for the elaborator until
   its body is written, and unfolds for the kernel, which reads a whole
   block. The elaborator so refuses a comparison the kernel would accept,

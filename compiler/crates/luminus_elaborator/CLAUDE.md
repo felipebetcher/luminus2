@@ -17,11 +17,18 @@ language. Where a rule does not serve it, the rule changes in
   rule for it and gives the rule the type of each part. A block is a loop
   over its statements and is written as one sequence; a pattern that
   takes a tuple or a record apart is a statement that opens it.
-- `elaboration`: who runs the rules, `Elaboration`: the builder, the scope,
-  the unknowns, what waits on them, and the trail of a comparison given
-  up.
+- `call`: the entries of a call, a constructor, a tuple, a lambda and a
+  pattern read against the binders of the callee, what stands for a
+  binder left out, and a `_`.
+- `walk`: a step of the walk that reads a type not known yet, kept on
+  the unknown it waits on and taken up, in the scope it stood in, when
+  the unknown is solved.
+- `elaboration`: who runs the rules, `Elaboration`: the builder, the scope
+  as a tree that is entered again, the unknowns with what each stands
+  for, what waits on them, and the trail of a comparison given up.
 - `unify`: what the rules call where a comparison meets an unknown, the
-  comparisons that wait, and the end of a definition.
+  comparisons that wait, the end of a statement, where what a call left
+  out is filled, and the end of a definition.
 - `quote`: a value written back as a term. A binding in scope is written
   as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
@@ -34,12 +41,27 @@ language. Where a rule does not serve it, the rule changes in
 
 An unknown belongs to the scope it was made in and is applied to nothing.
 Making one, reading one and checking a variable against its scope do not
-cost in the size of the scope; `elaboration.rs` says how.
+cost in the size of the scope; `elaboration.rs` says how. It has a role,
+a `_`, a binder left out with its default, a token, the term of a walk
+that waits, which says what fills it when its statement ends and what is
+said where nothing does.
+
+The end of a statement fills what the statement left open, in stages
+that each have one place in `unify.rs`: the value of a type that has
+one, the search for a token, the decisions of proofs with the instances
+and the hypotheses in scope, and the default. The second and the third
+have no filler yet: a later phase gives its answer there, and adds no
+other pass.
 
 What is read of the language: definitions with and without a type, forward
 declarations, `external`, `type` with parameters, function types,
 functions, lambdas, calls, constructors with and without their type before
-the dot, `_`, `match` on a constructor at each branch, `self` and `Self`,
+the dot, entries by name and by position by the class of the callee,
+implicit binders and their defaults, binders left out, `_` as a hole and
+in a signature, a function with no `->` and a block with no value, a
+result tuple with bare names of parameters, a lambda that binds an
+implicit binder by name, `match` on a constructor at each branch, `self`
+and `Self`,
 the names of the file, blocks of statements (a binding with or without
 its type, a statement whose value is dropped, a pattern on a tuple or on
 a record, patterns inside it and `as`), tuple types, tuples with and
@@ -47,10 +69,12 @@ without a type to take, a field of a value, a `match` on a record, a mark
 at the head of the type of a binder or of a statement, and `ghost
 function` and `tracked function`.
 Any other form is LUS9003, "the compiler does not read this yet". Not
-there yet: the class of a callee, which says whether its entries go by
-name or by position (both are read: `name =` by name, the rest by
-position); implicit binders and defaults; a block with no value; a
-binding with exits and a pattern in a binding on a type of several
+there yet: a token a call leaves out, which waits for the search; a
+binder that a decision, an instance or a hypothesis in scope fills; the
+warning for `= _` that no call can find (LUS2053); the value unification
+would give, in the message of LUS2021; the kind of a function type in a
+block whose result or binders are left to be found; a binding with
+exits and a pattern in a binding on a type of several
 constructors or with an index; a write; or-patterns; a pattern inside a
 pattern of a `match` and a branch that binds the scrutinee; the
 refinement of a `match`; the equality a tuple with no type states where
@@ -63,5 +87,6 @@ A test of what the compiler says of a program is a program of
 `tests/elaboration/`, and of `tests/usage/` for the classes, the marks
 and the count of uses. `tests/elaborator.rs` holds what no program shows:
 the grouping, the reads, the site of a value written back, a sequence
-written back, and a body of thousands of statements under the default
-bound of depth.
+written back, a body of thousands of statements under the default bound
+of depth, and thousands of calls that each leave a binder out and hold a
+part that waits.

@@ -37,6 +37,16 @@
 //! later field's type may mention an earlier field. Where either must have
 //! its type found, a statement of a sequence binds it with its type.
 //!
+//! The rule of a call asks its driver for every argument and searches for
+//! none: it hands the driver each binder as a `Parameter`, with the type
+//! under the arguments before it and the default the binder writes, as a
+//! value there, so that a driver which reads a source that leaves the
+//! binder out has what to answer. A default is a part of the function
+//! type: the rules of a function type and of a tuple type ask their
+//! driver for it and check it against its binder, in both runs. A type
+//! that has one value is built by `one_value`, for a binder or a hole of
+//! such a type.
+//!
 //! A rule also says where each part it asks for stands, for the count of
 //! uses (`count.rs`): erased, given to a binder of a type and a mark, the
 //! result of a function. It says so before it asks its driver for the
@@ -561,7 +571,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for position in 0..(telescope.count - telescope.given) as usize {
             let mark = self.next_binder(telescope).map_err(refusal)?.mark;
             let expected = self.parameter(telescope).map_err(refusal)?;
-            let default = self.binder_shape(telescope).map_err(refusal)?.default;
+            let default = self.default_of(telescope).map_err(refusal)?;
             if erased {
                 self.enter_erased();
             } else {

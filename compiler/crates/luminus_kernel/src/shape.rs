@@ -412,7 +412,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let name = binder
             .name
             .map(|name| self.state.text(&self.run, closure, name).to_owned());
-        let default = match binder.default {
+        Ok(BinderShape {
+            name,
+            mark: binder.mark,
+            default: self.default_of(telescope)?,
+        })
+    }
+
+    /// What a call that leaves the next binder of a telescope out gets
+    /// for it: a given default is its value under the values given so
+    /// far, computed when first asked. O(1).
+    pub(crate) fn default_of(
+        &mut self,
+        telescope: &Telescope,
+    ) -> Result<DefaultShape<R::Unknown>, Wrong> {
+        let closure = self.closure_of(telescope);
+        Ok(match self.next_binder(telescope)?.default {
             Default::Written => DefaultShape::Written,
             Default::Found => DefaultShape::Found,
             Default::Given(term) => DefaultShape::Given(self.state.argument(
@@ -421,11 +436,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 term,
                 Self::inside(telescope),
             )?),
-        };
-        Ok(BinderShape {
-            name,
-            mark: binder.mark,
-            default,
         })
     }
 

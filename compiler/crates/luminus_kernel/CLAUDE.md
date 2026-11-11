@@ -27,6 +27,14 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
+- A call is shown every argument. Its rule hands the driver each binder
+  as a `Parameter`, with its default as a value under the arguments
+  before it, so a driver that reads a source which leaves a binder out
+  has what to write; the kernel's reads none of it. A default is checked
+  against its binder by the rules of a function type and of a tuple
+  type.
+- A function with no value has for result the tuple type of no field,
+  and runs.
 - `class.rs` finds the class of a type, on its value and so after
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the
@@ -38,7 +46,10 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   member is whole, and answers what it refuses. Both runs write the same
   log and replay it by the same code, so the kernel takes no count on
   trust. A use fills the slot of its local in O(1), and the branches of a
-  `match` are joined on a trail of the slots they filled.
+  `match` are joined on a trail of the slots they filled. A driver that
+  walks a part later than where it stands marks the place
+  (`Check::later`) and walks it inside `Check::resume`: its events are
+  replayed where the part stands.
 - A driver tells a rule three things beyond the types of the parts:
   where the part is in the source (`Check::at`), that a part it walks
   before the rule is a subject (`Check::subject`), and that declarations
@@ -70,7 +81,8 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 
 ## What the rules cover
 
-Sorts, function types, functions, calls, definitions and their unfolding,
+Sorts, function types with the defaults of their binders, functions,
+functions with no value, calls, definitions and their unfolding,
 types with parameters and their constructors, `match`, sequences of
 statements, tuple types, tuples, projections, and eta of functions, of
 records and of types of one value. The class of a type, the marks, the
