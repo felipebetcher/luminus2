@@ -399,7 +399,7 @@ What phase 8 leaves to those after it:
    through a function value not known, bound in front of its statement,
    and the two cases where it is a term. The clause on a local with an
    address is phase 22's.
-8. Universe levels: sites and paths, the facts the elaborator's run
+8. Done. Universe levels: sites and paths, the facts the elaborator's run
    records and the kernel's run checks, cycles by block, variance.
    `theory.md`: Universes; `levels.md` beside this file.
 9. Inductive types and `match` in full: parameters, indices, positivity,
