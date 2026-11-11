@@ -270,3 +270,49 @@ long = function (start: Natural) -> Natural {
     let all = elaborated(&text);
     assert_eq!(all.len(), 3);
 }
+
+/// A cycle of thousands of members, the first of which runs an action:
+/// every member is an action, found in one walk of what each mentions,
+/// and each is stated at one rank above the member it calls, which is
+/// what the kernel checks.
+#[test]
+fn a_cycle_of_thousands_of_actions_is_ranked_along_its_calls() {
+    use luminus_terms::Acts;
+    use std::fmt::Write;
+
+    const MEMBERS: usize = 3000;
+    let mut text = String::from(
+        "
+external Word: free Type;
+external Resource: linear Type;
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+step0: function (word: Word) -> Word;
+",
+    );
+    for member in 1..MEMBERS {
+        let before = member - 1;
+        writeln!(
+            text,
+            "step{member} = function (word: Word) -> Word {{ step{before}(word) }};"
+        )
+        .unwrap();
+    }
+    let last = MEMBERS - 1;
+    writeln!(
+        text,
+        "step0 = function (word) {{ step{last}(eat(make(word))) }};"
+    )
+    .unwrap();
+    let all = elaborated(&text);
+    let cycle = all.last().unwrap().block.clone().unwrap();
+    let ranks: Vec<u32> = cycle
+        .members()
+        .map(|member| match cycle.acts(member) {
+            Acts::Yes { rank } => rank.get(),
+            Acts::No => 0,
+        })
+        .collect();
+    let expected: Vec<u32> = (1..=MEMBERS as u32).collect();
+    assert_eq!(ranks, expected);
+}

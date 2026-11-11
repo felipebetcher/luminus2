@@ -730,3 +730,161 @@ fn a_kind_the_rule_does_not_find_is_refused() {
     builder.define(same, type_, body);
     assert_eq!(admit(&mut kernel, builder), refused(same, Wrong::Kind));
 }
+
+/// What a block states of its actions is checked against what its bodies
+/// mention where they run: an action stated none is refused, one stated
+/// with nothing that shows it is refused, a cycle does not show itself,
+/// and what a call that is no term gives has a name.
+#[test]
+fn what_a_block_states_of_its_actions_is_checked() {
+    use luminus_terms::{Acts, Class};
+    use std::num::NonZeroU32;
+
+    let rank = |rank: u32| Acts::Yes {
+        rank: NonZeroU32::new(rank).unwrap(),
+    };
+    // `external Word: free Type; external Resource: linear Type;
+    // external make: function (word: Word) -> Resource;
+    // external eat: function (resource: Resource) -> Word;`
+    struct Library {
+        block: Arc<Block>,
+        word: Member,
+        resource: Member,
+        make: Member,
+        eat: Member,
+    }
+    let mut kernel = Kernel::default();
+    let library = {
+        let mut builder = TermBuilder::new();
+        let (word, resource, make, eat) = (
+            builder.reserve(),
+            builder.reserve(),
+            builder.reserve(),
+            builder.reserve(),
+        );
+        let site = builder.site();
+        let free = builder.sort(Some(Class::Free), site);
+        builder.external(word, free);
+        let site = builder.site();
+        let linear = builder.sort(Some(Class::Linear), site);
+        builder.external(resource, linear);
+        let word_type = builder.mention(Target::Own(word), None);
+        let resource_type = builder.mention(Target::Own(resource), None);
+        let binders = [(builder.bind(), binder(word_type))];
+        let make_type = builder.function_type(Kind::Runs, &binders, resource_type);
+        builder.external(make, make_type);
+        let binders = [(builder.bind(), binder(resource_type))];
+        let eat_type = builder.function_type(Kind::Runs, &binders, word_type);
+        builder.external(eat, eat_type);
+        let block = Arc::new(builder.freeze().unwrap());
+        kernel.admit(Arc::clone(&block)).unwrap();
+        Library {
+            block,
+            word,
+            resource,
+            make,
+            eat,
+        }
+    };
+    let mention = |builder: &mut TermBuilder, member: Member| {
+        let target = builder.import(&library.block, member);
+        let site = builder.site();
+        builder.mention(target, Some(site))
+    };
+    // `function (word: Word) -> Word`.
+    let word_to_word = |builder: &mut TermBuilder| {
+        let word = mention(builder, library.word);
+        let binders = [(builder.bind(), binder(word))];
+        let result = mention(builder, library.word);
+        builder.function_type(Kind::Runs, &binders, result)
+    };
+    // `fresh = function (word) { made = make(word); eat(made) }`, or with
+    // the call of `make` left inside the call of `eat`.
+    let fresh = |named: bool, stated: Acts| {
+        let mut builder = TermBuilder::new();
+        let fresh = builder.reserve();
+        let type_ = word_to_word(&mut builder);
+        let word_type = mention(&mut builder, library.word);
+        let word = builder.bind();
+        let (make, eat) = (
+            mention(&mut builder, library.make),
+            mention(&mut builder, library.eat),
+        );
+        let given = builder.variable(word);
+        let made = builder.application(make, &[given]);
+        let value = if named {
+            let resource = mention(&mut builder, library.resource);
+            let name = builder.bind();
+            let bound = builder.variable(name);
+            let eaten = builder.application(eat, &[bound]);
+            let statement = Bound::Bind {
+                type_: resource,
+                mark: None,
+                value: made,
+            };
+            builder.sequence(&[statement], &[(name, None)], eaten)
+        } else {
+            builder.application(eat, &[made])
+        };
+        let body = builder.function(Kind::Runs, &[(word, binder(word_type))], value);
+        builder.define(fresh, type_, body);
+        builder.set_acts(fresh, stated);
+        (builder, fresh)
+    };
+    let (builder, member) = fresh(true, Acts::No);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::ActionNotStated)
+    );
+    let (builder, member) = fresh(false, rank(1));
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::NewValueInsideExpression)
+    );
+    let (builder, _) = fresh(true, rank(1));
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+
+    // `same = function (word) { word }` runs no action.
+    let mut builder = TermBuilder::new();
+    let same = builder.reserve();
+    let type_ = word_to_word(&mut builder);
+    let word_type = mention(&mut builder, library.word);
+    let word = builder.bind();
+    let value = builder.variable(word);
+    let body = builder.function(Kind::Runs, &[(word, binder(word_type))], value);
+    builder.define(same, type_, body);
+    builder.set_acts(same, rank(1));
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(same, Wrong::ActionNotWitnessed)
+    );
+
+    // `ping = function (word) { pong(word) }; pong = function (word) {
+    // ping(word) }` mention each other and nothing else: each shows the
+    // other only at a lower rank, so the two are no actions.
+    let cycle = |ping_stated: Acts, pong_stated: Acts| {
+        let mut builder = TermBuilder::new();
+        let (ping, pong) = (builder.reserve(), builder.reserve());
+        for (member, other) in [(ping, pong), (pong, ping)] {
+            let type_ = word_to_word(&mut builder);
+            builder.declare_ahead(member, type_);
+            let word_type = mention(&mut builder, library.word);
+            let word = builder.bind();
+            let callee = builder.mention(Target::Own(other), None);
+            let given = builder.variable(word);
+            let value = builder.application(callee, &[given]);
+            let body = builder.function(Kind::Runs, &[(word, binder(word_type))], value);
+            builder.define(member, type_, body);
+        }
+        builder.set_acts(ping, ping_stated);
+        builder.set_acts(pong, pong_stated);
+        (builder, pong)
+    };
+    let (builder, pong) = cycle(rank(2), rank(1));
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(pong, Wrong::ActionNotWitnessed)
+    );
+    let (builder, _) = cycle(Acts::No, Acts::No);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+}
