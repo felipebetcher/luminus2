@@ -111,6 +111,9 @@ pub(crate) struct Rows {
 /// What the constructors of the type of a place are, and what a pattern
 /// on it is.
 enum Kind {
+    /// Some value of a type, under a pattern that is no tuple: the
+    /// pattern goes through to the value, the last of so many fields.
+    Through(usize),
     Record,
     Variant(Vec<Constructor>),
 }
@@ -221,6 +224,12 @@ impl Rows {
     /// Whether a place is taken apart by its fields, or by a `match`.
     fn kind(&self, check: &mut Ck<'_>, place: usize, pattern: Node) -> Elab<Kind> {
         let type_ = self.places[place].type_;
+        let statement = check.run().statement;
+        if !matches!(statement.pattern(pattern), Pattern::Tuple { .. })
+            && let Some(count) = crate::some::fields(check, type_)?
+        {
+            return Ok(Kind::Through(count));
+        }
         if field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
@@ -431,6 +440,63 @@ impl Rows {
         Ok(split)
     }
 
+    /// Opens a place that is some value of a type, as a statement of a
+    /// sequence: each row that tested the place tests the value, its
+    /// last field.
+    fn through<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        rows: &[Row],
+        place: usize,
+        pattern: Node,
+        count: usize,
+    ) -> Elab<Vec<Row>> {
+        let Place { type_, value, .. } = self.places[place];
+        let (term, subject) = self.mention(check, place);
+        let first = self.places.len();
+        writing.reserve(check, count);
+        let mut bindings = Vec::with_capacity(count);
+        stand_at(check, at_node(self.blamed(place, pattern)));
+        check.open_statement(
+            &mut writing.sequence,
+            type_,
+            value,
+            &subject,
+            count,
+            |_, _, binding| bindings.push(binding),
+        )?;
+        writing.statements.push(Bound::Open {
+            value: term,
+            count: count as u32,
+        });
+        for binding in bindings {
+            let level = writing.name(check, None, binding)?;
+            let type_ = match binding {
+                Value::Local(local) => check.local_type(local),
+                _ => return Err(Wrong::Malformed.into()),
+            };
+            self.places.push(Place {
+                at: Stands::Level(level),
+                type_,
+                value: binding,
+            });
+        }
+        let inner = first + count - 1;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let mut row = row.clone();
+                for test in &mut row.tests {
+                    if test.0 == place {
+                        test.0 = inner;
+                    }
+                }
+                row
+            })
+            .collect())
+    }
+
     /// The fields a branch binds, each a name in scope under the name
     /// the first row that names it gives: the rows of the branch, each
     /// testing the fields where it tested the place, and the binders of
@@ -508,11 +574,16 @@ impl Rows {
                 at_node(self.node),
                 Message::new("the constructor of the type has no branch"),
             )),
-            Kind::Record => {
+            kind @ (Kind::Record | Kind::Through(_)) => {
                 let run = check.run();
                 let (depth, environment) = (run.scope.len(), run.environment);
                 let mut writing = Writing::new(check, 1);
-                let split = self.open(check, &mut writing, &rows, place, pattern)?;
+                let split = match kind {
+                    Kind::Through(count) => {
+                        self.through(check, &mut writing, &rows, place, pattern, count)?
+                    }
+                    _ => self.open(check, &mut writing, &rows, place, pattern)?,
+                };
                 check.run_mut().fronts.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected))?;
                 let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
@@ -793,6 +864,9 @@ impl Rows {
                 return Ok(());
             };
             match self.kind(check, place, pattern)? {
+                Kind::Through(count) => {
+                    rows = self.through(check, writing, &rows, place, pattern, count)?;
+                }
                 Kind::Record => {
                     rows = self.open(check, writing, &rows, place, pattern)?;
                 }

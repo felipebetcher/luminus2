@@ -11,6 +11,7 @@ mod front;
 mod names;
 mod quote;
 mod rows;
+mod some;
 mod unify;
 mod usage;
 mod walk;

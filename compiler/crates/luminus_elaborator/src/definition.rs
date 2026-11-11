@@ -503,7 +503,10 @@ fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
 /// A declared type: a type in which nothing is left to find.
 fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<Unknown>)> {
     let term = check
-        .declared_type(|check| infer(check, node))
+        .declared_type(|check| match crate::some::formed(check, node)? {
+            Some(some) => Ok(some),
+            None => infer(check, node),
+        })
         .map_err(|stop| blame(check, stop, at_node(node)))?;
     let environment = check.run().environment;
     let declared = (term, check.evaluate(term, environment)?);

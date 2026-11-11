@@ -135,7 +135,7 @@ fn escaped(escape: Escape) -> Stop {
 }
 
 /// A new unknown of a type, as a term and as its value.
-fn unknown<'s>(
+pub(crate) fn unknown<'s>(
     check: &mut Ck<'s>,
     type_: Value<Unknown>,
     node: Node,
@@ -182,6 +182,11 @@ fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> 
     if let Expression::Hole = check.run().statement.expression(node) {
         stand_at(check, at_node(node));
         return hole(check, node, Some(Value::sort(None)));
+    }
+    // A `type` that leaves a value parameter out is the type of some
+    // value of it.
+    if let Some(some) = crate::some::formed(check, node)? {
+        return Ok(some);
     }
     infer(check, node)
 }
@@ -345,6 +350,10 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
                     let environment = check.run().environment;
                     Ok::<_, Stop>(check.evaluate(term, environment)?)
                 })?;
+            } else if let Some(packed) = crate::some::packed(check, node, term, found, expected)? {
+                // A value of the full type where some value of the type
+                // is expected.
+                return Ok(packed);
             } else {
                 fits(check, found, expected, at_node(node))?;
             }
@@ -638,6 +647,16 @@ pub(crate) fn project<'s>(
             .position(|field| field.name.as_deref() == Some(written))
     });
     let Some(position) = position else {
+        // A path goes through some value of a type to the value.
+        if let Some(count) = crate::some::fields(check, type_)? {
+            let term = with_its_type(check, term, type_)?;
+            let environment = check.run().environment;
+            let value = check.argument(term, environment)?;
+            let (inner, _) = check.projection(type_, value, &subject, count as u32 - 1)?;
+            let projected = check.run_mut().builder.projection(term, count as u32 - 1);
+            let subject = check.subject();
+            return project(check, projected, inner, subject, name);
+        }
         return Err(check.run_mut().error(
             Code::NoSuchField,
             at_token(name),
@@ -743,6 +762,12 @@ fn construct<'s>(
     name: Option<Token>,
     entries: Option<Children<'s>>,
 ) -> Elab<Term> {
+    // A some-type is the one tuple type a constructor goes through.
+    if let Some(count) = crate::some::fields(check, expected)? {
+        return crate::some::through(check, node, expected, count, |check, type_| {
+            construct(check, node, type_, name, entries)
+        });
+    }
     let statement = check.run().statement;
     let written = name.map(|name| statement.token_text(name));
     let weak = check.weak_head(expected)?;
