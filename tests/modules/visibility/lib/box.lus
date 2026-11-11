@@ -1,0 +1,27 @@
+// A type whose constructor is not exported, one whose constructor is,
+// and a type some of whose constructors are.
+
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+public Secret = type { (value: Natural) };
+
+public Open = type { public (value: Natural) };
+
+public Mixed = type {
+    public Shown(value: Natural),
+    Hidden(value: Natural),
+};
+
+public Named = type { Make(value: Natural) };
+
+public seal = function (value: Natural) -> Secret { .(value = value) };
+public read = function (secret: Secret) -> Natural { secret.value };
+public hide = function (value: Natural) -> Mixed { .Hidden(value) };
+public name = function (value: Natural) -> Named { .Make(value) };
+
+private_helper = function (value: Natural) -> Natural { value };
+
+public Pair = type { public (first: Secret, second: Mixed) };

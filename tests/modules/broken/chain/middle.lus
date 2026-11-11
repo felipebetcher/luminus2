@@ -1,0 +1,2 @@
+public value = chain.broken.value;
+wrong: Missing = value;

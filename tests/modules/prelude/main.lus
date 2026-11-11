@@ -1,0 +1,44 @@
+// The names of the prelude and of `fixed_integers` are bare, below the
+// names of the file.
+
+first: Natural = one;
+word: Word = word_one;
+
+// A name that is not `public` is not bare, and a module of the root
+// that is not the prelude is reached by its path.
+second = private_two; //~ ERROR LUS1004
+third = three; //~ ERROR LUS1004
+reached: Natural = std.other.three;
+
+// The prelude by its path.
+by_path: std.prelude.Natural = std.prelude.one;
+
+// A name of the file hides a name of the prelude, from the statement
+// after it.
+before: Natural = one;
+one = function (n: Natural) -> Natural { .Successor(n) };
+after: Natural = one(before);
+
+// A name a pattern binds hides one too.
+(three = Word) = std.other;
+hidden: Natural = Word;
+
+// A hypothesis of a branch is the prelude's `Equal`, whatever the file
+// calls `Equal`.
+Equal = type { Other };
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(predecessor = p) { .Successor(.Successor(self(p))) }
+    }
+};
+is_zero = function (n: Natural, proof: std.prelude.Equal(double(n), Natural.Zero) = _) -> Natural { n };
+of_a_call = function (a: Natural) -> Natural {
+    match double(a) {
+        .Zero { is_zero(a) }
+        .Successor(predecessor = p) { a }
+    }
+};
+
+// A name close to one in scope is said.
+typo: Natural = onee; //~ ERROR LUS1004

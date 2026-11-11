@@ -1,0 +1,11 @@
+// A file in a folder, which reaches a file of its root.
+
+shapes = app.shapes;
+
+public mirror = function (p: shapes.Point) -> shapes.Point {
+    .(x = p.y, y = p.x)
+};
+
+// A module that is a field of a module, and a field exported again.
+public figures = app.shapes;
+public Point = app.shapes.Point;

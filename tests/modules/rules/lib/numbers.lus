@@ -1,0 +1,22 @@
+// A rule of computation is stated in the file of the head of its left
+// side, and is in force in every module that sees the head.
+
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+public add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+
+public add_zero = function (n: Natural) -> Computes(add(n, .Zero), n) {
+    add_zero_proved(n)
+};
+
+public double = function (n: Natural) -> Natural { add(n, n) };

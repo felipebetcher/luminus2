@@ -1,0 +1,4 @@
+// A path that names a missing file, one that ends in a folder, and a
+// name that is both a file and a folder.
+
+absent = lib.nothing; //~ ERROR LUS1002

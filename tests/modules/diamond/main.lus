@@ -1,0 +1,5 @@
+// One module reached on two ways is one module, and a type exported
+// again on one of them is the type of the other.
+
+value: lib.base.Natural = lib.right.identity(lib.left.one);
+again: lib.left.Natural = value;

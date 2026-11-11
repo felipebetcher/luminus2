@@ -1,0 +1,2 @@
+public Natural = lib.base.Natural;
+public one: Natural = .Successor(.Zero);

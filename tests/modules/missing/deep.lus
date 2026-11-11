@@ -1,0 +1,1 @@
+deep = lib.folder.nothing.more; //~ ERROR LUS1002

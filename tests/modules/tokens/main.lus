@@ -1,0 +1,13 @@
+// A field that is copied is read through a constructor the module does
+// not export; a field used once is taken out only by a function of the
+// module, or where the constructor is exported.
+
+(Token, Word, Vault, Tray) = lib.vault;
+
+word_of = function (vault: Vault) -> (word: Word, vault: Vault) {
+    (word = vault.word, vault = vault)
+};
+asked = function (vault: Vault) -> Token { lib.vault.unlock(vault) };
+exported = function (tray: Tray) -> Token { tray.token };
+
+stolen = function (vault: Vault) -> Token { vault.token }; //~ ERROR LUS4022

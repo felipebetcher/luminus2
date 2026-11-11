@@ -1,0 +1,1 @@
+public Flag = type { public Up, public Down };

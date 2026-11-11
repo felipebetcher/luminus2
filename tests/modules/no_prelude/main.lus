@@ -1,0 +1,6 @@
+//~ ROOT lib=lib
+// A run with no root `std` has no prelude: its names are unknown.
+
+(Natural) = lib.numbers;
+zero: Natural = .Zero;
+unit: Unit = .(); //~ ERROR LUS1004

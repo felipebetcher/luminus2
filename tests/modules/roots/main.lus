@@ -1,0 +1,17 @@
+//~ ROOT outer=tree
+//~ ROOT inner=tree/deep
+//~ ROOT outer=other //~ ERROR LUS1013
+//~ ROOT twin=tree //~ ERROR LUS1013
+//~ ROOT file=main.lus //~ ERROR LUS1013
+//~ ROOT gone=nowhere //~ ERROR LUS1013
+// A root is a name and a directory: two roots with one name, one
+// directory under two names and a root that is no directory are errors
+// of the roots. A file belongs to the deepest root that holds it, and
+// is one module by whichever path it is reached.
+
+by_outer = outer.deep.leaf.Leaf;
+by_inner = inner.leaf.Leaf;
+same: by_outer = by_inner.Make;
+
+// A root that clashed is no root.
+lost = twin.deep.leaf.Leaf; //~ ERROR LUS1004

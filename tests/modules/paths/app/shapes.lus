@@ -1,0 +1,16 @@
+// A module: its `public` names are its fields.
+
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+public Point = type { public (x: Natural, y: Natural) };
+
+public zero: Natural = .Zero;
+
+public origin: Point = .(x = .Zero, y = .Zero);
+
+public x_of = function (p: Point) -> Natural { p.x };
+
+hidden: Natural = .Zero;

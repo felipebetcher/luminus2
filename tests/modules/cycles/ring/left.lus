@@ -1,0 +1,1 @@
+public other = ring.right.other; //~ ERROR LUS1003

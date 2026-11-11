@@ -1,0 +1,3 @@
+// It reaches a cycle, and is not checked: its error is not said.
+public value = ring.one.next;
+wrong: Missing = value;

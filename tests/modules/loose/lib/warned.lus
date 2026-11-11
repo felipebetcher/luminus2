@@ -1,0 +1,3 @@
+public external Word: free Type;
+public external Token: tracked Type;
+public held = function (word: tracked Word, token: Token) -> Token { token };

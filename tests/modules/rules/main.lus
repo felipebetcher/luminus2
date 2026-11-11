@@ -1,0 +1,23 @@
+// The rule of `lib.numbers` on `add` is in force here, in a file that
+// reaches it directly and through another module.
+
+(Natural, add, double) = lib.numbers;
+(Sized, sized) = lib.middle;
+
+read = function (n: Natural) -> Equal(add(n, .Zero), n) {
+    .Reflexivity
+};
+
+through = function (n: Natural) -> Sized(n) { sized(n) };
+
+// A rule on a head of another module is refused where it is stated: a
+// lemma about it states `Equal`.
+external double_zero_proved: function () -> Equal(double(.Zero), .Zero);
+
+double_zero = function () -> Computes(double(.Zero), .Zero) { //~ ERROR LUS2051
+    double_zero_proved()
+};
+
+lemma = function () -> Equal(double(.Zero), .Zero) {
+    double_zero_proved()
+};

@@ -1,0 +1,3 @@
+(Natural, even, odd) = lib.cycle;
+value: Natural = even(odd(.Zero));
+none = lib.cycle.hidden; //~ ERROR LUS1005

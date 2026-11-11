@@ -1,0 +1,2 @@
+// A second file the run names: it is checked though nothing reaches it.
+wrong: Missing = wrong; //~ ERROR LUS1004

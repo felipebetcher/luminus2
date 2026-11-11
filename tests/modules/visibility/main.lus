@@ -1,0 +1,73 @@
+// `public` on a name, on a type and on a constructor: what another
+// module may write.
+
+box = lib.box;
+(Natural, Secret, Open, Mixed, Named, Pair) = lib.box;
+
+// A type that is opaque is held, passed and returned, and a field of it
+// that is copied is read.
+kept: Secret = box.seal(.Zero);
+passed = function (secret: Secret) -> Natural { box.read(secret) };
+field = function (secret: Secret) -> Natural { secret.value };
+
+// A constructor that is exported is written and matched.
+opened: Open = .(value = .Zero);
+shown: Mixed = .Shown(.Zero);
+taken = function (open: Open) -> Natural {
+    .(value) = open;
+    value
+};
+
+// A name that is not `public`, by a path and by a pattern, and a name
+// the module has not.
+helper = box.private_helper; //~ ERROR LUS1005
+(private_helper) = lib.box; //~ ERROR LUS1005
+missing = box.seals; //~ ERROR LUS2011
+(reads) = lib.box; //~ ERROR LUS2011
+
+// A constructor that is not exported, each way of writing one.
+by_dot: Secret = .(value = .Zero); //~ ERROR LUS1005
+by_name: Named = .Make(.Zero); //~ ERROR LUS1005
+by_type = Secret.(value = .Zero); //~ ERROR LUS1005
+by_type_name = Named.Make(.Zero); //~ ERROR LUS1005
+one_of: Mixed = .Hidden(.Zero); //~ ERROR LUS1005
+
+// A branch of a `match`, a pattern of a binding, an or-pattern, and a
+// pattern inside a pattern.
+branch = function (mixed: Mixed) -> Natural {
+    match mixed {
+        .Shown(value) { value }
+        .Hidden(value) { value } //~ ERROR LUS1005
+    }
+};
+binding = function (secret: Secret) -> Natural {
+    .(value) = secret; //~ ERROR LUS1005
+    value
+};
+named_binding = function (named: Named) -> Natural {
+    .Make(value) = named; //~ ERROR LUS1005
+    value
+};
+either = function (mixed: Mixed) -> Natural {
+    match mixed {
+        .Shown(value) | .Hidden(value) { value } //~ ERROR LUS1005
+    }
+};
+nested = function (pair: Pair) -> Natural {
+    .(.(value), _) = pair; //~ ERROR LUS1005
+    value
+};
+nested_branch = function (pair: Pair) -> Natural {
+    match pair {
+        .(_, .Hidden(value)) { value } //~ ERROR LUS1005
+        .(_, .Shown(value)) { value }
+    }
+};
+
+// A branch for every other constructor names none.
+others = function (mixed: Mixed) -> Natural {
+    match mixed {
+        .Shown(value) { value }
+        _ { .Zero }
+    }
+};

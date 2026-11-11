@@ -1,0 +1,3 @@
+// A file beside them that reaches a file is checked.
+(Flag) = lib.folder.file;
+up: Flag = .Up;

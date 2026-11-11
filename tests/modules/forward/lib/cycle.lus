@@ -1,0 +1,25 @@
+// A name is `public` where its forward declaration or its definition
+// says so.
+
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+public even: function (n: Natural) -> Natural;
+odd: function (n: Natural) -> Natural;
+hidden: function (n: Natural) -> Natural;
+
+even = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { odd(m) }
+    }
+};
+public odd = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { even(m) }
+    }
+};
+hidden = function (n: Natural) -> Natural { n };

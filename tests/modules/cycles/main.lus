@@ -1,0 +1,5 @@
+// A module that reaches itself, two that reach each other and three in
+// a ring: each cycle is one error, at the first of its modules by path,
+// and nothing on it or above it is checked.
+
+above = ring.top.value;

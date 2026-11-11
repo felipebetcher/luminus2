@@ -1,0 +1,44 @@
+// Paths from a root, a module bound to a name, a pattern on a module, a
+// field exported again, and a module that is a field of a module.
+
+shapes = app.shapes;
+moves = app.geometry.moves;
+(Natural, origin = start, x_of) = app.shapes;
+
+// A whole path, a path through a name, and a name from a pattern.
+first: app.shapes.Natural = app.shapes.zero;
+second: shapes.Natural = shapes.zero;
+third: Natural = x_of(start);
+
+// A constructor of a type of another module that the module exports.
+corner: shapes.Point = .(x = .Successor(.Zero), y = first);
+stated = shapes.Point.(x = second, y = third);
+
+// A type exported again is the type, and a module reached through a
+// module is the module.
+again: moves.Point = moves.mirror(corner);
+through: moves.figures.Point = again;
+same: app.shapes.Point = through;
+
+// A module and names from a module, bound in a block.
+inside = function (p: shapes.Point) -> Natural {
+    geometry = app.geometry.moves;
+    (mirror) = app.geometry.moves;
+    (Natural = Number) = app.shapes;
+    flipped = geometry.mirror(mirror(p));
+    result: Number = flipped.x;
+    result
+};
+
+// A local hides a root and a module.
+hides = function (app: Natural, shapes: Natural) -> Natural {
+    match app {
+        .Zero { shapes }
+        .Successor(_) { app }
+    }
+};
+
+// A name of the file hides a root from the statement after it.
+before: app.shapes.Natural = .Zero;
+app = shapes;
+after: app.Natural = before;

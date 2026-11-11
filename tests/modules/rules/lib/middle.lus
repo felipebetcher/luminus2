@@ -1,0 +1,7 @@
+// A module between: it reaches the module of the rule and states none.
+
+(Natural, add) = lib.numbers;
+
+public Sized = type (size: Natural) { public Make };
+
+public sized = function (n: Natural) -> Sized(add(n, .Zero)) { .Make };

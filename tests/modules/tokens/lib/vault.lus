@@ -1,0 +1,10 @@
+public external Token: tracked Type;
+public external Word: free Type;
+
+public Vault = type { (word: Word, token: Token) };
+public Tray = type { public (word: Word, token: Token) };
+
+public lock = function (word: Word, token: Token) -> Vault {
+    .(word = word, token = token)
+};
+public unlock = function (vault: Vault) -> Token { vault.token };

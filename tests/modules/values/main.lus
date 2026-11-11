@@ -1,0 +1,28 @@
+// A module has no type: it stands on the right of a definition or of a
+// pattern, and at the head of a path.
+
+tools = lib.tools;
+(Natural, zero) = lib.tools;
+
+// A module as an argument, as the value of a block and of a function.
+identity = function (value: Natural) -> Natural { value };
+given = identity(tools); //~ ERROR LUS1010
+of_block: Natural = { tools }; //~ ERROR LUS1010
+returned = function () -> Natural { lib.tools }; //~ ERROR LUS1010
+
+// A definition with a type, and a call, take a value.
+typed: Natural = tools; //~ ERROR LUS1010
+
+// A root alone, and a root bound to a name.
+alone = lib; //~ ERROR LUS1010
+used = identity(lib); //~ ERROR LUS1010
+
+// A pattern on a value at the top level.
+(left, right) = (left = zero, right = zero); //~ ERROR LUS0005
+
+// A pattern on a module takes fields by their names only.
+(zero = .Zero) = lib.tools; //~ ERROR LUS0005
+
+// One name bound twice, by a pattern and by a definition.
+(zero = again, Natural = again) = lib.tools; //~ ERROR LUS1007
+(zero = tools) = lib.tools; //~ ERROR LUS1007

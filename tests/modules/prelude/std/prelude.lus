@@ -1,0 +1,17 @@
+// A prelude of the program's own: its `public` names are bare in every
+// other file, and it has no name bare itself.
+
+public Unit = proposition type { public () };
+public Empty = proposition type { };
+public Equal = proposition type (T: Type = _, left: T, right: T) {
+    public Reflexivity: Self(left, left),
+};
+
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+
+public one: Natural = .Successor(.Zero);
+
+private_two: Natural = .Successor(one);

@@ -1,0 +1,2 @@
+(Natural) = lib.base;
+public identity = function (n: Natural) -> Natural { n };

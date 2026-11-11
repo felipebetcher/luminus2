@@ -1,0 +1,5 @@
+// The second module that is bare in every file has the prelude bare.
+
+public Word = type { public (bits: Natural) };
+
+public word_one: Word = .(bits = one);

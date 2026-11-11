@@ -1,0 +1,7 @@
+// A file under no root is checked and cannot be reached; a warning is
+// said of a file the run names and not of one it reaches by a root.
+
+(held) = lib.warned;
+external Word: free Type;
+external Token: tracked Type;
+own = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNING LUS2057

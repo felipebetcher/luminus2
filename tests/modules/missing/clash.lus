@@ -1,0 +1,1 @@
+clash = lib.both.inner; //~ ERROR LUS1013

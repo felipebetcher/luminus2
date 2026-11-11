@@ -1,0 +1,5 @@
+// A file with a syntax error is not checked, and neither is a module
+// that reaches it: the error of `middle` and of this file are not said.
+
+value = chain.middle.value;
+wrong: Missing = value;

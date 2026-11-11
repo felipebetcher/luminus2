@@ -1,0 +1,5 @@
+public Natural = type {
+    public Zero,
+    public Successor(predecessor: Self),
+};
+public zero: Natural = .Zero;
