@@ -328,7 +328,7 @@ What phase 7 leaves to those after it:
 6. Done. Classes, marks and the count of uses. `theory.md`: Classes, Where marks
    are written, Rules; `tokens.md`: Private constructors, Copyable data,
    Returning a token with a result, Lambdas.
-7. The rule of a call in full: implicit binders, defaults, entries by name
+7. Done. The rule of a call in full: implicit binders, defaults, entries by name
    and by position, holes left to be decided, an unknown read outside the
    environment of its scope, and a walk that waits on an unknown.
    `syntax.md`: Application, Functions.
