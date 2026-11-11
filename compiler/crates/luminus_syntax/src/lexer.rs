@@ -1,0 +1,159 @@
+//! The lexer: the bytes of a file into its tokens.
+//!
+//! One pass, O(bytes), that dispatches on the class of the byte a token
+//! starts with (a table of 256 entries, as Carbon's `toolchain/lex/lex.cpp`
+//! dispatches). A comment is skipped eight bytes at a time
+//! (`luminus_structures::find_byte`). A reserved word is told from a name by
+//! comparing its bytes, with no hashing. The tokens are two arrays, a kind
+//! and a start, 5 bytes a token, as Zig holds them (`lib/std/zig/Ast.zig`,
+//! `TokenList`).
+//!
+//! Two tokens depend on the token before them, so that after lexing white
+//! space decides nothing: a `-` right before a digit is the sign of the
+//! number unless the token before may end an operand, and a number right
+//! after a `.` is never a float.
+
+use luminus_structures::find_byte;
+
+use crate::error::{SyntaxError, SyntaxErrorKind};
+use crate::token::{ByteClass, TokenKind, class, float_end, string_end, token_end, word};
+
+/// The tokens of one file. The last one is `End`, at the length of the text.
+pub(crate) struct Tokens {
+    pub(crate) kinds: Vec<TokenKind>,
+    pub(crate) starts: Vec<u32>,
+}
+
+/// Lexes a text of fewer than 2^32 bytes.
+pub(crate) fn lex(text: &str, errors: &mut Vec<SyntaxError>) -> Tokens {
+    let bytes = text.as_bytes();
+    let mut tokens = Tokens {
+        kinds: Vec::with_capacity(bytes.len() / 4),
+        starts: Vec::with_capacity(bytes.len() / 4),
+    };
+    let mut previous = TokenKind::End;
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        let next = bytes.get(at + 1).copied();
+        let kind = match class(byte) {
+            ByteClass::Space => {
+                at += 1;
+                continue;
+            }
+            ByteClass::Letter => {
+                let end = token_end(TokenKind::Name, bytes, at);
+                word(&bytes[at..end])
+            }
+            ByteClass::Digit => number(bytes, at, previous),
+            ByteClass::Quote => string(bytes, at, errors),
+            ByteClass::Punctuation => match (byte, next) {
+                (b'/', Some(b'/')) => {
+                    at = find_byte(b'\n', &bytes[at..]).map_or(bytes.len(), |length| at + length);
+                    continue;
+                }
+                (b'-', Some(b'0'..=b'9')) if !previous.ends_operand() => {
+                    number(bytes, at, previous)
+                }
+                _ => punctuation(byte, next, bytes.get(at + 2).copied()),
+            },
+            ByteClass::Other if byte == b'!' && next == Some(b'=') => TokenKind::NotEqual,
+            ByteClass::Other => TokenKind::Unknown,
+        };
+        let end = token_end(kind, bytes, at);
+        if kind == TokenKind::Unknown {
+            errors.push(error(SyntaxErrorKind::CharacterStartsNoToken, at, end));
+        }
+        tokens.kinds.push(kind);
+        tokens.starts.push(at as u32);
+        previous = kind;
+        at = end;
+    }
+    tokens.kinds.push(TokenKind::End);
+    tokens.starts.push(bytes.len() as u32);
+    tokens
+}
+
+fn error(kind: SyntaxErrorKind, start: usize, end: usize) -> SyntaxError {
+    SyntaxError {
+        kind,
+        start: start as u32,
+        end: end as u32,
+    }
+}
+
+/// The kind of the number at `at`, which may start with its sign.
+fn number(bytes: &[u8], at: usize, previous: TokenKind) -> TokenKind {
+    let plain = token_end(TokenKind::Number, bytes, at);
+    if previous != TokenKind::Dot && float_end(bytes, at) != plain {
+        TokenKind::Float
+    } else {
+        TokenKind::Number
+    }
+}
+
+/// The kind of the string at `at`, with the errors of its escapes.
+fn string(bytes: &[u8], at: usize, errors: &mut Vec<SyntaxError>) -> TokenKind {
+    let (end, closed) = string_end(bytes, at);
+    let content_end = if closed { end - 1 } else { end };
+    let mut escape = at + 1;
+    while let Some(found) = find_byte(b'\\', &bytes[escape..content_end]) {
+        let start = escape + found;
+        let length = match bytes.get(start + 1) {
+            Some(b'n' | b't' | b'\\' | b'"' | b'0') => 2,
+            Some(b'x')
+                if bytes.get(start + 2..content_end).is_some_and(|rest| {
+                    rest.len() >= 2 && rest[..2].iter().all(u8::is_ascii_hexdigit)
+                }) =>
+            {
+                4
+            }
+            _ => {
+                let mut end = (start + 2).min(content_end);
+                while end < content_end && bytes[end] & 0xC0 == 0x80 {
+                    end += 1;
+                }
+                errors.push(error(SyntaxErrorKind::UnknownEscape, start, end));
+                end - start
+            }
+        };
+        escape = (start + length).min(content_end);
+    }
+    if closed {
+        TokenKind::String
+    } else {
+        errors.push(error(SyntaxErrorKind::StringNotClosed, at, end));
+        TokenKind::UnclosedString
+    }
+}
+
+/// The mark of punctuation that starts with `byte`, the longest one.
+fn punctuation(byte: u8, next: Option<u8>, third: Option<u8>) -> TokenKind {
+    match (byte, next) {
+        (b'(', _) => TokenKind::LeftParenthesis,
+        (b')', _) => TokenKind::RightParenthesis,
+        (b'{', _) => TokenKind::LeftBrace,
+        (b'}', _) => TokenKind::RightBrace,
+        (b'[', _) => TokenKind::LeftBracket,
+        (b']', _) => TokenKind::RightBracket,
+        (b',', _) => TokenKind::Comma,
+        (b':', _) => TokenKind::Colon,
+        (b';', _) => TokenKind::Semicolon,
+        (b'.', Some(b'.')) if third == Some(b'.') => TokenKind::Ellipsis,
+        (b'.', _) => TokenKind::Dot,
+        (b'=', Some(b'=')) => TokenKind::EqualEqual,
+        (b'=', Some(b'>')) => TokenKind::FatArrow,
+        (b'=', _) => TokenKind::Equal,
+        (b'-', Some(b'>')) => TokenKind::Arrow,
+        (b'-', _) => TokenKind::Minus,
+        (b'*', _) => TokenKind::Star,
+        (b'/', _) => TokenKind::Slash,
+        (b'%', _) => TokenKind::Percent,
+        (b'+', _) => TokenKind::Plus,
+        (b'<', Some(b'=')) => TokenKind::LessEqual,
+        (b'<', _) => TokenKind::Less,
+        (b'>', Some(b'=')) => TokenKind::GreaterEqual,
+        (b'>', _) => TokenKind::Greater,
+        (b'|', _) => TokenKind::Bar,
+        _ => TokenKind::Hash,
+    }
+}
