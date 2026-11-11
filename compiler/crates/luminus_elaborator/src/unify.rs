@@ -363,6 +363,9 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     if at_last {
         return Ok(());
     }
+    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) && hypothesis(check, unknown, type_)? {
+        return drain(check);
+    }
     let (owed, code) = match role {
         Role::Token { name } => {
             return Err(check.run_mut().error(
@@ -397,6 +400,51 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
             at,
             Message::new("a value of the program is asked here: write it"),
         ));
+    }
+    Ok(())
+}
+
+/// Fills an unknown with a hypothesis in scope, where its type is one
+/// that is looked for there and holds no unknown: the innermost variable
+/// whose type converts with it, any proof saying the same
+/// (`language/syntax.md`, A proposition left out). O(the scope)
+/// comparisons, each of two types as they stand.
+fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> Elab<bool> {
+    if !matches!(check.found_in_scope(type_), Ok(true)) {
+        return Ok(false);
+    }
+    for entry in (0..check.run().scope.len()).rev() {
+        let candidate = check.run().scope[entry].local;
+        let Value::Local(local) = candidate else {
+            continue;
+        };
+        let found = check.local_type(local);
+        if check.converts_as_it_stands(found, type_)? && solve(check, unknown, candidate)?.is_ok() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Fills, of the unknowns made since `since`, those a hypothesis in scope
+/// answers, and no other: where a type is written under binders that
+/// close before its statement ends, its hypotheses are found while they
+/// are in scope. The unknowns stay for the end of their statement.
+pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
+    drain(check)?;
+    let mut next = since.unknowns;
+    while let Some(&index) = check.run().unsettled.get(next) {
+        next += 1;
+        let entry = &check.run().unknowns[index as usize];
+        if entry.dead || check.run().builder.solution(entry.unknown).is_some() {
+            continue;
+        }
+        let (unknown, type_) = (entry.unknown, entry.type_);
+        if matches!(entry.role, Role::Binder { .. } | Role::Hole { .. })
+            && hypothesis(check, unknown, type_)?
+        {
+            drain(check)?;
+        }
     }
     Ok(())
 }

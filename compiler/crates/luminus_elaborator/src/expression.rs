@@ -1028,7 +1028,11 @@ impl<'a> SourceBinders<'a> {
         let (mark, type_term, sort, type_value) = match statement.binder(binder) {
             BinderForm::Binder { declared_type, .. } => {
                 let (mark, type_node) = marked_type(check, declared_type);
+                // A fact the type leaves out is found among the binders
+                // before this one, while they are in scope.
+                let since = crate::unify::Since::begin(check);
                 let (type_term, sort) = written_type(check, type_node)?;
+                crate::unify::settle_hypotheses(check, since)?;
                 let type_value = check.evaluate(type_term, inside)?;
                 // What the rule says of the mark is said at the type as
                 // written.
@@ -1571,7 +1575,13 @@ fn block<'s>(
     let mut items: Vec<Node> = items.collect();
     let value = if has_value { items.pop() } else { None };
     if items.is_empty() {
-        return block_value(check, node, value, expected);
+        // What the value leaves out is answered by a hypothesis while the
+        // scope of the block stands; the rest waits for the statement
+        // around the block.
+        let since = Since::begin(check);
+        let written = block_value(check, node, value, expected)?;
+        crate::unify::settle_hypotheses(check, since)?;
+        return Ok(written);
     }
     let run = check.run();
     let (depth, environment) = (run.scope.len(), run.environment);
@@ -1594,7 +1604,9 @@ fn block<'s>(
     // block the type those branches have.
     let expected = check.run_mut().block_types.pop().flatten();
     walked?;
+    let since = Since::begin(check);
     let (term, type_) = block_value(check, node, value, expected)?;
+    crate::unify::settle_hypotheses(check, since)?;
     let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };

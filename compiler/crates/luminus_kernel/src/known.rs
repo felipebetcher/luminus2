@@ -75,7 +75,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let root = self.state.root;
         let global = self.state.resolve(&self.run, root, Target::Own(member));
-        let holds = match known {
+        let holds = self.levels_aside(|check| check.known_holds(global, known))?;
+        if holds {
+            Ok(())
+        } else {
+            Err(Wrong::KnownShape.into())
+        }
+    }
+
+    fn known_holds(&mut self, global: Global, known: Known) -> Rule<'s, bool, R> {
+        Ok(match known {
             Known::Unit => self.is_unit(global)?,
             Known::Empty => self.is_empty(global)?,
             Known::Equal { unit, empty } => {
@@ -92,12 +101,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_quotient(global, equivalent)?
             }
             Known::Objective => self.is_objective(global)?,
-        };
-        if holds {
-            Ok(())
-        } else {
-            Err(Wrong::KnownShape.into())
-        }
+        })
     }
 
     fn former_type(&mut self, global: Global) -> Rule<'s, Option<(Value<R::Unknown>, u32)>, R> {

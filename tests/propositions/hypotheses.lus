@@ -1,0 +1,38 @@
+// A proposition a call leaves out is answered by a hypothesis in scope.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+external Holds: function (n: Natural) -> proposition Type;
+
+needs = function (n: Natural, proof: Holds(n) = _) -> Natural { n };
+
+// The innermost variable whose type converts with what is asked.
+found = function (n: Natural, h: Holds(n)) -> Natural { needs(n) };
+
+// A hypothesis of another type does not answer.
+another = function (n: Natural, m: Natural, h: Holds(m)) -> Natural {
+    needs(n) //~ ERROR LUS2002
+};
+
+absurd = function (T: Type = _, e: Empty = _) -> T { match e { } };
+
+// An equality of two constructors is `Empty`, so it closes a branch.
+impossible = function (n: Natural, wrong: Equal(Natural.Zero, Natural.Successor(n))) -> Natural {
+    absurd()
+};
+
+// One of one constructor twice is not.
+possible = function (n: Natural, same: Equal(Natural.Successor(n), Natural.Successor(n))) -> Natural {
+    absurd() //~ ERROR LUS2002
+};

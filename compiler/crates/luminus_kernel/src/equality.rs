@@ -538,6 +538,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// Whether a value of a type left out of a call is looked for among
+    /// the hypotheses in scope (`language/syntax.md`, What is left out):
+    /// the type is known to be a proposition, or is a declared former of
+    /// class `ghost` applied, a fact.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound of the check.
+    pub fn found_in_scope(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let type_ = self.weak_head(type_)?;
+        let class = self.class_of(type_)?;
+        if class.proposition {
+            return Ok(true);
+        }
+        let Value::Rigid(rigid) = type_ else {
+            return Ok(false);
+        };
+        let global = self.state.region.rigids[rigid.0].global;
+        Ok(class == crate::class::TypeClass::GHOST
+            && matches!(
+                self.state.declaration(&self.run, global, Part::Kind),
+                Some(Declaration::External { .. })
+            ))
+    }
+
+    /// The type of the two sides of an equality and the two sides, where
+    /// a type is an `Equal`; none for any other type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn equal_sides(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Rule<'s, Option<[Value<R::Unknown>; 3]>, R> {
+        Ok(self
+            .equality(type_)?
+            .map(|equality| [equality.of, equality.left, equality.right]))
+    }
+
     /// The fields of a proof of an equality that stands for a tuple of
     /// proofs: a telescope whose binders not given yet are those fields.
     /// None for any other type. A tuple is checked against it as against
@@ -615,7 +655,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// type of the proof; `value` is given the type the value has.
     ///
     /// The levels of the equality add no fact: the proof is read for its
-    /// two sides, at whatever sort it states them.
+    /// two sides, in either order, at whatever sort it states them.
     ///
     /// # Errors
     ///
@@ -644,7 +684,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(to)
     }
 
-    /// Refuses unless a type is an `Equal` of two given sides.
+    /// Refuses unless a type is an `Equal` of two given sides, in either
+    /// order, levels aside.
     fn proves_equal(
         &mut self,
         proved: Value<R::Unknown>,
@@ -657,14 +698,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(equality) = self.equality(proved)? else {
             return Err(Wrong::Mismatch.into());
         };
-        for (stated, side) in [(equality.left, left), (equality.right, right)] {
-            match self.convert(stated, side)? {
-                crate::run::Conversion::Equal => {}
-                crate::run::Conversion::Different => return Err(Wrong::Mismatch.into()),
-                crate::run::Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
+        // Equality is symmetric and the proof is never read, so the two
+        // sides are taken in either order.
+        let mut first = None;
+        for (one, other) in [(left, right), (right, left)] {
+            let mut answer = Conversion::Equal;
+            for (stated, side) in [(equality.left, one), (equality.right, other)] {
+                answer = answer.and(self.levels_aside(|check| check.convert(stated, side))?);
+            }
+            match answer {
+                Conversion::Equal => return Ok(()),
+                Conversion::Stuck(unknown) => first = first.or(Some(unknown)),
+                Conversion::Different => {}
             }
         }
-        Ok(())
+        match first {
+            Some(unknown) => Err(Refusal::Stuck(unknown)),
+            None => Err(Wrong::Mismatch.into()),
+        }
     }
 
     /// The rule of an `ap`: `family` is a function of one binder to a

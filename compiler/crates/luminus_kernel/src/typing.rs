@@ -339,6 +339,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
             _ => return Ok(None),
         };
+        // A class of a quotient is no record: only a `match` reads its
+        // value.
+        if self.is_known(former.global, |known| {
+            matches!(known, luminus_terms::Known::Quotient { .. })
+        }) {
+            return Ok(None);
+        }
         // A proof of an equality is read by the fields of what the
         // equality stands for.
         if let Some(equality) = self.equality_of(former) {

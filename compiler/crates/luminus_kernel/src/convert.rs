@@ -228,7 +228,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut answer = Conversion::Equal;
         let mut first = None;
         // A pair that fits is not kept as a pair that is equal.
-        let keeps_pairs = !fit;
+        let keeps_pairs = !fit && self.state.levels_aside == 0;
         loop {
             self.state.step()?;
             left = self.state.force(&self.run, left)?;

@@ -79,6 +79,9 @@ pub(crate) struct State<'s, U> {
     /// The source of the block of types the rules write themselves, once
     /// it is read.
     own_blocks: Option<Source>,
+    /// How many comparisons that set levels aside are in work
+    /// (`Check::levels_aside`).
+    pub(crate) levels_aside: u32,
 }
 
 /// An arm of a `match`: its motive, the branch a constructor takes, or
@@ -115,6 +118,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             at_last: false,
             solving: true,
             own_blocks: None,
+            levels_aside: 0,
         }
     }
 

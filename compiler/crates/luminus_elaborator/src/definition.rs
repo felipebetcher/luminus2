@@ -806,7 +806,15 @@ fn type_definition(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let depth = check.run().scope.len();
         let result = |check: &mut Ck<'_>| match form.result {
-            Some(result) => infer(check, result),
+            // What the result leaves out is found while the parameters
+            // and the fields are in scope: a parameter of the type that
+            // is a fact is its own hypothesis.
+            Some(result) => {
+                let since = crate::unify::Since::begin(check);
+                let written = infer(check, result)?;
+                crate::unify::settle_hypotheses(check, since)?;
+                Ok(written)
+            }
             None if stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.

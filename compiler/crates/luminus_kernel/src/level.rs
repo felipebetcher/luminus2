@@ -389,7 +389,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         steps: u32,
         expected: Found,
     ) -> Result<bool, Wrong> {
-        if found == expected && steps == 0 {
+        if (found == expected && steps == 0) || self.state.levels_aside > 0 {
             return Ok(true);
         }
         let named = self.state.region.parts(expected);
@@ -466,6 +466,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.levels_at_most(left, 0, right)? && self.levels_at_most(right, 0, left)?)
     }
 
+    /// Runs comparisons that read the shape of two types and not their
+    /// levels: every fact about levels holds inside, none is asked of
+    /// whoever runs the rules, and no pair found equal is kept. For what
+    /// states no level: the shape of a name the rules know, and the two
+    /// sides of the equality a `cast` is along, which is at every level
+    /// (`language/theory.md`, Universes).
+    pub(crate) fn levels_aside<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+        self.state.levels_aside += 1;
+        let answer = inside(self);
+        self.state.levels_aside -= 1;
+        answer
+    }
+
     /// The type of a sort: a sort one level up.
     ///
     /// # Errors
@@ -492,7 +505,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let right = self
             .state
             .instance_of(&self.run, global, right.0, right.1)?;
-        if left == right || !self.state.has_levels(global) {
+        if left == right || !self.state.has_levels(global) || self.state.levels_aside > 0 {
             return Ok(true);
         }
         if R::one(self, left, right, kind, global.member)? {
