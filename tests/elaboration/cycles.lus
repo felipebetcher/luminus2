@@ -1,0 +1,41 @@
+// A cycle of forward declarations is one block; a statement between a
+// declaration and its definition that mentions the cycle is of the block,
+// and one that does not is a block of its own.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Flag = type { Yes, No };
+
+even: function (n: Natural) -> Flag;
+
+flip = function (flag: Flag) -> Flag {
+    match flag {
+        .Yes { .No }
+        .No { .Yes }
+    }
+};
+
+odd = function (n: Natural) -> Flag {
+    match n {
+        .Zero { .No }
+        .Successor(p) { even(p) }
+    }
+};
+
+even = function (n) {
+    match n {
+        .Zero { .Yes }
+        .Successor(p) { odd(p) }
+    }
+};
+
+Is = type (flag: Flag) { Shown };
+
+// The kernel computes through both definitions of the cycle.
+two_is_even: Is(even(.Successor(.Successor(.Zero)))) = Is(.Yes).Shown;
+one_is_odd: Is(flip(even(.Successor(.Zero)))) = Is(.Yes).Shown;
+
+external assumed: function (n: Natural) -> Flag;

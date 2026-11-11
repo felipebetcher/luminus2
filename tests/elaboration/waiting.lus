@@ -1,0 +1,52 @@
+// A comparison that waits on an unknown and is taken up when a later
+// argument solves it; two that wait until the definition ends and are then
+// decided by the arguments of two calls of one definition; and one that is
+// tried so, fails on a later argument, and is given up with what it solved.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) { Make };
+Tagged = type (tag: Natural) { Tag };
+
+four: Sized(.Successor(.Successor(two))) = .Make;
+tag_two: Tagged(two) = .Tag;
+tag_zero: Tagged(.Zero) = .Tag;
+
+pick = function (n: Natural, sized: Sized(add(n, two)), tag: Tagged(n)) -> Natural { n };
+
+// `Sized(add(?, two))` against the type of `four` waits on the unknown,
+// which the third argument solves; the sum is then four.
+taken_up: Natural = pick(_, four, tag_two);
+
+// Solved to zero, the sum is two, and `four` does not fit.
+refused: Natural = pick(_, four, tag_zero); //~ ERROR LUS2001
+
+keep = function (n: Natural, sized: Sized(add(n, two))) -> Sized(add(n, two)) { sized };
+
+// `add(?, two)` against `add(k, two)` waits, since the `match` of `add`
+// looks at the unknown; when the definition ends the two calls are compared
+// by their arguments.
+at_last = function (k: Natural, sized: Sized(add(k, two))) -> Sized(add(k, two)) {
+    keep(_, sized)
+};
+
+ignore = function (T: Type, value: T) -> Natural { .Zero };
+
+// Compared by their arguments, the first pair solves the unknown and the
+// second differs: the comparison is given up with what it solved, and
+// nothing fixes the `_`.
+given_up = function (k: Natural, sized: Sized(add(k, .Zero))) -> Natural {
+    ignore(_, keep(_, sized)) //~ ERROR LUS2002
+};

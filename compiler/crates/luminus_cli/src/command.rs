@@ -3,7 +3,7 @@
 
 use std::io::Write;
 
-use luminus_diagnostics::{Code, Severity, write_json, write_text};
+use luminus_diagnostics::{Code, Severity, write_json, write_json_string, write_text};
 
 use crate::arguments::{self, Command, Format, USAGE};
 use crate::{Sources, available_threads, check};
@@ -60,6 +60,23 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
                     Format::Json => {
                         write_json(diagnostic, &sources, &mut written);
                         written.push('\n');
+                    }
+                }
+            }
+            for left in report.not_checked() {
+                match arguments.format {
+                    Format::Text => {
+                        written.push_str(&format!(
+                            "not checked: {} (mentions {})\n",
+                            left.name, left.mentions
+                        ));
+                    }
+                    Format::Json => {
+                        written.push_str("{\"not_checked\": ");
+                        write_json_string(&left.name, &mut written);
+                        written.push_str(", \"because\": ");
+                        write_json_string(&left.mentions, &mut written);
+                        written.push_str("}\n");
                     }
                 }
             }

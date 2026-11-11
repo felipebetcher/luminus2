@@ -18,6 +18,9 @@
 //! run is O(the bytes of the programs chosen) over the threads, and holds
 //! the programs being checked and one line for each that failed.
 //!
+//! A program under `syntax/` is read and not checked further; any other
+//! is checked in full.
+//!
 //! What is checked of a program:
 //!
 //! - what the compiler reports is exactly what the marks say, by line,
@@ -36,7 +39,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use luminus_cli::{Report, Sources, available_threads, check, in_parallel};
+use luminus_cli::{Report, Sources, available_threads, check, check_syntax, in_parallel};
 use luminus_diagnostics::{Code, Diagnostic, File, FixRound, Location, Severity, write_text};
 use luminus_structures::Lines;
 
@@ -152,7 +155,12 @@ impl Checked {
         let lines = Lines::new(&text);
         let sources = Sources::from_texts(vec![(name.to_owned(), text)])
             .map_err(|error| format!("  {error}\n"))?;
-        let report = check(&sources);
+        // A program of `syntax/` is about what the parser says of it.
+        let report = if name.starts_with("syntax/") {
+            check_syntax(&sources)
+        } else {
+            check(&sources)
+        };
         Ok(Self {
             sources,
             report,

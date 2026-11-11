@@ -21,6 +21,10 @@ checks again, and the test fails if the fix leaves its error or brings an
 error that has no fix. So a fix is tested by the program whose error it
 fixes, with nothing more written.
 
+A program under `syntax/` is about what the parser says of it: it is read
+and not checked further, so it may mention names nothing defines. Every
+other program is checked in full.
+
 Run them all, one folder or one program, by a part of the path:
 
 ```text

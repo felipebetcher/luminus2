@@ -1,0 +1,24 @@
+// A type, a function that calls itself, and a type that depends on a
+// number, so that a definition is accepted only by computing.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) {
+    Make,
+};
+
+four: Sized(.Successor(.Successor(two))) = .Make;
+
+sum: Sized(add(two, two)) = four;

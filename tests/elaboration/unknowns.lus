@@ -1,0 +1,79 @@
+// Unknowns that unification solves: a `_` at a call, the parameters of a
+// former before the dot, and the type of a `match` that nothing states.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Option = type (T: Type) {
+    None,
+    Some(value: T),
+};
+
+identity = function (T: Type, value: T) -> T { value };
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) { Make };
+
+// The type is found from the argument, and the type of `same` from the call.
+same = identity(_, two);
+again: Natural = same;
+
+// The parameter of `Option` is found from the field.
+some = Option.Some(two);
+kept: Option(Natural) = some;
+none: Option(Natural) = .None;
+
+// The branches give the type of the `match`.
+or_zero = function (option: Option(Natural)) -> Natural {
+    identity(_, match option {
+        .None { Natural.Zero }
+        .Some(value) { value }
+    })
+};
+
+// A lambda takes the types of its binders from the type expected.
+apply = function (f: function (n: Natural) -> Natural, n: Natural) -> Natural { f(n) };
+three: Natural = apply(function (n) { .Successor(n) }, two);
+
+// Entries by name, in any order.
+by_name: Natural = apply(n = two, f = function (n) { n });
+
+// An unknown made under the field of a branch stands in the type the
+// `match` is asked of, which was made outside: it is solved to an unknown
+// of the outer scope, which the other branch then solves.
+Maybe = type (T: Type) {
+    Just(value: T),
+    Nothing,
+};
+
+nothing = function (T: Type) -> Maybe(T) { .Nothing };
+
+emptied = function (maybe: Maybe(Natural)) -> Maybe(Natural) {
+    identity(_, match maybe {
+        .Just(value) { nothing(_) }
+        .Nothing { maybe }
+    })
+};
+
+// The type of a branch that mentions its field does not leave the branch:
+// the other branch gives the type of the `match`, and this one lacks it.
+differs = function (maybe: Maybe(Natural)) -> Natural {
+    identity(_, match maybe {
+        .Just(value) { Sized(value).Make } //~ ERROR LUS2001
+        .Nothing { Sized(two).Make }
+    })
+};
+
+Only = type { One(value: Natural) };
+
+ignore = function (T: Type, value: T) -> Natural { .Zero };
+
+// With no other branch, and no type asked of the call, nothing gives it.
+escapes = function (only: Only) -> Natural {
+    ignore(_, match only { //~ ERROR LUS2002
+        .One(value) { Sized(value).Make }
+    })
+};

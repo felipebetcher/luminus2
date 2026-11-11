@@ -1,0 +1,40 @@
+// What the elaborator refuses, each with its code at its line.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Flag = type { Yes, No };
+
+two: Natural = .Successor(.Successor(.Zero));
+next = function (n: Natural) -> Natural { .Successor(n) };
+
+unknown_name: Natural = missing; //~ ERROR LUS1004
+two: Natural = .Zero; //~ ERROR LUS1007
+ahead: Natural; //~ ERROR LUS1006
+mismatch: Flag = two; //~ ERROR LUS2001
+too_many: Natural = next(two, two); //~ ERROR LUS2008
+too_few: Natural = next(); //~ ERROR LUS2008
+no_binder: Natural = next(m = two); //~ ERROR LUS2009
+twice: Natural = .Successor(predecessor = two, predecessor = two); //~ ERROR LUS2055
+not_a_function: Natural = two(two); //~ ERROR LUS2010
+no_constructor: Natural = .Maybe; //~ ERROR LUS2024
+no_type = .Zero; //~ ERROR LUS2025
+no_inference = _; //~ ERROR LUS2002
+
+missing_branch = function (flag: Flag) -> Natural {
+    match flag { //~ ERROR LUS2014
+        .Yes { two }
+    }
+};
+
+not_a_type = function (n: Natural) -> Natural {
+    match next { //~ ERROR LUS2013
+        .Zero { n }
+    }
+};
+
+// A definition that failed keeps its declared type: what mentions it is
+// still checked.
+uses_failed: Natural = next(mismatch); //~ ERROR LUS2001
