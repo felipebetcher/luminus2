@@ -28,3 +28,14 @@ impossible = function (n: Natural, wrong: Equal(Natural.Zero, Natural.Successor(
 possible = function (n: Natural, same: Equal(Natural.Successor(n), Natural.Successor(n))) -> Natural {
     absurd() //~ ERROR LUS2002
 };
+
+// A hypothesis is also a field of a record or of a tuple in scope, at
+// any depth.
+Facts = type (n: Natural) { (holds: Holds(n)) };
+Deep = type (n: Natural) { (count: Natural, facts: Facts(n)) };
+of_record = function (n: Natural, facts: Facts(n)) -> Natural { needs(n) };
+of_tuple = function (n: Natural, both: (holds: Holds(n), other: Natural)) -> Natural { needs(n) };
+at_depth = function (n: Natural, deep: Deep(n)) -> Natural { needs(n) };
+of_another = function (n: Natural, m: Natural, facts: Facts(m)) -> Natural {
+    needs(n) //~ ERROR LUS2002
+};

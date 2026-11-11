@@ -113,7 +113,11 @@ one, the search for a token, the decisions of proofs with the instances
 and the hypotheses in scope, and the default. The second has no filler
 yet, and of the third the hypothesis in scope is built:
 an unknown whose type is a proposition, or a fact of a declared former,
-takes the innermost variable in scope whose type converts with it. A
+takes the innermost variable in scope, or field at any depth of a record
+or of a tuple in scope, whose type converts with it. The hypotheses of
+the scope are kept by the head of their type and entered when one is
+first asked for, so a question costs the hypotheses of one former
+(`unify.rs`, `Hypotheses`). A
 type written under binders that close before their statement ends, and
 the value of a block, are answered while their scope stands. A later
 phase gives its answer at its stage, and adds no other pass.
@@ -182,8 +186,7 @@ top level, and a function that calls itself or others of its cycle,
 `self` inside a lambda included.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
-binder that a decision or an instance fills; a hypothesis that is a
-field of a record in scope; the value unification
+binder that a decision or an instance fills; the value unification
 would give, in the message of LUS2021; the kind of a function type in a
 block whose result or binders are left to be found; a write; a path
 refined as it stands, which is refined in the type expected alone, as

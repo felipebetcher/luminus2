@@ -51,6 +51,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The name the rules know that the former at the head of a type is
+    /// stated to be; none for any other type. O(1) past the head.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn known_head(&mut self, type_: Value<R::Unknown>) -> Result<Option<Known>, Wrong> {
+        Ok(match self.weak_head(type_)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                self.known_name(node.global)
+            }
+            _ => None,
+        })
+    }
+
     /// Whether a member is stated to be `known`, companions aside.
     pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
         self.known_name(global).is_some_and(known)

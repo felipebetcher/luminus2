@@ -161,9 +161,6 @@ built yet, and what is open.
     elaborator writes from those on its path. It is for phase 19, whose
     decided equality is what reads a disequality of constructors, with
     the row checked once (phase 16).
-  - A hypothesis that is a field of a record or of a tuple in scope is
-    not found: the stage reads the variables of the scope. The `Equal`
-    field a tuple with no type states is such a field.
   - The cast inserted at equal types is written over an argument that is
     a variable or a value that waits. Two arguments that are both written
     with constructors, as `.Successor(n)` and `.Successor(m)` with

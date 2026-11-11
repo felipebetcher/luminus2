@@ -302,6 +302,9 @@ pub(crate) struct Elaboration<'s> {
     /// What each member of the block is stated to be, where the block is
     /// elaborated again with its answer known (`actions.rs`).
     pub(crate) proposal: Option<Vec<bool>>,
+    /// The hypotheses of the scope, by the head of their type
+    /// (`unify.rs`, `hypothesis`).
+    pub(crate) hypotheses: crate::unify::Hypotheses,
     /// The kind of each function type that was found, when the block was
     /// written before, to have another kind once the types of the block
     /// had their constructors (`luminus_kernel`, `count.rs`, `kind_of`).
@@ -392,6 +395,7 @@ impl<'s> Elaboration<'s> {
             reads: RefCell::default(),
             fronts: Vec::new(),
             proposal: None,
+            hypotheses: crate::unify::Hypotheses::default(),
             kinds: HashMap::default(),
             forming: None,
             formers_owed: Vec::new(),

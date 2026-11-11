@@ -1457,6 +1457,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The field of that number of a value of a record, as a value: the
+    /// field itself where the value is written with its fields, and the
+    /// field that waits on it otherwise. Nothing is counted: whoever
+    /// looks for a hypothesis among the fields of what is in scope reads
+    /// them so.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn field_of(
+        &mut self,
+        value: Value<R::Unknown>,
+        field: u32,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        self.state.project(&self.run, value, field)
+    }
+
     /// The fields of a type, where it is a record.
     ///
     /// # Errors

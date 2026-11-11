@@ -43,7 +43,7 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
 use luminus_syntax::Expression;
-use luminus_terms::Unknown;
+use luminus_terms::{Known, Unknown};
 
 use crate::elaboration::{
     Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
@@ -433,22 +433,154 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     Ok(())
 }
 
+/// The hypotheses of the scope, kept by the head of their type so that a
+/// proposition left out costs the hypotheses of its former and not the
+/// scope.
+///
+/// A hypothesis is a variable of the scope, or a field at any depth of
+/// one that is a record or a tuple, whose type is looked for in scope
+/// (`language/syntax.md`, A proposition left out). They are entered when
+/// one is first asked for, each binder of the scope once: `indexed` is
+/// the binders entered, outermost first, which is a prefix of the scope
+/// as long as each stands where it stood. A binder that left the scope
+/// leaves its hypotheses behind, told by their place, and they are
+/// dropped where they are met.
+///
+/// Time: O(the binders that entered the scope since the last question,
+/// and their fields) to enter, then O(the hypotheses of one head) for a
+/// question, each one comparison of two types as they stand. Space: one
+/// entry for each hypothesis entered.
+#[derive(Default)]
+pub(crate) struct Hypotheses {
+    indexed: Vec<u32>,
+    by_head: std::collections::HashMap<Option<(usize, u32)>, Vec<Hypothesis>>,
+}
+
+/// A hypothesis: the binder it is, or is a field of, with its place in
+/// the scope, its value and its type.
+#[derive(Clone, Copy)]
+struct Hypothesis {
+    position: u32,
+    binder: u32,
+    value: Value<Unknown>,
+    type_: Value<Unknown>,
+}
+
+/// The head a type is kept under: the member of its former, or none for
+/// a type that may convert with one of another head: one with no former
+/// at its head, as a function type, and an `Equal`, which stands for
+/// what its rows give and so converts with `Unit`, with `Empty`, with a
+/// tuple or with a function type.
+fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+    if matches!(
+        check.known_head(type_)?,
+        Some(Known::Equal { .. } | Known::Unit | Known::Empty)
+    ) {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    Ok(match check.shape(weak)? {
+        (Shape::Rigid(mentioned, _), _) => Some((
+            crate::expression::address(mentioned.block).unwrap_or(0),
+            mentioned.member.index() as u32,
+        )),
+        _ => None,
+    })
+}
+
+/// Enters the hypotheses of the binders of the scope that are not
+/// entered yet.
+fn enter_hypotheses(check: &mut Ck<'_>) -> Elab<()> {
+    // The binders entered that still stand: a binder stands on the ones
+    // below it, so the first that is where it was says the rest are.
+    let run = check.run_mut();
+    let mut kept = run.hypotheses.indexed.len().min(run.scope.len());
+    while kept > 0 && run.scope[kept - 1].binder != run.hypotheses.indexed[kept - 1] {
+        kept -= 1;
+    }
+    run.hypotheses.indexed.truncate(kept);
+    for position in kept..check.run().scope.len() {
+        let entry = &check.run().scope[position];
+        let (value, binder) = (entry.local, entry.binder);
+        check.run_mut().hypotheses.indexed.push(binder);
+        let Value::Local(local) = value else {
+            continue;
+        };
+        // The variable, then its fields at any depth, each a record met
+        // once on the way down.
+        let mut work = vec![(value, check.local_type(local), Vec::new())];
+        while let Some((value, type_, inside)) = work.pop() {
+            if matches!(check.found_in_scope(type_), Ok(true)) {
+                let head = head_of(check, type_)?;
+                let found = Hypothesis {
+                    position: position as u32,
+                    binder,
+                    value,
+                    type_,
+                };
+                check
+                    .run_mut()
+                    .hypotheses
+                    .by_head
+                    .entry(head)
+                    .or_default()
+                    .push(found);
+                continue;
+            }
+            let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
+                continue;
+            };
+            let head = head_of(check, type_)?;
+            if head.is_some() && inside.contains(&head) {
+                continue;
+            }
+            let mut inside: Vec<Option<(usize, u32)>> = inside;
+            inside.push(head);
+            let Some(mut telescope) = fields.telescope else {
+                continue;
+            };
+            for field in 0..fields.count {
+                let field_type = check.parameter(&telescope)?;
+                let field_value = check.field_of(value, field as u32)?;
+                check.give(&mut telescope, field_value)?;
+                work.push((field_value, field_type, inside.clone()));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Fills an unknown with a hypothesis in scope, where its type is one
-/// that is looked for there and holds no unknown: the innermost variable
-/// whose type converts with it, any proof saying the same
-/// (`language/syntax.md`, A proposition left out). O(the scope)
-/// comparisons, each of two types as they stand.
+/// that is looked for there and holds no unknown: the innermost variable,
+/// or field of a record or of a tuple in scope, whose type converts with
+/// it, any proof saying the same (`language/syntax.md`, A proposition
+/// left out). The cost is that of `Hypotheses`.
 fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> Elab<bool> {
     if !matches!(check.found_in_scope(type_), Ok(true)) {
         return Ok(false);
     }
-    for entry in (0..check.run().scope.len()).rev() {
-        let candidate = check.run().scope[entry].local;
-        let Value::Local(local) = candidate else {
-            continue;
-        };
-        let found = check.local_type(local);
-        if check.converts_as_it_stands(found, type_)? && solve(check, unknown, candidate)?.is_ok() {
+    enter_hypotheses(check)?;
+    // Those of the head of the type, and those with no former at their
+    // head, which may compute to any: the innermost first.
+    let head = head_of(check, type_)?;
+    let mut candidates: Vec<Hypothesis> = Vec::new();
+    for key in [head, None] {
+        let run = check.run_mut();
+        let indexed = std::mem::take(&mut run.hypotheses.indexed);
+        if let Some(kept) = run.hypotheses.by_head.get_mut(&key) {
+            kept.retain(|found| indexed.get(found.position as usize) == Some(&found.binder));
+            candidates.extend(kept.iter().copied());
+        }
+        run.hypotheses.indexed = indexed;
+        if head.is_none() {
+            break;
+        }
+    }
+    candidates.sort_by_key(|found| std::cmp::Reverse(found.position));
+    for found in candidates {
+        if check.converts_as_it_stands(found.type_, type_)?
+            && solve(check, unknown, found.value)?.is_ok()
+        {
             return Ok(true);
         }
     }
