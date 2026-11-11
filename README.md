@@ -26,7 +26,7 @@ low-level side wins. A proof feature is welcome only if it erases to zero.
 The compiler, written from nothing, with one implementation of each rule of
 the language.
 
-- `language.md`: the rules of the language.
+- `language/`: the rules of the language. Its `README.md` lists the files.
 - `library/`: the library, in Luminus.
 - `examples/`: programs.
 - `tests/`: programs, each with what the compiler must say of it.

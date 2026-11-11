@@ -6,7 +6,7 @@ built yet, and what is open.
 
 ## Settled, not built
 
-- No crate of the earlier compiler is kept. What is kept is `language.md`,
+- No crate of the earlier compiler is kept. What is kept is `language/`,
   the library, the examples, the tests, and what that compiler answers for
   each program.
 - One value type for the kernel and the elaborator: values in a region,
@@ -30,21 +30,13 @@ built yet, and what is open.
 
 ## To do, in rough order
 
-0. `language.md` becomes the directory `language/`, once its seams are
-   checked: `theory.md` (1.1 to 1.5), `syntax.md` (2.1 to 2.9, 2.13),
-   `memory.md` (2.10), `values.md` (2.11, 2.12, 2.14, 2.15), `proofs.md`
-   (3), `tokens.md` (4.1, 4.3 to 4.7), `compilation.md` (5), and a
-   `README.md` that lists them. What 4.2, 4.8, 4.9, 4.10 and 6 say of the
-   files of the library goes to the top of each file; the rules the
-   compiler keeps on the names it knows stay in `language/`. The codes of
-   section 8 become data of `luminus_diagnostics`; until that crate holds
-   them they stay as `language/errors.md`. Each reference of section 7 goes
-   to the file it supports.
-
-1. `language.md`: take `async` and `await` out. Section 4.11 is 1,120
-   lines; 70 more mentions stand in the other sections, most in 2.5 and in
-   section 5.
-2. `language.md` against the earlier compiler: write each rule that code
+0. `language/library.md` and `language/concurrency.md` hold two things:
+   the rules the compiler keeps on the names it knows, and what the files
+   of the library offer. What a file offers goes to the top of that file;
+   the rules stay in `language/`.
+1. The codes of `language/errors.md` become data of `luminus_diagnostics`,
+   and the file goes when that crate holds them.
+2. `language/` against the earlier compiler: write each rule that code
    has and the document lacks.
 3. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
    `group`, `channel`). What else rests on them is not measured.
