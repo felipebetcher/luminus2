@@ -112,8 +112,8 @@ by the kernel and the elaborator, and how a test runs.
 1. Done. `luminus_structures`, `luminus_terms`, `luminus_kernel`: terms,
    values, evaluation, conversion and typing.
 2. Done. `luminus_syntax`: the lexer and the parser of the whole grammar.
-3. `luminus_diagnostics`, `luminus_cli`, `tests/`: errors as data, and the
-   runner of the tests.
+3. Done. `luminus_diagnostics`, `luminus_cli`, `tests/`: errors as data,
+   and the runner of the tests.
 4. `luminus_elaborator`: the slice from source to terms, on the kernel's
    rules, with unification.
 
