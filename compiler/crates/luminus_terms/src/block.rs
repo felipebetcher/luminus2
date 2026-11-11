@@ -42,6 +42,25 @@ pub struct Block {
     path_sites: HashMap<(u32, u32), u32, WordBuildHasher>,
 }
 
+impl Drop for Block {
+    /// A block holds the blocks it imports, so a chain of blocks that
+    /// were each dropped by the one before would nest once for each
+    /// link. The blocks this one was the last to hold are taken apart
+    /// in a loop. O(1) for a block that others still hold.
+    fn drop(&mut self) {
+        let held = |store: &mut Store| -> Vec<Arc<Block>> {
+            let imports = std::mem::take(&mut store.imports);
+            imports.into_iter().map(|(block, _)| block).collect()
+        };
+        let mut last = held(&mut self.store);
+        while let Some(block) = last.pop() {
+            if let Some(mut block) = Arc::into_inner(block) {
+                last.extend(held(&mut block.store));
+            }
+        }
+    }
+}
+
 impl Block {
     /// The members, in the order they were reserved.
     pub fn members(&self) -> impl Iterator<Item = Member> + use<> {
