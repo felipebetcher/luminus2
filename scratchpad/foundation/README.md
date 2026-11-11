@@ -103,10 +103,21 @@ built yet, and what is open.
   is sound for the machine; the rules of the checker, the pairing of an
   `external` with its lemma and the lowering to the machine are trusted.
 - Typing is shared in full between kernel and elaborator for the rules of
-  block 1 (`compiler/architecture.md`, Who runs the rules). Whether it
-  holds for the rules to come is shown by each: implicit binders and
-  defaults at a call, the refinement of a `match`, and the count of uses
+  block 1 and for the classes and the count of uses
+  (`compiler/architecture.md`, Who runs the rules, Classes and the count
+  of uses). Whether it holds for the rules to come is shown by each:
+  implicit binders and defaults at a call and the refinement of a `match`
   are the ones that ask most of an elaborator.
+- The class of a `type` that mentions itself at other arguments, as
+  `Nest(T)` holding a `Nest((T, T))`, is expanded until the bound of the
+  check and then refused, never accepted: a valid program the compiler
+  refuses. A mention at arguments that convert adds nothing, which is the
+  least class the fields allow; no finite rule was found for the other.
+- The kind of a function type in a field of a `type` waits on the class
+  of that `type`, which its later constructors may raise. The elaborator
+  writes the kind the constructors so far give and refuses where the
+  whole `type` gives another; `language/` does not say which is the
+  rule.
 - An unknown read in an environment other than that of its scope waits on
   itself (`luminus_elaborator`, `unify.rs`). Solving it there is inverting
   the frames that differ; the rule of a call with implicit binders leans on

@@ -211,6 +211,64 @@ What phase 5 leaves to those after it:
   definitions nests one level for each link
   (`scratchpad/foundation/README.md`, Open).
 
+What phase 6 leaves to those after it:
+
+- The class of a type is `Check::class_of` on the value of the type
+  (`luminus_kernel`, `class.rs`): two answers, in the program and used
+  once, each yes, no or not known. How a binder holds its value is
+  `Check::held`, of its mark, its type and the value it is a field of.
+  Whoever erases, lays out or searches reads these, and adds no rule of
+  its own.
+- The count of uses is a log the rules write and `Check::settle` replays
+  (`count.rs`). A new rule that asks its driver for a part says first
+  where the part stands (`enter_held`, `enter_erased`, `enter_result`),
+  logs each local it binds (`bound`) and, where its branches meet, the
+  start and the end of each. A driver says where a part is in the source
+  (`Check::at`) and announces what it walks before the rule that takes it
+  (`Check::subject`). A loop that carries tokens across turns is a join
+  of the path into the loop and the path of a turn; a token the search
+  fills is a slot the fault "never used" names.
+- The slot of a local splits by field where a path names a field, and a
+  pattern that opens a local binds names that are those fields of its
+  slot. Two branches that use one record, one whole and one field by
+  field, are refused as disagreeing: phase 23 reads them as one.
+- Phase 7a, right after the rule of a call: the rest of rule 6 of Rules.
+  A definition is an action by what its body mentions, inferred over a
+  cycle of forward declarations; a call through a function value that is
+  not known is no term; a call that is no term inside an expression is
+  bound in front of its statement, and never reduces. Here a call is no
+  term by the type of its callee alone (`takes_or_gives_used_once`): it
+  stands in no erased position (LUS4021), and a statement that binds it
+  binds a variable with no value. Inside a larger expression it still
+  reduces, and a field read of a call of a declared function is refused
+  as a fault of the compiler (LUS9003), since that call has no name to
+  read the field of. The clause on a local with an address is phase 22.
+- Phase 7: a class that waits on an unknown when a statement ends is
+  "cannot infer" (LUS2002). The kind of a function type written in a
+  field of a `type` is found from the constructors declared so far, and
+  is refused (LUS2002) where the whole `type` gives another. Whether a
+  function type takes or gives a value used once is found again at each
+  call, O(its binders): it is kept nowhere.
+- Phase 9: a `match` that runs looks at a value out of the program only
+  where its type has one constructor or none, counted as declared: which
+  constructors fit the indices is not read. A `match` binds every field
+  of a constructor as a new local, so a field used once that its pattern
+  leaves out is "never used".
+- Phase 11: `proposition` is counted as `ghost`, and a type is known to
+  be a proposition where its declared sort says so or where it is a
+  tuple of propositions. What a proposition holds (rule 4 of Rules,
+  LUS2045, LUS2047) is not checked.
+- Phase 12: a constructor is private by what its module exports. The
+  class a `type` states is read here; who may build a value is not.
+- Not read yet: a mark on a declaration (`external page: ghost u64`),
+  which a term has no place for; a declared value of a `free` type that
+  is no address, and one of type `Empty` (LUS2031); a tuple with no type
+  to take that marks a field `ghost` where its value is held so; a token
+  with no name, `Exited`, and a binder of type `Unit` left out of a call.
+- The kernel blames what a declaration owes of a class on the last
+  member of its block, since the classes of a block are asked once every
+  member is declared.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many
