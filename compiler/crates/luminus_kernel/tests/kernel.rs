@@ -9,8 +9,8 @@ use luminus_kernel::{
     Region, Run, Shown, Value, Wrong,
 };
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read,
-    Target, Term, TermBuilder, Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read, Target, Term,
+    TermBuilder, Unknown, Variable,
 };
 
 fn frozen(builder: TermBuilder) -> Block {
@@ -1071,7 +1071,10 @@ fn the_ranks_a_block_is_shown_with_are_checked() {
     // stands, and nothing is admitted.
     let (block, member) = kind_block();
     assert_eq!(
-        kernel.admit(block, told(Some(false), true)).admitted.map(|_| ()),
+        kernel
+            .admit(block, told(Some(false), true))
+            .admitted
+            .map(|_| ()),
         refused(member, Wrong::Level)
     );
 
@@ -1096,7 +1099,9 @@ fn the_ranks_a_block_is_shown_with_are_checked() {
     assert_eq!(ranks, [1, 2]);
     // No rank given for the path raised: the kernel reads what the block
     // of `kind` puts above it, and refuses.
-    let refusal = kernel.admit(inside_block(), told(Some(true), false)).admitted;
+    let refusal = kernel
+        .admit(inside_block(), told(Some(true), false))
+        .admitted;
     let refusal = refusal.map(|_| ()).unwrap_err();
     assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
 }

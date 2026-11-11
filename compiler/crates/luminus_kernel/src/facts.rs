@@ -363,7 +363,16 @@ impl<'s> Facts<'s> {
         let mut depth = sites.len() - 1;
         while let Some(above) = mention {
             for (other, kind, member, left) in self.nodes[above as usize].ones.clone() {
-                if !self.tie_under(ranks, level, &sites[depth..], above, other, kind, member, left)? {
+                if !self.tie_under(
+                    ranks,
+                    level,
+                    &sites[depth..],
+                    above,
+                    other,
+                    kind,
+                    member,
+                    left,
+                )? {
                     return Ok(false);
                 }
             }
@@ -467,7 +476,16 @@ impl<'s> Facts<'s> {
                     continue;
                 }
                 let sites = self.sites(node);
-                if !self.tie_under(ranks, node, &sites[depth..], from, to, kind, member, is_left)? {
+                if !self.tie_under(
+                    ranks,
+                    node,
+                    &sites[depth..],
+                    from,
+                    to,
+                    kind,
+                    member,
+                    is_left,
+                )? {
                     self.undo(ranks, mark);
                     self.blamed = Some(sites[0]);
                     return Ok(false);
@@ -642,7 +660,6 @@ impl<'s> Facts<'s> {
         })
     }
 }
-
 
 impl Recorded {
     /// States in a block what its walk kept and the ranks found: the

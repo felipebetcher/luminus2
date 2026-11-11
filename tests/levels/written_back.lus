@@ -1,0 +1,15 @@
+// The type of a definition that writes none is found and written back.
+// A function type over a `Type` stands one level above that `Type`, and
+// its type is written at a level of its own, never at the level of the
+// `Type` it quantifies over.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+
+Identity = function (T: Type) -> T;
+Constant = function (T: Type, value: T) -> T;
+Choice = function (T: Type, U: Type) -> T;
+Stated: Type = function (T: Type, value: T) -> T;
+
+// Each is a type, and is used as one.
+keep: Constant = function (T, value) { value };
+kept: Natural = keep(Natural, .Zero);

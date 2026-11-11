@@ -55,8 +55,8 @@ use crate::action::Reason;
 use crate::check::Check;
 use crate::class::{Answer, Held};
 use crate::count::FaultKind;
-use crate::level::{Level, check_table};
 use crate::facts::{Facts, Ranks};
+use crate::level::{Level, check_table};
 use crate::rules::{Rule, Rules, Symbol};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::value::{Environment, Global, Instance, Region, Value};
@@ -570,10 +570,7 @@ impl<'s> Run<'s> for Admission<'s> {
         let (Some(lower), Some(sort)) = (lower, check.level_sites(sort)) else {
             return Ok(false);
         };
-        Ok(check
-            .run_mut()
-            .levels
-            .field(lower.as_deref(), steps, &sort))
+        Ok(check.run_mut().levels.field(lower.as_deref(), steps, &sort))
     }
 
     fn definable(check: &mut Check<'s, Self>, level: Level) {
@@ -680,7 +677,9 @@ impl Kernel {
         };
         let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
         let admitted = self.admitted.lock().expect("no admission panics");
-        let all = block.imports().all(|import| admitted.contains_key(&known(import)));
+        let all = block
+            .imports()
+            .all(|import| admitted.contains_key(&known(import)));
         drop(admitted);
         if !all {
             return Shown {

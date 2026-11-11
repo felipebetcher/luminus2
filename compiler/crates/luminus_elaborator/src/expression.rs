@@ -196,13 +196,13 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)
     let statement = check.run().statement;
     match statement.expression(node) {
         Expression::Name(name) => mention(check, name),
-        Expression::Sort => Ok(sort(check, None)),
+        Expression::Sort => sort(check, None),
         Expression::Marked {
             mark,
             constant: false,
             operand,
         } => match (mark, statement.expression(operand)) {
-            (Some(mark), Expression::Sort) => Ok(sort(check, Some(class_of(mark)))),
+            (Some(mark), Expression::Sort) => sort(check, Some(class_of(mark))),
             (mark, Expression::Function { .. }) => {
                 function(check, operand, mark, None).map(|written| (written.term, written.type_))
             }
@@ -470,10 +470,13 @@ fn lifted_function(
     })
 }
 
-fn sort(check: &mut Ck<'_>, class: Option<Class>) -> (Term, Value<Unknown>) {
+/// A sort written at a new site, with its type: the sort one level up,
+/// so that a type written back from it stands at the level it has.
+fn sort(check: &mut Ck<'_>, class: Option<Class>) -> Elab<(Term, Value<Unknown>)> {
     let run = check.run_mut();
     let site = run.site();
-    (run.builder.sort(class, site), Value::sort(None))
+    let term = run.builder.sort(class, site);
+    Ok((term, check.type_of_sort(site)?))
 }
 
 /// A mention of a member of the block in work.
@@ -2825,7 +2828,7 @@ fn cast_over<'s>(
     // A function has its type found nowhere: the family is bound with
     // the type it has, a function of the variable to a sort.
     let bound = run.builder.bind();
-    let (any_sort, _) = sort(check, None);
+    let (any_sort, _) = sort(check, None)?;
     let run = check.run_mut();
     let family_type = run
         .builder
