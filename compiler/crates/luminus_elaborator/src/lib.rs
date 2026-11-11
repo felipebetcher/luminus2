@@ -1,1 +1,14 @@
-//! The source into terms.
+//! The source into terms: each block of a file elaborated by running the
+//! kernel's rules with unknowns, and frozen for the kernel to admit.
+
+mod blocks;
+mod definition;
+mod elaboration;
+mod expression;
+mod names;
+mod quote;
+mod unify;
+
+pub use blocks::{BlockSource, blocks};
+pub use definition::elaborate;
+pub use names::{At, Constructor, Elaborated, Export, Names, NotChecked, Place, ReadOf};

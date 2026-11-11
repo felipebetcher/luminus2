@@ -1,0 +1,503 @@
+//! The statements of a block, into the members of a frozen block.
+//!
+//! Each statement is elaborated in the order of the file: its declared
+//! type, then its body against it, or its body and the type found for it
+//! written back. A member is reserved when its type is known, so the type
+//! of a member mentions only the members before it. A definition that
+//! fails gives one error; where it has a type it stays in the block as an
+//! assumed member of that type, so that what mentions it is still
+//! checked, and where it has none what mentions it is listed as not
+//! checked (`language/errors.md`, What a run reports). A block with a
+//! statement that failed is not whole, and the kernel is not asked.
+//!
+//! The shape of a `type` and of its constructors is not judged here: the
+//! kernel's rules of a declaration answer when the block is admitted.
+//!
+//! Time: the walk of each statement and the freeze of the block. Space:
+//! the builder and the region of the check, which the next block uses
+//! again.
+
+use std::sync::Arc;
+
+use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_kernel::{Check, Limits, Region, Value, Wrong};
+use luminus_syntax::{BinderForm, Expression, Mark, Node, Statement, StatementForm, Token};
+use luminus_terms::{Declaration, Kind, Member, Read, Term, Unknown};
+
+use crate::blocks::BlockSource;
+use crate::elaboration::{
+    Ck, Elab, Elaboration, Own, Stop, blame, node as at_node, token as at_token,
+};
+use crate::expression::{
+    binders_to, check_against, class_of, function, infer, not_read, own, type_, write_back,
+};
+use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, ReadOf};
+use crate::unify::finish;
+
+/// Elaborates one block of a file, given the statements of the file and
+/// the names the blocks before it gave. It answers with the region of its
+/// check, for the next block.
+#[must_use]
+pub fn elaborate<'s>(
+    statements: &[Statement<'s>],
+    source: &BlockSource,
+    names: &'s Names,
+    region: Region<Unknown>,
+    limits: Limits,
+) -> (Elaborated, Region<Unknown>) {
+    let first = statements[source.statements[0] as usize];
+    let mut check = Check::new(Elaboration::new(first, names), region, limits);
+    let mut exports = Vec::new();
+    let mut whole = true;
+    for &index in &source.statements {
+        check.run_mut().start(statements[index as usize], index);
+        let diagnostics = check.run().diagnostics.len();
+        let outcome = statement(&mut check, &mut exports);
+        if let Err(stop) = outcome {
+            whole = false;
+            let root = check.run().statement.root();
+            blame(&mut check, stop, at_node(root));
+            debug_assert!(
+                check.run().diagnostics.len() > diagnostics
+                    || check.run().mentions_untyped.is_some(),
+                "a statement that fails says why"
+            );
+        }
+    }
+    whole &= undefined(&mut check);
+
+    let (run, region) = check.finish();
+    let reads = run
+        .reads()
+        .into_iter()
+        .map(|(block, member, part)| ReadOf {
+            block: Arc::clone(block),
+            member,
+            part,
+        })
+        .collect();
+    let mut diagnostics = run.diagnostics;
+    let block = if run.places.is_empty() {
+        None
+    } else {
+        match run.builder.freeze() {
+            Ok(block) => Some(Arc::new(block)),
+            Err(_) => {
+                whole = false;
+                diagnostics.push(Diagnostic::new(
+                    Code::CompilerFault,
+                    run.places[0],
+                    Message::new("the checker left a block it cannot freeze"),
+                ));
+                None
+            }
+        }
+    };
+    let elaborated = Elaborated {
+        block,
+        whole,
+        exports,
+        places: run.places,
+        diagnostics,
+        not_checked: run.not_checked,
+        reads,
+    };
+    (elaborated, region)
+}
+
+/// A forward declaration with no definition is an error, and its name is
+/// assumed at its type. Answers whether there was none.
+fn undefined(check: &mut Ck<'_>) -> bool {
+    let run = check.run_mut();
+    let mut left: Vec<(Member, u32)> = run
+        .own
+        .values()
+        .filter(|own| !own.defined)
+        .filter_map(|own| Some((own.member?, own.statement)))
+        .collect();
+    left.sort_unstable();
+    for &(member, _) in &left {
+        if let Some(Declaration::Declared { type_ }) = run.builder.declaration(member) {
+            run.builder.external(member, type_);
+        }
+        run.diagnostics.push(Diagnostic::new(
+            Code::DeclarationWithoutDefinition,
+            run.places[member.index()],
+            Message::new(""),
+        ));
+    }
+    left.is_empty()
+}
+
+/// A new member, at the place its errors are reported.
+fn reserve(check: &mut Ck<'_>, at: At) -> Member {
+    let run = check.run_mut();
+    let place = run.place(at);
+    run.places.push(place);
+    run.builder.reserve()
+}
+
+/// Refuses a name that the file or the block already defines.
+fn new_name<'s>(check: &mut Ck<'s>, name: Token) -> Elab<&'s str> {
+    let run = check.run_mut();
+    let written = run.statement.token_text(name);
+    let now = run.statement_index;
+    let earlier = run.own.contains_key(written)
+        || run
+            .names
+            .entries
+            .get(written)
+            .is_some_and(|named| named.statement < now);
+    if earlier {
+        return Err(run.error(
+            Code::NameDefinedTwice,
+            at_token(name),
+            Message::new("`{name}` is defined before")
+                .with("name", Named::Text(written.to_owned())),
+        ));
+    }
+    Ok(written)
+}
+
+fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
+    let run = check.run();
+    let (statement, index) = (run.statement, run.statement_index);
+    let first = run.unknowns.len();
+    let export = |name: &str, member: Option<Member>, constructors: Vec<Constructor>| Export {
+        name: name.to_owned(),
+        statement: index,
+        member,
+        constructors,
+    };
+    match statement.statement(statement.root()) {
+        StatementForm::Declaration {
+            name,
+            declared_type,
+            ..
+        } => {
+            let written = new_name(check, name)?;
+            let declared = declared(check, declared_type, first);
+            let member = declared.as_ref().ok().map(|(term, _)| {
+                let member = reserve(check, at_token(name));
+                check.run_mut().builder.declare_ahead(member, *term);
+                member
+            });
+            check.run_mut().own.insert(
+                written,
+                Own {
+                    statement: index,
+                    member,
+                    defined: member.is_none(),
+                },
+            );
+            exports.push(export(written, member, Vec::new()));
+            untyped(check, written, declared.map(|_| ()))
+        }
+        StatementForm::External {
+            name,
+            declared_type,
+            ..
+        } => {
+            let written = new_name(check, name)?;
+            let declared = declared(check, declared_type, first);
+            let member = declared.as_ref().ok().map(|(term, _)| {
+                let member = reserve(check, at_token(name));
+                check.run_mut().builder.external(member, *term);
+                member
+            });
+            exports.push(export(written, member, Vec::new()));
+            untyped(check, written, declared.map(|_| ()))
+        }
+        StatementForm::Definition {
+            name,
+            declared_type,
+            value,
+            ..
+        } => {
+            let written = statement.token_text(name);
+            let ahead = check
+                .run()
+                .own
+                .get(written)
+                .copied()
+                .filter(|own| !own.defined && declared_type.is_none());
+            if let Some(ahead) = ahead {
+                // The export is that of the declaration.
+                let member = ahead
+                    .member
+                    .expect("a declaration with a type waits for its body");
+                check
+                    .run_mut()
+                    .own
+                    .get_mut(written)
+                    .expect("the declaration is there")
+                    .defined = true;
+                return define_ahead(check, member, value, first);
+            }
+            let written = new_name(check, name)?;
+            let (mark, form) = match statement.expression(value) {
+                Expression::Marked {
+                    mark,
+                    constant: false,
+                    operand,
+                } if matches!(statement.expression(operand), Expression::Type { .. }) => {
+                    (mark, operand)
+                }
+                _ => (None, value),
+            };
+            if let Expression::Type { .. } = statement.expression(form) {
+                if let Some(declared_type) = declared_type {
+                    return Err(not_read(
+                        check,
+                        declared_type,
+                        "a declared type on a `type`",
+                    ));
+                }
+                let mut constructors = Vec::new();
+                let outcome = type_definition(check, name, mark, form, first, &mut constructors);
+                let member = check.run().self_type;
+                check.run_mut().own.insert(
+                    written,
+                    Own {
+                        statement: index,
+                        member,
+                        defined: true,
+                    },
+                );
+                exports.push(export(written, member, constructors));
+                return untyped(check, written, outcome);
+            }
+            let mut member = None;
+            let outcome = definition(check, name, declared_type, value, first, &mut member);
+            if let (Err(_), Some(member)) = (&outcome, member) {
+                // It keeps its declared type, and is assumed.
+                let run = check.run_mut();
+                if let Some(Declaration::Declared { type_ }) = run.builder.declaration(member) {
+                    run.builder.external(member, type_);
+                }
+            }
+            check.run_mut().own.insert(
+                written,
+                Own {
+                    statement: index,
+                    member,
+                    defined: true,
+                },
+            );
+            exports.push(export(written, member, Vec::new()));
+            untyped(check, written, outcome)
+        }
+        _ => Err(not_read(
+            check,
+            statement.root(),
+            "this statement at the top of a file",
+        )),
+    }
+}
+
+/// Lists a definition that failed for a name with no type as not checked.
+fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
+    let run = check.run_mut();
+    if let (Err(_), Some(mentions)) = (&outcome, run.mentions_untyped) {
+        run.not_checked.push(NotChecked {
+            name: name.to_owned(),
+            mentions: mentions.to_owned(),
+            statement: run.statement_index,
+        });
+    }
+    outcome
+}
+
+/// A declared type: a type in which nothing is left to find.
+fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<Unknown>)> {
+    let declared = type_(check, node)?;
+    finish(check, first)?;
+    Ok(declared)
+}
+
+/// The body of a member declared ahead, against its declared type.
+fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
+    let Some(Declaration::Declared { type_ }) = check.run().builder.declaration(member) else {
+        return Err(Wrong::Malformed.into());
+    };
+    let outcome = body(check, member, type_, value, first);
+    if outcome.is_err() {
+        check.run_mut().builder.external(member, type_);
+    }
+    outcome
+}
+
+fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usize) -> Elab<()> {
+    let run = check.run_mut();
+    run.self_value = Some(member);
+    let environment = run.environment;
+    let expected = check.evaluate(type_, environment)?;
+    let body = check_against(check, value, expected)?;
+    finish(check, first)?;
+    check.run_mut().builder.define(member, type_, body);
+    Ok(())
+}
+
+/// A definition: its declared type and its body against it, or a function
+/// whose binders and result give its type, or a value and the type found
+/// for it. `member` is told the member as soon as it has a type.
+fn definition<'s>(
+    check: &mut Ck<'s>,
+    name: Token,
+    declared_type: Option<Node>,
+    value: Node,
+    first: usize,
+    member: &mut Option<Member>,
+) -> Elab<()> {
+    let statement = check.run().statement;
+    if let Some(declared_type) = declared_type {
+        let (type_term, _) = declared(check, declared_type, first)?;
+        let reserved = reserve(check, at_token(name));
+        check.run_mut().builder.declare_ahead(reserved, type_term);
+        *member = Some(reserved);
+        return body(check, reserved, type_term, value, first);
+    }
+    let (mark, form) = match statement.expression(value) {
+        Expression::Marked {
+            mark,
+            constant: false,
+            operand,
+        } => (mark, operand),
+        _ => (None, value),
+    };
+    if let Expression::Function { body: Some(_), .. } = statement.expression(form) {
+        let mut declare = |check: &mut Ck<'s>, type_term: Term| {
+            finish(check, first)?;
+            let reserved = reserve(check, at_token(name));
+            let run = check.run_mut();
+            run.builder.declare_ahead(reserved, type_term);
+            run.self_value = Some(reserved);
+            *member = Some(reserved);
+            Ok(())
+        };
+        let written = function(check, form, mark, Some(&mut declare))?;
+        finish(check, first)?;
+        let (Some(reserved), Some(type_term)) = (*member, written.type_term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        check
+            .run_mut()
+            .builder
+            .define(reserved, type_term, written.term);
+        return Ok(());
+    }
+    let (term, found) = infer(check, value)?;
+    finish(check, first)?;
+    let type_term = write_back(check, found)?;
+    let reserved = reserve(check, at_token(name));
+    check.run_mut().builder.define(reserved, type_term, term);
+    *member = Some(reserved);
+    Ok(())
+}
+
+/// A `type`: its former, of the type its parameters give, then each
+/// constructor, of the type its fields give under the parameters. The
+/// former is `Self` from its parameters on, and stays where a constructor
+/// fails, with the constructors before that one.
+fn type_definition(
+    check: &mut Ck<'_>,
+    name: Token,
+    mark: Option<Mark>,
+    node: Node,
+    first: usize,
+    constructors: &mut Vec<Constructor>,
+) -> Elab<()> {
+    let statement = check.run().statement;
+    let Expression::Type {
+        parameters,
+        constructors: declared,
+        ..
+    } = statement.expression(node)
+    else {
+        return Err(Wrong::Malformed.into());
+    };
+    let class = mark.map(class_of);
+    let parameters: Vec<Node> = parameters.into_iter().flatten().collect();
+    let sort = |check: &mut Ck<'_>| {
+        let builder = &mut check.run_mut().builder;
+        let site = builder.site();
+        Ok((builder.sort(class, site), Value::Sort(None)))
+    };
+    let former_type = if parameters.is_empty() {
+        sort(check)?.0
+    } else {
+        binders_to(check, Kind::Runs, &parameters, sort)?.0
+    };
+    finish(check, first)?;
+    let former = reserve(check, at_token(name));
+    let run = check.run_mut();
+    run.builder.former(former, former_type);
+    run.self_type = Some(former);
+    run.own_types.insert(former, Vec::new());
+
+    for constructor in declared {
+        let form = statement.constructor(constructor);
+        let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
+        for &field in &fields {
+            if !matches!(statement.binder(field), BinderForm::Binder { .. }) {
+                return Err(not_read(check, field, "this field"));
+            }
+        }
+        let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
+        let depth = check.run().scope.len();
+        let result = |check: &mut Ck<'_>| match form.result {
+            Some(result) => infer(check, result),
+            None => at_parameters(check, former, depth, parameters.len()),
+        };
+        let type_ = if binders.is_empty() {
+            let (term, sort) = result(check)?;
+            check
+                .is_sort(sort)
+                .map_err(|refusal| blame(check, refusal.into(), at_node(constructor)))?;
+            term
+        } else {
+            binders_to(check, Kind::Runs, &binders, result)?.0
+        };
+        finish(check, first)?;
+        let at = form.name.map_or(at_node(constructor), at_token);
+        let member = reserve(check, at);
+        let run = check.run_mut();
+        run.builder.constructor(member, former, type_);
+        let written = Constructor {
+            name: form.name.map(|name| statement.token_text(name).to_owned()),
+            member,
+        };
+        run.own_types
+            .get_mut(&former)
+            .expect("the type is there")
+            .push(written.clone());
+        constructors.push(written);
+    }
+    Ok(())
+}
+
+/// The former at the parameters in scope from `depth`: what a constructor
+/// gives where it writes no result.
+fn at_parameters(
+    check: &mut Ck<'_>,
+    former: Member,
+    depth: usize,
+    count: usize,
+) -> Elab<(Term, Value<Unknown>)> {
+    let (head, former_type) = own(check, former)?;
+    if count == 0 {
+        return Ok((head, former_type));
+    }
+    let written = check.run().written_terms.len();
+    let sort = check.call(former_type, count, |check, position, _| {
+        let run = check.run_mut();
+        let entry = &run.scope[depth + position];
+        let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
+        let term = run.builder.at(level);
+        run.written_terms.push(term);
+        Ok::<_, Stop>(local)
+    })?;
+    let run = check.run_mut();
+    let terms = run.written_terms.split_off(written);
+    Ok((run.builder.application(head, &terms), sort))
+}
