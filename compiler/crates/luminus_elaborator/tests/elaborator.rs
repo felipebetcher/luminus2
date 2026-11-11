@@ -615,6 +615,30 @@ S0 = ghost type (T: Type) { S0(operation: ghost function (a: T, b: T) -> T) };
 i0: S0(Natural) = .S0(function (a, b) { a });
 ";
 
+/// A function type nested in the result of another, thousands deep,
+/// costs its levels: the kind of each asks whether its result is in the
+/// program and used once, which a function type answers by its kind, and
+/// never whether it is a proposition, which is read off the last result
+/// of the nest. The bound of steps is far below the square of the depth.
+#[test]
+fn a_nest_of_function_types_costs_its_levels() {
+    use std::fmt::Write;
+    const DEPTH: usize = 4_000;
+    for binder in ["Bool", "T"] {
+        let mut text = String::from("Bool = type { No, Yes };\n");
+        text.push_str("Deep: Type = function (T: Type) -> ");
+        for level in 0..DEPTH {
+            write!(text, "function (x{level}: {binder}) -> ").unwrap();
+        }
+        text.push_str("T;\n");
+        let limits = Limits {
+            steps: 100 * DEPTH as u64,
+            ..Limits::default()
+        };
+        assert_eq!(elaborated_within(&text, limits).len(), 2);
+    }
+}
+
 /// The families of the earlier repository's `scale/math_corpus.py`, in
 /// the language of today and without what later phases read (equality,
 /// modules): each is a program of a size `n`.

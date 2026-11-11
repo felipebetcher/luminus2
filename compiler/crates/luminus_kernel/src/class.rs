@@ -62,6 +62,13 @@
 //! written and ends by the bound of the check, which refuses: whether the
 //! fields of such a chain all share a class is not decidable.
 //!
+//! The kind of a function type that states none reads two of the
+//! answers of its result and of its binders, in the program and used
+//! once, and never whether one is a proposition (`counted_class`): a
+//! function type has those two by its kind, so a nest of function types
+//! costs its levels to write, where asking the whole class at each level
+//! cost the square of them.
+//!
 //! Time: one visit for each type value, kept in a memo of the region; a
 //! `type` costs its fields once for each of its applications that is
 //! another value, and a cycle of `n` types costs `n` squared the first
@@ -791,6 +798,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The two answers of the class of a type that the count reads:
+    /// whether a value of it is in the program, and whether it is used
+    /// once. A function type has them by its kind, in O(1): whether it
+    /// is a proposition too is read off its last result, which costs
+    /// its nesting, so a walk that asks at each level of a nest of
+    /// function types asks only this.
+    ///
+    /// # Errors
+    ///
+    /// As `class_of`.
+    pub(crate) fn counted_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        let type_ = self.weak_head(type_)?;
+        let Value::FunctionType(closure) = type_ else {
+            return self.class_of(type_);
+        };
+        let node = self.state.region.closures[closure.0];
+        Ok(match self.state.shape(&self.run, node)?.0 {
+            Kind::Runs => TypeClass::FREE,
+            Kind::Erased | Kind::Tracked => TypeClass::GHOST,
+        })
+    }
+
     /// The kind of a function type that states none: erased where its
     /// result is a type, or is `ghost` with no binder declared of a type
     /// known to be used once, and one that runs otherwise. A function
@@ -804,12 +833,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Value::Sort(..) = result {
             return Ok(Kind::Erased);
         }
-        let class = self.class_of(result)?;
+        let class = self.counted_class(result)?;
         if class.in_program != Answer::No || class.used_once != Answer::No {
             return Ok(Kind::Runs);
         }
         for &(mark, type_) in binders {
-            if mark == Some(Class::Tracked) || self.class_of(type_)?.marked(mark).known_used_once()
+            if mark == Some(Class::Tracked)
+                || self.counted_class(type_)?.marked(mark).known_used_once()
             {
                 return Ok(Kind::Runs);
             }
