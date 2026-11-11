@@ -8,5 +8,4 @@
   constructor. Only the functions that keep the invariant make a value of
   it.
 - Use the structures of `luminus_structures`.
-- The dependencies between crates are those of
-  `documents/architecture.md`.
+- The dependencies between crates are those of `architecture.md`.

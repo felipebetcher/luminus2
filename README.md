@@ -30,8 +30,8 @@ the language.
 - `library/`: the library, in Luminus.
 - `examples/`: programs.
 - `tests/`: programs, each with what the compiler must say of it.
-- `compiler/`: the compiler, in Rust.
-- `documents/`: what no single crate can say: the system as a whole.
+- `compiler/`: the compiler, in Rust. `compiler/architecture.md` says how
+  it is built.
 - `scratchpad/<round>/`: the notes of a round of work, deleted when it
   closes.
 

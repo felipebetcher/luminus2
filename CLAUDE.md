@@ -10,8 +10,8 @@ is your call, and you will keep building on it.
   is the archive.
 - Each thing lives next to the code it is about. An algorithm, its cost and
   the paper it comes from are at the top of its module. What a crate is for
-  is in the `CLAUDE.md` of the crate. `documents/` holds only what spans
-  crates.
+  is in the `CLAUDE.md` of the crate. What spans crates is in
+  `compiler/architecture.md`.
 - A name is whole words that say what the thing is.
 - Every algorithm states its time and its space, in the measure natural to
   it: the number of levels for a graph of levels, the operations for
