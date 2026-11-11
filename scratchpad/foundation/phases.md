@@ -109,13 +109,30 @@ From a `.lus` file to "the kernel accepted it", for functions, inductive
 types and `match`. It settles how terms are held, how the rules are shared
 by the kernel and the elaborator, and how a test runs.
 
-1. `luminus_structures`, `luminus_terms`, `luminus_kernel`: terms, values,
-   evaluation, conversion and typing.
+1. Done. `luminus_structures`, `luminus_terms`, `luminus_kernel`: terms,
+   values, evaluation, conversion and typing.
 2. `luminus_syntax`: the lexer and the parser of the whole grammar.
 3. `luminus_diagnostics`, `luminus_cli`, `tests/`: errors as data, and the
    runner of the tests.
 4. `luminus_elaborator`: the slice from source to terms, on the kernel's
    rules, with unification.
+
+What phase 1 leaves to those after it:
+
+- The rules nest on the stack of the thread, about two kilobytes a level,
+  and the bound on depth is 400 by default. A body of thousands of
+  statements and a long chain are valid programs: where `Let` and blocks of
+  statements come, a sequence goes by a loop and not by nesting, and the
+  thread that runs a check gets a stack and a bound sized for what is left.
+- Phase 4 writes quote (a value back to a term), the table of site paths
+  of a block, and hands the kernel no function in head position, since a
+  function is checked against a type and never inferred. A value made
+  after a checkpoint is not used after its rollback, and nothing checks
+  that yet.
+- Block 2: two `match`es that wait are compared more coarsely than
+  `theory.md` says; a constructor with indices is refused; the declared
+  type of a member mentions only the members before it; `Run` has no door
+  for a fact about levels yet, and a sort holds no level.
 
 ### Block 2: the whole theory
 
