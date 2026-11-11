@@ -6,6 +6,7 @@ use crate::class::Inside;
 use crate::count::Count;
 use crate::evaluate::State;
 use crate::run::{Limits, Run, Wrong};
+use crate::termination::Recursion;
 use crate::value::{Checkpoint, Environment, Region, Value};
 
 /// The rules, run by `R` over the block it has in work. The kernel makes
@@ -25,6 +26,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// Whether a fact about levels was refused since this was last
     /// lowered (`level.rs`).
     pub(crate) level_refused: bool,
+    /// The mentions, in the bodies in work, of definitions whose cycle
+    /// of calls is not whole (`termination.rs`).
+    pub(crate) recursion: Recursion<R::Unknown, R::Place>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -38,6 +42,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             class_met_again: usize::MAX,
             codes_inside: Vec::new(),
             level_refused: false,
+            recursion: Recursion::new(),
         }
     }
 
@@ -74,6 +79,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn checkpoint(&mut self) -> Checkpoint {
         let mut checkpoint = self.state.region.checkpoint();
         checkpoint.count = self.count.written();
+        checkpoint.mentions = self.recursion.written();
         checkpoint
     }
 
@@ -84,6 +90,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn rollback(&mut self, checkpoint: Checkpoint) {
         self.state.region.rollback(&checkpoint);
         self.count.truncate(checkpoint.count);
+        self.recursion.truncate(checkpoint.mentions);
     }
 
     /// Keeps what was done since a checkpoint.

@@ -1,0 +1,115 @@
+// Cycles of forward declarations: each function has its own list, and a
+// rank tells apart the functions a call passes its parameter to as it is.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+List = type {
+    Nil,
+    Prepend(head: Natural, tail: Self),
+};
+
+Forest: Type;
+Rose = type { Node(children: Forest) };
+Forest = type { None, More(first: Rose, rest: Self) };
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+
+// Every call passes a piece.
+odd: function (n: Natural) -> Natural;
+
+even = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Successor(.Zero) }
+        .Successor(p) { odd(p) }
+    }
+};
+
+odd = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { even(p) }
+    }
+};
+
+// One call passes the parameter as it is: no argument goes down there,
+// and the rank of the callee is lower.
+finish: function (n: Natural) -> Natural;
+
+start = function (n: Natural) -> Natural { finish(n) };
+
+finish = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { start(p) }
+    }
+};
+
+// Each function goes down on another parameter: what `left` holds first
+// `right` holds second.
+right: function (rest: List, n: Natural) -> Natural;
+
+left = function (n: Natural, rest: List) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { right(rest, p) }
+    }
+};
+
+right = function (rest, n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { left(p, rest) }
+    }
+};
+
+// A tree whose children are a list of trees: the function over the tree
+// and the function over the list call one another.
+size_all: function (forest: Forest) -> Natural;
+
+size = function (rose: Rose) -> Natural {
+    match rose {
+        .Node(children) { .Successor(size_all(children)) }
+    }
+};
+
+size_all = function (forest) {
+    match forest {
+        .None { .Zero }
+        .More(first, rest) { add(size(first), self(rest)) }
+    }
+};
+
+// Three functions, two orders: `outer` goes down on its first
+// parameter, and between two calls of it the others go down on their
+// second.
+middle: function (m: Natural, n: Natural) -> Natural;
+inner: function (m: Natural, n: Natural) -> Natural;
+
+outer = function (m: Natural, n: Natural) -> Natural {
+    match m {
+        .Zero { n }
+        .Successor(p) { middle(p, n) }
+    }
+};
+
+middle = function (m, n) {
+    match n {
+        .Zero { outer(m, n) }
+        .Successor(q) { inner(m, q) }
+    }
+};
+
+inner = function (m, n) {
+    match n {
+        .Zero { outer(m, n) }
+        .Successor(q) { middle(m, q) }
+    }
+};

@@ -1,0 +1,56 @@
+// When a definition unfolds inside its block: in the statements after
+// the one that closes its cycle of calls, and not before.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Is = type (n: Natural) { Shown };
+
+// `double` mentions `Tree`, so it is of the block of `Tree`. Its cycle
+// is whole when its body is written: the statements after it compute
+// through it, inside the block.
+Tree: Type;
+
+double = function (n: Natural, of: Tree) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { .Successor(.Successor(self(p, of))) }
+    }
+};
+
+doubled = function (of: Tree) -> Is(double(.Successor(.Zero), of)) {
+    Is(.Successor(.Successor(.Zero))).Shown
+};
+
+Tree = type { Leaf, Fork(left: Self, right: Self) };
+
+// A member with no body yet does not unfold, and neither does one whose
+// cycle waits for a body: `early` is refused, as the kernel would refuse
+// it, and `late`, after the cycle, is accepted.
+identity: function (n: Natural) -> Natural;
+
+through = function (n: Natural) -> Natural { identity(n) };
+
+early = function (n: Natural) -> Is(through(.Zero)) {
+    discarded = identity(n);
+    Is(.Zero).Shown //~ ERROR LUS2001
+};
+
+identity = function (n) { n };
+
+late: Is(through(.Zero)) = Is(.Zero).Shown;
+
+// Inside its own body a function does not unfold.
+count: function (n: Natural) -> Natural;
+
+count = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            known: Is(count(.Zero)) = Is(.Zero).Shown; //~ ERROR LUS2001
+            self(p)
+        }
+    }
+};

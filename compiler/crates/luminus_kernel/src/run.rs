@@ -50,6 +50,12 @@ pub trait Run<'s>: Sized {
         Some(self.root().acts(member).is_action())
     }
 
+    /// Whether the cycle of calls of a definition of the block in work
+    /// is whole where the rules stand: its body and the bodies of all it
+    /// mentions are written and seen to end (`termination.rs`). Only
+    /// then does it unfold inside its block.
+    fn whole(&self, member: Member) -> bool;
+
     /// Told that what stands at a place is refused where a member not
     /// decided yet is an action: a call of it where nothing runs. Only
     /// who answers `acts` with none is told.
@@ -189,6 +195,13 @@ pub enum Wrong {
     Undeclared,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
+    /// A call inside a cycle of calls is not smaller by the lists the
+    /// block states, or a member of the cycle is mentioned and not
+    /// called (`termination.rs`).
+    Recursion,
+    /// What a block states of where its members were written does not
+    /// hold together: a body written after its cycle was closed.
+    Position,
     /// The type found is not the type expected.
     Mismatch,
     NotAType,

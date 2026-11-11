@@ -384,9 +384,11 @@ fn lifted<'s>(
 ) -> Elab<Term> {
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
+    check.caller_begins(member, true);
     let self_value = check.run_mut().self_value.take();
     let walked = walk(check);
     check.run_mut().self_value = self_value;
+    check.caller_ends();
     check.member_ends();
     let run = check.run_mut();
     match walked {
@@ -2025,9 +2027,7 @@ fn lambda<'s>(
             Ok::<_, Stop>((mark, expected))
         },
         |check, inside, result| {
-            let run = check.run_mut();
-            run.environment = inside;
-            run.self_value = None;
+            check.run_mut().environment = inside;
             front::body(check, |check| check_against(check, body, result))
         },
     )?;

@@ -25,7 +25,17 @@
 //! typing asks is then looked up in it: O(depth) for each. The place the
 //! block states for each site is compared with the one the terms give.
 //!
-//! Termination is not checked yet.
+//! How each definition ends is stated in the block, with where each
+//! member was written on the clock of the block (`termination.rs`). A
+//! type is checked at the position it was written at and a body at its
+//! own: a mention reads only a member declared by then, and a definition
+//! of the block unfolds only where its cycle of calls was whole before.
+//! Each mention a body makes of a definition whose cycle was not whole
+//! is then checked against the lists: O(the shorter list) for each.
+//! Positivity reads every body, at the end of the clock. No answer is
+//! kept from one position to another: the kernel takes the types, then
+//! the bodies, so its positions go back, and an answer may hold a value
+//! opened where more unfolds.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -207,9 +217,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.acts_by_type(expected)? {
             self.own_reason();
         }
-        self.definition(expected, |check| {
+        let function = matches!(self.run.root().form(body), Form::Function { .. });
+        self.caller_begins(member, function);
+        let checked = self.definition(expected, |check| {
             check.check(body, Environment::EMPTY, expected)
-        })
+        });
+        self.caller_ends();
+        checked
     }
 
     /// Whether a definition of a type is an action by that type alone: it
@@ -356,6 +370,9 @@ pub(crate) struct Admission<'s> {
     /// How many members have their declared type checked. A mention reads
     /// only those.
     declared: usize,
+    /// The position, on the clock of the block, of the type or of the
+    /// body in work.
+    position: u32,
     pub(crate) levels: Keeping<'s>,
 }
 
@@ -373,6 +390,7 @@ impl<'s> Admission<'s> {
         Self {
             block,
             declared: 0,
+            position: 0,
             levels,
         }
     }
@@ -392,11 +410,18 @@ impl<'s> Run<'s> for Admission<'s> {
     }
 
     fn declared(&self, member: Member) -> Option<Declaration> {
-        if member.index() < self.declared {
+        let written = self.block.written(member)?;
+        if member.index() < self.declared && written.declared <= self.position {
             self.block.declaration(member)
         } else {
             None
         }
+    }
+
+    fn whole(&self, member: Member) -> bool {
+        self.block
+            .termination(member)
+            .is_some_and(|termination| termination.closed < self.position)
     }
 
     fn solution(&self, unknown: Never) -> Option<Term> {
@@ -615,8 +640,16 @@ impl Kernel {
         };
         // What a declaration owes of a class is asked once every member
         // is declared: a `type` has its class with its last constructor.
+        let position = |member| {
+            block.written(member).ok_or(Refused {
+                member: Some(member),
+                reason: Wrong::Position,
+            })
+        };
         check.declaring(true);
         for member in block.members() {
+            check.run_mut().position = position(member)?.declared;
+            check.position_moved();
             check.declare(member).map_err(refused(member))?;
             check.run_mut().declared += 1;
         }
@@ -630,6 +663,8 @@ impl Kernel {
             .members()
             .filter(|member| matches!(block.declaration(*member), Some(Declaration::Former { .. })))
             .collect();
+        check.run_mut().position = u32::MAX;
+        check.position_moved();
         if let Some(last) = formers.last() {
             let broken = check.positive(&formers).map_err(refused(*last))?;
             if let Some((constructor, _)) = broken {
@@ -639,12 +674,25 @@ impl Kernel {
                 });
             }
         }
+        // The class a `type` states is read off all its constructors.
+        for member in block.members() {
+            check.stated_class_fits(member).map_err(refused(member))?;
+        }
         // A declared type runs nothing.
         check.take_reasons();
         for member in block.members() {
-            check.stated_class_fits(member).map_err(refused(member))?;
+            check.run_mut().position = position(member)?.defined;
+            check.position_moved();
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
+            // Each call inside a cycle is smaller by the lists stated.
+            let mentions = check.take_mentions();
+            check
+                .stated_termination(member, &mentions)
+                .map_err(|reason| Refused {
+                    member: Some(member),
+                    reason,
+                })?;
             // What is stated of the member is what its body shows.
             let reasons: Vec<Reason> = check
                 .take_reasons()

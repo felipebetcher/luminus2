@@ -1106,12 +1106,30 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         if node.unfolded.is_some() {
             return Ok(node.unfolded);
         }
+        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+            && let crate::value::NeutralNode {
+                head: Head::Definition { global, .. },
+                of: None,
+                elimination: None,
+                ..
+            } = self.region.neutrals[of.0]
+            && self.waits_on_a_piece(run, global, arguments)?
+        {
+            return Ok(None);
+        }
         let opened = match (node.of, node.head) {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
             (None, Head::Local(local)) => self.opened_local(local),
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
+            // Nor does a definition of the block in work whose cycle of
+            // calls is not whole: it is not known to end yet.
+            (None, Head::Definition { global, .. })
+                if self.block_of(global).is_none() && !run.whole(global.member) =>
+            {
+                None
+            }
             (None, Head::Definition { global, at, site }) => {
                 match self.declaration(run, global, Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {
@@ -1134,6 +1152,53 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         };
         self.region.unfold(neutral, value);
         Ok(Some(value))
+    }
+
+    /// Whether a call of a definition does not unfold: an argument at a
+    /// parameter its list names is a projection or an application of a
+    /// variable that waits (`language/syntax.md`, Termination). A call
+    /// goes down by such an argument without taking a constructor apart,
+    /// so opening it would open the next call, and the one after, with
+    /// no end. O(the parameters the list names), and the head of each of
+    /// those arguments.
+    fn waits_on_a_piece<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        global: Global,
+        arguments: Arguments,
+    ) -> Result<bool, Wrong> {
+        let termination = match self.block_of(global) {
+            None => run.root().termination(global.member),
+            Some(block) => block.termination(global.member),
+        };
+        let Some(termination) = termination else {
+            return Ok(false);
+        };
+        for measure in &termination.order {
+            let luminus_terms::Measure::Parameter(position) = *measure else {
+                continue;
+            };
+            if position >= arguments.count {
+                continue;
+            }
+            let Some(argument) = self.region.value(arguments.start + position) else {
+                continue;
+            };
+            let Value::Neutral(neutral) = self.nested(|state| state.weak_head(run, argument))?
+            else {
+                continue;
+            };
+            let node = self.region.neutrals[neutral.0];
+            if matches!(node.head, Head::Local(_))
+                && matches!(
+                    node.elimination,
+                    Some(Elimination::Project(_) | Elimination::Apply(_))
+                )
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// What an elimination comes to on a value.

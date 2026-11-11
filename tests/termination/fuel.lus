@@ -1,0 +1,47 @@
+// Recursion on a value whose constructors hold functions: a piece
+// applied is a piece, which is how a function goes down on a fuel.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Is = type (n: Natural) { Shown };
+
+// A tree with a child for each number.
+Tree = type {
+    Leaf,
+    Branch(child: function (index: Natural) -> Self),
+};
+
+leftmost = function (tree: Tree) -> Natural {
+    match tree {
+        .Leaf { .Zero }
+        .Branch(child) { .Successor(self(child(.Zero))) }
+    }
+};
+
+// A fuel is a record: its field gives the fuel of a call. The call goes
+// down by a projection applied, and takes no constructor apart.
+Fuel = type { More(below: function (n: Natural) -> Self) };
+
+spend = function (n: Natural, fuel: Fuel) -> Natural {
+    self(.Successor(n), fuel.below(n))
+};
+
+// The same by a pattern.
+spend_opened = function (n: Natural, fuel: Fuel) -> Natural {
+    .More(below) = fuel;
+    self(.Successor(n), below(n))
+};
+
+// Such a call is compared as it is written.
+kept = function (n: Natural, fuel: Fuel, shown: Is(spend(n, fuel))) -> Is(spend(n, fuel)) {
+    shown
+};
+
+// It does not unfold past a fuel that is not known: the comparison ends
+// and says the two differ, where unfolding each call would never end.
+stuck = function (n: Natural, fuel: Fuel, shown: Is(spend(n, fuel))) -> Is(.Zero) {
+    shown //~ ERROR LUS2001
+};

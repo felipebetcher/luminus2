@@ -12,6 +12,7 @@ mod names;
 mod quote;
 mod rows;
 mod some;
+mod termination;
 mod unify;
 mod usage;
 mod walk;

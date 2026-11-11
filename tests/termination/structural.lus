@@ -1,0 +1,168 @@
+// Recursion that ends with nothing written: every call of a cycle goes
+// down by a list of parameters and ranks that the checker finds.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+List = type {
+    Nil,
+    Prepend(head: Natural, tail: Self),
+};
+
+Flag = type { Yes, No };
+
+Is = type (n: Natural) { Shown };
+
+// One parameter.
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+
+// The second parameter, where the first is passed as it is.
+add_right = function (a: Natural, b: Natural) -> Natural {
+    match b {
+        .Zero { a }
+        .Successor(p) { .Successor(self(a, p)) }
+    }
+};
+
+// A lexicographic order: the first goes down, or it stays and the second
+// goes down. The inner call is a call like any other.
+ackermann = function (m: Natural, n: Natural) -> Natural {
+    match m {
+        .Zero { .Successor(n) }
+        .Successor(p) {
+            match n {
+                .Zero { self(p, .Successor(.Zero)) }
+                .Successor(q) { self(p, self(m, q)) }
+            }
+        }
+    }
+};
+
+// The order is found whichever parameter is written first.
+ackermann_swapped = function (n: Natural, m: Natural) -> Natural {
+    match m {
+        .Zero { .Successor(n) }
+        .Successor(p) {
+            match n {
+                .Zero { self(.Successor(.Zero), p) }
+                .Successor(q) { self(self(q, m), p) }
+            }
+        }
+    }
+};
+
+// A piece of a piece, out of patterns that nest.
+halve = function (n: Natural) -> Natural {
+    match n {
+        .Successor(.Successor(p)) { .Successor(self(p)) }
+        _ { .Zero }
+    }
+};
+
+// A piece out of a `match` nested deep.
+last = function (list: List) -> Natural {
+    match list {
+        .Nil { .Zero }
+        .Prepend(head, tail) {
+            match tail {
+                .Nil { head }
+                .Prepend(next, rest) {
+                    match rest {
+                        .Nil { next }
+                        .Prepend(_, _) { self(rest) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A piece that went into a binding, into a tuple and into a record, and
+// came back: the argument is read by its value.
+Pair = type { Make(first: Natural, second: Natural) };
+
+through_a_binding = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            smaller = p;
+            self(smaller)
+        }
+    }
+};
+
+through_a_tuple = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            both = (smaller = p, same = n);
+            self(both.smaller)
+        }
+    }
+};
+
+through_a_record = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            pair = Pair.Make(p, n);
+            self(pair.first)
+        }
+    }
+};
+
+// What a call gives is a piece where the call computes to one: under
+// the branch, `n` is `.Successor` of a piece, and `predecessor` reads it.
+predecessor = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { p }
+    }
+};
+
+through_a_call = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(_) { self(predecessor(n)) }
+    }
+};
+
+// A statement that takes the parameter apart binds pieces.
+by_a_statement = function (n: Natural) -> Natural {
+    .Successor(p) = n else { .Zero { .Zero } };
+    self(p)
+};
+
+// A field of a record that is a parameter is a piece of it.
+Counted = type { Count(count: Natural, rest: List) };
+
+sum = function (list: List) -> Natural {
+    match list {
+        .Nil { .Zero }
+        .Prepend(head, tail) { add(head, self(tail)) }
+    }
+};
+
+// A call inside a lambda passes a piece the lambda holds.
+Lazy = type { Later(run: function () -> Natural) };
+
+delayed = function (n: Natural) -> Lazy {
+    match n {
+        .Zero { .Later(function () { .Zero }) }
+        .Successor(p) { .Later(function () { .Successor(add(p, p)) }) }
+    }
+};
+
+// The kernel computes through a definition that calls itself.
+four: Is(add(.Successor(.Successor(.Zero)), .Successor(.Successor(.Zero)))) =
+    Is(.Successor(.Successor(.Successor(.Successor(.Zero))))).Shown;
+three: Is(ackermann(.Successor(.Zero), .Successor(.Zero))) =
+    Is(.Successor(.Successor(.Successor(.Zero)))).Shown;
+one: Is(halve(.Successor(.Successor(.Successor(.Zero))))) = Is(.Successor(.Zero)).Shown;

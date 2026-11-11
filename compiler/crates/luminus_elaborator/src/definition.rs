@@ -94,6 +94,7 @@ fn elaborate_once<'s>(
             whole &= crate::usage::settle(&mut check);
             // What the body runs is known with its replay.
             let reasons = check.take_reasons();
+            let mentions = check.take_mentions();
             let run = check.run_mut();
             let defining = run.defining;
             for (of, reason) in reasons {
@@ -102,12 +103,23 @@ fn elaborate_once<'s>(
                 }
             }
             // A function written as a member of its own has its body now.
+            let mut bodies = Vec::new();
             for (member, type_, function) in std::mem::take(&mut run.lifted) {
                 run.builder.define(member, type_, function);
+                bodies.push(member);
             }
+            bodies.extend(defining.filter(|member| {
+                matches!(
+                    run.builder.declaration(*member),
+                    Some(Declaration::Definition { .. })
+                )
+            }));
+            // Each cycle of calls that is whole now is closed.
+            crate::termination::bodies_written(&mut check, &bodies, mentions);
         } else {
             check.discard_count();
             check.take_reasons();
+            check.take_mentions();
             // What the statement lifted stays as members nothing
             // mentions, of a type that is closed.
             let run = check.run_mut();
@@ -128,6 +140,9 @@ fn elaborate_once<'s>(
         }
     }
     whole &= undefined(&mut check);
+    let errors = check.run().diagnostics.len();
+    crate::termination::block_ends(&mut check);
+    whole &= check.run().diagnostics.len() == errors;
     whole &= positivity(&mut check);
     let errors = check.run().diagnostics.len();
     if let Answer::Again(acts) = crate::actions::settle(&mut check, whole) {
@@ -540,10 +555,35 @@ fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usi
     run.defining = Some(member);
     let environment = run.environment;
     let expected = check.evaluate(type_, environment)?;
-    let body = check.definition(expected, |check| check_against(check, value, expected))?;
-    finish(check, first)?;
+    // The calls of a part walked when the statement ends are of this
+    // body too.
+    check.caller_begins(member, is_function(check, value));
+    let body = check
+        .definition(expected, |check| check_against(check, value, expected))
+        .and_then(|body| finish(check, first).map(|()| body));
+    check.caller_ends();
+    let body = body?;
     check.run_mut().builder.define(member, type_, body);
     Ok(())
+}
+
+/// Whether the value of a definition is a function written with its
+/// body: its binders are then the parameters its calls are compared
+/// with (`luminus_kernel`, `termination.rs`).
+fn is_function(check: &Ck<'_>, value: Node) -> bool {
+    let statement = check.run().statement;
+    let form = match statement.expression(value) {
+        Expression::Marked {
+            constant: false,
+            operand,
+            ..
+        } => operand,
+        _ => value,
+    };
+    matches!(
+        statement.expression(form),
+        Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
+    )
 }
 
 /// A definition: its declared type and its body against it, or a function
@@ -587,12 +627,16 @@ fn definition<'s>(
             let type_ = check.evaluate(type_term, environment)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
+            check.caller_begins(reserved, true);
             Ok(())
         };
         let subject = check.subject();
-        let written = function(check, form, mark, Some(&mut declare))?;
-        check.defined(&subject, written.type_);
-        finish(check, first)?;
+        let written = function(check, form, mark, Some(&mut declare)).and_then(|written| {
+            check.defined(&subject, written.type_);
+            finish(check, first).map(|()| written)
+        });
+        check.caller_ends();
+        let written = written?;
         let (Some(reserved), Some(type_term)) = (*member, written.type_term) else {
             return Err(Wrong::Malformed.into());
         };

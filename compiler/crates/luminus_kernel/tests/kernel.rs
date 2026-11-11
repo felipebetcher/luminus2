@@ -9,8 +9,8 @@ use luminus_kernel::{
     Wrong, record_levels,
 };
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Import, Kind, Levels, Member, Read, Target, Term,
-    TermBuilder, Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Import, Kind, Levels, Measure, Member, Read,
+    Target, Term, TermBuilder, Unknown, Variable,
 };
 
 /// The block of a builder, with its levels recorded as whoever proposes
@@ -93,6 +93,13 @@ impl Naturals {
 /// `add = function (a: Natural, b: Natural) -> Natural { match a { .Zero {
 /// b } .Successor(p) { .Successor(add(p, b)) } } }`.
 fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
+    let (block, add) = addition_by(naturals, &[Measure::Parameter(0)]);
+    kernel.admit(Arc::clone(&block)).unwrap();
+    (block, add)
+}
+
+/// The same, stated to end by a list.
+fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Arc<Block>, Member) {
     let mut builder = TermBuilder::new();
     let add = builder.reserve();
     let natural = naturals.type_(&mut builder);
@@ -119,8 +126,8 @@ fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
         chosen,
     );
     builder.define(add, type_, body);
+    builder.close_cycle(&[(add, order)]);
     let block = Arc::new(frozen(builder));
-    kernel.admit(Arc::clone(&block)).unwrap();
     (block, add)
 }
 
@@ -316,6 +323,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     );
     let body = builder.function(Kind::Erased, &binders, chosen);
     builder.define(or, or_type, body);
+    builder.close_cycle(&[(or, &[])]);
 
     // Sized(2) = .Make(or(Natural, .Some(Natural, 2), 0))
     let natural = naturals.type_(&mut builder);
@@ -487,6 +495,10 @@ impl<'s> Run<'s> for Trial<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.builder.solution(unknown)
+    }
+
+    fn whole(&self, member: Member) -> bool {
+        self.builder.termination(member).is_some()
     }
 
     fn flexible(
@@ -793,18 +805,22 @@ fn what_a_block_states_of_its_actions_is_checked() {
     };
     // `external Word: free Type; external Resource: linear Type;
     // external make: function (word: Word) -> Resource;
-    // external eat: function (resource: Resource) -> Word;`
+    // external eat: function (resource: Resource) -> Word;
+    // Fuel = free type { More(below: Self) };`
     struct Library {
         block: Arc<Block>,
         word: Member,
         resource: Member,
         make: Member,
         eat: Member,
+        fuel: Member,
     }
     let mut kernel = Kernel::default();
     let library = {
         let mut builder = TermBuilder::new();
-        let (word, resource, make, eat) = (
+        let (word, resource, make, eat, fuel, more) = (
+            builder.reserve(),
+            builder.reserve(),
             builder.reserve(),
             builder.reserve(),
             builder.reserve(),
@@ -824,6 +840,13 @@ fn what_a_block_states_of_its_actions_is_checked() {
         let binders = [(builder.bind(), binder(resource_type))];
         let eat_type = builder.function_type(Kind::Runs, &binders, word_type);
         builder.external(eat, eat_type);
+        let site = builder.site();
+        let free = builder.sort(Some(Class::Free), site);
+        builder.former(fuel, free, 0);
+        let fuel_type = builder.mention(Target::Own(fuel), None);
+        let binders = [(builder.bind(), binder(fuel_type))];
+        let more_type = builder.function_type(Kind::Erased, &binders, fuel_type);
+        builder.constructor(more, fuel, more_type);
         let block = Arc::new(frozen(builder));
         kernel.admit(Arc::clone(&block)).unwrap();
         Library {
@@ -832,6 +855,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
             resource,
             make,
             eat,
+            fuel,
         }
     };
     let mention = |builder: &mut TermBuilder, member: Member| {
@@ -913,17 +937,38 @@ fn what_a_block_states_of_its_actions_is_checked() {
     let cycle = |ping_stated: Acts, pong_stated: Acts| {
         let mut builder = TermBuilder::new();
         let (ping, pong) = (builder.reserve(), builder.reserve());
-        for (member, other) in [(ping, pong), (pong, ping)] {
-            let type_ = word_to_word(&mut builder);
+        // Each takes a fuel, a record that holds the next one, and calls
+        // the other with that field: the cycle ends.
+        let signature = |builder: &mut TermBuilder| {
+            let (word_type, fuel_type) = (
+                mention(builder, library.word),
+                mention(builder, library.fuel),
+            );
+            [
+                (builder.bind(), binder(word_type)),
+                (builder.bind(), binder(fuel_type)),
+            ]
+        };
+        let mut types = Vec::new();
+        for member in [ping, pong] {
+            let binders = signature(&mut builder);
+            let result = mention(&mut builder, library.word);
+            let type_ = builder.function_type(Kind::Runs, &binders, result);
             builder.declare_ahead(member, type_);
-            let word_type = mention(&mut builder, library.word);
-            let word = builder.bind();
+            types.push(type_);
+        }
+        for ((member, other), type_) in [(ping, pong), (pong, ping)].into_iter().zip(types) {
+            let binders = signature(&mut builder);
             let callee = builder.mention(Target::Own(other), None);
-            let given = builder.variable(word);
-            let value = builder.application(callee, &[given]);
-            let body = builder.function(Kind::Runs, &[(word, binder(word_type))], value);
+            let given = builder.variable(binders[0].0);
+            let fuel = builder.variable(binders[1].0);
+            let below = builder.projection(fuel, 0);
+            let value = builder.application(callee, &[given, below]);
+            let body = builder.function(Kind::Runs, &binders, value);
             builder.define(member, type_, body);
         }
+        let by_fuel = [Measure::Parameter(1)];
+        builder.close_cycle(&[(ping, &by_fuel), (pong, &by_fuel)]);
         builder.set_acts(ping, ping_stated);
         builder.set_acts(pong, pong_stated);
         (builder, pong)
@@ -1097,4 +1142,32 @@ fn levels_that_go_up_around_a_cycle_are_not_recorded() {
         kernel.admit(Arc::new(block)).map(|_| ()),
         refused(member, Wrong::Level)
     );
+}
+
+#[test]
+fn what_a_block_states_of_how_it_ends_is_checked() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let refused = |order: &[Measure]| {
+        let (block, add) = addition_by(&naturals, order);
+        let mut kernel = Kernel::default();
+        kernel.admit(Arc::clone(&naturals.block)).unwrap();
+        assert_eq!(
+            kernel.admit(block).map(|_| ()),
+            Err(Refused {
+                member: Some(add),
+                reason: Wrong::Recursion,
+            })
+        );
+    };
+    // `add` calls itself on a piece of its first parameter, with its
+    // second as it is: no list, the second parameter, a rank and a
+    // parameter it does not have are each refused.
+    refused(&[]);
+    refused(&[Measure::Parameter(1)]);
+    refused(&[Measure::Rank(0)]);
+    refused(&[Measure::Parameter(7)]);
+    // The second parameter first, which stays, then the first.
+    let (block, _) = addition_by(&naturals, &[Measure::Parameter(1), Measure::Parameter(0)]);
+    kernel.admit(block).unwrap();
 }

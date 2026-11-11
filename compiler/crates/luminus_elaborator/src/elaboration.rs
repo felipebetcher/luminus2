@@ -256,6 +256,8 @@ pub(crate) struct Elaboration<'s> {
     trail: Vec<Undo>,
     attempts: u32,
 
+    /// The cycles of calls of the block (`termination.rs`).
+    pub(crate) cycles: crate::termination::Cycles,
     /// The member `self` names, inside the function of a definition.
     pub(crate) self_value: Option<Member>,
     /// The member `Self` names, inside a `type`.
@@ -346,6 +348,7 @@ impl<'s> Elaboration<'s> {
             ready: Vec::new(),
             trail: Vec::new(),
             attempts: 0,
+            cycles: crate::termination::Cycles::default(),
             self_value: None,
             self_type: None,
             mentions_untyped: None,
@@ -749,6 +752,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
         }
     }
 
+    fn whole(&self, member: Member) -> bool {
+        self.cycles.whole(member)
+    }
+
     fn leans(&mut self, member: Member, place: Option<Place>) {
         let place = place.unwrap_or_else(|| self.place(self.standing_at));
         self.leans.push((member, place));
@@ -891,6 +898,8 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::RecordMatched
             | Wrong::Undeclared
             | Wrong::NotAdmitted
+            | Wrong::Recursion
+            | Wrong::Position
             | Wrong::FormerType
             | Wrong::ConstructorResult => (
                 Code::CompilerFault,

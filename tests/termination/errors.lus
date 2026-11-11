@@ -1,0 +1,74 @@
+// Recursion the checker does not see to end.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+List = type {
+    Nil,
+    Prepend(head: Natural, tail: Self),
+};
+
+// The parameter itself.
+again = function (n: Natural) -> Natural {
+    self(n) //~ ERROR LUS5001
+};
+
+// A value built over a piece is no piece.
+rebuilt = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { self(.Successor(p)) } //~ ERROR LUS5001
+    }
+};
+
+// What a call gives is no piece, whatever the call computes.
+predecessor = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { p }
+    }
+};
+
+through_a_call = function (n: Natural) -> Natural {
+    self(predecessor(n)) //~ ERROR LUS5001
+};
+
+// Each parameter goes down in one call and is replaced in the other.
+swapped = function (left: List, right: List) -> Natural {
+    match left {
+        .Nil { .Zero }
+        .Prepend(_, rest) { self(right, rest) } //~ ERROR LUS5001
+    }
+};
+
+// The name of the function is no value inside it.
+named = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            again_later = self; //~ ERROR LUS5001
+            again_later(p)
+        }
+    }
+};
+
+// A cycle in which no call goes down.
+pong: function (n: Natural) -> Natural;
+
+ping = function (n: Natural) -> Natural { pong(n) }; //~ ERROR LUS5001
+
+pong = function (n) { ping(n) };
+
+// A cycle with a call that goes up.
+down: function (n: Natural) -> Natural;
+
+up = function (n: Natural) -> Natural { down(.Successor(n)) }; //~ ERROR LUS5001
+
+down = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { up(p) }
+    }
+};

@@ -14,6 +14,7 @@ mod positive;
 mod record;
 mod run;
 mod shape;
+mod termination;
 mod typing;
 mod unify;
 mod value;
@@ -32,6 +33,7 @@ pub use shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,
     Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
+pub use termination::{CycleMention, Passed, goes_down};
 pub use typing::{Binding, Fields, Parameter, Sequence, Telescope};
 pub use unify::Equation;
 pub use value::{

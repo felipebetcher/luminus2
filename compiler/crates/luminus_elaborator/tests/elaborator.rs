@@ -59,6 +59,82 @@ after = even;
 }
 
 #[test]
+fn two_declarations_whose_definitions_call_one_another_are_one_cycle() {
+    // The type of `second` mentions no member of the cycle of `first`:
+    // it joins when the body of `first` mentions it.
+    let text = "
+Flag = type { Yes, No };
+first: function (flag: Flag) -> Flag;
+second: function (flag: Flag) -> Flag;
+apart = function (flag: Flag) -> Flag { flag };
+first = function (flag) { second(flag) };
+second = function (flag) { first(flag) };
+";
+    let tree = parse(text.to_owned()).unwrap();
+    let statements: Vec<_> = tree.statements().collect();
+    let block = |statements: &[u32]| BlockSource {
+        statements: statements.to_vec(),
+    };
+    assert_eq!(
+        blocks(&statements),
+        [block(&[0]), block(&[3]), block(&[1, 2, 4, 5])]
+    );
+}
+
+#[test]
+fn a_block_states_the_list_each_definition_ends_by() {
+    use luminus_terms::Measure::{Parameter, Rank};
+
+    // `ackermann` goes down on its first parameter, then on its second.
+    // `start` passes its parameter as it is to `finish`, which calls it
+    // on a piece: both go down on it, and a rank tells the two apart.
+    let all = elaborated(
+        "
+Natural = type { Zero, Successor(predecessor: Self) };
+ackermann = function (m: Natural, n: Natural) -> Natural {
+    match m {
+        .Zero { .Successor(n) }
+        .Successor(p) {
+            match n {
+                .Zero { self(p, .Successor(.Zero)) }
+                .Successor(q) { self(p, self(m, q)) }
+            }
+        }
+    }
+};
+finish: function (n: Natural) -> Natural;
+start = function (n: Natural) -> Natural { finish(n) };
+finish = function (n) { match n { .Zero { .Zero } .Successor(p) { start(p) } } };
+",
+    );
+    let orders = |found: &Elaborated| -> Vec<Vec<luminus_terms::Measure>> {
+        let block = found.block.as_ref().unwrap();
+        block
+            .members()
+            .map(|member| block.termination(member).unwrap().order.to_vec())
+            .collect()
+    };
+    assert_eq!(orders(&all[1]), [[Parameter(0), Rank(0), Parameter(1)]]);
+    // `finish` is declared first: it is the lower of the two.
+    assert_eq!(
+        orders(&all[2]),
+        [vec![Parameter(0), Rank(0)], vec![Parameter(0), Rank(1)]]
+    );
+    // The two are closed together, after both bodies.
+    let cycle = all[2].block.as_ref().unwrap();
+    let closed: Vec<u32> = cycle
+        .members()
+        .map(|member| cycle.termination(member).unwrap().closed)
+        .collect();
+    assert_eq!(closed[0], closed[1]);
+    assert!(
+        cycle
+            .members()
+            .all(|member| { cycle.written(member).unwrap().defined < closed[0] })
+    );
+}
+
+#[test]
 fn what_a_block_read_of_another_is_told_by_its_part() {
     // The first compares two types by unfolding `add` and `two`; the
     // second only reads the type of `add`.
@@ -403,21 +479,25 @@ external Word: free Type;
 external Resource: linear Type;
 external make: function (word: Word) -> Resource;
 external eat: function (resource: Resource) -> Word;
-step0: function (word: Word) -> Word;
+Count = free type { Zero, Successor(predecessor: Self) };
+step0: function (word: Word, count: Count) -> Word;
 ",
     );
     for member in 1..MEMBERS {
         let before = member - 1;
         writeln!(
             text,
-            "step{member} = function (word: Word) -> Word {{ step{before}(word) }};"
+            "step{member} = function (word: Word, count: Count) -> Word {{ step{before}(word, count) }};"
         )
         .unwrap();
     }
     let last = MEMBERS - 1;
     writeln!(
         text,
-        "step0 = function (word) {{ step{last}(eat(make(word))) }};"
+        "step0 = function (word, count) {{ match count {{
+            .Zero {{ eat(make(word)) }}
+            .Successor(rest) {{ step{last}(eat(make(word)), rest) }}
+        }} }};"
     )
     .unwrap();
     let all = elaborated(&text);

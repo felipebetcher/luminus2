@@ -243,6 +243,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut fields = Vec::with_capacity(constructed.fields.len());
             for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
                 self.bound(*variable, *mark, taken, field as u32);
+                self.taken_from(*variable, scrutinee);
                 fields.push(*variable);
             }
             let at = if typed { constructed.value } else { scrutinee };
@@ -737,6 +738,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut fields = Vec::with_capacity(constructed.fields.len());
             for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
                 self.bound(*variable, *mark, taken, field as u32);
+                self.taken_from(*variable, value);
                 fields.push(*variable);
             }
             let checked = branch(
@@ -798,6 +800,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give_value(sequence, *variable).map_err(refusal)?;
             bound(self, field, *variable);
             self.bound(*variable, *mark, taken, field as u32);
+            self.taken_from(*variable, value);
         }
         Ok(Taking { before })
     }

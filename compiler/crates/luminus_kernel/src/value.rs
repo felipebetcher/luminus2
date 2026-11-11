@@ -268,6 +268,9 @@ pub(crate) struct LocalNode<U> {
     pub(crate) provisional: Option<(u32, u32)>,
     /// Whether a rule opened the value of a provisional binding.
     pub(crate) relied: bool,
+    /// For a field a `match` or a statement bound out of a value: that
+    /// value, of which it is a piece (`termination.rs`).
+    pub(crate) taken_from: Option<Value<U>>,
 }
 
 /// How a binder holds its local, for the verdict of a call through it.
@@ -441,6 +444,8 @@ pub struct Checkpoint {
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
+    /// How many mentions inside a cycle were logged (`termination.rs`).
+    pub(crate) mentions: usize,
 }
 
 impl<U: Copy + Eq + std::hash::Hash> Region<U> {
@@ -549,6 +554,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             lengths: self.lengths(),
             trail: self.trail.len(),
             count: 0,
+            mentions: 0,
         }
     }
 
@@ -726,6 +732,20 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         }
     }
 
+    /// Forgets every answer kept: the pairs found equal, the types
+    /// found, the classes and what may hold a code address. An answer
+    /// may name a value whose definitions were opened where a later
+    /// position of the block stood, and a class may be one that a
+    /// definition which unfolds since would let compute further
+    /// (`termination.rs`). No refinement is in force. O(the answers).
+    pub(crate) fn forget_answers(&mut self) {
+        self.equal.truncate(0);
+        self.types.truncate(0);
+        self.neutral_types.truncate(0);
+        self.classes.truncate(0);
+        self.codes.truncate(0);
+    }
+
     /// A run of `count` values, each to be given once.
     pub(crate) fn reserve(&mut self, count: usize) -> Arguments {
         let start = self.values.len();
@@ -769,6 +789,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             called_through: false,
             provisional: None,
             relied: false,
+            taken_from: None,
         })))
     }
 

@@ -550,6 +550,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         }
+        self.mention_in_cycle(global);
         Ok(type_)
     }
 
@@ -583,6 +584,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
+        let in_cycle = self.callee_in_cycle(function).map_err(refusal)?;
         let mut telescope = self.telescope(function_type)?;
         self.names_its_value(subject).map_err(refusal)?;
         self.take_subject(subject, SubjectKind::Callee);
@@ -650,6 +652,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )?;
         members.append(&mut given);
         self.called(erased, verdict, &members, runs_action);
+        if let Some(mention) = in_cycle {
+            let arguments = self.given(&telescope);
+            self.called_in_cycle(mention, arguments).map_err(refusal)?;
+        }
         self.result(&telescope).map_err(refusal)
     }
 
@@ -1381,6 +1387,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let start = self.state.region.frames[frame.0].start;
         let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
         let called = self.called_through(telescope.closure).map_err(refusal)?;
+        let of_caller = self.function_of_caller();
         let begun = self.function_begins(kind);
         if kind == Kind::Erased {
             self.enter_erased();
@@ -1400,6 +1407,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.fits(found, expected)?;
             self.state.region.give(start + position as u32, local);
             self.bound(local, mark, None, 0);
+            if of_caller {
+                self.parameter_of_caller(local);
+            }
             if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
                 self.state.region.locals[local.0].called_through = true;
             }
