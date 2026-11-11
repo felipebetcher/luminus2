@@ -1,0 +1,32 @@
+// A name held `ghost` by the class of its type alone does not erase the
+// value given to it: a call there runs and counts its own arguments. So
+// does the body of a function that runs and gives a `ghost` result.
+
+external Resource: linear Type;
+Natural = type { Zero, Successor(predecessor: Self) };
+external drop: function (resource: Resource) -> Natural;
+external eat: function (resource: Resource) -> Resource;
+external make: function (n: Natural) -> Resource;
+
+bound = function (resource: Resource) -> Resource {
+    count = drop(resource);
+    make(count)
+};
+typed = function (resource: Resource) -> Resource {
+    count: Natural = drop(resource);
+    make(count)
+};
+lost = function (resource: Resource) -> Natural {
+    other = eat(resource);
+    drop(other)
+};
+never = function (resource: Resource) -> Natural {
+    other = eat(resource); //~ ERROR LUS4001
+    .Zero
+};
+
+// Written `ghost`, the value is erased, and the call does not run there.
+erased = function (resource: Resource) -> Resource {
+    count: ghost Natural = drop(resource); //~ ERROR LUS4021
+    resource
+};

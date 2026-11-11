@@ -197,16 +197,47 @@ pub(crate) enum Obligation<U> {
     },
 }
 
+/// What a part is given to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Given {
+    /// A binder of a function, of a constructor or of a former: where the
+    /// binder is held `ghost` the argument is erased.
+    Binder,
+    /// A field of a tuple, which counts once where the tuple is a result.
+    Field,
+    /// A name of a sequence, or of a definition. The value of a name
+    /// written `ghost` is erased. Where the name is held `ghost` by the
+    /// class of its type alone, nothing is counted of the value that
+    /// flows into it, and a call there still runs
+    /// (`language/theory.md`, Counting).
+    Name,
+}
+
+/// Where a `_` stands, for whoever makes an unknown of it.
+#[derive(Clone, Copy, Debug)]
+pub enum Standing<U> {
+    /// Where nothing is counted.
+    Erased,
+    /// Given to a binder, a field or a name of this type and mark.
+    Held {
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+    /// The result of a function, of this type.
+    Result { type_: Value<U> },
+    /// Where a value of the program is asked and no type says how.
+    Runs,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Event<U, P> {
     /// A subject no rule took.
     Nothing,
-    /// The position of a part given to a binder of this type and mark. A
-    /// field of a tuple counts once where the tuple is a result.
+    /// The position of a part given to a binder of this type and mark.
     EnterHeld {
         type_: Value<U>,
         mark: Option<Class>,
-        field: bool,
+        to: Given,
     },
     /// The position of the body of a function, of this result type.
     EnterResult {
@@ -268,6 +299,9 @@ pub(crate) struct Count<U, P> {
     /// The place the rules blame.
     pub(crate) place: P,
     faults: Vec<Fault<U, P>>,
+    /// The positions entered that are not known to be erased, innermost
+    /// last: where a `_` written now would stand.
+    flows: Vec<Standing<U>>,
     /// Whether a call that is no term was typed since the flag was
     /// lowered.
     pub(crate) new_value: bool,
@@ -291,6 +325,7 @@ impl<U, P: Default> Count<U, P> {
             erased: 0,
             place: P::default(),
             faults: Vec::new(),
+            flows: Vec::new(),
             new_value: false,
             declaring: false,
             kinds: Vec::new(),
@@ -318,6 +353,10 @@ enum At<U> {
     Copied,
     /// It is the result of a function.
     Result,
+    /// It flows into a name, or is a result, of a type that is neither in
+    /// the program nor used once: nothing is counted of what flows there,
+    /// and a call there still runs and counts its own arguments.
+    Unheld,
     Callee,
     Project {
         whole: Value<U>,
@@ -429,6 +468,11 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
 
     fn erased(&self) -> bool {
         matches!(self.flow(), At::Erased)
+    }
+
+    /// Whether nothing is counted of a value that flows here.
+    fn counts_nothing(&self) -> bool {
+        matches!(self.flow(), At::Erased | At::Unheld)
     }
 
     fn tracked(&self) -> bool {
@@ -606,7 +650,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         value: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.enter_held(type_, None, false)
+        self.enter_held(type_, None, Given::Name)
             .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
         let value = value(self);
         self.leave();
@@ -629,15 +673,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         type_: Value<R::Unknown>,
         mark: Option<Class>,
-        field: bool,
+        to: Given,
     ) -> Result<(), Wrong> {
         if self.count.erased == 0 {
+            let erases = to != Given::Name || mark == Some(Class::Ghost);
             match self.held(mark, type_, Held::Linear) {
-                Ok(Held::Ghost) => {}
+                Ok(Held::Ghost) if erases => {}
                 Ok(_) | Err(Refusal::Stuck(_)) => {
-                    self.count
-                        .events
-                        .push(Event::EnterHeld { type_, mark, field });
+                    self.count.events.push(Event::EnterHeld { type_, mark, to });
+                    self.count.flows.push(Standing::Held { type_, mark });
                     return Ok(());
                 }
                 Err(Refusal::Wrong(wrong)) => return Err(wrong),
@@ -648,19 +692,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Enters the position of the body of a function.
-    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) -> Result<(), Wrong> {
+    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
         if self.count.erased == 0 {
-            match self.held(None, type_, Held::Linear) {
-                Ok(Held::Ghost) => {}
-                Ok(_) | Err(Refusal::Stuck(_)) => {
-                    self.count.events.push(Event::EnterResult { type_ });
-                    return Ok(());
-                }
-                Err(Refusal::Wrong(wrong)) => return Err(wrong),
-            }
+            self.count.events.push(Event::EnterResult { type_ });
+            self.count.flows.push(Standing::Result { type_ });
+        } else {
+            self.count.erased += 1;
         }
-        self.count.erased += 1;
-        Ok(())
+    }
+
+    /// Where a `_` written now would stand.
+    #[must_use]
+    pub fn standing(&self) -> Standing<R::Unknown> {
+        if self.count.erased > 0 {
+            return Standing::Erased;
+        }
+        self.count.flows.last().copied().unwrap_or(Standing::Runs)
     }
 
     /// Leaves the position entered last.
@@ -669,6 +716,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.count.erased -= 1;
         } else {
             self.count.events.push(Event::Leave);
+            self.count.flows.pop();
         }
     }
 
@@ -834,6 +882,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.declaring = false;
         self.count.events.clear();
         self.count.faults.clear();
+        self.count.flows.clear();
         self.count.erased = 0;
         self.count.new_value = false;
     }
@@ -847,6 +896,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The bound of the check, and a type no typed term has.
     pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
         let mut events = std::mem::take(&mut self.count.events);
+        self.count.flows.clear();
         self.count.erased = 0;
         self.count.new_value = false;
         let mut replay = Replay::new();
@@ -879,14 +929,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, (), R> {
         match events[index] {
             Event::Nothing => {}
-            Event::EnterHeld { type_, mark, field } => {
-                let at = self.held_position(replay, type_, mark, field)?;
+            Event::EnterHeld { type_, mark, to } => {
+                let at = self.held_position(replay, type_, mark, to)?;
                 replay.positions.push(at);
             }
             Event::EnterResult { type_ } => {
-                let at = if replay.erased() || self.held(None, type_, Held::Linear)? == Held::Ghost
-                {
+                let at = if replay.erased() {
                     At::Erased
+                } else if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                    At::Unheld
                 } else {
                     At::Result
                 };
@@ -899,7 +950,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     // position.
                     _ if replay.erased() => At::Erased,
                     SubjectKind::Held { type_, mark } => {
-                        self.held_position(replay, type_, mark, false)?
+                        self.held_position(replay, type_, mark, Given::Name)?
                     }
                     SubjectKind::Callee => At::Callee,
                     SubjectKind::Project {
@@ -1075,15 +1126,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         replay: &Replay<R::Unknown, R::Place>,
         type_: Value<R::Unknown>,
         mark: Option<Class>,
-        field: bool,
+        to: Given,
     ) -> Rule<'s, At<R::Unknown>, R> {
         let flow = replay.flow();
         if let At::Erased = flow {
             return Ok(At::Erased);
         }
         Ok(match self.held(mark, type_, Held::Linear)? {
+            Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
             Held::Ghost => At::Erased,
-            Held::Free if field && matches!(flow, At::Result) => At::Once { tracked: false },
+            Held::Free if to == Given::Field && matches!(flow, At::Result) => {
+                At::Once { tracked: false }
+            }
             Held::Free => At::Copied,
             Held::Linear => At::Once { tracked: false },
             Held::Tracked => At::Once { tracked: true },
@@ -1119,7 +1173,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(top) => replay.positions[top],
             None => At::Once { tracked: false },
         };
-        if let At::Erased = base {
+        if let At::Erased | At::Unheld = base {
             return Ok(());
         }
         let Some(&slot) = replay.of_local.get(&local) else {
@@ -1234,7 +1288,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Opened { type_ } => (type_, 1),
             _ => return Err(Wrong::Malformed.into()),
         };
-        let erased = replay.erased();
+        let erased = replay.counts_nothing();
         let held = match held {
             _ if erased => Held::Ghost,
             Some(held) => held,

@@ -62,7 +62,7 @@ use luminus_terms::{
 };
 
 use crate::check::Check;
-use crate::count::{Obligation, Subject, SubjectKind};
+use crate::count::{Given, Obligation, Subject, SubjectKind};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
@@ -490,7 +490,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let used_once = self.takes_or_gives_used_once(function_type)?;
             self.called(erased, used_once);
         }
-        self.fill(&mut telescope, erased, false, &mut argument)?;
+        self.fill(&mut telescope, erased, Given::Binder, &mut argument)?;
         self.result(&telescope).map_err(refusal)
     }
 
@@ -510,14 +510,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Gives each binder of a telescope that has no value the one
     /// `argument` answers for its position, counted from the first binder
     /// left, and its type. The argument stands where the binder holds
-    /// it, and nowhere counted where `erased`; `field` says the binders
-    /// are the fields of a tuple. A binder written `linear` holds a value
+    /// it, and nowhere counted where `erased`; `to` says whether the
+    /// binders are those of a call or the fields of a tuple. A binder written `linear` holds a value
     /// that is in the program at this instance.
     fn fill<E: From<Refusal<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
         erased: bool,
-        field: bool,
+        to: Given,
         argument: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<(), E> {
         for position in 0..(telescope.count - telescope.given) as usize {
@@ -526,7 +526,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if erased {
                 self.enter_erased();
             } else {
-                self.enter_held(expected, mark, field).map_err(refusal)?;
+                self.enter_held(expected, mark, to).map_err(refusal)?;
             }
             let value = argument(self, position, expected)?;
             self.leave();
@@ -562,7 +562,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if telescope.count as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
-        self.fill(&mut telescope, false, true, &mut field)?;
+        self.fill(&mut telescope, false, Given::Field, &mut field)?;
         let start = self.state.region.frames[telescope.frame.0].start;
         Ok(self.state.region.tuple(Arguments {
             start,
@@ -693,7 +693,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let around = std::mem::replace(&mut self.count.new_value, false);
         let (value, type_) = match declared {
             Some(type_) => {
-                self.enter_held(type_, mark, false).map_err(refusal)?;
+                self.enter_held(type_, mark, Given::Name).map_err(refusal)?;
                 let value = value(self, inside, Some(type_));
                 self.leave();
                 value?
@@ -968,7 +968,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.bound(local, mark, None, 0);
         }
         let result = self.result(&telescope).map_err(refusal)?;
-        self.enter_result(result).map_err(refusal)?;
+        self.enter_result(result);
         let body = body(self, inside(count), result);
         self.leave();
         if kind == Kind::Erased {
