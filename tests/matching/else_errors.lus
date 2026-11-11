@@ -1,0 +1,22 @@
+// What is refused of a binding by a pattern.
+
+Color = free type { Red, Green, Blue };
+Option = free type (T: free Type) { None, Some(value: T) };
+
+// With no `else`, another constructor fits.
+partial = function (option: Option(Color)) -> Color {
+    .Some(value = color) = option; //~ ERROR LUS2014
+    color
+};
+
+// The branches after `else` leave a constructor out.
+left_out = function (color: Color) -> Color {
+    .Red = color else { .Green { .Green } }; //~ ERROR LUS2014
+    .Red
+};
+
+// A branch after `else` gives the value of the block.
+other_type = function (option: Option(Color)) -> Color {
+    .Some(value = color) = option else { .None { Option.None } }; //~ ERROR LUS2001
+    color
+};

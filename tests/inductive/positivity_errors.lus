@@ -1,0 +1,44 @@
+// Where a type may not stand in its own fields.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Wrap = ghost type (T: ghost Type) { Wrap(run: ghost function (x: T) -> Natural) };
+external count: function (T: ghost Type) -> Natural;
+
+// As a parameter of a function type.
+Bad = ghost type {
+    Bad(call: ghost function (it: Self) -> Natural), //~ ERROR LUS5004
+};
+
+// In an argument of a `type` that uses its parameter as one.
+Nested = ghost type {
+    Nested(inner: Wrap(Self)), //~ ERROR LUS5004
+};
+
+// In an argument of itself.
+Twice = ghost type (T: ghost Type) {
+    Twice(again: Self(Self(T))), //~ ERROR LUS5004
+};
+
+// In an index: a function of the type would say which index it is at.
+Indexed = ghost type (n: Natural) {
+    Make: Self(count(Self(.Zero))), //~ ERROR LUS5004
+};
+
+// Under a variable applied, which says nothing of how it uses the type.
+Applied = ghost type {
+    Applied(
+        F: ghost function (T: ghost Type) -> ghost Type,
+        inner: F(Self), //~ ERROR LUS5004
+    ),
+};
+
+// Through a definition that calls itself, on a parameter it uses as one.
+Arrows = function (n: Natural, T: ghost Type) -> ghost Type {
+    match n {
+        .Zero { Natural }
+        .Successor(k) { ghost function (x: T) -> self(k, T) }
+    }
+};
+Through = ghost type {
+    Through(count: Natural, calls: Arrows(count, Self)), //~ ERROR LUS5004
+};

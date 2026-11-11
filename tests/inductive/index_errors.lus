@@ -1,0 +1,42 @@
+// What is refused of a `type` with an index and of a `match` on one.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+
+// An equation left open rules no constructor out: each needs a branch.
+left_open = function (T: ghost Type, a: Natural, v: Vector(T, add(a, a))) -> Natural {
+    match v { //~ ERROR LUS2014
+        .Nil { .Zero }
+    }
+};
+
+// A constructor that fits has no branch.
+missing = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Natural {
+    match v { //~ ERROR LUS2014
+        .Prepend(m, h, rest) { m }
+    }
+};
+
+// What a branch learned does not leave it: the result names `m`.
+escapes = function (T: ghost Type, n: Natural, v: Vector(T, .Successor(n))) -> Vector(T, n) {
+    match v {
+        .Prepend(m, h, rest) { v } //~ ERROR LUS2001
+    }
+};
+
+// A constructor of a type that has an index writes its result.
+Sized = ghost type (n: Natural) {
+    Zero: Self(.Zero),
+    Any, //~ ERROR LUS2008
+};

@@ -1,0 +1,104 @@
+// The index problems the unification decides, and those it leaves as
+// equations: one program for each.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit = type { () };
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+Equal = ghost type (T: ghost Type, a: T, b: T) {
+    Same: Self(T, a, a),
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+double = function (n: Natural) -> Natural { add(n, n) };
+
+// Decided, solution: a variable against a constructor. `n` is `.Zero` in
+// one branch and `.Successor(m)` in the other.
+solution = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Vector(T, n) {
+    match v {
+        .Nil { .Nil }
+        .Prepend(m, h, rest) { .Prepend(m, h, rest) }
+    }
+};
+
+// Decided, injectivity then solution: `.Successor(n)` against
+// `.Successor(m)` gives `m` as `n`, so `rest` has the type asked.
+injectivity = function (T: ghost Type, n: Natural, v: Vector(T, .Successor(n))) -> Vector(T, n) {
+    match v {
+        .Prepend(m, h, rest) { rest }
+    }
+};
+
+// Decided, conflict: `.Zero` against `.Successor(m)`. The constructor
+// does not fit and needs no branch.
+conflict = function (T: ghost Type, v: Vector(T, .Zero)) -> Natural {
+    match v {
+        .Nil { .Zero }
+    }
+};
+
+// Decided, conflict for every constructor: the `match` has no branch.
+no_constructor = function (e: Equal(Natural, .Zero, .Successor(.Zero))) -> Natural {
+    match e { }
+};
+
+// Decided, cycle: `n` against `.Successor(n)`. No value is its own part.
+cycle = function (n: Natural, e: Equal(Natural, n, .Successor(n))) -> Natural {
+    match e { }
+};
+
+// Decided, deletion: the two sides convert, here by computing.
+deletion = function (T: ghost Type, v: Vector(T, add(.Zero, .Zero))) -> Natural {
+    match v {
+        .Nil { .Zero }
+    }
+};
+
+// Decided, two variables: the one bound later is defined, so what the
+// first `match` learned of `n` rules a branch of the second out.
+two_variables = function (T: ghost Type, n: Natural, a: Vector(T, n), b: Vector(T, n)) -> Natural {
+    match a {
+        .Nil { .Zero }
+        .Prepend(m, h, rest) {
+            match b {
+                .Prepend(k, g, more) { k }
+            }
+        }
+    }
+};
+
+// Decided, the scrutinee itself: a name whose value is a constructor is
+// that constructor, and each field is that field of the value.
+known_value = function (x: Natural) -> Natural {
+    s = Natural.Successor(x);
+    match s {
+        .Successor(p) { p }
+    }
+};
+
+// Left as an equation: an index that is a call which waits, against a
+// constructor. Both constructors may fit, so both have a branch, and
+// neither learns the length.
+stuck_call = function (T: ghost Type, a: Natural, v: Vector(T, double(a))) -> Natural {
+    match v {
+        .Nil { .Zero }
+        .Prepend(m, h, rest) { m }
+    }
+};
+
+// Left as an equation: a variable that the other side mentions under a
+// call. The branch is asked, and `n` stays a variable in it.
+under_a_call = function (n: Natural, e: Equal(Natural, n, double(n))) -> Natural {
+    match e {
+        .Same { n }
+    }
+};

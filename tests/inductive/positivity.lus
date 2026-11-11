@@ -1,0 +1,39 @@
+// Where a type may stand in its own fields.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit = type { () };
+List = ghost type (T: ghost Type) { Nil, Prepend(head: T, rest: Self(T)) };
+Kind = free type { Number, Nested };
+
+// As the type of a field.
+Tree = ghost type { Leaf, Fork(left: Self, right: Self) };
+
+// As the result of a function type.
+Stream = ghost type { Stream(next: ghost function (n: Natural) -> Self) };
+
+// In an argument of a `type` that uses its parameter only positively.
+Rose = ghost type { Rose(children: List(Self)) };
+
+// In a field of a tuple type.
+Both = ghost type { End, Both(pair: (first: Self, second: Self)) };
+
+// Through a definition that calls itself, on a parameter it uses only
+// positively.
+Tuple = function (n: Natural, T: ghost Type) -> ghost Type {
+    match n {
+        .Zero { Unit }
+        .Successor(k) { (first: T, rest: self(k, T)) }
+    }
+};
+Bush = ghost type { Bush(count: Natural, children: Tuple(count, Self)) };
+
+// Under a `match` that waits on a value which holds nothing of the type:
+// no value being defined chooses the branch.
+Node: ghost Type;
+MailOf = function (k: Kind) -> ghost Type {
+    match k {
+        .Number { Natural }
+        .Nested { Node }
+    }
+};
+Node = ghost type { (kind: Kind, box: List(MailOf(kind))) };

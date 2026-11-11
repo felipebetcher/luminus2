@@ -1,0 +1,78 @@
+// What a branch learns of its scrutinee.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit = type { () };
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(p) { .Successor(self(p, b)) }
+    }
+};
+double = function (n: Natural) -> Natural { add(n, n) };
+identity = function (T: ghost Type = _, x: T) -> T { x };
+
+Pick = function (n: Natural) -> ghost Type {
+    match n {
+        .Zero { Unit }
+        .Successor(p) { Natural }
+    }
+};
+
+// A name is its constructor in the whole context: the type of `given`
+// computes in each branch.
+by_name = function (n: Natural, given: Pick(n)) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { given }
+    }
+};
+
+// Any other scrutinee is refined in the type expected alone, where it
+// stands: `Pick(double(a))` is `Pick(.Zero)` in one branch.
+by_motive = function (a: Natural) -> Pick(double(a)) {
+    match double(a) {
+        .Zero { .() }
+        .Successor(p) { p }
+    }
+};
+
+// A name bound to a value is that value.
+by_binding = function (a: Natural) -> Pick(double(a)) {
+    twice = double(a);
+    match twice {
+        .Zero { .() }
+        .Successor(p) { p }
+    }
+};
+
+// A branch for a constructor that does not fit is accepted, and is no
+// code: its body is checked with its fields as variables.
+dead = function (T: ghost Type, v: Vector(T, .Zero)) -> Natural {
+    match v {
+        .Nil { .Zero }
+        .Prepend(m, h, rest) { m }
+    }
+};
+
+// With no type expected, the first branch whose type names nothing it
+// learned gives the type of the `match`.
+found = function (n: Natural) -> Natural {
+    m = match n {
+        .Zero { Natural.Zero }
+        .Successor(p) { p }
+    };
+    m
+};
+
+// What a call leaves out inside a branch is found under what the branch
+// learned.
+inside = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Vector(T, n) {
+    match v {
+        .Nil { identity(Vector.Nil) }
+        .Prepend(m, h, rest) { identity(v) }
+    }
+};

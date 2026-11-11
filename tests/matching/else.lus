@@ -1,0 +1,46 @@
+// A binding by a pattern on a type of several constructors, with the
+// other constructors after `else` or ruled out by the type.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Color = free type { Red, Green, Blue };
+Option = free type (T: free Type) { None, Some(value: T) };
+Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+// The branches after `else` give the value of the block.
+unwrap = function (option: Option(Color)) -> Color {
+    .Some(value = color) = option else { .None { .Red } };
+    color
+};
+
+// Several in a row are statements of one block.
+three = function (a: Option(Color), b: Option(Color), c: Option(Color)) -> Color {
+    .Some(value = x) = a else { _ { .Red } };
+    .Some(value = y) = b else { _ { x } };
+    .Some(value = z) = c else { _ { y } };
+    z
+};
+
+// A pattern that nests takes each level apart in turn.
+nested = function (pair: Pair(Option(Color), Color)) -> Color {
+    .(first = .Some(value = found), second = other) = pair else {
+        .(first = .None, second = kept) { kept }
+    };
+    found
+};
+
+// With no `else`, exactly one constructor fits the type of the value.
+head = function (T: ghost Type, n: Natural, v: Vector(T, .Successor(n))) -> Vector(T, n) {
+    .Prepend(m, h, rest) = v;
+    rest
+};
+
+// What the statement learned holds for the rest of the block.
+both = function (T: ghost Type, n: Natural, a: Vector(T, n), b: Vector(T, n)) -> Natural {
+    .Prepend(m, h, rest) = a else { .Nil { .Zero } };
+    .Prepend(k, g, more) = b;
+    k
+};

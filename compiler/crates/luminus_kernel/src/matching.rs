@@ -497,6 +497,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(meet)
     }
 
+    /// Whether a type is a `type` applied: one whose values have
+    /// constructors to look at, and not a declared type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a type no typed term has.
+    pub fn has_constructors(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let former = self.state.region.rigids[former.0];
+        Ok(matches!(
+            self.state.declaration(&self.run, former.global, Part::Kind),
+            Some(Declaration::Former { .. })
+        ))
+    }
+
     /// The binders of the constructor of a number of a type, the
     /// parameters of the type given: its fields are those left. None for
     /// a constructor with no binder, and for a type that is no `type` or

@@ -1,0 +1,26 @@
+// What refinement does not give.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit = type { () };
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+// With no type expected, a branch does not give the `match` a type that
+// names what the branch learned or bound: the binding declares it.
+lost = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Natural {
+    w = match v { //~ ERROR LUS2002
+        .Nil { v }
+        .Prepend(m, h, rest) { rest }
+    };
+    .Zero
+};
+
+// A branch is checked against what it learned, and not the reverse.
+wrong = function (n: Natural) -> Vector(Unit, n) {
+    match n {
+        .Zero { .Nil }
+        .Successor(m) { .Nil } //~ ERROR LUS2001
+    }
+};

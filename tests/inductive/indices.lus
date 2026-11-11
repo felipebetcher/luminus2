@@ -1,0 +1,55 @@
+// A `type` with an index: each constructor says what the index is, and a
+// branch of a `match` learns it.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Unit = type { () };
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+// `from` is a parameter: every constructor repeats it. `to` is an index.
+Reach = ghost type (from: Natural, to: Natural) {
+    Stay: Self(from, from),
+    Step(k: Natural, rest: Self(from, k)): Self(from, .Successor(k)),
+};
+
+stay: Reach(.Zero, .Zero) = .Stay;
+one_step: Reach(.Zero, .Successor(.Zero)) = .Step(.Zero, .Stay);
+
+two: Vector(Unit, .Successor(.Successor(.Zero))) =
+    .Prepend(.Successor(.Zero), .(), .Prepend(.Zero, .(), .Nil));
+
+// The type of the result is what each branch learned of `n`.
+replicate = function (T: ghost Type, n: Natural, x: T) -> Vector(T, n) {
+    match n {
+        .Zero { .Nil }
+        .Successor(m) { .Prepend(m, x, self(T, m, x)) }
+    }
+};
+
+length = function (T: ghost Type, n: Natural, v: Vector(T, n)) -> Natural {
+    match v {
+        .Nil { .Zero }
+        .Prepend(m, h, rest) { .Successor(self(T, m, rest)) }
+    }
+};
+
+// A type of one constructor that has an index is no record: a `match`
+// takes it apart, and its branch learns that the two sides are one.
+Equal = ghost type (T: ghost Type, a: T, b: T) {
+    Same: Self(T, a, a),
+};
+
+symmetry = function (T: ghost Type, a: T, b: T, e: Equal(T, a, b)) -> Equal(T, b, a) {
+    match e {
+        .Same { .Same }
+    }
+};
+
+transport = function (a: Natural, b: Natural, e: Equal(Natural, a, b), v: Vector(Unit, a)) -> Vector(Unit, b) {
+    match e {
+        .Same { v }
+    }
+};

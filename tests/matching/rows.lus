@@ -1,0 +1,72 @@
+// The rows of a `match`: patterns that nest, or-patterns, `as`, a row
+// that takes any value, and a `match` with no row.
+
+Color = free type { Red, Green, Blue };
+Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
+Option = free type (T: free Type) { None, Some(value: T) };
+Empty = type { };
+
+// A pattern inside a pattern.
+inner = function (option: Option(Option(Color))) -> Color {
+    match option {
+        .Some(value = .Some(value = color)) { color }
+        .Some(value = .None) { .Red }
+        .None { .Blue }
+    }
+};
+
+// Patterns on the fields of a record, rows tried in order, and a row
+// that takes what the others leave.
+both = function (pair: Pair(Color, Color)) -> Color {
+    match pair {
+        .(first = .Red, second = .Red) { .Red }
+        .(first = .Green, second = other) { other }
+        _ { .Blue }
+    }
+};
+
+// An or-pattern is a row for each of its sides.
+warm = function (color: Color) -> Color {
+    match color {
+        .Red | .Green { .Red }
+        .Blue { .Blue }
+    }
+};
+
+// The sides bind the same names.
+either = function (pair: Pair(Option(Color), Option(Color))) -> Color {
+    match pair {
+        .(first = .Some(value = found), second = _) | .(first = .None, second = .Some(value = found)) { found }
+        .(first = .None, second = .None) { .Blue }
+    }
+};
+
+// A row that is a name takes any value, and the name is the scrutinee.
+keep = function (color: Color) -> Color {
+    match color {
+        .Red { .Green }
+        other { other }
+    }
+};
+
+// `as` names the whole value a pattern takes apart.
+whole = function (option: Option(Color)) -> Option(Color) {
+    match option {
+        .Some(value = .Red) as red { red }
+        .Some(value = color) { .Some(value = color) }
+        .None { .None }
+    }
+};
+
+// A row the rows before it cover is accepted.
+covered = function (color: Color) -> Color {
+    match color {
+        _ { .Red }
+        .Blue { .Blue }
+    }
+};
+
+// A `match` with no row, on a type with no constructor.
+never = function (empty: Empty) -> Color {
+    match empty { }
+};

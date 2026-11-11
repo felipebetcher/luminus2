@@ -1,0 +1,44 @@
+// What is refused of the rows of a `match`.
+
+Color = free type { Red, Green, Blue };
+Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
+Option = free type (T: free Type) { None, Some(value: T) };
+external Word: free Type;
+
+// A value no row takes.
+missing = function (color: Color) -> Color {
+    match color { //~ ERROR LUS2014
+        .Red { .Green }
+        .Green { .Red }
+    }
+};
+
+// A value no row takes, under a constructor.
+missing_inside = function (option: Option(Color)) -> Color {
+    match option { //~ ERROR LUS2014
+        .Some(value = .Red) { .Red }
+        .None { .Blue }
+    }
+};
+
+// The sides of an or-pattern bind different names.
+names = function (pair: Pair(Color, Color)) -> Color {
+    match pair {
+        .(first = a, second = _) | .(first = _, second = b) { .Red } //~ ERROR LUS2056
+    }
+};
+
+// A constructor the type does not have.
+unknown = function (color: Color) -> Color {
+    match color {
+        .Yellow { .Red } //~ ERROR LUS2024
+        _ { .Blue }
+    }
+};
+
+// A `match` on a value of a declared type.
+declared = function (word: Word) -> Color {
+    match word { //~ ERROR LUS2013
+        .Red { .Red }
+    }
+};

@@ -233,7 +233,7 @@ impl Rows {
             }
             _ => None,
         };
-        match constructors {
+        match constructors.filter(|_| check.has_constructors(type_).unwrap_or(false)) {
             Some(constructors) => Ok(Kind::Variant(constructors)),
             None => {
                 let blamed = self.blamed(place, pattern);
