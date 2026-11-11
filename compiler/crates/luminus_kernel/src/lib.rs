@@ -14,7 +14,7 @@ mod value;
 pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
 pub use class::{Answer, Held, TypeClass};
-pub use count::{Fault, FaultKind, Faults, Standing, Subject};
+pub use count::{Fault, FaultKind, Faults, Later, Standing, Subject};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape, Mentioned,

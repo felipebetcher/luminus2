@@ -209,6 +209,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.weak_head(&self.run, value)
     }
 
+    /// The unknown a value waits on, where its head, with definitions
+    /// opened, is one: what a driver asks before a rule that reads the
+    /// head of a type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn waits_on(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let weak = self.weak_head(value)?;
+        Ok(self.state.flexible(weak))
+    }
+
     /// Why a value is not what a rule asks: it waits on the unknown at its
     /// head, or it is wrong.
     pub(crate) fn refuse(&self, value: Value<R::Unknown>, wrong: Wrong) -> Refusal<R::Unknown> {

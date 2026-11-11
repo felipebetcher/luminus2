@@ -26,9 +26,13 @@
 //! solves it.
 //!
 //! A comparison that waits is kept in a list threaded from the unknown it
-//! waits on; solving the unknown moves the list to a queue, which the
-//! driver empties after each comparison it asks. O(1) to wait and to wake;
-//! a comparison is asked again once for each unknown it waited on.
+//! waits on, with the walks that wait on it (`walk.rs`); solving the
+//! unknown moves the list to a queue, which the driver empties after each
+//! comparison it asks. O(1) to wait and to wake; a comparison is asked
+//! again once for each unknown it waited on. This is the list of goals of
+//! an attributed variable (Holzbaur, "Metastructures vs. attributed
+//! variables in the context of extensible unification", 1992): what a
+//! solution wakes is what waited on it, with no scan of what sleeps.
 //!
 //! When a definition ends, each comparison still waiting is asked once
 //! more with two calls of one definition compared by their arguments
@@ -38,9 +42,13 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
+use luminus_syntax::Expression;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Role, Stop, Waiting, attempt, blame, give_up, keep};
+use crate::elaboration::{
+    Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep,
+};
+use crate::walk::take_up;
 use crate::names::{At, Place};
 use crate::quote::{Escape, Renaming, Target, quote, quote_renamed};
 
@@ -213,8 +221,7 @@ fn compare(
             let run = check.run_mut();
             let kept = kept.unwrap_or_else(|| {
                 run.waiting.push(Waiting {
-                    found,
-                    expected,
+                    what: Waits::Comparison { found, expected },
                     place,
                     next: None,
                     done: false,
@@ -228,15 +235,21 @@ fn compare(
     }
 }
 
-/// Asks again each comparison that was woken, until none is.
+/// Takes up what was woken, until nothing is: a comparison is asked
+/// again, and a walk goes on (`walk.rs`).
 pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
     while let Some(kept) = check.run_mut().ready.pop() {
         let waiting = &check.run().waiting[kept as usize];
         if waiting.done {
             continue;
         }
-        let (found, expected, place) = (waiting.found, waiting.expected, waiting.place);
-        compare(check, found, expected, place, Some(kept))?;
+        match waiting.what {
+            Waits::Comparison { found, expected } => {
+                let place = waiting.place;
+                compare(check, found, expected, place, Some(kept))?;
+            }
+            Waits::Walk(_) => take_up(check, kept, false)?,
+        }
     }
     Ok(())
 }
@@ -253,19 +266,60 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 ///    scope: not built, so such an unknown stays open;
 /// 4. its default.
 ///
+/// Then a walk the statement left waiting that can choose for itself
+/// does: a tuple whose type nothing gave makes its own.
+///
 /// A later statement never changes what a default gave, and an unknown
 /// that no stage fills stays open for a later statement to fix, until the
-/// definition ends. Each unknown is looked at once, by the innermost
-/// statement around it: O(the unknowns the statement made), beside what
-/// each solution wakes.
-pub(crate) fn settle_statement(check: &mut Ck<'_>) -> Elab<()> {
+/// definition ends. `since` is what `Statement::begin` answered when the
+/// statement began. Each unknown and each walk is looked at once, by the
+/// innermost statement around it: O(those the statement made), beside
+/// what each solution wakes.
+pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     drain(check)?;
-    while check.run().settled < check.run().unknowns.len() {
-        let index = check.run().settled;
-        check.run_mut().settled += 1;
-        settle(check, index, false)?;
+    let mut next = since.unknowns;
+    while let Some(&index) = check.run().unsettled.get(next) {
+        next += 1;
+        settle(check, index as usize, false)?;
     }
+    check.run_mut().unsettled.truncate(since.unknowns);
+    let mut next = since.walks;
+    while let Some(&kept) = check.run().unsettled_walks.get(next) {
+        next += 1;
+        let waiting = &check.run().waiting[kept as usize];
+        if let (false, Waits::Walk(walk)) = (waiting.done, &waiting.what)
+            && walk.step().chooses(check)
+        {
+            take_up(check, kept, true)?;
+        }
+    }
+    check.run_mut().unsettled_walks.truncate(since.walks);
     Ok(())
+}
+
+/// Where a statement began among the unknowns and the walks that no end
+/// of a statement has looked at.
+#[derive(Clone, Copy)]
+pub(crate) struct Since {
+    unknowns: usize,
+    walks: usize,
+}
+
+impl Since {
+    /// What a statement that begins now is to look at when it ends.
+    pub(crate) fn begin(check: &Ck<'_>) -> Self {
+        let run = check.run();
+        Self {
+            unknowns: run.unsettled.len(),
+            walks: run.unsettled_walks.len(),
+        }
+    }
+
+    /// Every unknown and every walk of the definition.
+    const WHOLE: Self = Self {
+        unknowns: 0,
+        walks: 0,
+    };
 }
 
 /// Fills one unknown that is still open, where a stage answers for it.
@@ -313,7 +367,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         Role::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
         Role::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Role::Made => return Ok(()),
+        Role::Made | Role::Part => return Ok(()),
     };
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
@@ -331,13 +385,13 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
-    settle_statement(check)?;
+    settle_statement(check, Since::WHOLE)?;
     for kept in 0..check.run().waiting.len() {
         let waiting = &check.run().waiting[kept];
-        if waiting.done {
+        let (false, Waits::Comparison { found, expected }) = (waiting.done, &waiting.what) else {
             continue;
-        }
-        let (found, expected, place) = (waiting.found, waiting.expected, waiting.place);
+        };
+        let (found, expected, place) = (*found, *expected, waiting.place);
         let trial = attempt(check);
         match check.convert_at_last(found, expected) {
             Ok(Conversion::Equal) => {
@@ -369,6 +423,31 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         return Ok(());
     };
     let at = run.unknowns[index].place.at;
+    if let (Role::Part, At::Node(node)) = (&run.unknowns[index].role, at) {
+        // The walk of a part waited to the end on the type it reads.
+        let statement = run.statement;
+        let constructs = |node| {
+            matches!(
+                statement.expression(node),
+                Expression::Constructor { .. } | Expression::UnnamedConstructor { .. }
+            )
+        };
+        let (code, message) = match statement.expression(node) {
+            Expression::Lambda { .. } => (
+                Code::CannotInfer,
+                "nothing gives the type of this function: write the types of its binders",
+            ),
+            Expression::Operand { primary, .. } if constructs(primary) => {
+                (Code::ConstructorWithoutType, "")
+            }
+            _ if constructs(node) => (Code::ConstructorWithoutType, ""),
+            _ => (
+                Code::CannotInfer,
+                "nothing gives the type this reads: write it",
+            ),
+        };
+        return Err(run.error(code, at, Message::new(message)));
+    }
     let message = match &run.unknowns[index].role {
         Role::Binder {
             name: Some(name), ..

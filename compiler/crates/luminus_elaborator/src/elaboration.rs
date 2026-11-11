@@ -5,14 +5,26 @@
 //! binder open in the builder, and a map from a name to its innermost
 //! entry, each entry keeping the one it hides. Entering a binder, leaving
 //! one and finding a name are O(1). Every binder that was ever in scope
-//! keeps a record of when it was opened and closed, as two numbers of one
-//! clock.
+//! keeps a record: the binder outside it, and when it was opened and
+//! closed, as two numbers of one clock. So the scopes of a statement are
+//! a tree, of which the stack is one path, and a scope is named by its
+//! innermost binder in O(1).
+//!
+//! **Going back to a scope.** A walk that waited is taken up in the scope
+//! it stood in (`walk.rs`), which may have closed. `move_to` leaves the
+//! binders down to the first that both scopes share and enters again
+//! those of the other, as a persistent array is rerooted (Conchon and
+//! Filliâtre, "A persistent union-find data structure", 2007, after
+//! Baker): O(the binders between the two scopes), and nothing where the
+//! walk stood in a scope that is still open around this one.
 //!
 //! **Unknowns.** An unknown belongs to the scope it was made in, which it
 //! does not copy: it holds the environment of that scope, a frame that
 //! exists, and the time of the clock. Whether a variable is in the scope
 //! of an unknown is then two comparisons: the variable was opened before
-//! the unknown was made and not closed before. So making an unknown is
+//! the unknown was made and not closed before. A binder entered again
+//! keeps the span it was open before, one for each time, and they are
+//! looked at only where the last does not answer. So making an unknown is
 //! O(1) in time and in space whatever the scope, and writing a solution
 //! costs the solution alone (`unify.rs`, `quote.rs`).
 //!
@@ -35,6 +47,7 @@ use luminus_terms::{
 };
 
 use crate::names::{At, Constructor, Names, NotChecked, Place};
+use crate::walk::Walk;
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
@@ -80,8 +93,22 @@ pub(crate) struct BinderRecord<'s> {
     pub(crate) level: u32,
     /// The mark its binder writes, where it is a binder of a function.
     pub(crate) mark: Option<Class>,
+    /// The binder outside it.
+    pub(crate) parent: Option<u32>,
+    pub(crate) local: Value<Unknown>,
     pub(crate) opened: u64,
     pub(crate) closed: Option<u64>,
+    /// The last span it was open before this one, where it was entered
+    /// again.
+    earlier: Option<u32>,
+}
+
+/// A span a binder was open before it was entered again, and the span
+/// before that one.
+struct Span {
+    opened: u64,
+    closed: u64,
+    earlier: Option<u32>,
 }
 
 /// What an unknown stands for: which stage of the end of its statement
@@ -105,9 +132,11 @@ pub(crate) enum Role {
     /// solves it, and the search fills it.
     Token { name: Option<String> },
     /// One the checker made on the way: the type of a `_`, an unknown of
-    /// a shallower scope that another was solved to, a type or a part
-    /// that is written later.
+    /// a shallower scope that another was solved to, a type that is
+    /// written later.
     Made,
+    /// The term of a part of the source whose walk waits (`walk.rs`).
+    Part,
 }
 
 pub(crate) struct UnknownEntry {
@@ -126,14 +155,23 @@ pub(crate) struct UnknownEntry {
     pub(crate) dead: bool,
 }
 
-/// A comparison that waits on an unknown.
-pub(crate) struct Waiting {
-    pub(crate) found: Value<Unknown>,
-    pub(crate) expected: Value<Unknown>,
+/// What waits on an unknown, and is taken up when the unknown is solved.
+pub(crate) struct Waiting<'s> {
+    pub(crate) what: Waits<'s>,
     pub(crate) place: Place,
     /// The next one waiting on the same unknown.
     pub(crate) next: Option<u32>,
     pub(crate) done: bool,
+}
+
+pub(crate) enum Waits<'s> {
+    /// A comparison of a type found with the type expected.
+    Comparison {
+        found: Value<Unknown>,
+        expected: Value<Unknown>,
+    },
+    /// A part of the source whose walk goes on once a type is known.
+    Walk(Walk<'s>),
 }
 
 enum Undo {
@@ -162,6 +200,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) builder: TermBuilder,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
+    /// Where the walk last said it stands.
+    pub(crate) standing_at: At,
     pub(crate) names: &'s Names,
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
@@ -170,17 +210,25 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: HashMap<&'s str, usize>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
+    spans: Vec<Span>,
+    /// The statements of blocks whose value is being walked, innermost
+    /// last, each by a number of its own.
+    pub(crate) statements_open: Vec<u32>,
+    pub(crate) statements_made: u32,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
     pub(crate) environment: Environment,
     clock: u64,
 
     pub(crate) unknowns: Vec<UnknownEntry>,
-    /// How many unknowns the end of a statement has looked at.
-    pub(crate) settled: usize,
+    /// The unknowns and the walks that wait which no end of a statement
+    /// has looked at yet, in the order they were made: a statement looks
+    /// at those made since it began, and takes them off.
+    pub(crate) unsettled: Vec<u32>,
+    pub(crate) unsettled_walks: Vec<u32>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
-    pub(crate) waiting: Vec<Waiting>,
+    pub(crate) waiting: Vec<Waiting<'s>>,
     pub(crate) ready: Vec<u32>,
     trail: Vec<Undo>,
     attempts: u32,
@@ -217,6 +265,7 @@ impl<'s> Elaboration<'s> {
             builder: TermBuilder::new(),
             statement,
             statement_index: 0,
+            standing_at: At::Node(statement.root()),
             names,
             imported: Vec::new(),
             own: HashMap::new(),
@@ -224,11 +273,15 @@ impl<'s> Elaboration<'s> {
             scope: Vec::new(),
             innermost: HashMap::new(),
             binders: Vec::new(),
+            spans: Vec::new(),
+            statements_open: Vec::new(),
+            statements_made: 0,
             locals: HashMap::default(),
             environment: Environment::EMPTY,
             clock: 0,
             unknowns: Vec::new(),
-            settled: 0,
+            unsettled: Vec::new(),
+            unsettled_walks: Vec::new(),
             result_parameters: None,
             waiting: Vec::new(),
             ready: Vec::new(),
@@ -268,7 +321,9 @@ impl<'s> Elaboration<'s> {
         drop(self.builder.detach(0));
         self.leave(0);
         self.environment = Environment::EMPTY;
-        self.settled = self.unknowns.len();
+        self.unsettled.clear();
+        self.unsettled_walks.clear();
+        self.statements_open.clear();
         self.result_parameters = None;
         self.waiting.clear();
         self.ready.clear();
@@ -301,8 +356,11 @@ impl<'s> Elaboration<'s> {
             name,
             level: self.scope.len() as u32,
             mark,
+            parent: self.scope.last().map(|entry| entry.binder),
+            local,
             opened,
             closed: None,
+            earlier: None,
         });
         if let Value::Local(local) = local {
             self.locals.insert(local, binder);
@@ -332,6 +390,55 @@ impl<'s> Elaboration<'s> {
         }
     }
 
+    /// The scope as it is now, by its innermost binder.
+    pub(crate) fn here(&self) -> Option<u32> {
+        self.scope.last().map(|entry| entry.binder)
+    }
+
+    /// Makes the scope the one whose innermost binder is `top`: the
+    /// binders down to the first the two scopes share are left, and those
+    /// of the other entered again. O(the binders between the two).
+    pub(crate) fn move_to(&mut self, top: Option<u32>) {
+        let mut entered = Vec::new();
+        let mut at = top;
+        let shared = loop {
+            let Some(binder) = at else { break 0 };
+            let record = &self.binders[binder as usize];
+            let level = record.level as usize;
+            if self
+                .scope
+                .get(level)
+                .is_some_and(|entry| entry.binder == binder)
+            {
+                break level + 1;
+            }
+            entered.push(binder);
+            at = record.parent;
+        };
+        self.leave(shared);
+        for binder in entered.into_iter().rev() {
+            let opened = self.tick();
+            let record = &mut self.binders[binder as usize];
+            if let Some(closed) = record.closed.take() {
+                self.spans.push(Span {
+                    opened: record.opened,
+                    closed,
+                    earlier: record.earlier,
+                });
+                record.earlier = Some(self.spans.len() as u32 - 1);
+            }
+            record.opened = opened;
+            let (name, local) = (record.name, record.local);
+            let hidden = name.and_then(|name| self.innermost.insert(name, self.scope.len()));
+            self.scope.push(ScopeEntry {
+                name,
+                local,
+                binder,
+                hidden,
+            });
+        }
+    }
+
     /// The innermost binder of a name.
     pub(crate) fn find(&self, name: &str) -> Option<&ScopeEntry<'s>> {
         self.innermost.get(name).map(|index| &self.scope[*index])
@@ -352,6 +459,7 @@ impl<'s> Elaboration<'s> {
     ) -> (Unknown, Term) {
         let made = self.tick();
         let (unknown, term) = self.builder.unknown();
+        self.unsettled.push(self.unknowns.len() as u32);
         self.unknowns.push(UnknownEntry {
             unknown,
             role,
@@ -394,8 +502,19 @@ impl<'s> Elaboration<'s> {
     /// Whether a binder is in the scope of an unknown.
     pub(crate) fn sees(&self, unknown: Unknown, binder: u32) -> bool {
         let made = self.unknowns[unknown.index()].made;
-        let record = self.binders[binder as usize];
-        record.opened < made && record.closed.is_none_or(|closed| closed > made)
+        let record = &self.binders[binder as usize];
+        if record.opened < made {
+            return record.closed.is_none_or(|closed| closed > made);
+        }
+        let mut earlier = record.earlier;
+        while let Some(span) = earlier {
+            let span = &self.spans[span as usize];
+            if span.opened < made {
+                return span.closed > made;
+            }
+            earlier = span.earlier;
+        }
+        false
     }
 
     /// Whether the scope of `inner` is that of `outer` or goes on from it.

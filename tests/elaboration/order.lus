@@ -1,0 +1,73 @@
+// A part that reads a type not known yet waits, and is taken up when a
+// later entry or the type expected of the call gives it: nobody writes
+// what the checker can find, whatever the order of the entries.
+
+external Word: free Type;
+external Resource: linear Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Option = type (T: Type) { None, Some(value: T) };
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+
+zero: Natural = .Zero;
+successor = function (n: Natural) -> Natural { .Successor(n) };
+
+// A lambda written before the argument that gives the type of its binder.
+apply = function (T: Type = _, f: function (x: T) -> T, x: T) -> T { f(x) };
+before: Natural = apply(function (n) { .Successor(n) }, zero);
+by_name: Natural = apply(f = function (n) { n }, x = zero);
+
+// Constructors whose type the type expected of the call gives.
+same = function (T: ghost Type = _, left: T, right: T) -> T { left };
+constructors: Option(Natural) = same(.None, .Some(zero));
+
+// A field of a value whose type a later argument gives. The body of the
+// lambda is closed when its walk is taken up.
+through = function (A: Type = _, B: Type = _, f: function (a: A) -> B, a: A) -> B { f(a) };
+point: Pair(Natural, Natural) = .(zero, zero);
+field: Natural = through(function (p) { p.first }, point);
+fields: Natural = through(function (p) { successor(p.second) }, point);
+
+// A call of a function whose type a later argument gives.
+called: Natural = through(function (g) { g(zero) }, successor);
+
+// A `match` on a value whose type a later argument gives.
+matched: Natural = through(
+    function (option) {
+        match option {
+            .None { zero }
+            .Some(value) { value }
+        }
+    },
+    Option(Natural).Some(zero),
+);
+
+// A walk that waits on a walk that waits.
+chained: Natural = through(function (pair) { successor(pair.first.first) }, Pair(Pair(Natural, Natural), Natural).(point, zero));
+
+// A tuple whose type nothing gives makes its own when its statement ends.
+keep = function (T: Type = _, value: T) -> T { value };
+made = function (word: Word) -> Word {
+    pair = keep((word = word, n = zero));
+    pair.word
+};
+
+// The uses of a part walked later are counted where the part stands.
+external eat: function (resource: Resource) -> Resource;
+external join: function (left: Resource, right: Resource) -> Resource;
+once = function (resource: Resource) -> Resource {
+    apply(function (taken) { eat(taken) }, resource)
+};
+twice = function (resource: Resource) -> Resource {
+    apply(function (taken) { join(taken, taken) }, resource) //~ ERROR LUS4001
+};
+
+// What waits to the end is said where it stands.
+no_lambda = function (word: Word) -> Word {
+    kept = keep(function (x) { x }); //~ ERROR LUS2002
+    word
+};
+no_constructor = function (word: Word) -> Word {
+    kept = keep(.None); //~ ERROR LUS2002
+    word
+};

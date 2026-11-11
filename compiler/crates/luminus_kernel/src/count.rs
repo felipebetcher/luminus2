@@ -53,6 +53,13 @@
 //! branches. A `match` with no branch never returns: what the path leaves
 //! unused there is excused, and nothing else is.
 //!
+//! **A part walked later.** An elaborator may walk a part after what
+//! follows it, where the part waited on an unknown. The log then holds an
+//! event where the part stands, and the events of its walk further on
+//! under a head that says how many they are: the replay goes to them
+//! from the first and passes over them at the second, so the log is still
+//! replayed once, in the order of the source.
+//!
 //! Time: O(1) for each event, beside the class of a type (`class.rs`) and,
 //! for a record used by its fields, its fields once where its scope ends.
 //! Space: one event for each part written in a counted position, one slot
@@ -142,9 +149,23 @@ pub struct Fault<U, P> {
 
 /// A part a rule is given after its driver walked it. The driver asks for
 /// one before it walks the part.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Subject(Option<u32>);
+
+/// A part a driver walks later than where it stands: where its events
+/// go in the log, and where it stood. A driver that reads a source asks
+/// for one where a part waits on an unknown, and walks the part inside
+/// `Check::resume` once it can.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Later<U, P> {
+    /// The event that stands for the part; none where it is erased.
+    splice: Option<u32>,
+    erased: u32,
+    standing: Standing<U>,
+    place: P,
+}
 
 /// What a subject is, once its rule knows.
 #[derive(Clone, Copy, Debug)]
@@ -298,6 +319,17 @@ enum Event<U, P> {
     },
     EndBranches,
     Oblige(Obligation<U>, P),
+    /// A part walked later: its events are those from `start` to `end`,
+    /// replayed here. Both are zero until it is walked.
+    Splice {
+        start: u32,
+        end: u32,
+    },
+    /// The head of the events of a part walked later, `count` of them:
+    /// they are replayed where their part stands, and passed over here.
+    Spliced {
+        count: u32,
+    },
 }
 
 /// The log of the count of one member, as the rules write it.
@@ -736,6 +768,62 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// Marks where a part stands that is walked later. O(1).
+    pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
+        let splice = (self.count.erased == 0).then(|| {
+            self.count.events.push(Event::Splice { start: 0, end: 0 });
+            self.count.events.len() as u32 - 1
+        });
+        Later {
+            splice,
+            erased: self.count.erased,
+            standing: self.standing(),
+            place: self.count.place,
+        }
+    }
+
+    /// Walks a part where `later` marked it: the events of the walk are
+    /// replayed there, and the walk stands as the part stood. The answer
+    /// is that of the walk, and whether a call that is no term was typed
+    /// in it, which is not told the statement around this call. O(1)
+    /// beside the walk.
+    pub fn resume<T>(
+        &mut self,
+        later: &Later<R::Unknown, R::Place>,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> (T, bool) {
+        let erased = std::mem::replace(&mut self.count.erased, later.erased);
+        let flows = std::mem::replace(&mut self.count.flows, vec![later.standing]);
+        let place = std::mem::replace(&mut self.count.place, later.place);
+        let around = std::mem::replace(&mut self.count.new_value, false);
+        let head = self.count.events.len();
+        if later.splice.is_some() {
+            self.count.events.push(Event::Spliced { count: 0 });
+        }
+        let answer = walk(self);
+        if let Some(splice) = later.splice {
+            let end = self.count.events.len();
+            self.count.events[head] = Event::Spliced {
+                count: (end - head - 1) as u32,
+            };
+            self.count.events[splice as usize] = Event::Splice {
+                start: head as u32 + 1,
+                end: end as u32,
+            };
+        }
+        self.count.erased = erased;
+        self.count.flows = flows;
+        self.count.place = place;
+        let raised = std::mem::replace(&mut self.count.new_value, around);
+        (answer, raised)
+    }
+
+    /// Says that the value of the statement in work holds a call that is
+    /// no term, where a part walked later found one.
+    pub fn gives_new_value(&mut self) {
+        self.count.new_value = true;
+    }
+
     /// Leaves the position entered last.
     pub(crate) fn leave(&mut self) {
         if self.count.erased > 0 {
@@ -934,7 +1022,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.new_value = false;
         let mut replay = Replay::new();
         let mut outcome = Ok(());
-        for index in 0..events.len() {
+        // The events of a part walked later are replayed where the part
+        // stands: `returns` holds where to go on after each, and where
+        // the events around it end.
+        let (mut index, mut end) = (0, events.len());
+        let mut returns: Vec<(usize, usize)> = Vec::new();
+        loop {
+            if index == end {
+                match returns.pop() {
+                    Some(back) => (index, end) = back,
+                    None => break,
+                }
+                continue;
+            }
+            match events[index] {
+                Event::Splice { start, end: last } => {
+                    returns.push((index + 1, end));
+                    (index, end) = (start as usize, last as usize);
+                    continue;
+                }
+                Event::Spliced { count } => {
+                    index += 1 + count as usize;
+                    continue;
+                }
+                _ => {}
+            }
             match self.replay(&mut replay, &mut events, index) {
                 Ok(()) => {}
                 Err(Refusal::Stuck(_)) => {
@@ -946,6 +1058,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     break;
                 }
             }
+            index += 1;
         }
         events.clear();
         self.count.events = events;
@@ -1149,6 +1262,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.fault(kind, None, None);
                 }
             }
+            // Read by the loop of the replay.
+            Event::Splice { .. } | Event::Spliced { .. } => {}
         }
         Ok(())
     }

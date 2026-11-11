@@ -54,7 +54,8 @@ use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
 use crate::names::Constructor;
 use crate::quote::{Escape, Target as QuoteTarget, quote, quote_naming};
-use crate::unify::{fits, settle_statement};
+use crate::unify::{Since, fits, settle_statement};
+use crate::walk::{Step, postpone};
 
 fn text(name: &str) -> Named {
     Named::Text(name.to_owned())
@@ -79,9 +80,31 @@ pub(crate) fn class_of(mark: Mark) -> Class {
     }
 }
 
-/// Writes a value as a term of the scope as it is now.
+/// Writes a type as a term of the scope as it is now.
 pub(crate) fn write_back(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Term> {
-    quote(check, value, QuoteTarget::Here).map_err(escaped)
+    write_back_of(check, value, Value::Sort(None))
+}
+
+/// Writes a value of a type as a term of the scope as it is now. Where
+/// the value holds an unknown that is not written yet, an unknown stands
+/// for the term, and is solved to the value once it can be written.
+pub(crate) fn write_back_of(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    type_: Value<Unknown>,
+) -> Elab<Term> {
+    match quote(check, value, QuoteTarget::Here) {
+        Err(Escape::Waits(_)) => {
+            let run = check.run_mut();
+            let place = run.place(run.standing_at);
+            let (_, term) = run.unknown(type_, place, Role::Made);
+            let environment = run.environment;
+            let written = check.evaluate(term, environment)?;
+            fits(check, written, value, place.at)?;
+            Ok(term)
+        }
+        written => written.map_err(escaped),
+    }
 }
 
 fn escaped(escape: Escape) -> Stop {
@@ -107,7 +130,9 @@ fn unknown<'s>(
 
 /// Says where what is walked next stands, for the count of uses.
 fn stand_at(check: &mut Ck<'_>, at: crate::names::At) {
-    let place = check.run().place(at);
+    let run = check.run_mut();
+    run.standing_at = at;
+    let place = run.place(at);
     check.at(Some(place));
 }
 
@@ -217,6 +242,23 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)
 
 fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
     let statement = check.run().statement;
+    // A lambda, a constructor and a tuple read the type expected of them:
+    // where it waits on an unknown, so does their walk.
+    let takes_its_type = match statement.expression(node) {
+        Expression::Lambda { .. }
+        | Expression::Constructor { .. }
+        | Expression::UnnamedConstructor { .. }
+        | Expression::Tuple { .. } => true,
+        Expression::Operand { primary, .. } => matches!(
+            statement.expression(primary),
+            Expression::Constructor { .. }
+        ),
+        _ => false,
+    };
+    if takes_its_type && let Some(on) = check.waits_on(expected)? {
+        let step = Step::Check { node, expected };
+        return Ok(postpone(check, step, Some(expected), on, at_node(node))?.0);
+    }
     match statement.expression(node) {
         Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
         Expression::Constructor { name } => construct(check, node, expected, Some(name), None),
@@ -362,11 +404,11 @@ fn operand<'s>(
         let subject = subjects.pop().expect("one subject for each postfix");
         let (name, entries) = match postfix {
             Postfix::Call(entries) => {
-                (term, type_) = call(check, node, term, type_, &subject, entries)?;
+                (term, type_) = call(check, node, term, type_, subject, entries)?;
                 continue;
             }
             Postfix::Field(name) if !stands_for_a_type(check, term, type_)? => {
-                (term, type_) = project(check, term, type_, &subject, name)?;
+                (term, type_) = project(check, term, type_, subject, name)?;
                 continue;
             }
             Postfix::Field(name) => {
@@ -466,14 +508,24 @@ fn builds(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Callee> {
     })
 }
 
-/// The rule of a projection, for the field of a name.
-fn project(
-    check: &mut Ck<'_>,
+/// The rule of a projection, for the field of a name. Where the type of
+/// the value waits on an unknown, so does the reading.
+pub(crate) fn project<'s>(
+    check: &mut Ck<'s>,
     term: Term,
     type_: Value<Unknown>,
-    subject: &Subject,
+    subject: Subject,
     name: Token,
 ) -> Elab<(Term, Value<Unknown>)> {
+    if let Some(on) = check.waits_on(type_)? {
+        let step = Step::Project {
+            term,
+            type_,
+            subject,
+            name,
+        };
+        return postpone(check, step, None, on, at_token(name));
+    }
     let written = check.run().statement.token_text(name);
     let position = field_signs(check, type_)?.and_then(|(_, signs)| {
         signs
@@ -490,20 +542,31 @@ fn project(
     let term = with_its_type(check, term, type_)?;
     let environment = check.run().environment;
     let value = check.argument(term, environment)?;
-    let (field_type, _) = check.projection(type_, value, subject, position as u32)?;
+    let (field_type, _) = check.projection(type_, value, &subject, position as u32)?;
     let projected = check.run_mut().builder.projection(term, position as u32);
     Ok((projected, field_type))
 }
 
-/// The rule of a call, over the entries of the source.
-fn call<'s>(
+/// The rule of a call, over the entries of the source. Where the type of
+/// the function waits on an unknown, so does the call.
+pub(crate) fn call<'s>(
     check: &mut Ck<'s>,
     node: Node,
     function: Term,
     function_type: Value<Unknown>,
-    subject: &Subject,
+    subject: Subject,
     entries: Children<'s>,
 ) -> Elab<(Term, Value<Unknown>)> {
+    if let Some(on) = check.waits_on(function_type)? {
+        let step = Step::Call {
+            node,
+            function,
+            function_type,
+            subject,
+            entries,
+        };
+        return postpone(check, step, None, on, at_node(node));
+    }
     let telescope = check.telescope(function_type)?;
     let signs = check.signature(&telescope)?;
     let callee = match telescope.kind() {
@@ -518,7 +581,7 @@ fn call<'s>(
     let result = check.call(
         called,
         function_type,
-        subject,
+        &subject,
         signs.len(),
         |check, parameter| {
             let position = parameter.position;
@@ -945,7 +1008,7 @@ fn tuple<'s>(
 /// and where that type names a local an earlier field holds bare, it
 /// names that field (`language/syntax.md`, Tuple types). O(the fields and
 /// the types written).
-fn tuple_of_its_fields<'s>(
+pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Ck<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
@@ -1193,8 +1256,9 @@ fn block<'s>(
     let mut writing = Writing::new(check, items.len());
     for item in items {
         writing.in_statement.clear();
+        let since = Since::begin(check);
         statement(check, &mut writing, item)
-            .and_then(|()| settle_statement(check))
+            .and_then(|()| settle_statement(check, since))
             .map_err(|stop| blame(check, stop, at_node(item)))?;
     }
     let (term, type_) = result(check)?;
@@ -1333,6 +1397,9 @@ fn bind<'s>(
             None => Ok(None),
         },
         |check, inside, expected| {
+            let run = check.run_mut();
+            run.statements_made += 1;
+            run.statements_open.push(run.statements_made);
             let (term, type_) = match expected {
                 Some(expected) => (check_against(check, value, expected)?, expected),
                 None => {
@@ -1349,6 +1416,7 @@ fn bind<'s>(
                 }
             };
             value_term.set(Some(term));
+            check.run_mut().statements_open.pop();
             // The name is blamed where it is written.
             stand_at(check, name.map_or(at_node(value), at_token));
             Ok((check.argument(term, inside)?, type_))
@@ -1751,12 +1819,41 @@ fn match_<'s>(
     branches: Children<'s>,
     expected: Value<Unknown>,
 ) -> Elab<Term> {
-    let statement = check.run().statement;
     let subject = check.subject();
     let (scrutinee_term, scrutinee_type) = infer(check, scrutinee)?;
     let scrutinee_term = with_its_type(check, scrutinee_term, scrutinee_type)?;
     let environment = check.run().environment;
     let scrutinee_value = check.argument(scrutinee_term, environment)?;
+    let value = (scrutinee_term, scrutinee_type, scrutinee_value);
+    match_on(check, node, scrutinee, branches, value, subject, expected)
+}
+
+/// The rule of a `match` once its scrutinee is walked: its term, its type
+/// and its value. Where the type of the scrutinee waits on an unknown, so
+/// does the `match`.
+pub(crate) fn match_on<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    scrutinee: Node,
+    branches: Children<'s>,
+    (scrutinee_term, scrutinee_type, scrutinee_value): (Term, Value<Unknown>, Value<Unknown>),
+    subject: Subject,
+    expected: Value<Unknown>,
+) -> Elab<Term> {
+    if let Some(on) = check.waits_on(scrutinee_type)? {
+        let step = Step::Match {
+            node,
+            scrutinee,
+            branches,
+            value: (scrutinee_term, scrutinee_type, scrutinee_value),
+            subject,
+            expected,
+        };
+        return Ok(postpone(check, step, Some(expected), on, at_node(node))?.0);
+    }
+    let statement = check.run().statement;
+    let environment = check.run().environment;
+    let subject = &subject;
 
     if field_signs(check, scrutinee_type)?.is_some() {
         return match_on_record(
@@ -1764,7 +1861,7 @@ fn match_<'s>(
             node,
             branches,
             (scrutinee_term, scrutinee_type, scrutinee_value),
-            &subject,
+            subject,
             expected,
         );
     }
@@ -1851,7 +1948,7 @@ fn match_<'s>(
     check.eliminate(
         scrutinee_type,
         scrutinee_value,
-        &subject,
+        subject,
         environment,
         complete.len(),
         |_, _, _| Ok::<_, Stop>(Value::Sort(None)),

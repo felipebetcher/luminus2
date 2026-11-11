@@ -10,6 +10,7 @@ mod names;
 mod quote;
 mod unify;
 mod usage;
+mod walk;
 
 pub use blocks::{BlockSource, blocks};
 pub use definition::elaborate;
