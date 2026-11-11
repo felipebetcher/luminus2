@@ -124,6 +124,8 @@ Print Assumptions device.write.
 (** The effects of [library/effects.lus]. *)
 Print Assumptions effects.puts_spec.
 Print Assumptions effects.exit_spec.
+Print Assumptions effects.fork_effects.
+Print Assumptions effects.join_effects.
 Print Assumptions effects.str_access_split.
 Print Assumptions effects.str_access_agree.
 Print Assumptions effects.str_access_bounded.

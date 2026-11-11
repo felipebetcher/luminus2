@@ -100,9 +100,10 @@ not see that it is empty. That no program reads it is what the logic says:
 
 **Axioms.** `assumptions.v`, `atomics/assumptions.v`, `threads/assumptions.v`
 and `std/assumptions.v` run `Print Assumptions` on each lemma named in this
-file. Each prints "Closed under the global context", but the seven lemmas
-of `rounding.v`, which stand on the axioms of the real numbers of Rocq's
-library, as Flocq does: `Classical_Prop.classic`,
+file. Each prints "Closed under the global context", but eight lemmas of
+`rounding.v`, the seven of the arithmetic of floats and `root_bits_spec`
+under the square root, which stand on the axioms of the real numbers of
+Rocq's library, as Flocq does: `Classical_Prop.classic`,
 `FunctionalExtensionality.functional_extensionality_dep`,
 `ClassicalDedekindReals.sig_forall_dec` and
 `ClassicalDedekindReals.sig_not_dec`.
@@ -218,10 +219,10 @@ it agrees with the functions the library defines:
 | `invariant.lus` | 15 | 7 | | 8 | 8 | | |
 | `logical.lus` | 8 | 2 | | 6 | 6 | | |
 | `prophecy.lus` | 4 | 1 | | 3 | 3 | | |
-| `threads.lus` | 3 | 1 | | 2 | 2 | | |
+| `threads.lus` | 3 | 1 | | 2 | 1 | 1 | |
 | `trade.lus` | 3 | 1 | | 2 | 2 | | |
 | `device.lus` | 2 | | | 2 | 2 | | |
-| `effects.lus` | 7 | 3 | | 4 | 4 | | |
+| `effects.lus` | 7 | 3 | | 4 | 2 | 2 | |
 | `bytes.lus` | 26 | 5 | | 21 | 21 | | |
 | `fixed_integers.lus` | 47 | 3 | | 44 | 42 | | 2 |
 | `floats.lus` | 26 | 2 | | 24 | 16 | 7 | 1 |
@@ -232,11 +233,12 @@ it agrees with the functions the library defines:
 | `poller.lus` | 10 | | | 10 | | | 10 |
 | `uring.lus` | 6 | | | 6 | | | 6 |
 | `classical.lus` | 1 | | | 1 | | | 1 |
-| all | 365 | 56 | 1 | 308 | 242 | 8 | 58 |
+| all | 365 | 56 | 1 | 308 | 239 | 11 | 58 |
 
-**Less:** `size_word` of `memory.lus`; `float_sum`, `float_difference`,
-`float_product`, `float_quotient`, `square_root`, `fused_multiply_add` and
-`to_precision` of `floats.lus`. **None:** `decide_address_not_equal`;
+**Less:** `size_word` of `memory.lus`; `spawn` of `threads.lus`;
+`fork_effects` and `join_effects` of `effects.lus`; `float_sum`,
+`float_difference`, `float_product`, `float_quotient`, `square_root`,
+`fused_multiply_add` and `to_precision` of `floats.lus`. **None:** `decide_address_not_equal`;
 `decide_fixed_integer_less_or_equal` and `decide_fixed_integer_not_equal`;
 `decide_not_same`; `choice`; every external of `system.lus`, `driver.lus`,
 `poller.lus` and `uring.lus`. Each row below says why.
@@ -483,7 +485,7 @@ Names: `Name` (`gname`), `Own` (`Own A γ a`), `Trade` (the code
 | `prophecy.new` | move | `new_spec`, with `prophecy_erasure` | `atomics/prophecy.v`, `erasure.v` | same | |
 | `prophecy.resolve` | instruction | `resolve_valid`, over `resolve_spec` | `atomics/prophecy.v` | same | that `V` is of class `free` |
 | `prophecy.end` | move | `prophecy_end` | `atomics/prophecy.v` | same | |
-| `threads.spawn` | call to C | `spawn_spec` | `threads/spawn.v` | same | |
+| `threads.spawn` | call to C | `spawn_spec` | `threads/spawn.v` | less | |
 | `threads.join` | call to C | `join_spec` | `threads/spawn.v` | same | |
 
 - `Own A γ a` is the `own` of Iris at one camera for every algebra over `M`,
@@ -506,7 +508,9 @@ Names: `Name` (`gname`), `Own` (`Own A γ a`), `Trade` (the code
   of `nr` words, as the backend lowers them. The allocator is the only one
   that refuses. `Effects` and `Blocking` have no reading: `spawn_spec` holds
   for any reading of each that holds with no premise, and `join_spec` for
-  any reading of `Blocking`.
+  any reading of `Blocking`. `spawn_spec` states less than `spawn`: it asks
+  one level above the depth of every result, `∀ rs, below (Q rs) l`, which
+  the external does not ask, and it says nothing of the trace.
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 
@@ -545,8 +549,8 @@ Names of `effects.lus`: `Effects` and `Blocking`, which have no reading, and
 | `device.write` | instruction | `write` | `std/device.v` | same | |
 | `puts` | call to C | `puts_spec` | `std/effects.v` | same | |
 | `exit` | call to C | `exit_spec` | `std/effects.v` | same | |
-| `fork_effects` | move | `fork_effects` | `std/effects.v` | same | |
-| `join_effects` | move | `join_effects` | `std/effects.v` | same | |
+| `fork_effects` | move | `fork_effects` | `std/effects.v` | less | |
+| `join_effects` | move | `join_effects` | `std/effects.v` | less | |
 
 - `Valid(T, bytes)` is `valid_bytes T bs`: `Valid` of `layout.v` and that
   its value is well formed. `valid_reads` says what a proof of it gives: the
@@ -587,7 +591,8 @@ Names of `effects.lus`: `Effects` and `Blocking`, which have no reading, and
   nothing and holds for any reading of `Effects` that holds with no premise;
   `join_effects` gives the child's up. What the externals say of the trace,
   that the child's events stand between `.Spawned` and `.Joined(did)`, has
-  no counterpart in the model.
+  no counterpart in the model. So the two lemmas state less than the
+  externals.
 - A string literal is `Frozen(literal, bytes)` with nothing written
   ([Literals](../language/values.md#literals)). The model has no static
   data: a literal is the work of the loader before the first step,

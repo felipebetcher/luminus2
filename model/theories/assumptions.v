@@ -155,6 +155,9 @@ Print Assumptions numbers.with_address_spec.
 Print Assumptions numbers.outer_spec.
 Print Assumptions numbers.with_address_address.
 Print Assumptions numbers.with_address_with_address.
+Print Assumptions numbers.address_offset.
+Print Assumptions numbers.size_word_spec.
+Print Assumptions numbers.align_word_spec.
 Print Assumptions lang.nopro_lang.base_step_mem_expr.
 Print Assumptions lang.expose_proph_step.
 Print Assumptions lang.from_exposed_proph_step.
@@ -355,7 +358,12 @@ Print Assumptions rounding.product_outcome_spec.
 Print Assumptions rounding.quotient_outcome_spec.
 Print Assumptions rounding.fused_outcome_spec.
 Print Assumptions rounding.root_outcome_spec.
+Print Assumptions rounding.root_bits_spec.
 Print Assumptions rounding.converted_outcome_spec.
+
+(** The integer square root that the root of a float is computed with. It
+    assumes nothing. *)
+Print Assumptions rounding.isqrt_spec.
 
 (** The vectors of fixed integers, of [library/simd.lus]. *)
 From luminus Require simd.
