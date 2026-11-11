@@ -770,7 +770,8 @@ What phase 12b leaves to those after it:
     its stack in the heap; every other walk on a stack that grows, with
     a bound in bytes in place of a bound of depth.
 
-12b. What block 2 left. Each thing a phase of this block reported as
+12b. Done; what it did not build is named for phases 12c, 16, 19, 23
+    and 33 in "What phase 12b leaves". What block 2 left. Each thing a phase of this block reported as
     left out or not built that no later phase is named for, in "What phase
     N leaves" above and in the open list of `README.md`: among them a row
     reached on two paths checked once, a path refined as it stands, a
@@ -822,6 +823,17 @@ What phase 12b leaves to those after it:
       targets: a chain of a million definitions, each computing on the
       last, 3.7 GB; a function calling itself 2^20 times in a proof,
       2.5 GB, about 2 KB of region a call.
+    - **What phases 11b and 12b left here**, each named with its
+      function in "What phase 12b leaves": a kind derived where it is
+      read (a block is written again for each kind that rises, and a
+      function type in a block with a result left to find is refused);
+      what an `Equal` stands for and what a rule reads a call as, found
+      again at each opening; the block elaborated a second time for
+      actions; whether a function type takes a value used once, found
+      again at each call; a value used after the rollback of its
+      checkpoint; the variables a quote gives a sort for a type; a rule
+      only the kernel's driver reads; a rule read at one choice of
+      levels.
     - Any other place where the count of what is done shows the same
       thing done many times.
 
