@@ -33,7 +33,11 @@ language. Where a rule does not serve it, the rule changes in
   first place in reading order where the first row has a constructor,
   with the rows that test nothing there in the default branch. A binding
   by a pattern is the same rows with one that goes on with the block,
-  each split a statement that takes the value apart.
+  each split a statement that takes the value apart. A binding whose
+  pattern has sides is the `match` of its sides, each giving the tuple
+  of the names it bound, and the statement that opens the tuple; a
+  pattern as a binder of a lambda is a binding of the binder at the
+  head of the body.
 - `some`: some value of a type, which is a tuple type to the kernel:
   where one is formed, where a value is packed, and where a path, a
   pattern and a constructor go through to the value.
@@ -187,7 +191,8 @@ refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a row
 reached on two paths checked once, which is checked on each today; the
 value no row takes written as a pattern, in LUS2014; LUS2037; a `type`
-in a block; an or-pattern in a binding; a some-type whose former leaves
+in a block; an or-pattern in a binding with `else`, whose sides and
+exits no statement holds together; a some-type whose former leaves
 out a parameter that has a default; a mark on a
 declaration; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);

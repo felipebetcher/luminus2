@@ -86,6 +86,9 @@ pub(crate) enum Gives {
     Body(Node),
     /// The rest of the block the pattern is a statement of.
     Rest,
+    /// The tuple of the names the row bound: what each side of an
+    /// or-pattern of a binding gives, for the statement to open.
+    Names,
 }
 
 #[derive(Clone)]
@@ -106,6 +109,9 @@ pub(crate) struct Rows {
     scrutinee: Node,
     /// The scrutinee as the subject its walk was, until a split takes it.
     subject: Option<Subject>,
+    /// The names an or-pattern of a binding binds, in the order of the
+    /// fields of the tuple its sides give: that of the first side taken.
+    order: Option<Vec<Token>>,
 }
 
 /// What the constructors of the type of a place are, and what a pattern
@@ -140,6 +146,7 @@ pub(crate) fn match_rows<'s>(
         node,
         scrutinee,
         subject: Some(subject),
+        order: None,
     };
     let written = branches
         .iter()
@@ -177,7 +184,11 @@ pub(crate) fn bind_rows<'s>(
         node,
         scrutinee,
         subject: Some(subject),
+        order: None,
     };
+    if others.is_empty() && has_sides(check, pattern) {
+        return rows.bind_sides(check, writing, pattern, expected);
+    }
     let mut written = vec![Row {
         tests: vec![(0, pattern)],
         names: Vec::new(),
@@ -845,9 +856,9 @@ impl Rows {
     /// The row taken: each name it bound that is not the name of its
     /// place already is a statement in front of its body.
     fn leaf<'s>(&mut self, check: &mut Ck<'s>, row: &Row, expected: Value<Unknown>) -> Elab<Term> {
-        let Gives::Body(body) = row.gives else {
+        if row.gives == Gives::Rest {
             return Err(Wrong::Malformed.into());
-        };
+        }
         if self.subject.is_some() && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
@@ -861,8 +872,99 @@ impl Rows {
             front::put(check, writing);
             bound?;
         }
-        self.name_places(check, row)?;
-        check_against(check, body, expected)
+        match row.gives {
+            Gives::Body(body) => {
+                self.name_places(check, row)?;
+                check_against(check, body, expected)
+            }
+            Gives::Names => self.names(check, row, expected),
+            Gives::Rest => Err(Wrong::Malformed.into()),
+        }
+    }
+
+    /// The tuple of the names a side of an or-pattern bound, each field
+    /// the place of its name: the sides give one type, which the first
+    /// taken makes of its fields.
+    fn names<'s>(&mut self, check: &mut Ck<'s>, row: &Row, expected: Value<Unknown>) -> Elab<Term> {
+        let statement = check.run().statement;
+        let order = self
+            .order
+            .get_or_insert_with(|| row.names.iter().map(|(name, _)| *name).collect())
+            .clone();
+        let mut fields = Vec::with_capacity(order.len());
+        for name in order {
+            let written = statement.token_text(name);
+            let Some(&(_, place)) = row
+                .names
+                .iter()
+                .find(|(bound, _)| statement.token_text(*bound) == written)
+            else {
+                return Err(Wrong::Malformed.into());
+            };
+            let (term, local) = self.named(check, place);
+            let Place { type_, value, .. } = self.places[place];
+            let depth = check.run().builder.depth();
+            fields.push((written, term, type_, value, local, depth));
+        }
+        let (term, found) = crate::expression::tuple_of(check, self.node, fields, true)?;
+        crate::unify::fits(check, found, expected, at_node(self.node))?;
+        Ok(term)
+    }
+
+    /// A binding whose pattern has sides, `p | q = e;`: the `match` of
+    /// its sides, each giving the tuple of the names it bound, and the
+    /// statement that opens the tuple. The rest of the block is then
+    /// read once, with the names as variables, and the block stays flat
+    /// (`language/syntax.md`, Rows, Patterns in a binding).
+    fn bind_sides<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        pattern: Node,
+        expected: Value<Unknown>,
+    ) -> Elab<()> {
+        let node = self.node;
+        let (_, motive) = crate::expression::unknown(check, Value::sort(None), node)?;
+        let written = vec![Row {
+            tests: vec![(0, pattern)],
+            names: Vec::new(),
+            gives: Gives::Names,
+        }];
+        let term = front::body(check, |check| self.tree(check, written, motive))?;
+        let order = self.order.take().unwrap_or_default();
+        let Some((fields, signs)) = field_signs(check, motive)? else {
+            return Err(Wrong::Malformed.into());
+        };
+        let environment = check.run().environment;
+        let value = check.argument(term, environment)?;
+        let subject = check.subject();
+        writing.reserve(check, fields.count);
+        let mut bindings = Vec::with_capacity(fields.count);
+        stand_at(check, at_node(pattern));
+        check.open_statement(
+            &mut writing.sequence,
+            motive,
+            value,
+            &subject,
+            fields.count,
+            Some(expected),
+            |_, _, binding| bindings.push(binding),
+        )?;
+        writing.statements.push(Bound::Open {
+            value: term,
+            count: fields.count as u32,
+        });
+        let statement = check.run().statement;
+        for (binding, sign) in bindings.into_iter().zip(signs) {
+            let name = sign.name.as_deref().and_then(|written| {
+                order
+                    .iter()
+                    .copied()
+                    .find(|name| statement.token_text(*name) == written)
+            });
+            writing.name(check, name, binding)?;
+        }
+        Ok(())
     }
 
     /// Binds the names of a row to their places, in the sequence of the
@@ -1037,6 +1139,29 @@ impl Rows {
             }
         }
     }
+}
+
+/// Whether a pattern has an or-pattern in it, at any depth. O(the
+/// pattern), with a stack of its own.
+fn has_sides(check: &Ck<'_>, pattern: Node) -> bool {
+    let statement = check.run().statement;
+    let mut work = vec![pattern];
+    while let Some(pattern) = work.pop() {
+        match statement.pattern(pattern) {
+            Pattern::Alternatives(_) => return true,
+            Pattern::Constructor {
+                fields: Some(fields),
+                ..
+            }
+            | Pattern::UnnamedConstructor { fields }
+            | Pattern::Tuple { fields } => {
+                work.extend(fields.map(|field| statement.entry(field).value));
+            }
+            Pattern::As { pattern, .. } => work.push(pattern),
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The `Equal` in scope at the type and the two sides of an equation.

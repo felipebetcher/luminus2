@@ -1,0 +1,64 @@
+// A pattern where a binding and a lambda take a value apart: an
+// or-pattern in a binding, and a pattern as a binder of a lambda.
+
+Color = free type { Red, Green, Blue };
+external Resource: linear Type;
+Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
+Either = free type { Left(value: Color), Right(value: Color) };
+Held = type {
+    Here(resource: Resource, color: Color),
+    There(color: Color, resource: Resource),
+};
+Record = type { (resource: Resource, color: Color) };
+Option = free type (T: free Type) { None, Some(value: T) };
+
+// Each side gives the names it bound, and the rest of the block is read
+// once with them.
+either = function (either: Either) -> Color {
+    .Left(value = color) | .Right(value = color) = either;
+    color
+};
+
+// A value used once moves through the side taken.
+both = function (held: Held) -> (resource: Resource, color: Color) {
+    .Here(resource = resource, color = color) | .There(color = color, resource = resource) = held;
+    (resource = resource, color = color)
+};
+dropped = function (held: Held) -> Color {
+    .Here(resource = resource, color = color) | .There(color = color, resource = resource) = held; //~ ERROR LUS4001
+    color
+};
+
+// The sides bind the same names.
+names = function (either: Either) -> Color {
+    .Left(value = color) | .Right(value = other) = either; //~ ERROR LUS2056
+    .Red
+};
+
+// A lambda takes its binder apart at the head of its body.
+apply = function (read: function (pair: Pair(Color, Color)) -> Color, pair: Pair(Color, Color)) -> Color {
+    read(pair)
+};
+first = function (pair: Pair(Color, Color)) -> Color {
+    apply(function (.(first = color, second = _)) { color }, pair)
+};
+take = function (read: function (record: Record) -> Resource, record: Record) -> Resource {
+    read(record)
+};
+moved = function (record: Record) -> Resource {
+    take(function (.(resource = resource, color = _)) { resource }, record)
+};
+on_tuple = function (read: function (both: (left: Color, right: Color)) -> Color, color: Color) -> Color {
+    read((left = color, right = color))
+};
+right = function (color: Color) -> Color {
+    on_tuple(function ((left, right)) { right }, color)
+};
+
+// A pattern a value may not fit is no binder.
+on_option = function (read: function (option: Option(Color)) -> Color, color: Color) -> Color {
+    read(.Some(value = color))
+};
+refutable = function (color: Color) -> Color {
+    on_option(function (.Some(value = inside)) { inside }, color) //~ ERROR LUS2014
+};

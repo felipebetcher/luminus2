@@ -1526,17 +1526,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
     entries: impl Iterator<Item = Node>,
 ) -> Elab<(Term, Value<Unknown>)> {
     let statement = check.run().statement;
-    // The name, the term, the type and the value of each field, the
-    // local it holds bare, and how many binders stood around the term.
-    type Field<'s> = (
-        &'s str,
-        Term,
-        Value<Unknown>,
-        Value<Unknown>,
-        Option<luminus_kernel::Local<Unknown>>,
-        u32,
-    );
-    let mut fields: Vec<Field<'s>> = Vec::new();
+    let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
         let form = statement.entry(entry);
         let bare = match statement.expression(form.value) {
@@ -1564,6 +1554,31 @@ pub(crate) fn tuple_of_its_fields<'s>(
         };
         fields.push((statement.token_text(name), term, type_, value, held, depth));
     }
+    tuple_of(check, node, fields, false)
+}
+
+/// A field of a tuple that makes its own type: its name, its term, its
+/// type and its value, the local it holds bare, and how many binders
+/// stood around the term.
+pub(crate) type TupleField<'s> = (
+    &'s str,
+    Term,
+    Value<Unknown>,
+    Value<Unknown>,
+    Option<luminus_kernel::Local<Unknown>>,
+    u32,
+);
+
+/// The tuple of these fields, with the type it makes of them. `uses`
+/// says that no walk said yet that a field holds its local: the tuple
+/// says it where the field stands.
+pub(crate) fn tuple_of<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    mut fields: Vec<TupleField<'s>>,
+    uses: bool,
+) -> Elab<(Term, Value<Unknown>)> {
+    type Field<'s> = TupleField<'s>;
     let environment = check.run().environment;
     // A local that several fields hold, and that the type of a field
     // after the first of them names, is named by the first: after the
@@ -1678,7 +1693,10 @@ pub(crate) fn tuple_of_its_fields<'s>(
     let type_term = run.builder.tuple_type(&binders);
     let type_ = check.evaluate(type_term, environment)?;
     check.tuple(type_, fields.len(), |check, parameter| {
-        let (_, _, found, value, _, _) = fields[parameter.position];
+        let (_, _, found, value, held, _) = fields[parameter.position];
+        if let (true, Some(local)) = (uses, held) {
+            check.mention_local(local);
+        }
         fits(check, found, parameter.type_, at_node(node))?;
         Ok::<_, Stop>(value)
     })?;
@@ -2502,15 +2520,15 @@ fn lambda<'s>(
                         .with("name", text(sign.name.as_deref().unwrap_or(""))),
                 ));
             }
-            Some(_) => {
-                return Err(not_read(
-                    check,
-                    pattern.unwrap_or(node),
-                    "a pattern as a binder of a lambda",
-                ));
-            }
+            // A pattern takes the binder apart at the head of the body:
+            // the binder itself has no name.
+            Some(_) => None,
         });
     }
+    // The level, the type and the variable of each binder a pattern
+    // takes apart.
+    let opened: std::cell::RefCell<Vec<(Node, u32, Value<Unknown>, Value<Unknown>)>> =
+        std::cell::RefCell::default();
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.environment);
     let written = run.written_binders.len();
@@ -2534,13 +2552,45 @@ fn lambda<'s>(
                     default: Default::Written,
                 },
             ));
+            if let Some(pattern) = patterns[position]
+                && !matches!(statement.pattern(pattern), Pattern::Name(_) | Pattern::Hole)
+            {
+                let level = run.scope.len() as u32;
+                opened.borrow_mut().push((pattern, level, expected, local));
+            }
             run.enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
             Ok::<_, Stop>((mark, expected))
         },
         |check, inside, result| {
             check.run_mut().environment = inside;
-            front::body(check, |check| check_against(check, body, result))
+            front::body(check, |check| {
+                // Each pattern is a binding of its binder, in order, in
+                // front of the body.
+                for (pattern, level, type_, local) in opened.take() {
+                    let subject = check.subject();
+                    if let Value::Local(local) = local {
+                        check.mention_local(local);
+                    }
+                    let term = check.run_mut().builder.at(level);
+                    let mut writing = writing(check)?;
+                    writing.new_statement();
+                    let bound = crate::rows::bind_rows(
+                        check,
+                        &mut writing,
+                        pattern,
+                        pattern,
+                        pattern,
+                        &[],
+                        (term, type_, local),
+                        subject,
+                        result,
+                    );
+                    front::put(check, writing);
+                    bound?;
+                }
+                check_against(check, body, result)
+            })
         },
     )?;
     let (body, ran) = body;

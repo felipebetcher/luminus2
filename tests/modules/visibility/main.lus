@@ -71,3 +71,20 @@ others = function (mixed: Mixed) -> Natural {
         _ { .Zero }
     }
 };
+
+// A pattern as a binder of a lambda, and an or-pattern in a binding, go
+// through the same lookup.
+with_open = function (read: function (open: Open) -> Natural, open: Open) -> Natural { read(open) };
+with_secret = function (read: function (secret: Secret) -> Natural, secret: Secret) -> Natural {
+    read(secret)
+};
+by_lambda = function (open: Open) -> Natural {
+    with_open(function (.(value)) { value }, open)
+};
+by_secret_lambda = function (secret: Secret) -> Natural {
+    with_secret(function (.(value)) { value }, secret) //~ ERROR LUS1005
+};
+sides = function (mixed: Mixed) -> Natural {
+    .Shown(value) | .Hidden(value) = mixed; //~ ERROR LUS1005
+    value
+};
