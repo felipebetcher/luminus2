@@ -183,8 +183,7 @@ mentioned in erased positions only (LUS4002).
    [System library](library.md),
    [Where marks are written](#where-marks-are-written)). The classes of
    `Pointer(T)` and `Array(T, n)` are in [Cells and paths](memory.md), those of
-   the tokens of the library in
-   [The tokens of the library](library.md#the-tokens-of-the-library) and
+   the tokens of the library in their declarations and
    [The search for tokens](tokens.md#the-search-for-tokens).
 
    The class of an applied type is computed after substitution:
@@ -322,7 +321,7 @@ mentioned in erased positions only (LUS4002).
 
    A declared function that runs and neither takes nor gives a value used once
    is a function of its arguments, so an effect takes a token, the `Host`
-   ([The tokens of the library](library.md#the-tokens-of-the-library)). A token
+   ([The trace](library.md#the-trace)). A token
    given where a value must exist is LUS4001.
 
 ## Universes

@@ -13,8 +13,8 @@ repeating their code.
 | [values.md](values.md) | Literals, operators, `loop`, constants and keys. |
 | [proofs.md](proofs.md) | What a hole decides. |
 | [tokens.md](tokens.md) | Private constructors, the search for tokens, traits and instances. |
-| [concurrency.md](concurrency.md) | Invariants, ghost state, atomics. |
-| [library.md](library.md) | The files of the library the language rests on, and their tokens. |
+| [concurrency.md](concurrency.md) | What the checker and the backend do with invariants and atomics. |
+| [library.md](library.md) | The library, the target, `main`, the trace of a `Host`, `alloca`. |
 | [compilation.md](compilation.md) | What runs, and what a program observes of it. |
 | [errors.md](errors.md) | The codes, and what a run reports. |
 
@@ -85,5 +85,5 @@ read out of bounds, no overflow, no token lost or used twice. It proves no
 liveness: not that an `unbounded` loop ends
 ([Termination](syntax.md#termination)), that a wait comes back, or that no two
 threads wait on each other. A wait on another agent asks the thread's
-`Blocking` ([The tokens of the library](library.md#the-tokens-of-the-library)),
-so a signature says where a program may wait forever.
+`Blocking` of `effects.lus`, so a signature says where a program may wait
+forever.

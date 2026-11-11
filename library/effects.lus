@@ -28,7 +28,8 @@ public external Text: free Type;
 
 // What the Host did, as its trace names it. `Put` is a line `puts` wrote to
 // standard output, `Read` and `Wrote` the bytes a call moved through a
-// descriptor, `Joined` what a thread did before it was joined.
+// descriptor, `Spawned` the start of a thread, and `Joined` its end, with what
+// it did.
 public Event = ghost type {
     public Read(descriptor: i32, bytes: List(u8)),
     public Wrote(descriptor: i32, bytes: List(u8)),

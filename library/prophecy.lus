@@ -40,6 +40,11 @@ public external new: tracked function (V: Type)
 // cell in it is empty (lang.md 3.5). An erased field is computed by a proof,
 // which may read the prophecy, and two values with the same bytes would make
 // `same` a circle. At an integer type both are decided with no word written.
+//
+// A prophecy is resolved with a value that runs, or with an erased value that
+// reads no prophecy. An `external` that resolves one takes a value that runs,
+// as `resolve` does: an atomic instruction may give in its type what `resolve`
+// gives.
 public external resolve: function (
     V: free Type = _,
     name: Name = _,

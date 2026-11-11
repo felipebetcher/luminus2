@@ -798,8 +798,7 @@ A hole of it is the hole of `Valid` under the two binders. It is decided where
 `Byte`, `Unaligned` of one, and arrays, tuples and records of those. It fails
 (LUS3005) at a `Pointer`, a type with a tag, a function type, an erased or
 tracked field, and a type whose layout is not known; a type variable takes it
-as a premise. `device.read` asks it
-([The tokens of the library](library.md#the-tokens-of-the-library)). At an
+as a premise. `device.read` asks it. At an
 array the proof is `array_of_plain_is_plain(E, n, sized, each)(values, long)`,
 `sized` being `NaturalLess(0, size(E))`, so no cell is written out.
 
@@ -850,7 +849,7 @@ checker computes it from `P`:
   reach;
 - `Trade(Give, Get, bound)` reaches what `Give` and `Get` reach, and `bound`;
   `trade.make` owes that the kept part reaches no more
-  ([Ghost state](concurrency.md#ghost-state));
+  ([The kept part](concurrency.md#the-kept-part));
 - an `Invariant` and a `proposition` reach nothing (rule 4 of
   [Rules](theory.md#rules)), nor does any other type.
 

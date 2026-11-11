@@ -74,7 +74,7 @@ public Writes = function (order: MemoryOrder) -> Bool {
 // (lang.md 3.8).
 //
 //   In(v)                   a fact of the thread that holds it: it has seen `v`
-//   ViewLe(a, b)            a fact: every write of `a` is in `b`
+//   ViewLessOrEqual(a, b)   a fact: every write of `a` is in `b`
 //   At(P, v)                a token: P, as a thread that has seen `v` holds it.
 //                           It is objective, whatever P is
 //   Pending(P, thread)      a tuple: P, once the thread acquires
@@ -941,7 +941,18 @@ public external read_modify_write: function (
 //
 // A compare and exchange and an update in place move what the old state
 // guarded: their write carries the view of the write that they read, `above`.
-// A store carries no such view.
+// A store carries no such view: what the old state guarded stays under its
+// old stamp, for the holder of the Turn. So a token that is not objective goes
+// to another thread only through `spawn` and `join` of threads.lus, or by a
+// write with .Release and a read with .Acquire.
+//
+// A cell that threads share is in the content of an .Atomic invariant, with
+// what its state guards under the view of its write:
+//
+//   (value: ghost u64, w: Write, cell: Cell(at, id, rule, value, w), held: At(R(value), view(w)))
+//
+// A write goes from R(old) to R(new) by `at_step`, under the view of the new
+// write.
 
 // ---- A sequential cell -----------------------------------------------------
 // An atomic cell whose every access is at .Sequential. An access at that order
@@ -955,7 +966,9 @@ public external read_modify_write: function (
 //
 // The instructions below are the only ones that take a SequentialCell, and none
 // takes an order: each is the instruction of the target at seq_cst. No Cell,
-// Turn, Write or Wrote is of a sequential cell.
+// Turn, Write or Wrote is of a sequential cell. What a sequential cell guards
+// is objective, or under a stamp that its thread takes out with an In it got
+// elsewhere.
 public external SequentialCell: function (at: Pointer(u64), id: Name, value: u64) -> tracked Type;
 
 // Makes a cell sequential. It takes the whole access to the cell, and gives a

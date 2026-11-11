@@ -3,7 +3,7 @@
 //
 // Trade(Give, Get, bound) is a token: it is used once, and it has no bytes. It
 // is what a function gives when it hands out a piece of something and has to
-// take the piece back to make the whole again: `lend` of vec.lus gives the
+// take the piece back to make the whole again: `lend` of array_list.lus gives the
 // access to one element, and the Trade that takes that access back for the
 // access to the vector (lang.md 4.9).
 //

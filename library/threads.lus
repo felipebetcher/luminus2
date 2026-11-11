@@ -9,7 +9,7 @@
 // spawned with, and what it leaves is in its result. Both go by move, tokens
 // included, so a token that is not objective, an access or a part of a Seen,
 // goes to a thread through `spawn` and comes back through `join`. Between two
-// threads there is no order of effects until a `join`, a mutex or a channel
+// threads there is no order of effects until a `join` or an atomic cell
 // gives one.
 //
 // Thread is a layout of the backend's table, and `spawn` and `join` are
@@ -47,8 +47,8 @@ public external Thread: function (R: Type) -> linear Type;
 //
 // The result type is a family over the state, `R(state)`, so a token that
 // comes back speaks of the address that went in: an access in the result is
-// `Access(state.values, ...)`. The type of the state mentions no Mask and no
-// Opened: `plain` says it, and the checker decides it by looking at `S`
+// `Access(state.values, ...)`. The type of the state mentions no Mask, Opened
+// or Blocking: `plain` says it, and the checker decides it by looking at `S`
 // (lang.md 4.8). A generic caller takes it as a parameter.
 //
 //   .Ok(value = worker) = threads.spawn(state = (values = left), run = count_half).made else {

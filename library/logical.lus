@@ -11,6 +11,9 @@
 // machine with its laws proved, and the token of one.
 //
 // Nothing here is in the program.
+//
+// After Jung et al., *Iris from the Ground Up*, JFP 2018, and Müller,
+// Schwerhoff and Summers, *Viper*, VMCAI 2016.
 
 // ---- Names -----------------------------------------------------------------
 // A Name tells one ghost state from another, one invariant from another, and

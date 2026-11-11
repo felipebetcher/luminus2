@@ -870,8 +870,7 @@ addresses and tokens, at the layouts of the target
 - The allocators of `memory.lus`, the read and the write, `move_array`, `index`
   and `slice` have equations there, so an allocator written in Luminus runs
   there unchanged. `memory.checker_heap` gives the `Heap` of the checker's
-  `malloc`, and `memory.close_checker_heap` takes it back
-  ([The tokens of the library](library.md#the-tokens-of-the-library)).
+  `malloc`, and `memory.close_checker_heap` takes it back.
 - An allocation never fails: past the bound of the memory the evaluation is cut
   short (LUS9005). A cell ends where the program ends it.
 - An `external` with no equation is stuck there, and so is `address` or
@@ -917,8 +916,8 @@ a `constant A`, when the program starts, and gives its address, a
 `constant Pointer(A)`. It stands only as the whole value of a definition at the
 top level ([Definitions](syntax.md#definitions)), each a cell of its own;
 anywhere else, called or not, it is LUS2029, "stuck at `static`".
-[The tokens of the library](library.md#the-tokens-of-the-library) says where
-the access is in scope.
+[`main`](library.md#main) says where the access
+is in scope.
 
 **The top level** follows this section with no variable of the program in
 scope ([Definitions](syntax.md#definitions)).

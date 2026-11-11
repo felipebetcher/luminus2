@@ -111,8 +111,8 @@ broken, so it is no LUS7001.
 | LUS2038 | `.pointer` or an index on what is no place | [Cells and paths](memory.md) |
 | LUS2039 | a part written with a zero | [Literals](values.md#literals) |
 | LUS2040 | a write to a top-level definition | [Blocks](syntax.md#blocks) |
-| LUS2041 | a call of `main`, `self` inside it, or its name as a value in code that runs | [The tokens of the library](library.md#the-tokens-of-the-library) |
-| LUS2042 | a `match` on an `Exited` | [`match`](syntax.md#match), [The tokens of the library](library.md#the-tokens-of-the-library) |
+| LUS2041 | a call of `main`, `self` inside it, or its name as a value in code that runs | [`main`](library.md#main) |
+| LUS2042 | a `match` on an `Exited` | [`match`](syntax.md#match), [The trace](library.md#the-trace) |
 | LUS2045 | data taken out of a proof | [Rules](theory.md#rules) |
 | LUS2047 | a field of a proposition is not objective | [Rules](theory.md#rules) |
 | LUS2051 | a lemma that states a rule is no rule of computation | [Conversion and equality](theory.md#conversion-and-equality) |
@@ -125,12 +125,12 @@ broken, so it is no LUS7001.
 | LUS3006 | the depth of a type is not below a level | [Depth](proofs.md#depth) |
 | LUS3007 | `Objective` fails | [`Objective`](proofs.md#objective) |
 | LUS3008 | an arithmetic hole is not decided | [Decided arithmetic](proofs.md#decided-arithmetic) |
-| LUS4001 | usage of a binder does not match its class | [Classes](theory.md#classes), [The tokens of the library](library.md#the-tokens-of-the-library) |
+| LUS4001 | usage of a binder does not match its class | [Classes](theory.md#classes), [`main`](library.md#main) |
 | LUS4002 | an erased definition is used at runtime | [Where marks are written](theory.md#where-marks-are-written) |
 | LUS4003 | a runtime match on an erased value | [Rules](theory.md#rules) |
 | LUS4004 | a lambda or a local function captures a runtime variable | [Functions](syntax.md#functions) |
 | LUS4005 | a read of a cell that is not full | [Cells and paths](memory.md) |
-| LUS4006 | a cell that cannot die | [Cells and paths](memory.md), [The tokens of the library](library.md#the-tokens-of-the-library) |
+| LUS4006 | a cell that cannot die | [Cells and paths](memory.md), [`main`](library.md#main), [The stack](library.md#the-stack) |
 | LUS4008 | two addresses neither the same nor apart | [The search for tokens](tokens.md#the-search-for-tokens) |
 | LUS4016 | a `mutable` writes a value of another layout | [Cells and paths](memory.md) |
 | LUS4018 | there is no access here | [Cells and paths](memory.md), [The search for tokens](tokens.md#the-search-for-tokens) |
@@ -152,7 +152,7 @@ broken, so it is no LUS7001.
 | LUS5005 | cannot prove that it ends | [`loop`](values.md#loop) |
 | LUS6002 | a runtime binder has no layout | [Compilation](compilation.md) |
 | LUS6004 | a definition of a cycle gives an instance binder an argument that grows from a binder it reaches again | [Constants and keys](values.md#constants-and-keys) |
-| LUS6005 | `main` has the wrong type, or the file has no `main` | [The tokens of the library](library.md#the-tokens-of-the-library) |
+| LUS6005 | `main` has the wrong type, or the file has no `main` | [`main`](library.md#main) |
 | LUS6006 | an `external` symbol has two C types | [Compilation](compilation.md) |
 | LUS6008 | an instance erases a binder the generic body reads | [Compilation](compilation.md) |
 | LUS6009 | a declared type in the program that the backend does not know | [Definitions](syntax.md#definitions) |

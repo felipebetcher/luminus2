@@ -409,7 +409,7 @@ in.
 | `split_part`, `join_part` | splits an access by part under `Splits(T)`, and joins two parts |
 | `split_allocation`, `join_allocation` | the same for an `Allocation` |
 | `split_stake`, `join_stake`, `open_permanent` | the same for a `Stake`, and opens with a `Permanent`; of `invariant.lus` ([Invariants](concurrency.md#invariants)) |
-| `split_device`, `join_device`, `cut_device`, `mend_device`, `as_cell_device`, `as_array_device` | the moves of a `Device`; definitions of `device.lus` ([The tokens of the library](library.md#the-tokens-of-the-library)) |
+| `split_device`, `join_device`, `cut_device`, `mend_device`, `as_cell_device`, `as_array_device` | the moves of a `Device`; definitions of `device.lus` |
 | `split_seen`, `join_seen` | the same for a `Seen`; of `atomic.lus` ([Atomics](concurrency.md#atomics)) |
 | `cut`, `mend` | cuts an access to an array by range, and mends it |
 | `as_cell`, `as_array` | goes between an array of one cell and that cell |
@@ -551,8 +551,7 @@ runs in code only; the prelude names its type `InPlaceDecider(T, order)`.
 to reach it, `Owned(instance, at, part)`, the right to free a cell it gave, and
 `Fits(T)`, what it asks of the type of a cell. Its operations have the types of
 the externals of
-[The tokens of the library](library.md#the-tokens-of-the-library) with these in
-the place of `Heap`, `Allocation` and `Unit`:
+`memory.lus` with these in the place of `Heap`, `Allocation` and `Unit`:
 
 ```
 public Allocator = free type {

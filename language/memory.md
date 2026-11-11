@@ -31,8 +31,7 @@ the address of an access; `Valid` at a `Pointer` owes the bound
 number, but they are erased, so no `Pointer` that runs comes from them.
 
 **A cell and its content.** A **cell** is a place in memory that holds a `T`:
-an allocation
-([The tokens of the library](library.md#the-tokens-of-the-library)), a local
+an allocation of `memory.lus`, a local
 with an address (below), static memory ([Definitions](syntax.md#definitions)),
 and each field or element of a record or array in a cell. Its **content** is a
 value of `Content(T)` of the prelude:
@@ -68,11 +67,10 @@ checker finds it by its address
 | a write | part 1, and a content `.Uninitialized` or of class `free` | the content written |
 | the end of the cell | part 1, and a content `.Uninitialized` or of class `free` | nothing |
 
-A cell ends at the `}` of its local or at a `deallocate`
-([The tokens of the library](library.md#the-tokens-of-the-library)). Reading a
-content that is not full is LUS4005; overwriting or ending a full content of
-class `linear` is LUS4006; no access in scope is LUS4018; less than part 1
-where part 1 is asked is LUS4019.
+A cell ends at the `}` of its local or at a `deallocate` of `memory.lus`.
+Reading a content that is not full is LUS4005; overwriting or ending a full
+content of class `linear` is LUS4006; no access in scope is LUS4018; less
+than part 1 where part 1 is asked is LUS4019.
 
 A read and a write are calls of `memory.lus`, each one load or one store:
 

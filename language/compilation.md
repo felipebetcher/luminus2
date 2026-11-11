@@ -100,8 +100,7 @@ branch, is LUS6008. Every instance is reached from `main` in finitely many
 steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
 
 `main` is the C `main` of the program: it receives nothing and returns 0. A
-`main` that gives an `Exited` never returns, since `exit` ended the process
-([The tokens of the library](library.md#the-tokens-of-the-library)).
+`main` that gives an `Exited` never returns, since `exit` ended the process.
 
 **Control.**
 
@@ -130,7 +129,7 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
   its binding to its `}` ([Cells and paths](memory.md)). `alloca` is a
   variable-length array, whose cell ends at the `}` of its block, and in a loop
   at the end of each turn
-  ([The tokens of the library](library.md#the-tokens-of-the-library)).
+  ([The stack](library.md#the-stack)).
 - A parameter in the program that the result names, a bare name after `->`,
   is given back in place: nothing is copied. `f(x)` copies a `free` value of
   any size, and `f(at = x.pointer)` passes one word. A call through a
@@ -181,9 +180,10 @@ An instruction is lowered in place at its instance, with no call. The table
 holds the operations of `fixed_integers.lus`, `floats.lus`, `simd.lus`,
 `memory.lus`, `bytes.lus`, `atomic.lus` and `device.lus`, and
 `prophecy.resolve`, which is nothing. `retype`, `bytes_of`, `value_at`,
-`bytes.pack` and `bytes.unpack` are no instruction. `device.read` and
-`device.write` are volatile
-([The tokens of the library](library.md#the-tokens-of-the-library)). An
+`bytes.pack` and `bytes.unpack` are no instruction. `size_word` and
+`align_word` are constants of each instance; for `Array(T, natural(count))`
+the size is the count times `size_word(T)`, checked. `device.read` and
+`device.write` are volatile. An
 operation on floats has no flag: none reads or changes the floating-point
 environment, nothing is fused or reordered, and a fused multiply-add is only
 where the program names one. Some instructions call C:
@@ -195,15 +195,15 @@ where the program names one. Some instructions call C:
 - `puts` and `exit` call the C functions of those names;
 - `spawn` and `join` call `pthread_create` and `pthread_join`, with one block
   from `malloc` for each thread, which `join` frees. Where `malloc` or
-  `pthread_create` fails, `spawn` gives the state back
-  ([The tokens of the library](library.md#the-tokens-of-the-library)).
+  `pthread_create` fails, `spawn` gives the state back.
 
 A C symbol is called with the C convention of the target. Its C prototype
 has its binders in the program that have a size, in order, and its C result
 is the fields in the program of its result; tokens and erased binders are
 absent. An unsigned integer of `N` bits is `uintN_t`, a signed one `intN_t`,
 a `Byte` `unsigned char`, an `f32` `float` and an `f64` `double`, a
-`Pointer(T)` `T *` and a `Pointer(Text)` `char *`; an `Unaligned(T)` is `T`,
+`Pointer(T)` `T *` that is never null, an `Option(Pointer(T))` a `T *` that may
+be, and a `Pointer(Text)` `char *`; an `Unaligned(T)` is `T`,
 and a record with such a field the packed C struct; a tuple or a variant is
 the C struct of its layout, and a value held in memory inside it crosses as
 its bytes. An array (LUS6010), a code address (LUS6011) and a vector

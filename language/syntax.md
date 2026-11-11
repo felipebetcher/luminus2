@@ -207,11 +207,10 @@ an instruction where the backend's table has it, as the externals of
 `fixed_integers.lus` behind the operators are, and otherwise a C symbol whose
 prototype [Compilation](compilation.md) states; one symbol has one C type
 (LUS6006). A declared `tracked function` produces nothing at runtime: its call
-counts its arguments and moves tokens, as `leak` does
-([The tokens of the library](library.md#the-tokens-of-the-library)). A declared
-erased function is a lemma or a specification function, as `natural`. An erased
-or a tracked function has no address: used as a value where it runs, it is
-LUS4002.
+counts its arguments and moves tokens, as `leak` of `memory.lus` does. A
+declared erased function is a lemma or a specification function, as
+`natural`. An erased or a tracked function has no address: used as a value
+where it runs, it is LUS4002.
 
 **Declared types.** A declared type or former writes its class in place of
 `Type`: `external Byte: free Type`, `external Pointer: function (T: Type) ->
@@ -230,17 +229,16 @@ byte, with no size of its own, so it is held behind a `Pointer`;
 
 **Declared values.** A declared value in the program is an address,
 `external UART0: Pointer(u64);`, given by the linker;
-[The tokens of the library](library.md#the-tokens-of-the-library) says what
-gives the right to use it. A declared value of any other `free` type is
-LUS2031, since each mention would be a hidden load: what a symbol holds is
-declared by its address and read through it. A declared value of class `linear`
+[`main`](library.md#main) says what gives the right to use it. A declared
+value of any other `free` type is LUS2031, since each mention would be a
+hidden load: what a symbol holds is declared by its address and read through
+it. A declared value of class `linear`
 or `tracked` is LUS2031, a value used once from nothing, and so is one of type
 `Empty`. A declared value of class `ghost` is an erased constant. A declared
 function whose result is `Empty` states that its binders never hold together,
 which is how two tokens that exclude each other are stated; it is false where
 they can. A function that runs and never returns is not declared to `Empty`,
-since its binders hold: `exit` gives an `Exited`
-([The tokens of the library](library.md#the-tokens-of-the-library)). A
+since its binders hold: `exit` of `effects.lus` gives an `Exited`. A
 declaration takes no mark: a number only the checker reads is a `Natural`
 ([No size](proofs.md#no-size)).
 
@@ -391,7 +389,7 @@ is no tuple has no field to add, so `-> Frozen(at, _)` is an error.
 **A written trace where one is found.** A function value whose type writes the
 trace of its `Host`, as `puts` gives `Host(.Prepend(.Put(bytes), done))`,
 stands where its type is asked with `Host(append(_, done))` instead
-([The tokens of the library](library.md#the-tokens-of-the-library)): the
+([The trace](library.md#the-trace)): the
 checker wraps it in a lambda. The reverse is LUS2001: the trace of a function
 whose body finds it is no part of its type, so its signature must write it to
 stand where its events are asked.
@@ -534,10 +532,9 @@ one another through the definitions they call being one cycle.
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted; a declared former as its declaration assumes, positive in each
 argument of type `Type` but where the library says otherwise. The library's are
-the `Give` of a `Trade`, the left side of a wand
-([Ghost state](concurrency.md#ghost-state)), and the argument of `Splits`,
-`Objective`, `Capturable` and `NoMask`, which read a property of the type
-([Functions](#functions), [`Splits`](proofs.md#splits),
+the `Give` of a `Trade` of `trade.lus`, the left side of a wand, and the
+argument of `Splits`, `Objective`, `Capturable` and `NoMask`, which read a
+property of the type ([Functions](#functions), [`Splits`](proofs.md#splits),
 [`Objective`](proofs.md#objective), [Invariants](concurrency.md#invariants)).
 In such an argument the parameters of a constructor are not read, so
 `Access(at, .Uninitialized)` with `at: Pointer(Option(Self))` is accepted, but
@@ -708,7 +705,7 @@ unified with the constructor's result type, and the equalities found are
 applied to the whole context (Agda style, with the K rule). A `match` with
 no branches is allowed when no constructor fits (`match e { }` with
 `e: Empty`). A `match` on an `Exited` is an error (LUS2042): one is only
-given back ([The tokens of the library](library.md#the-tokens-of-the-library)).
+given back.
 
 **Unification.** The indices give a list of equations, left to right. Each step
 takes the first equation that a rule fits, reading each side in weak head
@@ -800,8 +797,7 @@ tokens they took are owed to no one.
 
 **A path that gives an `Exited`.** The end of a path whose value is an
 `Exited`, or holds one in a field at any depth, is also an end control never
-reaches (`exit` never returns,
-[The tokens of the library](library.md#the-tokens-of-the-library)). The value
+reaches (`exit` never returns). The value
 is made, and what making it reads counts, but it is never given: a token it
 asks that no token answers is owed to no one, and the values used once, tokens
 and cells of locals in scope there are excused. The end of a path is the last
@@ -847,7 +843,7 @@ of the branch.
   `.Initialized` of that. The `Host`, whatever the scrutinee, keeps what each
   branch did in an erased field of its value, which may name what only the
   branch has; its trace after the `match` is `append(did, done)`
-  ([The tokens of the library](library.md#the-tokens-of-the-library)).
+  ([The trace](library.md#the-trace)).
 - A local the branches rebind has the value they agree on, or the `match`
   over them, and the type the first falling-through branch leaves (others
   differ: LUS2001).
