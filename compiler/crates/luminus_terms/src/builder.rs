@@ -317,6 +317,9 @@ impl TermBuilder {
 
     pub fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         let site = site.map_or(0, |site| site.0.word());
+        if let (Target::Imported(import), true) = (target, site != 0) {
+            self.store.mention_at(site, import);
+        }
         self.small(Node::new(MENTION, pack_target(target), site))
     }
 
@@ -645,5 +648,9 @@ impl Read for TermBuilder {
     /// height is known when the block is frozen.
     fn height(&self, _member: Member) -> u32 {
         u32::MAX
+    }
+
+    fn defined(&self, _site: Site) -> Option<&[crate::levels::Atom]> {
+        None
     }
 }

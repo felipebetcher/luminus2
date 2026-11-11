@@ -24,6 +24,14 @@ pub struct SiteMark;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Site(pub(crate) Id<SiteMark>);
 
+impl Site {
+    /// Its place among the sites of its block, counted from zero.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0.index()
+    }
+}
+
 /// A member of a block, by its position among the members.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Member(pub(crate) u32);
@@ -532,4 +540,16 @@ pub trait Read {
     /// Whether a definition is stated to be an action. A builder answers
     /// what was stated so far.
     fn acts(&self, member: Member) -> Acts;
+
+    /// What a site that is a path reads: the site of this block it stands
+    /// under, and the site of the block mentioned there.
+    fn path(&self, site: Site) -> Option<(Site, Site)>;
+
+    /// The slot of the imports that the mention at a site names; none for
+    /// the site of a sort, of a path or of no mention.
+    fn mentioned_at(&self, site: Site) -> Option<Import>;
+
+    /// The `max` a defined site stands at (`levels.rs`). A builder defines
+    /// none.
+    fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]>;
 }

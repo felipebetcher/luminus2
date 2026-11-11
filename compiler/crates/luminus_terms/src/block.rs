@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use luminus_structures::WordBuildHasher;
 
 use crate::form::{Declaration, Import, Member, Site, Term, Unknown};
+use crate::levels::Levels;
 use crate::store::{
     APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
     SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
@@ -35,6 +36,10 @@ use crate::store::{
 
 pub struct Block {
     pub(crate) store: Store,
+    pub(crate) levels: Levels,
+    /// The site of each path, by the site it stands under and the site
+    /// read there.
+    path_sites: HashMap<(u32, u32), u32, WordBuildHasher>,
 }
 
 impl Block {
@@ -54,12 +59,57 @@ impl Block {
     /// under, and the site of the block mentioned there. O(log paths).
     #[must_use]
     pub fn path(&self, site: Site) -> Option<(Site, Site)> {
-        let paths = &self.store.paths;
-        let found = paths
-            .binary_search_by_key(&site.0.word(), |path| path.0)
-            .ok()?;
-        let site_of = |word| Id::from_word(word).map(Site);
-        site_of(paths[found].1).zip(site_of(paths[found].2))
+        self.store.path(site)
+    }
+
+    /// The site that is the path of `inner` under `parent`, where the
+    /// block names it. O(1) expected.
+    #[must_use]
+    pub fn path_site(&self, parent: Site, inner: Site) -> Option<Site> {
+        let word = *self.path_sites.get(&(parent.0.word(), inner.0.word()))?;
+        Id::from_word(word).map(Site)
+    }
+
+    /// The site that is the path of `inner` under `parent`, made where the
+    /// block has none. Only whoever proposes the block names a path, before
+    /// the block is shared.
+    pub fn name_path(&mut self, parent: Site, inner: Site) -> Site {
+        if let Some(site) = self.path_site(parent, inner) {
+            return site;
+        }
+        self.store.sites += 1;
+        let word = self.store.sites;
+        let key = (parent.0.word(), inner.0.word());
+        // A new site is past every other, so the paths stay in order.
+        self.store.paths.push((word, key.0, key.1));
+        self.path_sites.insert(key, word);
+        Site(Id::from_word(word).expect("a site is counted from one"))
+    }
+
+    /// What the block states of its levels.
+    #[must_use]
+    pub fn levels(&self) -> &Levels {
+        &self.levels
+    }
+
+    /// States the levels of the block. Only whoever proposes the block
+    /// does, before the block is shared; the kernel checks what is stated.
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
+    }
+
+    /// Whether a mention of a member of the block has a level to read: a
+    /// sort that is no constant, or a mention that has one. A mention of a
+    /// block with none writes no site.
+    #[must_use]
+    pub fn has_levels(&self) -> bool {
+        self.store.sites as usize > self.levels.constants()
+    }
+
+    /// The site of that index, where the block has it.
+    #[must_use]
+    pub fn site(&self, index: usize) -> Option<Site> {
+        (index < self.store.sites as usize).then(|| Site(Id::from_index(index)))
     }
 
     /// The blocks this one mentions, once for each member mentioned.
@@ -110,6 +160,16 @@ impl TermBuilder {
     /// When a member is not declared or not defined, or a declaration
     /// reaches an unknown with no solution or is not closed.
     pub fn freeze(self) -> Result<Block, FreezeError> {
+        self.freeze_with_sites().map(|(block, _)| block)
+    }
+
+    /// The block of what was declared and, for each site of the builder by
+    /// its index, the site of the block that copies it.
+    ///
+    /// # Errors
+    ///
+    /// As `freeze`.
+    pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
         let mut freezer = Freezer {
             from: &self.store,
             solutions: &self.solutions,
@@ -177,7 +237,23 @@ impl TermBuilder {
             }));
         }
         freezer.to.paths.sort_unstable();
-        Ok(Block { store: freezer.to })
+        let path_sites = freezer
+            .to
+            .paths
+            .iter()
+            .map(|&(site, parent, inner)| ((parent, inner), site))
+            .collect();
+        let sites = freezer
+            .sites
+            .iter()
+            .map(|&word| Id::from_word(word).map(Site))
+            .collect();
+        let block = Block {
+            store: freezer.to,
+            levels: Levels::default(),
+            path_sites,
+        };
+        Ok((block, sites))
     }
 }
 
@@ -373,17 +449,8 @@ impl Freezer<'_> {
                 if field & 1 == 1 {
                     let slot = (field >> 1) as usize;
                     let (block, member) = &self.from.imports[slot];
-                    let import = match self.imports[slot] {
-                        Some(import) => import,
-                        None => {
-                            let import = Import(self.to.imports.len() as u32);
-                            self.to.imports.push((Arc::clone(block), *member));
-                            self.imports[slot] = Some(import);
-                            import
-                        }
-                    };
-                    field = import.0 << 1 | 1;
                     height = crate::Read::height(&**block, *member);
+                    field = self.import(slot).0 << 1 | 1;
                 }
                 Node::new(MENTION, field, self.site(node.payload))
             }
@@ -524,11 +591,29 @@ impl Freezer<'_> {
         self.to.sites += 1;
         let copy = self.to.sites;
         self.sites[word as usize - 1] = copy;
+        if let Some(&slot) = self.from.mentioned.get(word as usize - 1)
+            && slot != 0
+        {
+            let import = self.import(slot as usize - 1);
+            self.to.mention_at(copy, import);
+        }
         if let Some(&(parent, inner)) = self.paths.get(&word) {
             let parent = self.site(parent);
             self.to.paths.push((copy, parent, inner));
         }
         copy
+    }
+
+    /// The slot of the block that copies a slot of the builder.
+    fn import(&mut self, slot: usize) -> Import {
+        if let Some(import) = self.imports[slot] {
+            return import;
+        }
+        let (block, member) = &self.from.imports[slot];
+        let import = Import(self.to.imports.len() as u32);
+        self.to.imports.push((Arc::clone(block), *member));
+        self.imports[slot] = Some(import);
+        import
     }
 
     fn name(&mut self, word: u32) -> u32 {

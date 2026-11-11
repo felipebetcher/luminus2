@@ -3,6 +3,7 @@
 mod block;
 mod builder;
 mod form;
+mod levels;
 mod store;
 
 pub use block::{Block, FreezeError};
@@ -12,4 +13,5 @@ pub use form::{
     Form, Import, Kind, Member, Never, Read, SequenceStatement, Site, StatementCursor, Statements,
     Target, Term, Terms, Unknown,
 };
+pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;

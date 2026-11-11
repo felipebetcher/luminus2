@@ -106,6 +106,9 @@ pub(crate) struct Store {
     /// read under, and the site of the block mentioned there. In the order
     /// of the sites.
     pub(crate) paths: Vec<(u32, u32, u32)>,
+    /// For each site, by its index, one more than the slot of the imports
+    /// that the mention at the site names, or zero.
+    pub(crate) mentioned: Vec<u32>,
     /// For each unknown of a builder, how many binders were open when it
     /// was made. A frozen block has none.
     pub(crate) unknowns: Vec<u32>,
@@ -197,6 +200,7 @@ impl Store {
             members: Vec::new(),
             sites: 0,
             paths: Vec::new(),
+            mentioned: Vec::new(),
             unknowns: Vec::new(),
         }
     }
@@ -323,6 +327,32 @@ impl Store {
         }
     }
 
+    /// What a site that is a path reads. O(log paths).
+    pub(crate) fn path(&self, site: Site) -> Option<(Site, Site)> {
+        let found = self
+            .paths
+            .binary_search_by_key(&site.0.word(), |path| path.0)
+            .ok()?;
+        let site_of = |word| Id::from_word(word).map(Site);
+        site_of(self.paths[found].1).zip(site_of(self.paths[found].2))
+    }
+
+    pub(crate) fn mentioned_at(&self, site: Site) -> Option<Import> {
+        match self.mentioned.get(site.index()) {
+            Some(&slot) if slot != 0 => Some(Import(slot - 1)),
+            _ => None,
+        }
+    }
+
+    /// Notes the slot the mention at a site names.
+    pub(crate) fn mention_at(&mut self, site: u32, import: Import) {
+        let index = site as usize - 1;
+        if self.mentioned.len() <= index {
+            self.mentioned.resize(index + 1, 0);
+        }
+        self.mentioned[index] = import.0 + 1;
+    }
+
     pub(crate) fn entry(&self, member: Member) -> Option<&Entry> {
         self.members.get(member.index())?.as_ref()
     }
@@ -358,6 +388,14 @@ macro_rules! read_store {
                 .entry(member)
                 .map_or(crate::form::Acts::No, |entry| entry.acts)
         }
+
+        fn path(&self, site: Site) -> Option<(Site, Site)> {
+            self.store.path(site)
+        }
+
+        fn mentioned_at(&self, site: Site) -> Option<Import> {
+            self.store.mentioned_at(site)
+        }
     };
 }
 
@@ -376,5 +414,9 @@ impl Read for Block {
 
     fn height(&self, member: Member) -> u32 {
         self.store.entry(member).map_or(0, |entry| entry.height)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[crate::levels::Atom]> {
+        self.levels.defined(site)
     }
 }
