@@ -402,6 +402,7 @@ impl Rows {
         rows: &[Row],
         place: usize,
         pattern: Node,
+        expected: Value<Unknown>,
     ) -> Elab<Vec<Row>> {
         let Place { type_, value, .. } = self.places[place];
         let Some((fields, signs)) = field_signs(check, type_)? else {
@@ -424,6 +425,7 @@ impl Rows {
             value,
             &subject,
             fields.count,
+            Some(expected),
             |_, _, binding| bindings.push(binding),
         )?;
         writing.statements.push(Bound::Open {
@@ -469,6 +471,7 @@ impl Rows {
             value,
             &subject,
             count,
+            None,
             |_, _, binding| bindings.push(binding),
         )?;
         writing.statements.push(Bound::Open {
@@ -587,7 +590,7 @@ impl Rows {
                     Kind::Through(count) => {
                         self.through(check, &mut writing, &rows, place, pattern, count)?
                     }
-                    _ => self.open(check, &mut writing, &rows, place, pattern)?,
+                    _ => self.open(check, &mut writing, &rows, place, pattern, expected)?,
                 };
                 check.run_mut().fronts.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected))?;
@@ -904,7 +907,7 @@ impl Rows {
                     rows = self.through(check, writing, &rows, place, pattern, count)?;
                 }
                 Kind::Record => {
-                    rows = self.open(check, writing, &rows, place, pattern)?;
+                    rows = self.open(check, writing, &rows, place, pattern, expected)?;
                 }
                 Kind::Variant(constructors) => {
                     let (all, _, _) = Self::arms(check, &rows, place, None, &constructors)?;

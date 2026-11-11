@@ -1346,11 +1346,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// as the value holds it. Opening a local, or a field of one, uses
     /// nothing of it: a name is that field of it, used where the name is,
     /// and a field no name takes stays in it, reached by its path
-    /// (`language/syntax.md`, Patterns). O(the fields).
+    /// (`language/syntax.md`, Patterns). `expected` is the type expected
+    /// of the sequence, where one is: a proof with a field that is no
+    /// proposition is opened only where that type is a proposition.
+    /// O(the fields).
     ///
     /// # Errors
     ///
-    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    /// `NotARecord`, `FieldCount`, `DataOutOfProof`, and the unknown the
+    /// type waits on.
+    #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
     pub fn open_statement(
         &mut self,
         sequence: &mut Sequence,
@@ -1358,6 +1363,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         subject: &Subject,
         count: usize,
+        expected: Option<Value<R::Unknown>>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
     ) -> Rule<'s, (), R> {
         let mut record = self.record_or_refuse(value_type)?;
@@ -1366,16 +1372,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.names_its_value(subject)?;
         let taken = self.take_subject(subject, SubjectKind::Opened { type_: value_type });
-        let of_a_proof = self.is_proposition(value_type)?;
+        // A proof with a field that is no proposition is taken apart
+        // only where a proof is expected (rule 4 of Rules): the type
+        // expected of the sequence is then a proposition.
+        let into_data = self.is_proposition(value_type)?
+            && !match expected {
+                Some(expected) => self.is_proposition(expected)?,
+                None => false,
+            };
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
-            // A field of a proof is read only where it is a proposition,
-            // by a name as by a projection.
-            if of_a_proof && !self.is_proposition(type_)? {
+            if into_data && !self.is_proposition(type_)? {
                 return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
             }
             let projected = self.state.project(&self.run, value, field as u32)?;
@@ -2224,6 +2235,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         value,
                         &subject,
                         count,
+                        expected,
                         |_, _, _| {},
                     )?;
                 }
