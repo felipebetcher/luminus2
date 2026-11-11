@@ -745,6 +745,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.erased_mention();
             }
         }
+        // A declared value whose name holds it erased is mentioned where
+        // nothing runs.
+        if self.count.erased == 0
+            && let Some(Declaration::External {
+                mark: Some(mark), ..
+            }) = self.state.declaration(&self.run, global, Part::Kind)
+            && matches!(
+                self.held(Some(mark), type_, Held::Linear),
+                Ok(Held::Ghost) | Err(Refusal::Stuck(_))
+            )
+        {
+            self.erased_mention();
+        }
         match self.mention_runs(global) {
             Ok(()) | Err(Refusal::Stuck(_)) => {}
             Err(Refusal::Wrong(wrong)) => return Err(wrong),

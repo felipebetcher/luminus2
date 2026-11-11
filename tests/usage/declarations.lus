@@ -1,0 +1,27 @@
+// What is declared with no body: a mark before the type of a declared
+// value says how its name holds the value, as on a binder, and a
+// declared value nothing can give is refused.
+
+external Word: free Type;
+external Resource: linear Type;
+external Shown: function (word: Word) -> ghost Type;
+
+// An erased constant: mentioned in a type, and not where code runs.
+external page: ghost Word;
+external seen: ghost Resource;
+external shown: Shown(page);
+runs = function (word: Word) -> Word { page }; //~ ERROR LUS4002
+
+// A value used once from nothing, held so by its type or by its mark.
+external resource: Resource; //~ ERROR LUS2031
+external held: tracked Resource; //~ ERROR LUS2031
+
+// A declared value of `Empty` would prove anything.
+external nothing: Empty; //~ ERROR LUS2031
+
+// A function declared to `Empty` states that its binders never hold
+// together.
+external excluded: function (word: Word) -> Empty;
+
+// The same types that do not fit a mark on a binder do not fit it here.
+external wrong: free Resource; //~ ERROR LUS2018

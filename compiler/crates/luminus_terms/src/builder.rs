@@ -186,7 +186,12 @@ impl TermBuilder {
     /// Declares a member with a type and no body. One declared ahead keeps
     /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {
-        self.declare(member, Declaration::External { type_ });
+        self.external_held(member, type_, None);
+    }
+
+    /// A declared member whose name holds its value as a mark says.
+    pub fn external_held(&mut self, member: Member, type_: Term, mark: Option<Class>) {
+        self.declare(member, Declaration::External { type_, mark });
     }
 
     /// Leaves a definition assumed at its type: it keeps no body, and
@@ -199,7 +204,7 @@ impl TermBuilder {
         let entry = self.store.members[member.index()].as_mut();
         let entry = entry.expect("a member is declared before it is assumed");
         if let Declaration::Definition { type_, .. } = entry.declaration {
-            entry.declaration = Declaration::External { type_ };
+            entry.declaration = Declaration::External { type_, mark: None };
             entry.termination = None;
         }
     }

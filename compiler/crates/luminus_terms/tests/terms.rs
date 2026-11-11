@@ -91,7 +91,7 @@ fn two_builders_that_write_one_block_freeze_to_the_same_reading() {
         panic!("the member is declared");
     };
     assert_eq!(plain_declaration, padded_declaration);
-    let Declaration::External { type_ } = plain_declaration else {
+    let Declaration::External { type_, .. } = plain_declaration else {
         panic!("the member is declared with no body");
     };
     let Form::FunctionType {
@@ -179,7 +179,7 @@ fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
     builder.solve(unknown, solution);
 
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_ }) = block.declaration(member) else {
+    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
         panic!("the member is declared with no body");
     };
     let Form::FunctionType { result, .. } = block.form(type_) else {
@@ -222,7 +222,7 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     builder.solve(unknown, solution);
 
     let block = builder.freeze().unwrap();
-    let Some(Declaration::External { type_ }) = block.declaration(member) else {
+    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
         panic!("the member is declared with no body");
     };
     let Form::FunctionType { result, .. } = block.form(type_) else {

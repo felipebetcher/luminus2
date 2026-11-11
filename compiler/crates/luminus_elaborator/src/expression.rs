@@ -1111,7 +1111,7 @@ pub(crate) fn unknown_constructor(
 }
 
 /// The mark and the type of a type written with a mark at its head.
-fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, Node) {
+pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, Node) {
     let statement = check.run().statement;
     match statement.expression(declared_type) {
         Expression::Marked {

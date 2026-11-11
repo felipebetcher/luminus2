@@ -570,13 +570,15 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             ..
         } => {
             let written = new_name(check, name)?;
-            let declared = declared(check, declared_type, first).and_then(|(term, type_)| {
-                top_level_class(check, type_, true, declared_type)?;
+            // A mark before the type says how the name holds the value.
+            let (mark, unmarked) = crate::expression::marked_type(check, declared_type);
+            let declared = declared(check, unmarked, first).and_then(|(term, type_)| {
+                top_level_class(check, type_, true, mark, declared_type)?;
                 Ok((term, type_))
             });
             let member = declared.as_ref().ok().map(|(term, _)| {
                 let member = reserve(check, at_token(name));
-                check.run_mut().builder.external(member, *term);
+                check.run_mut().builder.external_held(member, *term, mark);
                 member
             });
             state_known(check, written, member);
@@ -881,7 +883,7 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
     let outcome = body(check, member, type_, value, first);
     let outcome = outcome.and_then(|()| {
         let type_ = check.evaluate(type_, check.run().environment)?;
-        top_level_class(check, type_, false, value)
+        top_level_class(check, type_, false, None, value)
     });
     if outcome.is_err() {
         check.run_mut().builder.external(member, type_);
@@ -945,7 +947,7 @@ fn definition<'s>(
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
         body(check, reserved, type_term, value, first)?;
-        return top_level_class(check, type_, false, declared_type);
+        return top_level_class(check, type_, false, None, declared_type);
     }
     let (mark, form) = match statement.expression(value) {
         Expression::Marked {
@@ -996,7 +998,7 @@ fn definition<'s>(
     run.builder.define(reserved, type_term, term);
     run.defining = Some(reserved);
     *member = Some(reserved);
-    top_level_class(check, found, false, value)
+    top_level_class(check, found, false, None, value)
 }
 
 /// What the class of its type asks of a member of the top level, blamed
@@ -1005,10 +1007,11 @@ fn top_level_class(
     check: &mut Ck<'_>,
     type_: Value<Unknown>,
     external: bool,
+    mark: Option<luminus_terms::Class>,
     node: Node,
 ) -> Elab<()> {
     check
-        .declared_class(type_, external)
+        .declared_class(type_, external, mark)
         .map_err(|refusal| blame(check, refusal.into(), at_node(node)))
 }
 
@@ -1073,9 +1076,36 @@ fn type_definition(
     run.own_types.insert(former, Vec::new());
     run.forming = Some(former);
 
+    // The value parameters and the indices, which a some-type leaves out
+    // and reaches by name as it reaches a field.
+    let left_out: Vec<&str> = all
+        .iter()
+        .filter_map(|&binder| match statement.binder(binder) {
+            BinderForm::Binder {
+                name,
+                declared_type,
+                ..
+            } if !writes_a_sort(statement, declared_type) => Some(statement.token_text(name)),
+            _ => None,
+        })
+        .collect();
     for constructor in declared {
         let form = statement.constructor(constructor);
         let fields: Vec<Node> = form.fields.into_iter().flatten().collect();
+        for &field in &fields {
+            if let BinderForm::Binder { name, .. } = statement.binder(field)
+                && left_out.contains(&statement.token_text(name))
+            {
+                return Err(check.run_mut().error(
+                    Code::ParameterAndFieldShareName,
+                    at_token(name),
+                    Message::new(
+                        "`{name}` is a value parameter or an index of the type, which is reached by this name where it is left out: name the field otherwise",
+                    )
+                    .with("name", Named::Text(statement.token_text(name).to_owned())),
+                ));
+            }
+        }
         for &field in &fields {
             if !matches!(statement.binder(field), BinderForm::Binder { .. }) {
                 return Err(not_read(check, field, "this field"));
@@ -1137,6 +1167,18 @@ fn type_definition(
             .push((former, run.statement_index, at_token(name)));
     }
     Ok(())
+}
+
+/// Whether the type a binder writes is a sort, marked or not: the
+/// binder is then a type, which no some-type leaves out.
+fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
+    match statement.expression(declared_type) {
+        Expression::Sort => true,
+        Expression::Marked { operand, .. } => {
+            matches!(statement.expression(operand), Expression::Sort)
+        }
+        _ => false,
+    }
 }
 
 /// Asks of a `type` whose constructors are written what its class and a

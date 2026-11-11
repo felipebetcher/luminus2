@@ -217,6 +217,10 @@ pub enum Declaration {
     },
     External {
         type_: Term,
+        /// How the name holds its value, where the declaration writes a
+        /// mark before its type, as a binder does
+        /// (`language/syntax.md`, Declared values).
+        mark: Option<Class>,
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every
@@ -239,7 +243,7 @@ impl Declaration {
         match self {
             Self::Declared { type_ }
             | Self::Definition { type_, .. }
-            | Self::External { type_ }
+            | Self::External { type_, .. }
             | Self::Former { type_, .. }
             | Self::Constructor { type_, .. } => type_,
         }

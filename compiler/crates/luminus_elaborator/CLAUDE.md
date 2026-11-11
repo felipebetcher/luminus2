@@ -189,11 +189,10 @@ would give, in the message of LUS2021; the kind of a function type in a
 block whose result or binders are left to be found; a write; a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a row
-reached on two paths checked once, which is checked on each today; LUS2037; a `type`
+reached on two paths checked once, which is checked on each today; a `type`
 in a block; an or-pattern in a binding with `else`, whose sides and
 exits no statement holds together; a some-type whose former leaves
-out a parameter that has a default; a mark on a
-declaration; a part whose walk waited on an unknown and that then gives a
+out a parameter that has a default; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 `self` in a function written in a body, and the label of a function,
 which wait for `loop`; the edge to `std.memory` of a file that writes a

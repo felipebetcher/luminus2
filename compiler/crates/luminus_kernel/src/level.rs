@@ -969,7 +969,7 @@ pub fn places(block: &Block) -> Vec<Place> {
             continue;
         };
         match declaration {
-            Declaration::Former { type_, .. } | Declaration::External { type_ } => {
+            Declaration::Former { type_, .. } | Declaration::External { type_, .. } => {
                 work.push((type_, Standing::Irrelevant, false));
             }
             Declaration::Constructor { type_, former, .. } => {

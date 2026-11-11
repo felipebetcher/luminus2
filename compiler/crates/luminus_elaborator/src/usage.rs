@@ -67,7 +67,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::Captured => {
             "`{name}` is a variable of the program around this function: take it as a binder"
         }
-        FaultKind::ErasedFunctionRuns => "an erased function is used here, where it would run",
+        FaultKind::ErasedFunctionRuns => {
+            "an erased function, or a declared value its name holds erased, is used here where code runs"
+        }
         FaultKind::MatchOnErased => {
             "this value is not in the program, and its type has several constructors to tell apart"
         }
@@ -94,7 +96,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::ClassDoesNotBelong => "the class of this type is not one asked here",
         FaultKind::BareType => "declare the class: write a mark before `Type`",
         FaultKind::DeclaredValueNothingGives => {
-            "a value used once at the top level: a module hands one out through a function"
+            "a value used once at the top level, which a module hands out through a function, or a declared value of `Empty`"
         }
         FaultKind::DefaultWhereItRuns => {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"

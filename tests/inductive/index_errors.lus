@@ -42,3 +42,9 @@ Sized = ghost type (n: Natural) {
     Zero: Self(.Zero),
     Any, //~ ERROR LUS2008
 };
+
+// A value parameter or an index is reached by its name where a some-type
+// leaves it out, as a field is: the two do not share a name. A type
+// parameter is never left out.
+Counted = type (count: Natural) { (count: Natural) }; //~ ERROR LUS2037
+Boxed = type (T: Type) { (inside: T, T: Natural) };

@@ -52,7 +52,7 @@ use luminus_terms::{
 
 use crate::action::Reason;
 use crate::check::Check;
-use crate::class::Answer;
+use crate::class::{Answer, Held};
 use crate::count::FaultKind;
 use crate::level::{Level, check_table, places, site_of};
 use crate::record::Solver;
@@ -107,13 +107,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Declaration::Constructor { type_, former, .. } => {
                 self.constructor(type_, former, &levels)
             }
-            Declaration::External { type_ } => {
+            Declaration::External { type_, mark } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
-                self.declared_class(type_, true)
+                self.declared_class(type_, true, mark)
             }
             Declaration::Definition { type_, .. } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
-                self.declared_class(type_, false)
+                self.declared_class(type_, false, None)
             }
             Declaration::Declared { .. } => Ok(()),
         }
@@ -142,7 +142,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What the class of its type asks of a declared member or of a
     /// definition (`language/syntax.md`, Definitions): a declared type
     /// writes its class, and no value used once stands at the top level,
-    /// where nothing could use it once.
+    /// where nothing could use it once, nor a declared value of `Empty`.
+    /// `mark` is the mark a declaration writes before its type: it fits
+    /// the type as on a binder, and the class is the one the name then
+    /// holds the value at.
     ///
     /// # Errors
     ///
@@ -152,7 +155,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         type_: Value<R::Unknown>,
         external: bool,
+        mark: Option<Class>,
     ) -> Result<(), Refusal<R::Unknown>> {
+        if let Some(mark) = mark {
+            self.oblige(crate::count::Obligation::Fits { mark, type_ })?;
+        }
         let mut result = self.weak_head(type_)?;
         let function = matches!(result, Value::FunctionType(_));
         if function {
@@ -169,7 +176,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => Ok(()),
             };
         }
-        if !function && self.class_of(type_)?.used_once != Answer::No {
+        if function {
+            return Ok(());
+        }
+        let nothing_gives = match mark {
+            Some(mark) => self.held(Some(mark), type_, Held::Linear)?.once(),
+            None => self.class_of(type_)?.used_once != Answer::No,
+        };
+        // A declared value of `Empty` proves anything.
+        let empty = external
+            && match result {
+                Value::Rigid(rigid) => {
+                    let node = self.state.region.rigids[rigid.0];
+                    self.known_name(node.global) == Some(luminus_terms::Known::Empty)
+                }
+                _ => false,
+            };
+        if nothing_gives || empty {
             return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
         }
         Ok(())
