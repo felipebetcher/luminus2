@@ -70,6 +70,11 @@ What is asked of the code:
   stands in for it, and no case is handled apart where a general rule
   covers it. A design is for every program that can be written; the
   library is evidence only.
+- Smart before fast. The aim is the architecture and the algorithm that
+  are plainly right for each subproblem, not tuning. A count that shows
+  most of something repeating (the same node, the same question, the same
+  walk) says it should be held or done once: design for that. Nothing is
+  compared with the earlier compiler.
 - One implementation of each thing. Before writing a function, look for
   the one that already does it and widen it. Rename and reshape what
   exists whenever that leaves the whole simpler.
@@ -576,25 +581,30 @@ What phase 11 leaves to those after it:
     come out as two blocks in the wrong order, and an unmarked `type`
     declared ahead read as possibly used once before its constructors.
 
-12c. The costs block 2 left, each measured before and after on programs
-    that grow and on the largest piece of `library/` that checks by then,
-    with the earlier compiler's time on the same piece beside it:
+12c. The structure block 2 left to rethink. Not a pass of tuning: for
+    each point, the question is which architecture and which algorithm
+    are plainly the right ones for that subproblem, and the code is
+    changed to them. Where most of something repeats, it is to be stored
+    or computed once.
     - **Sharing.** A site is a field of a mention, so in a body that
       writes one mention many times 88% to 98% of mention nodes differ
-      only by their site (phase 8's measure). Phase 1 named this as what
-      would reopen its choice: the structure stored once with the sites
-      beside it, the user's "skeleton" (`cache.md`).
+      only by their site (phase 8's count). That much repetition says the
+      structure should be held once with the sites beside it, the user's
+      "skeleton" (`cache.md`); phase 1 named this as what would reopen its
+      choice.
     - **Three typings of a block.** The elaborator's walk, the run of the
       kernel's driver that records the facts about levels (phase 8), and
-      the kernel's own. Whether the recording run can be folded into
-      another without the kernel making what it checks.
+      the kernel's own: the same work done again. Which design gives the
+      kernel what it checks without the kernel making it and without a
+      walk that repeats another.
     - **Answers forgotten.** The kernel forgets what it kept at each
-      member of a block (phase 10), and at the end of each refinement
-      (phase 9): what that costs and what can be kept soundly.
+      member of a block (phase 10) and at the end of each refinement
+      (phase 9), and finds it again. What an answer depends on, so that
+      only what a change touches is dropped.
     - **The space of one check**, which grows with the steps of
-      evaluation until the block ends (phase 1).
-    - Whatever else a profile of those programs shows to grow faster
-      than what is written.
+      evaluation and not with what is still reachable (phase 1).
+    - Any other place where the count of what is done shows the same
+      thing done many times.
 
 ### Block 3: the surface
 
