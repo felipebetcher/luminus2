@@ -65,12 +65,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // value is no call, and the class of its type is not known until
         // every constructor is declared.
         let typed = match (declaration, self.run.root().form(type_)) {
-            (Declaration::Constructor { .. }, Form::FunctionType { kind, .. }) => self
-                .infer_function_type_levels(type_, Environment::EMPTY, Some(kind), true)
+            (Declaration::Constructor { .. }, Form::FunctionType { .. }) => self
+                .infer_function_type_levels(type_, Environment::EMPTY, true)
                 .and_then(|(sort, levels)| self.is_sort(sort).map(|_| levels)),
-            _ => self
-                .infer_sort(type_, Environment::EMPTY)
-                .map(|()| Vec::new()),
+            _ => {
+                self.leave();
+                self.declared_type(|check| {
+                    let sort = check.infer(type_, Environment::EMPTY)?;
+                    Ok::<_, Refusal<R::Unknown>>(((), sort))
+                })?;
+                self.enter_erased();
+                Ok(Vec::new())
+            }
         };
         self.leave();
         let levels = typed?;
@@ -89,6 +95,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Declaration::Declared { .. } => Ok(()),
         }
+    }
+
+    /// The rule of a type a declaration writes: it stands where nothing
+    /// is counted, and it is a type. `type_` walks it and answers what
+    /// its driver keeps of it, and its type.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, the unknown its type waits on, and what `type_`
+    /// refuses.
+    pub fn declared_type<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        type_: impl FnOnce(&mut Self) -> Result<(T, Value<R::Unknown>), E>,
+    ) -> Result<T, E> {
+        self.enter_erased();
+        let walked = type_(self);
+        self.leave();
+        let (kept, sort) = walked?;
+        self.is_sort(sort)?;
+        Ok(kept)
     }
 
     /// What the class of its type asks of a declared member or of a

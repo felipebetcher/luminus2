@@ -186,16 +186,6 @@ fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> 
     infer(check, node)
 }
 
-/// The term of an expression that is a type, and the type as a value.
-pub(crate) fn type_<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)> {
-    let (term, sort) = infer(check, node)?;
-    check
-        .is_sort(sort)
-        .map_err(|refusal| blame(check, refusal.into(), at_node(node)))?;
-    let environment = check.run().environment;
-    Ok((term, check.evaluate(term, environment)?))
-}
-
 fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)> {
     let statement = check.run().statement;
     match statement.expression(node) {

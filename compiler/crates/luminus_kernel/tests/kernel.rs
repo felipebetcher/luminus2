@@ -719,10 +719,13 @@ fn the_count_of_uses_is_the_kernels_own() {
     );
 }
 
-/// A function whose type says it runs, where the rule finds it erased, is
-/// refused: the kind is found, not taken as written.
+/// The kind a function type holds is stated. A type that says it runs,
+/// where the rule would find it erased, stands: the type of a field keeps
+/// its kind when the parameters of its `type` are given, so such a type is
+/// a value whatever the kernel says of the term. A function of another
+/// kind than its type is refused.
 #[test]
-fn a_kind_the_rule_does_not_find_is_refused() {
+fn a_kind_is_taken_as_stated() {
     let mut kernel = Kernel::default();
     let naturals = naturals(&mut kernel);
     let mut builder = TermBuilder::new();
@@ -736,7 +739,12 @@ fn a_kind_the_rule_does_not_find_is_refused() {
     let value = builder.variable(n);
     let body = builder.function(Kind::Runs, &[(n, binder(natural))], value);
     builder.define(same, type_, body);
-    assert_eq!(admit(&mut kernel, builder), refused(same, Wrong::Kind));
+    let erased = builder.reserve();
+    let n = builder.bind();
+    let value = builder.variable(n);
+    let body = builder.function(Kind::Erased, &[(n, binder(natural))], value);
+    builder.define(erased, type_, body);
+    assert_eq!(admit(&mut kernel, builder), refused(erased, Wrong::Kind));
 }
 
 /// What a block states of its actions is checked against what its bodies

@@ -36,8 +36,7 @@ use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, blame, node as at_node, token as at_token,
 };
 use crate::expression::{
-    as_written, binders_to, check_against, class_of, function, infer, not_read, own, type_,
-    write_back,
+    as_written, binders_to, check_against, class_of, function, infer, not_read, own, write_back,
 };
 use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, Place, ReadOf};
 use crate::unify::finish;
@@ -470,7 +469,11 @@ fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
 
 /// A declared type: a type in which nothing is left to find.
 fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<Unknown>)> {
-    let declared = type_(check, node)?;
+    let term = check
+        .declared_type(|check| infer(check, node))
+        .map_err(|stop| blame(check, stop, at_node(node)))?;
+    let environment = check.run().environment;
+    let declared = (term, check.evaluate(term, environment)?);
     finish(check, first)?;
     Ok(declared)
 }

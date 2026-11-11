@@ -375,9 +375,6 @@ What phase 8 leaves to those after it:
   is numbered by first appearance as it stands. What a block read of
   another's levels is the ranks and the edges of that block, for a path
   it raised.
-- A function written whole as a field of a record at the top level gets
-  the kind the rule finds for it alone, which the kernel refuses where
-  the field has another (`scratchpad/foundation/README.md`, Open).
 
 ### Block 2: the whole theory
 

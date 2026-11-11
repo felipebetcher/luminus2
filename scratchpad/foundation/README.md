@@ -104,13 +104,6 @@ built yet, and what is open.
   recording, by the kernel. The walk cannot record them, since it
   compares while unknowns are open. A record of a block kept across runs
   (block 7) holds the table.
-- The kind of a function written whole as a field of a record at the top
-  level is the kind the rule finds for the function alone, which is not
-  always the kind of the field: `categories: Category =
-  .Category(Category, function (C, D) { Functor(C, D) }, function (C) {
-  identity_functor(C) })` is refused by the kernel (LUS7001, `Kind`)
-  where the fields of `Category` are declared with no kind. Declaring
-  them `ghost function` is accepted (`tests/levels/categories.lus`).
 - Typing is shared in full between kernel and elaborator for the rules of
   block 1, for the classes and the count of uses, and for the rule of a
   call with implicit binders and defaults (`compiler/architecture.md`, Who

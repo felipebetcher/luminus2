@@ -55,3 +55,10 @@ apart = function (both: Both) -> Token {
     .(first, size) = both;
     take(first, size, size)
 };
+
+// The declared type of a definition is an erased position: an erased
+// function is called there.
+List = ghost type (T: Type) { Nil, Prepend(head: T, rest: Self(T)) };
+Same = function (T: Type) -> Type { T };
+Kinds = function (T: Type) -> Type { List(Same(T)) };
+first_kinds: Kinds(Natural) = .Nil;

@@ -1676,12 +1676,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let (inside, result) = self.statements(term, environment)?;
                 self.infer(result, inside)
             }
-            Form::FunctionType { kind, .. } => {
-                // A kind that is written is stated; one that runs is the
-                // kind the rule finds.
-                let stated = (kind != Kind::Runs).then_some(kind);
-                self.infer_function_type(term, environment, stated, false)
-            }
+            Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
             Form::Application {
                 function,
                 arguments,
@@ -1746,17 +1741,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The rule of a function type over a finished term. `stated` is the
-    /// kind taken as written; with none the term holds the kind the rule
-    /// finds. `builds` says the term is the type of a constructor.
+    /// The rule of a function type over a finished term. The kind the
+    /// term holds is stated: whoever wrote the term found it where the
+    /// source wrote none, and a type written back keeps the kind it had
+    /// before its parameters were given, which the rule would no longer
+    /// find. `builds` says the term is the type of a constructor.
     pub(crate) fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
-        stated: Option<Kind>,
         builds: bool,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        self.infer_function_type_levels(term, environment, stated, builds)
+        self.infer_function_type_levels(term, environment, builds)
             .map(|(sort, _)| sort)
     }
 
@@ -1766,7 +1762,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        stated: Option<Kind>,
         builds: bool,
     ) -> Rule<'s, (Value<R::Unknown>, Vec<Found>), R> {
         let Form::FunctionType {
@@ -1778,10 +1773,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let (sort, found, levels) = self.function_type_levels(
+        let (sort, _, levels) = self.function_type_levels(
             environment,
             binders.len(),
-            stated,
+            Some(kind),
             builds,
             |check, position, inside| {
                 let binder = binders[position];
@@ -1794,9 +1789,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok((sort, check.evaluate(result, inside)?))
             },
         )?;
-        if found != kind {
-            return Err(Wrong::Kind.into());
-        }
         Ok((sort, levels))
     }
 
@@ -1879,12 +1871,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         }
         Ok((sequence.inside(), result))
-    }
-
-    /// The type of a term that must be a type.
-    pub(crate) fn infer_sort(&mut self, term: Term, environment: Environment) -> Rule<'s, (), R> {
-        let type_ = self.infer(term, environment)?;
-        self.is_sort(type_).map(|_| ())
     }
 
     /// One binder of a function or of a function type of a finished term,
