@@ -230,7 +230,12 @@ impl Rows {
         {
             return Ok(Kind::Through(count));
         }
-        if field_signs(check, type_)?.is_some() {
+        // A proof of an equality is taken apart by its one constructor
+        // where the pattern names it, and by the fields of what the
+        // equality stands for otherwise.
+        let by_constructor = matches!(statement.pattern(pattern), Pattern::Constructor { .. })
+            && check.equal_sides(type_)?.is_some();
+        if !by_constructor && field_signs(check, type_)?.is_some() {
             return Ok(Kind::Record);
         }
         let weak = check.weak_head(type_)?;

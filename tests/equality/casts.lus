@@ -87,3 +87,12 @@ on_sorts = function (
     e: Equal(a, b),
     any: Any(Type, cast(function (k: Natural) -> Type { Type }, Natural, equal = e)),
 ) -> Any(Type, Natural) { any };
+
+// A `match` on a proof takes its branch once the indices convert,
+// whatever the proof is.
+by_indices = function (
+    n: Natural,
+    p: Equal(Natural.Successor(n), Natural.Successor(n)),
+    v: Natural,
+    any: Any(Natural, match p { .Reflexivity { v } }),
+) -> Any(Natural, v) { any };

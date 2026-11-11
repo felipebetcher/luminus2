@@ -269,10 +269,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// At the bound of the check, and for a value no typed term has.
     pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
         let mut value = self.state.weak_head(&self.run, value)?;
-        // A cast at the head is opened by the rules of a cast, which
-        // compare (`cast.rs`).
+        // A cast at the head is opened by the rules of a cast, and a
+        // `match` on a proof by its indices: both compare (`cast.rs`,
+        // `proposition.rs`).
         while let Value::Neutral(neutral) = value {
-            match self.cast_step(neutral)? {
+            let stepped = match self.cast_step(neutral)? {
+                None => self.match_step(neutral)?,
+                stepped => stepped,
+            };
+            match stepped {
                 Some(stepped) => value = self.state.weak_head(&self.run, stepped)?,
                 None => break,
             }

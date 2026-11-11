@@ -632,8 +632,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A neutral with its head opened; none where its head does not open.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        match self.state.unfolded(&self.run, neutral)? {
-            None => self.cast_step(neutral),
+        if let Some(opened) = self.state.unfolded(&self.run, neutral)? {
+            return Ok(Some(opened));
+        }
+        match self.cast_step(neutral)? {
+            None => self.match_step(neutral),
             opened => Ok(opened),
         }
     }
@@ -708,6 +711,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }));
         }
         if left_order.is_none() && right_order.is_none() {
+            // Neither head opens, but a `match` on a proof may be its
+            // branch by its indices.
+            let (left_opened, right_opened) = (self.opened_value(left)?, self.opened_value(right)?);
+            if left_opened.is_some() || right_opened.is_some() {
+                return Ok(Next::Pair {
+                    before: Conversion::Equal,
+                    left: left_opened.unwrap_or(left),
+                    right: right_opened.unwrap_or(right),
+                    mode,
+                    keeps: true,
+                });
+            }
             let written = if same {
                 self.written_one(left, right, mode)?
             } else {

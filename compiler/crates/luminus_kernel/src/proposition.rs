@@ -26,9 +26,11 @@ use luminus_terms::{Declaration, Known, Member, Read, Target};
 
 use crate::check::Check;
 use crate::count::FaultKind;
+use crate::evaluate::Arm;
 use crate::mentions::{Mentions, Met, Walk};
+use crate::run::Part;
 use crate::run::{Refusal, Run, Wrong};
-use crate::value::{Arguments, Global, RigidNode, Value};
+use crate::value::{Arguments, Elimination, Global, Head, Neutral, RigidNode, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
@@ -232,5 +234,95 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             Err(Wrong::Fault(FaultKind::DataOutOfProof).into())
         }
+    }
+
+    /// A `match` that waits on a value of a type of one constructor,
+    /// where the value is a proof or the constructor has no field: it is
+    /// that constructor's branch once the indices of the type of the
+    /// value convert with those the constructor fixes, whatever the
+    /// value is (`language/theory.md`, Indexed types). With `p:
+    /// Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`. A field the
+    /// branch binds is that field of the proof, which nothing reads.
+    /// Comparing the indices solves no unknown.
+    ///
+    /// This is the reduction Rocq calls case inversion
+    /// (`kernel/cClosure.ml`, `case_inversion`) and Lean K-like
+    /// reduction (`src/kernel/inductive.cpp`, `to_cnstr_when_K`). None
+    /// where no `match` of the neutral is such, or the indices do not
+    /// convert. O(1) for a neutral that holds no `match`; else the type
+    /// of the value, which is kept, and one comparison of two types.
+    pub(crate) fn match_step(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if self.state.region.neutrals[neutral.0].plain {
+            return Ok(None);
+        }
+        // The `match` nearest the head: those around it wait on it.
+        let mut innermost = None;
+        let mut at = Some(neutral);
+        while let Some(here) = at {
+            let node = self.state.region.neutrals[here.0];
+            if let Some(Elimination::Match(closure)) = node.elimination {
+                innermost = Some((here, closure, node));
+            }
+            at = node.of;
+        }
+        let Some((waiting, closure, node)) = innermost else {
+            return Ok(None);
+        };
+        let scrutinee = match (node.of, node.head) {
+            (Some(of), _) => Value::Neutral(of),
+            (None, Head::Local(local)) => Value::Local(local),
+            _ => return Ok(None),
+        };
+        let Some(type_) = self.type_of_waiting(scrutinee)? else {
+            return Ok(None);
+        };
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[former.0];
+        if !matches!(
+            self.state.declaration(&self.run, former.global, Part::Kind),
+            Some(Declaration::Former { .. })
+        ) {
+            return Ok(None);
+        }
+        let [member] = self.state.constructors(&self.run, former.global)[..] else {
+            return Ok(None);
+        };
+        let constructor = Global {
+            source: former.global.source,
+            member,
+        };
+        let proof = self.is_proposition(type_)?;
+        let (telescope, declared) = self.fields_of(former, constructor)?;
+        let mut fields = Vec::new();
+        let gives = match telescope {
+            Some(mut telescope) => {
+                while telescope.given() < telescope.count() {
+                    if !proof {
+                        return Ok(None);
+                    }
+                    let field = self
+                        .state
+                        .project(&self.run, scrutinee, fields.len() as u32)?;
+                    self.give(&mut telescope, field)?;
+                    fields.push(field);
+                }
+                self.result(&telescope)?
+            }
+            None => declared,
+        };
+        if !self.converts_as_it_stands(gives, type_)? {
+            return Ok(None);
+        }
+        let closure = self.state.region.closures[closure.0];
+        let branch = self
+            .state
+            .enter_branch(&self.run, closure, Arm::Constructor(0), &fields)?;
+        self.state.region.unfold(waiting, branch);
+        self.state.unfolded(&self.run, neutral)
     }
 }
