@@ -53,7 +53,7 @@ use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::{Bound, Branch, Term, Unknown};
 
 use crate::call::{Entries, read_entries};
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
 use crate::expression::{
     Writing, builds, check_against, field_signs, stand_at, text, unknown_constructor, write_back,
 };
@@ -603,6 +603,7 @@ impl Rows {
                     },
                     |check, offer| {
                         check.run_mut().environment = offer.inside;
+                        sync_refinement(check);
                         let branch = self.branch(
                             check,
                             &rows,
@@ -624,6 +625,7 @@ impl Rows {
                     },
                     |check, number| no_branch(check, node, &constructors, number),
                 )?;
+                sync_refinement(check);
                 let motive = match abstracted {
                     Some((_, motive)) if checks.get() => motive,
                     _ => constant,
@@ -822,6 +824,7 @@ impl Rows {
                         |_, _, binding| bindings.push(binding),
                         |check, offer| {
                             check.run_mut().environment = offer.inside;
+                            sync_refinement(check);
                             let branch = self.branch(
                                 check,
                                 others,
@@ -844,6 +847,9 @@ impl Rows {
                         |check, number| no_branch(check, node, &constructors, number),
                     )?;
                     writing.taken.push(taking);
+                    // What the statement learned holds for the rest of
+                    // the block.
+                    sync_refinement(check);
                     writing.statements.push(Bound::Take {
                         value: term,
                         constructor: taken,

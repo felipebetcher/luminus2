@@ -133,9 +133,11 @@ pub(crate) fn postpone<'s>(
         later,
         statement: run.statements_open.last().copied(),
     };
+    let refined = run.refined;
     run.waiting.push(Waiting {
         what: Waits::Walk(walk),
         place,
+        refined,
         next: None,
         done: false,
     });
@@ -156,6 +158,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     };
     waiting.done = true;
     let at = waiting.place.at;
+    let refined = waiting.refined;
 
     // Where the walk is taken up from, to come back to.
     let from = (run.here(), run.environment, run.self_value, run.self_type);
@@ -168,10 +171,13 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.self_type = walk.self_type;
 
     // Terms were written around where the walk stood: nothing is bound
-    // in front from it.
+    // in front from it. What the branches around it learned is in force
+    // again.
+    let under = crate::elaboration::stand_under(check, refined);
     let (outcome, raised) = check.resume(&walk.later, |check| {
         crate::front::closed(check, |check| walk.step.go_on(check, forced))
     });
+    crate::elaboration::stand_under(check, under);
 
     let run = check.run_mut();
     run.builder.abandon(depth);

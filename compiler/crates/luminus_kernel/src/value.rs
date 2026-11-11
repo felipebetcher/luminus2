@@ -622,6 +622,17 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.last().map(|in_force| in_force.refinement)
     }
 
+    /// The variables defined by the refinements in force that were made
+    /// under `since` and after it, the innermost first.
+    pub(crate) fn refined_under(&self, since: Option<Refinement<U>>) -> Vec<Local<U>> {
+        self.in_force
+            .iter()
+            .rev()
+            .take_while(|in_force| Some(in_force.refinement) != since)
+            .map(|in_force| self.refinements[in_force.refinement.0].local)
+            .collect()
+    }
+
     /// How many classes were kept when the innermost refinement came into
     /// force: those kept before it are not read under it.
     pub(crate) fn class_floor(&self) -> (usize, usize) {

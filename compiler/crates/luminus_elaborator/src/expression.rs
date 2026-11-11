@@ -1496,8 +1496,12 @@ impl<'s> Writing<'s> {
         result: Term,
     ) -> Term {
         // What a statement that took a value apart learned holds to here.
+        let took = !self.taken.is_empty();
         for taking in self.taken.into_iter().rev() {
             check.take_ends(taking);
+        }
+        if took {
+            crate::elaboration::sync_refinement(check);
         }
         let run = check.run_mut();
         run.leave(depth);

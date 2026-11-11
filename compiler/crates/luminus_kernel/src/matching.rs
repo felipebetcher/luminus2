@@ -55,6 +55,7 @@ use luminus_terms::{Class, Declaration};
 use crate::check::Check;
 use crate::count::{Subject, SubjectKind};
 use crate::evaluate::Arm;
+use crate::mentions::{Mentions, Met, Walk};
 use crate::run::{Part, Refusal, Run, Wrong};
 use crate::typing::{Sequence, Telescope};
 use crate::unify::{Equation, Fit};
@@ -782,6 +783,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.bound(*variable, *mark, taken, field as u32);
         }
         Ok(Taking { before })
+    }
+
+    /// The refinement in force, the innermost: what the branches around
+    /// what is checked now learned. A driver that leaves work for later
+    /// keeps it, and stands under it again when it takes the work up
+    /// (`refine_to`).
+    #[must_use]
+    pub fn refinement(&self) -> Option<Refinement<R::Unknown>> {
+        self.state.region.refined()
+    }
+
+    /// Makes the refinements in force those a `refinement` named.
+    pub fn refine_to(&mut self, to: Option<Refinement<R::Unknown>>) {
+        self.state.region.restore(to);
+    }
+
+    /// Whether a value mentions a variable that a refinement in force,
+    /// made under `since`, defined: what an unknown made under `since`
+    /// may not be solved with, since a branch would teach the outside
+    /// what only it knows (`language/syntax.md`, The motive).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the value waits on, and the bound of the check.
+    pub fn holds_refined(
+        &mut self,
+        value: Value<R::Unknown>,
+        since: Option<Refinement<R::Unknown>>,
+    ) -> Result<bool, Refusal<R::Unknown>> {
+        let refined = self.state.region.refined_under(since);
+        if refined.is_empty() {
+            return Ok(false);
+        }
+        let mut sought =
+            |met: Met<R::Unknown>| matches!(met, Met::Local(local) if refined.contains(&local));
+        let mut walk = Walk::new(&mut sought);
+        match self.mentions(&mut walk, value, false)? {
+            Mentions::No => Ok(false),
+            Mentions::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+            Mentions::Somewhere | Mentions::UnderConstructors => Ok(true),
+        }
     }
 
     /// The end of the sequence of a statement that took a value apart:

@@ -35,6 +35,6 @@ pub use shape::{
 pub use typing::{Binding, Fields, Parameter, Sequence, Telescope};
 pub use unify::Equation;
 pub use value::{
-    Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Region, Rigid,
-    Suspended, Tuple, Value,
+    Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement,
+    Region, Rigid, Suspended, Tuple, Value,
 };

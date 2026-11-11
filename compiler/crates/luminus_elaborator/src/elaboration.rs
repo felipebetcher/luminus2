@@ -38,7 +38,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refusal, Run, Value, Wrong,
+    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refinement, Refusal, Run,
+    Value, Wrong,
 };
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
@@ -155,12 +156,18 @@ pub(crate) struct UnknownEntry {
     pub(crate) waiting: Option<u32>,
     /// It was made by a comparison that was given up.
     pub(crate) dead: bool,
+    /// The refinement in force where it was made: a branch entered since
+    /// does not solve it with what only that branch knows.
+    pub(crate) refined: Option<Refinement<Unknown>>,
 }
 
 /// What waits on an unknown, and is taken up when the unknown is solved.
 pub(crate) struct Waiting<'s> {
     pub(crate) what: Waits<'s>,
     pub(crate) place: Place,
+    /// The refinement in force where it was left: it is taken up under
+    /// it.
+    pub(crate) refined: Option<Refinement<Unknown>>,
     /// The next one waiting on the same unknown.
     pub(crate) next: Option<u32>,
     pub(crate) done: bool,
@@ -264,6 +271,9 @@ pub(crate) struct Elaboration<'s> {
 
     reads: RefCell<Reads<'s>>,
 
+    /// The refinement in force, as the rules last told the walk
+    /// (`sync_refinement`).
+    pub(crate) refined: Option<Refinement<Unknown>>,
     /// The type expected of each block being walked, innermost last;
     /// none where nothing is expected of it yet.
     pub(crate) block_types: Vec<Option<Value<Unknown>>>,
@@ -315,6 +325,7 @@ impl<'s> Elaboration<'s> {
             imported: Vec::new(),
             own: HashMap::new(),
             own_types: HashMap::new(),
+            refined: None,
             block_types: Vec::new(),
             fields: HashMap::new(),
             scope: Vec::new(),
@@ -538,6 +549,7 @@ impl<'s> Elaboration<'s> {
             place,
             waiting: None,
             dead: false,
+            refined: self.refined,
         });
         (unknown, term)
     }
@@ -560,6 +572,7 @@ impl<'s> Elaboration<'s> {
             place,
             waiting: None,
             dead: false,
+            refined: self.refined,
         });
         if self.attempts > 0 {
             self.trail.push(Undo::Made(unknown));
@@ -607,6 +620,7 @@ impl<'s> Elaboration<'s> {
             place: self.place(self.standing_at),
             waiting: None,
             dead: false,
+            refined: self.refined,
         });
         self.builder.unknown_mention(unknown)
     }
@@ -801,6 +815,24 @@ pub(crate) fn node(node: Node) -> At {
 
 pub(crate) fn token(token: Token) -> At {
     At::Token(token)
+}
+
+/// Tells the walk the refinement in force: an unknown made from here on
+/// is made under it.
+pub(crate) fn sync_refinement(check: &mut Ck<'_>) {
+    check.run_mut().refined = check.refinement();
+}
+
+/// Stands under a refinement to take up work left there, and gives back
+/// the one to come back to.
+pub(crate) fn stand_under(
+    check: &mut Ck<'_>,
+    refined: Option<Refinement<Unknown>>,
+) -> Option<Refinement<Unknown>> {
+    let from = check.refinement();
+    check.refine_to(refined);
+    sync_refinement(check);
+    from
 }
 
 /// The error of a rule that refused, at the place blamed: its code by the

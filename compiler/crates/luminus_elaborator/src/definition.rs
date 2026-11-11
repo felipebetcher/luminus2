@@ -383,6 +383,17 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 .get(written)
                 .copied()
                 .filter(|own| !own.defined && declared_type.is_none());
+            let (mark, form) = match statement.expression(value) {
+                Expression::Marked {
+                    mark,
+                    constant: false,
+                    operand,
+                } if matches!(statement.expression(operand), Expression::Type { .. }) => {
+                    (mark, operand)
+                }
+                _ => (None, value),
+            };
+            let is_type = matches!(statement.expression(form), Expression::Type { .. });
             if let Some(ahead) = ahead {
                 // The export is that of the declaration.
                 let member = ahead
@@ -394,20 +405,38 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .get_mut(written)
                     .expect("the declaration is there")
                     .defined = true;
-                return define_ahead(check, member, value, first);
+                if !is_type {
+                    return define_ahead(check, member, value, first);
+                }
+                // A `type` declared ahead is the member its declaration
+                // made, so what mentioned it before mentions the type.
+                let mut constructors = Vec::new();
+                let outcome = type_definition(
+                    check,
+                    name,
+                    mark,
+                    form,
+                    first,
+                    &mut constructors,
+                    Some(member),
+                );
+                let declared = match check.run().builder.declaration(member) {
+                    Some(Declaration::Declared { type_ }) => Some(type_),
+                    _ => None,
+                };
+                if let (Err(_), Some(type_)) = (&outcome, declared) {
+                    check.run_mut().builder.external(member, type_);
+                }
+                if let Some(export) = exports
+                    .iter_mut()
+                    .find(|export| export.member == Some(member))
+                {
+                    export.constructors = constructors;
+                }
+                return untyped(check, written, outcome);
             }
             let written = new_name(check, name)?;
-            let (mark, form) = match statement.expression(value) {
-                Expression::Marked {
-                    mark,
-                    constant: false,
-                    operand,
-                } if matches!(statement.expression(operand), Expression::Type { .. }) => {
-                    (mark, operand)
-                }
-                _ => (None, value),
-            };
-            if let Expression::Type { .. } = statement.expression(form) {
+            if is_type {
                 if let Some(declared_type) = declared_type {
                     return Err(not_read(
                         check,
@@ -416,7 +445,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     ));
                 }
                 let mut constructors = Vec::new();
-                let outcome = type_definition(check, name, mark, form, first, &mut constructors);
+                let outcome =
+                    type_definition(check, name, mark, form, first, &mut constructors, None);
                 let member = check.run().self_type;
                 check.run_mut().own.insert(
                     written,
@@ -602,6 +632,7 @@ fn type_definition(
     node: Node,
     first: usize,
     constructors: &mut Vec<Constructor>,
+    ahead: Option<Member>,
 ) -> Elab<()> {
     let statement = check.run().statement;
     let Expression::Type {
@@ -630,7 +661,21 @@ fn type_definition(
     finish(check, first)?;
     let stated = stated_parameters(check, &all, &declared);
     let parameters = &all[..stated];
-    let former = reserve(check, at_token(name));
+    let former = match ahead {
+        Some(member) => {
+            // The type the declaration wrote is the type of the former.
+            let Some(Declaration::Declared { type_ }) = check.run().builder.declaration(member)
+            else {
+                return Err(Wrong::Malformed.into());
+            };
+            let environment = check.run().environment;
+            let declared = check.evaluate(type_, environment)?;
+            let found = check.evaluate(former_type, environment)?;
+            crate::unify::fits(check, found, declared, at_token(name))?;
+            member
+        }
+        None => reserve(check, at_token(name)),
+    };
     let run = check.run_mut();
     run.builder.former(former, former_type, stated as u32);
     run.self_type = Some(former);

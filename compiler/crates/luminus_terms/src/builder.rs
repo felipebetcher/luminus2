@@ -217,7 +217,9 @@ impl TermBuilder {
         );
         let finishes = matches!(
             declaration,
-            Declaration::Definition { .. } | Declaration::External { .. }
+            Declaration::Definition { .. }
+                | Declaration::External { .. }
+                | Declaration::Former { .. }
         );
         assert!(
             entry.is_none() || ahead && finishes,

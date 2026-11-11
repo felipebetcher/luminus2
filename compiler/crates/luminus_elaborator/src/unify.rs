@@ -45,7 +45,9 @@ use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong
 use luminus_syntax::Expression;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep};
+use crate::elaboration::{
+    Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
+};
 use crate::names::{At, Place};
 use crate::quote::{Escape, Renaming, Target, quote, quote_renamed};
 use crate::walk::take_up;
@@ -63,7 +65,17 @@ pub(crate) fn flexible(
         // A token is found by the search alone.
         return Ok(Conversion::Stuck(unknown));
     }
-    let home = entry.home;
+    let (home, made_under) = (entry.home, entry.refined);
+    // A branch entered since the unknown was made does not solve it with
+    // a variable the branch learned the value of.
+    if made_under != check.refinement() {
+        match check.holds_refined(other, made_under) {
+            Ok(false) => {}
+            Ok(true) => return Ok(Conversion::Stuck(unknown)),
+            Err(Refusal::Stuck(on)) => return Ok(Conversion::Stuck(on)),
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+        }
+    }
     let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
         // What eliminates the unknown computes once it is solved.
         return Ok(Conversion::Stuck(unknown));
@@ -217,10 +229,12 @@ fn compare(
         }
         Err(Refusal::Stuck(unknown)) => {
             let run = check.run_mut();
+            let refined = run.refined;
             let kept = kept.unwrap_or_else(|| {
                 run.waiting.push(Waiting {
                     what: Waits::Comparison { found, expected },
                     place,
+                    refined,
                     next: None,
                     done: false,
                 });
@@ -243,8 +257,11 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
         }
         match waiting.what {
             Waits::Comparison { found, expected } => {
-                let place = waiting.place;
-                compare(check, found, expected, place, Some(kept))?;
+                let (place, refined) = (waiting.place, waiting.refined);
+                let from = stand_under(check, refined);
+                let compared = compare(check, found, expected, place, Some(kept));
+                stand_under(check, from);
+                compared?;
             }
             Waits::Walk(_) => take_up(check, kept, false)?,
         }
@@ -395,8 +412,11 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             continue;
         };
         let (found, expected, place) = (*found, *expected, waiting.place);
+        let from = stand_under(check, waiting.refined);
         let trial = attempt(check);
-        match check.convert_at_last(found, expected) {
+        let compared = check.convert_at_last(found, expected);
+        stand_under(check, from);
+        match compared {
             Ok(Conversion::Equal) => {
                 keep(check, trial);
                 check.run_mut().waiting[kept].done = true;
