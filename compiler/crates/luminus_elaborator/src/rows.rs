@@ -112,6 +112,21 @@ pub(crate) struct Rows {
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
     order: Option<Vec<Token>>,
+    /// The place each place is a field of, with the name of the field,
+    /// and how each place that was split is taken apart: what the value
+    /// no row takes is written from (`witness`).
+    from: HashMap<usize, (usize, Option<String>)>,
+    taken: HashMap<usize, Taken>,
+}
+
+/// How a place that was split is taken apart.
+enum Taken {
+    /// By the constructor of that name, or the one with no name.
+    Constructor(Option<String>),
+    Record,
+    Tuple,
+    /// Some value of a type: the pattern goes through to the value.
+    Through,
 }
 
 /// What the constructors of the type of a place are, and what a pattern
@@ -147,6 +162,8 @@ pub(crate) fn match_rows<'s>(
         scrutinee,
         subject: Some(subject),
         order: None,
+        from: HashMap::new(),
+        taken: HashMap::new(),
     };
     let written = branches
         .iter()
@@ -185,6 +202,8 @@ pub(crate) fn bind_rows<'s>(
         scrutinee,
         subject: Some(subject),
         order: None,
+        from: HashMap::new(),
+        taken: HashMap::new(),
     };
     if others.is_empty() && has_sides(check, pattern) {
         return rows.bind_sides(check, writing, pattern, expected);
@@ -466,12 +485,21 @@ impl Rows {
             value: term,
             count: fields.count as u32,
         });
-        for (binding, name) in bindings.into_iter().zip(names) {
+        self.taken.insert(
+            place,
+            match fields.of_tuple {
+                true => Taken::Tuple,
+                false => Taken::Record,
+            },
+        );
+        for ((binding, name), sign) in bindings.into_iter().zip(names).zip(&signs) {
             let level = writing.name(check, name, binding)?;
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
                 _ => return Err(Wrong::Malformed.into()),
             };
+            self.from
+                .insert(self.places.len(), (place, sign.name.clone()));
             self.places.push(Place {
                 at: Stands::Level(level),
                 type_,
@@ -525,6 +553,8 @@ impl Rows {
             });
         }
         let inner = first + count - 1;
+        self.taken.insert(place, Taken::Through);
+        self.from.insert(inner, (place, None));
         Ok(rows
             .iter()
             .map(|row| {
@@ -571,7 +601,14 @@ impl Rows {
         let names = Self::field_names(check, &split, first, fields.len());
         let statement = check.run().statement;
         let mut bound = Vec::with_capacity(fields.len());
-        for (field, name) in fields.iter().zip(names) {
+        for (position, (field, name)) in fields.iter().zip(names).enumerate() {
+            self.from.insert(
+                self.places.len(),
+                (
+                    place,
+                    signs.get(position).and_then(|sign| sign.name.clone()),
+                ),
+            );
             let run = check.run_mut();
             let level = run.scope.len() as u32;
             let variable = run.builder.bind();
@@ -672,8 +709,9 @@ impl Rows {
                 let mut respecting = None;
                 let node = self.node;
                 let places = self.places.len();
+                let missing = std::cell::Cell::new(None);
                 stand_at(check, at_node(self.blamed(place, pattern)));
-                check.eliminate(
+                let eliminated = check.eliminate(
                     type_,
                     value,
                     &subject,
@@ -698,7 +736,12 @@ impl Rows {
                     |check, offer| {
                         check.run_mut().environment = offer.inside;
                         sync_refinement(check);
+                        if let Arm::Constructor(number) = offer.arm {
+                            let name = constructors[number as usize].name.clone();
+                            self.taken.insert(place, Taken::Constructor(name));
+                        }
                         let branch = self.branch(check, &rows, &numbers, place, &offer);
+                        self.taken.remove(&place);
                         self.places.truncate(places);
                         let run = check.run_mut();
                         run.leave(depth);
@@ -713,7 +756,10 @@ impl Rows {
                         }
                         Ok(())
                     },
-                    |check, number| no_branch(check, node, &constructors, number),
+                    |_, number| {
+                        missing.set(Some(number));
+                        Stop::Reported
+                    },
                     |check, respects| match respects {
                         Respects::Branch { field, environment } => {
                             let Some(&(_, branch)) = written.borrow().first() else {
@@ -736,7 +782,12 @@ impl Rows {
                             Ok(goal)
                         }
                     },
-                )?;
+                );
+                if let Some(number) = missing.take() {
+                    let name = constructors[number as usize].name.as_deref();
+                    return Err(self.no_branch(check, place, name));
+                }
+                eliminated?;
                 let written = written.into_inner();
                 sync_refinement(check);
                 let motive = match abstracted {
@@ -967,6 +1018,63 @@ impl Rows {
         Ok(())
     }
 
+    /// The error of a constructor that fits a place and has no row: the
+    /// value no row takes, written as a pattern on the scrutinee
+    /// (`language/syntax.md`, Rows). The pattern names the constructor at
+    /// its place and, around it, how each place on the way from the
+    /// scrutinee was taken apart, the fields beside it left out: what
+    /// `rustc_pattern_analysis` builds as a witness by undoing each
+    /// specialization (`usefulness.rs`, `WitnessStack::apply_constructor`).
+    /// O(the splits on the way).
+    fn no_branch(&self, check: &mut Ck<'_>, place: usize, name: Option<&str>) -> Stop {
+        let mut pattern = match name {
+            Some(name) => format!(".{name}"),
+            None => ".()".to_owned(),
+        };
+        let mut at = place;
+        while let Some((parent, _)) = self.from.get(&at) {
+            // The fields of the parent that are on the way, or that a
+            // split around this one took by a constructor, in order.
+            let mut fields: Vec<(usize, String)> = Vec::new();
+            for (&child, (of, field)) in &self.from {
+                if of != parent || child >= self.places.len() {
+                    continue;
+                }
+                let written = match self.taken.get(&child) {
+                    _ if child == at => pattern.clone(),
+                    Some(Taken::Constructor(Some(name))) => format!(".{name}"),
+                    _ => continue,
+                };
+                fields.push((
+                    child,
+                    match field {
+                        Some(field) => format!("{field} = {written}"),
+                        None => written,
+                    },
+                ));
+            }
+            fields.sort_unstable();
+            let inner = fields
+                .into_iter()
+                .map(|(_, field)| field)
+                .collect::<Vec<_>>()
+                .join(", ");
+            pattern = match self.taken.get(parent) {
+                Some(Taken::Constructor(Some(name))) => format!(".{name}({inner})"),
+                Some(Taken::Constructor(None) | Taken::Record) => format!(".({inner})"),
+                Some(Taken::Tuple) => format!("({inner})"),
+                Some(Taken::Through) | None => pattern,
+            };
+            at = *parent;
+        }
+        check.run_mut().error(
+            Code::ConstructorHasNoBranch,
+            at_node(self.node),
+            Message::new("no row takes a value of `{pattern}`: add a branch for it")
+                .with("pattern", text(&pattern)),
+        )
+    }
+
     /// Binds the names of a row to their places, in the sequence of the
     /// front.
     fn name_places<'s>(&mut self, check: &mut Ck<'s>, row: &Row) -> Elab<()> {
@@ -1057,6 +1165,7 @@ impl Rows {
                     let node = self.node;
                     let places = self.places.len();
                     let mut bindings = Vec::new();
+                    let missing = std::cell::Cell::new(None);
                     let signs = match check.fields_at(type_, taken)? {
                         Some(telescope) => {
                             let all = check.signature(&telescope)?;
@@ -1095,8 +1204,16 @@ impl Rows {
                             }
                             Ok::<_, Stop>(())
                         },
-                        |check, number| no_branch(check, node, &constructors, number),
-                    )?;
+                        |_, number| {
+                            missing.set(Some(number));
+                            Stop::Reported
+                        },
+                    );
+                    if let Some(number) = missing.take() {
+                        let name = constructors[number as usize].name.as_deref();
+                        return Err(self.no_branch(check, place, name));
+                    }
+                    let taking = taking?;
                     writing.taken.push(taking);
                     // What the statement learned holds for the rest of
                     // the block.
@@ -1109,12 +1226,18 @@ impl Rows {
                     let hypotheses = bindings.split_off(signs.len());
                     let names = Self::field_names(check, &split, first, bindings.len());
                     let count = (bindings.len() + hypotheses.len()) as u32;
-                    for (binding, name) in bindings.into_iter().zip(names) {
+                    self.taken.insert(
+                        place,
+                        Taken::Constructor(constructors[taken as usize].name.clone()),
+                    );
+                    for ((binding, name), sign) in bindings.into_iter().zip(names).zip(&signs) {
                         let level = writing.name(check, name, binding)?;
                         let type_ = match binding {
                             Value::Local(local) => check.local_type(local),
                             _ => return Err(Wrong::Malformed.into()),
                         };
+                        self.from
+                            .insert(self.places.len(), (place, sign.name.clone()));
                         self.places.push(Place {
                             at: Stands::Level(level),
                             type_,
@@ -1306,17 +1429,6 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
         return check.run_mut().may_write(of, constructor, at_node(pattern));
     }
     Err(unknown_constructor(check, pattern, written, &known))
-}
-
-/// A constructor that fits the type of the value and has no row.
-fn no_branch(check: &mut Ck<'_>, node: Node, constructors: &[Constructor], number: u32) -> Stop {
-    let name = constructors[number as usize].name.as_deref().unwrap_or("");
-    check.run_mut().error(
-        Code::ConstructorHasNoBranch,
-        at_node(node),
-        Message::new("no row takes a value of `.{name}`: add a branch for it")
-            .with("name", text(name)),
-    )
 }
 
 /// Refuses an or-pattern whose sides do not bind the same names.

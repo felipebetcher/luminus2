@@ -2525,10 +2525,7 @@ fn lambda<'s>(
             Some(_) => None,
         });
     }
-    // The level, the type and the variable of each binder a pattern
-    // takes apart.
-    let opened: std::cell::RefCell<Vec<(Node, u32, Value<Unknown>, Value<Unknown>)>> =
-        std::cell::RefCell::default();
+    let opened: std::cell::RefCell<Vec<OpenedBinder>> = std::cell::RefCell::default();
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.environment);
     let written = run.written_binders.len();
@@ -2602,6 +2599,10 @@ fn lambda<'s>(
     check.function_ran(term, ran);
     Ok(term)
 }
+
+/// A binder of a lambda that a pattern takes apart: the pattern, and the
+/// level, the type and the variable of the binder.
+type OpenedBinder = (Node, u32, Value<Unknown>, Value<Unknown>);
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
