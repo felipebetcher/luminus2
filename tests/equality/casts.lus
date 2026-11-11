@@ -96,3 +96,18 @@ by_indices = function (
     v: Natural,
     any: Any(Natural, match p { .Reflexivity { v } }),
 ) -> Any(Natural, v) { any };
+
+// The branch of a `match` written as a cast names the variable it
+// refines: there it is the other side.
+names_the_variable = function (
+    F: function (n: Natural) -> Type,
+    a: Natural,
+    b: Natural,
+    e: Equal(a, b),
+    v: F(a),
+    give: function (n: Natural, held: F(a)) -> F(n),
+) -> F(b) {
+    match e {
+        .Reflexivity { give(b, v) }
+    }
+};

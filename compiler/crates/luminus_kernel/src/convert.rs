@@ -458,6 +458,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.single_type(type_)
             }
             Head::Definition { global, .. } => Ok(self.state.gives_proof(&self.run, global)),
+            Head::Member(rigid) => {
+                let global = self.state.region.rigids[rigid.0].global;
+                Ok(self.state.gives_proof(&self.run, global))
+            }
             Head::Ap(_) => Ok(true),
             Head::Unknown(_) | Head::Cast(_) => Ok(false),
         }
@@ -736,6 +740,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The function type a value is cast to, where the value is a cast
+    /// alone that waits and the type it is cast to is a function type.
+    fn cast_to_function(&mut self, value: Value<R::Unknown>) -> Answer<Option<Closure>> {
+        let Value::Neutral(neutral) = value else {
+            return Ok(None);
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let (Head::Cast(cast), None) = (node.head, node.of) else {
+            return Ok(None);
+        };
+        let to = self.state.region.casts[cast.0].to;
+        Ok(match self.weak_head(to)? {
+            Value::FunctionType(closure) => Some(closure),
+            _ => None,
+        })
+    }
+
     /// When the head of a value that waits is opened, among heads that
     /// open: a binding before a definition, the binding bound later first,
     /// and the definition of greater height first. None for a head that
@@ -748,7 +769,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Definition { global, .. } => Some((0, self.state.height(&self.run, global))),
             // A cast is tried before anything around it is opened.
             Head::Cast(_) => Some((2, 0)),
-            Head::Unknown(_) | Head::Ap(_) => None,
+            Head::Unknown(_) | Head::Ap(_) | Head::Member(_) => None,
         }
     }
 
@@ -771,6 +792,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // Two casts are compared by their parts, and two proofs the
             // checker wrote are one.
             (Head::Cast(_), Head::Cast(_)) | (Head::Ap(_), Head::Ap(_)) => true,
+            // What two declared members give is compared with the
+            // members at their arguments.
+            (Head::Member(_), Head::Member(_)) => true,
             _ => false,
         };
         let (left_order, right_order) = (
@@ -842,6 +866,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 } else {
                     self.matches_alike(left, right, mode)?
                 };
+                // A cast that waits between two function types is a
+                // function up to eta: both are called on new variables,
+                // where the cast computes.
+                if written == Conversion::Different {
+                    let between = match self.cast_to_function(left)? {
+                        Some(to) => Some(to),
+                        None => self.cast_to_function(right)?,
+                    };
+                    if let Some(to) = between {
+                        let mut telescope = self.telescope_of(to)?;
+                        let count = telescope.count();
+                        let given = self.state.region.reserve(count as usize);
+                        for position in 0..count {
+                            let variable = self.bind(&mut telescope)?;
+                            self.state.region.give(given.start + position, variable);
+                        }
+                        return Ok(Next::Pair {
+                            before: Conversion::Equal,
+                            left: self.state.applied(&self.run, left, given)?,
+                            right: self.state.applied(&self.run, right, given)?,
+                            mode,
+                            keeps: false,
+                        });
+                    }
+                }
                 Next::Answer(self.unless_one_value(written, left)?)
             }
             (Some(left_value), Some(right_value)) if same => {
@@ -1135,6 +1184,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Head::Cast(cast) => {
                         (self.state.region.casts[cast.0].to, Value::Neutral(neutral))
                     }
+                    // What a declared member gives at its arguments.
+                    Head::Member(rigid) => {
+                        let member = self.state.region.rigids[rigid.0];
+                        let declared = self.state.declared_type(
+                            &self.run,
+                            member.global,
+                            member.at,
+                            member.site,
+                        )?;
+                        let gives = match member.arguments {
+                            None => declared,
+                            Some(given) => {
+                                let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                                    return Ok(None);
+                                };
+                                let mut telescope = self.telescope_of(closure)?;
+                                for position in 0..given.count {
+                                    let argument = self.state.region.value(given.start + position);
+                                    self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+                                }
+                                self.result(&telescope)?
+                            }
+                        };
+                        (gives, Value::Rigid(rigid))
+                    }
                     Head::Unknown(_) | Head::Ap(_) => return Ok(None),
                 },
             };
@@ -1227,6 +1301,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // Two heads: one variable or one definition, as whoever
                 // asks has seen, or two casts, compared by their parts.
                 (None, None) => match (left.head, right.head) {
+                    (Head::Member(one), Head::Member(other)) if one != other => {
+                        self.compare(Value::Rigid(one), Value::Rigid(other), mode)?
+                    }
                     (Head::Cast(one), Head::Cast(other)) if one != other => {
                         let mut answer = Conversion::Equal;
                         for (one, other) in self.cast_parts(one, other) {
@@ -1363,6 +1440,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Some(of), _) => Ok(Value::Neutral(of)),
             (None, Head::Local(local)) => Ok(Value::Local(local)),
             (None, Head::Unknown(flexible)) => Ok(Value::Unknown(flexible)),
+            (None, Head::Member(rigid)) => Ok(Value::Rigid(rigid)),
             (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => Err(Wrong::Malformed),
         }
     }

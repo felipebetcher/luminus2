@@ -1700,20 +1700,56 @@ impl<'s> Writing<'s> {
         type_: Value<Unknown>,
         name: Option<Token>,
     ) -> Elab<u32> {
+        let binding = self.bound_term(check, term, type_, None)?;
+        self.name(check, name, binding)
+    }
+
+    /// A statement that binds a term already written to a name of the
+    /// scope, which it hides from here on: where a branch learns that a
+    /// variable is a value and the term cannot say so, the name of the
+    /// variable is bound to the value.
+    pub(crate) fn bind_in_place_of(
+        &mut self,
+        check: &mut Ck<'s>,
+        term: Term,
+        type_: Value<Unknown>,
+        written: &'s str,
+        mark: Option<Class>,
+    ) -> Elab<()> {
+        let binding = self.bound_term(check, term, type_, mark)?;
+        let run = check.run_mut();
+        let variable = run.builder.bind();
+        let name = run.builder.name(written);
+        self.names.push((variable, Some(name)));
+        run.enter(Some(written), binding);
+        run.environment = self.sequence.inside();
+        Ok(())
+    }
+
+    /// The statement that binds a term already written, of the type
+    /// found for it, held as a mark says, and the binding the rule gives
+    /// it.
+    fn bound_term(
+        &mut self,
+        check: &mut Ck<'s>,
+        term: Term,
+        type_: Value<Unknown>,
+        mark: Option<Class>,
+    ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
         let type_term = write_back(check, type_)?;
         let binding = check.bind_statement(
             &mut self.sequence,
-            None,
+            mark,
             |_, _| Ok::<_, Stop>(Some((Value::sort(None), type_))),
             |check, inside, _| Ok((check.argument(term, inside)?, type_)),
         )?;
         self.statements.push(Bound::Bind {
             type_: type_term,
-            mark: None,
+            mark,
             value: term,
         });
-        self.name(check, name, binding)
+        Ok(binding)
     }
 
     /// Brings a name the rule of a statement bound into scope, and opens
@@ -2374,7 +2410,33 @@ fn transport<'s>(
         (other, variable),
         (expected, variable),
         (scrutinee_term, scrutinee_type),
-        |check, expected| check_against(check, *body, expected),
+        |check, expected| {
+            // The cast is typed with nothing refined, so the branch is
+            // walked with the name of the variable bound to the other
+            // side: where it names the variable, it names that value.
+            let run = check.run();
+            let (depth, environment) = (run.scope.len(), run.environment);
+            let named = run
+                .scope
+                .iter()
+                .rev()
+                .find(|entry| entry.local == variable)
+                .and_then(|entry| Some((entry.name?, run.binders[entry.binder as usize].mark)));
+            let Some((name, mark)) = named else {
+                return check_against(check, *body, expected);
+            };
+            // The binding is held as the variable is.
+            let mut writing = Writing::new(check, 1);
+            let other_term = write_back(check, other)?;
+            writing.bind_in_place_of(check, other_term, of, name, mark)?;
+            check.run_mut().fronts.push(Front::Writing(writing));
+            let walked = check_against(check, *body, expected);
+            let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let walked = walked?;
+            Ok(writing.finish(check, depth, environment, walked))
+        },
     )?;
     Ok(Some(cast))
 }

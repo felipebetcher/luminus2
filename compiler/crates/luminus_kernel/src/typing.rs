@@ -1366,12 +1366,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.names_its_value(subject)?;
         let taken = self.take_subject(subject, SubjectKind::Opened { type_: value_type });
+        let of_a_proof = self.is_proposition(value_type)?;
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
+            // A field of a proof is read only where it is a proposition,
+            // by a name as by a projection.
+            if of_a_proof && !self.is_proposition(type_)? {
+                return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
+            }
             let projected = self.state.project(&self.run, value, field as u32)?;
             let binding = self.give_name(sequence, type_, projected)?;
             let Some(telescope) = &mut record.telescope else {

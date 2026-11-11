@@ -1039,6 +1039,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Value::Local(local) => (Head::Local(local), None),
             Value::Unknown(flexible) => (Head::Unknown(flexible), None),
             Value::Neutral(neutral) => (self.region.neutrals[neutral.0].head, Some(neutral)),
+            // What a member with no body gives: the caller saw that it
+            // is no constructor and no former.
+            Value::Rigid(rigid) => (Head::Member(rigid), None),
             _ => return Err(Wrong::Malformed),
         };
         Ok(Step::Done(self.region.neutral(head, of, Some(elimination))))
@@ -1067,13 +1070,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }))
             }
             Value::Rigid(rigid) => {
-                let rigid = self.region.rigids[rigid.0];
-                if rigid.arguments.is_some() {
-                    return Err(Wrong::Malformed);
+                let node = self.region.rigids[rigid.0];
+                if node.arguments.is_some() {
+                    // What a declared function gave is called.
+                    return match self.has_no_body(run, node.global) {
+                        true => self.eliminated(Value::Rigid(rigid), Elimination::Apply(arguments)),
+                        false => Err(Wrong::Malformed),
+                    };
                 }
                 Ok(Step::Done(self.region.rigid(RigidNode {
                     arguments: Some(arguments),
-                    ..rigid
+                    ..node
                 })))
             }
             stuck => self.eliminated(stuck, Elimination::Apply(arguments)),
@@ -1114,12 +1121,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Result<Value<U>, Wrong> {
         let (fields, skipped) = match self.force(run, value)? {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
-            Value::Rigid(rigid) => {
-                let rigid = self.region.rigids[rigid.0];
+            Value::Rigid(handle) => {
+                let rigid = self.region.rigids[handle.0];
                 let Some(Declaration::Constructor { former, .. }) =
                     self.declaration(run, rigid.global, Part::Kind)
                 else {
-                    return Err(Wrong::Malformed);
+                    // A field of what a declared function gives waits.
+                    if !self.has_no_body(run, rigid.global) {
+                        return Err(Wrong::Malformed);
+                    }
+                    let waiting = Value::Rigid(handle);
+                    return match self.eliminated(waiting, Elimination::Project(field))? {
+                        Step::Done(value) => Ok(value),
+                        Step::Enter(_) => Err(Wrong::Malformed),
+                    };
                 };
                 let former = Global {
                     source: rigid.global.source,
@@ -1144,6 +1159,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .ok_or(Wrong::Malformed)
     }
 
+    /// Whether a member is declared with no body: a declared function or
+    /// value, which nothing opens, and no constructor and no former.
+    fn has_no_body<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
+        matches!(
+            self.declaration(run, global, Part::Kind),
+            Some(Declaration::External { .. } | Declaration::Declared { .. })
+        )
+    }
+
     /// The `match` of a closure on the value of its scrutinee. `made` is
     /// the closure in the region, where it is there already.
     fn scrutinize<R: Run<'s, Unknown = U>>(
@@ -1154,12 +1178,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         made: Option<Closure>,
     ) -> Result<Step<U>, Wrong> {
         match self.force(run, scrutinee)? {
-            Value::Rigid(rigid) => {
-                let rigid = self.region.rigids[rigid.0];
+            Value::Rigid(handle) => {
+                let rigid = self.region.rigids[handle.0];
                 let Some(Declaration::Constructor { number, .. }) =
                     self.declaration(run, rigid.global, Part::Kind)
                 else {
-                    return Err(Wrong::Malformed);
+                    // A `match` on what a declared function gives waits.
+                    if !self.has_no_body(run, rigid.global) {
+                        return Err(Wrong::Malformed);
+                    }
+                    let made = made.unwrap_or_else(|| self.region.closure(closure));
+                    return self.eliminated(Value::Rigid(handle), Elimination::Match(made));
                 };
                 let branch = self.branch(run, closure, Arm::Constructor(number))?;
                 let given = rigid.arguments.unwrap_or(Arguments::NONE);
@@ -1288,7 +1317,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             // A cast computes by rules that compare (`cast.rs`), which
             // keep what they find in this cell.
-            (None, Head::Cast(_) | Head::Ap(_)) => None,
+            (None, Head::Cast(_) | Head::Ap(_) | Head::Member(_)) => None,
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
             // Nor does a lemma: what uses it depends on its type alone.

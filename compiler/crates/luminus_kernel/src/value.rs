@@ -320,6 +320,10 @@ pub(crate) enum Head<U> {
     Cast(Cast<U>),
     /// An `ap`: a proof, which nothing reads.
     Ap(Ap<U>),
+    /// A member that has no body, at its arguments: what a declared
+    /// function gives, which nothing opens. A field of it, a `match` on
+    /// it and a call of it wait for ever.
+    Member(Rigid),
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the

@@ -673,6 +673,7 @@ impl Quote {
                     environment,
                 } => self.unknown(check, unknown, environment)?,
                 HeadShape::Definition(mentioned) => self.mention(check, mentioned),
+                HeadShape::Member(member) => self.value(check, member)?,
                 HeadShape::Cast {
                     from,
                     to,

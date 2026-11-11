@@ -269,6 +269,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             }
                             mentions
                         }
+                        Head::Member(rigid) => {
+                            match check.mentions(walk, Value::Rigid(rigid), false)? {
+                                Mentions::UnderConstructors => Mentions::Somewhere,
+                                other => other,
+                            }
+                        }
                         Head::Ap(ap) => {
                             let ap = check.state.region.aps[ap.0];
                             let mut mentions = Mentions::No;

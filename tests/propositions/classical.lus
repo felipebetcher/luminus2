@@ -1,0 +1,108 @@
+// The classical module: choice, and excluded middle proved from it by
+// Diaconescu's argument, with the two extensionalities as proofs
+// (`language/proofs.md`, The classical module).
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+external Objective: function (P: Type) -> ghost Type;
+
+Or = proposition type (A: proposition Type, B: proposition Type) {
+    Left(left: A),
+    Right(right: B),
+};
+
+Not = function (P: proposition Type) -> proposition Type { function (proof: P) -> Empty };
+
+// A type that has a value. Which value is no data.
+Nonempty = proposition type (T: Type, objective: Objective(T) = _) {
+    (value: T),
+};
+
+// A value of every type that has one.
+external choice: ghost function (T: Type = _, objective: Objective(T) = _, nonempty: Nonempty(T)) -> T;
+
+symmetry = function (T: Type = _, a: T = _, b: T = _, same: Equal(a, b)) -> Equal(b, a) {
+    match same {
+        .Reflexivity { .Reflexivity }
+    }
+};
+
+transitivity = function (
+    T: Type = _,
+    a: T = _,
+    b: T = _,
+    c: T = _,
+    first: Equal(a, b),
+    then: Equal(b, c),
+) -> Equal(a, c) {
+    match then {
+        .Reflexivity { first }
+    }
+};
+
+// A proposition, with the proof that `Holds` holds of it.
+Member = function (Holds: function (x: proposition Type) -> proposition Type) -> Type {
+    (value: proposition Type, holds: Holds(value))
+};
+
+// Equal predicates give equal choices: the `match` makes the two
+// predicates one, so the two `Nonempty` are one proposition, their proofs
+// are one value, and the two choices are one.
+equal_predicates_give_equal_choices = function (
+    One: function (x: proposition Type) -> proposition Type,
+    Other: function (x: proposition Type) -> proposition Type,
+    objective: function (Holds: function (x: proposition Type) -> proposition Type) -> Objective(Member(Holds)),
+    same: Equal(One, Other),
+    from: Nonempty(Member(One), objective = objective(One)),
+    to: Nonempty(Member(Other), objective = objective(Other)),
+) -> Equal(choice(from, objective = objective(One)).value, choice(to, objective = objective(Other)).value) {
+    match same {
+        .Reflexivity { .Reflexivity }
+    }
+};
+
+// Excluded middle: a proposition chosen that is `Unit` or for which `P`
+// holds, and one chosen that is `Empty` or for which `P` holds. Where the
+// first is `Unit` and the second `Empty`, `P` would make the two
+// predicates one, so the two choices would be one, and `Unit` is not
+// `Empty`.
+excluded_middle = function (
+    P: proposition Type,
+    objective: function (Holds: function (x: proposition Type) -> proposition Type) -> Objective(Member(Holds)),
+) -> Or(P, Not(P)) {
+    Yes = function (x: proposition Type) -> proposition Type { Or(Equal(x, Unit), P) };
+    No = function (x: proposition Type) -> proposition Type { Or(Equal(x, Empty), P) };
+    yes: Nonempty(Member(Yes), objective = objective(Yes)) = .((Unit, .Left(.Reflexivity)));
+    no: Nonempty(Member(No), objective = objective(No)) = .((Empty, .Left(.Reflexivity)));
+    match choice(yes, objective = objective(Yes)).holds {
+        .Right(right = proof) { .Left(proof) }
+        .Left(left = is_unit) {
+            match choice(no, objective = objective(No)).holds {
+                .Right(right = proof) { .Left(proof) }
+                .Left(left = is_empty) {
+                    .Right(function (proof) {
+                        joined: Equal(Yes, No) = function (x) {
+                            (function (p) { .Right(proof) }, function (q) { .Right(proof) })
+                        };
+                        same = equal_predicates_give_equal_choices(Yes, No, objective, joined, yes, no);
+                        apart: Equal(Unit, Empty) = transitivity(symmetry(is_unit), transitivity(same, is_empty));
+                        apart.to(.())
+                    })
+                }
+            }
+        }
+    }
+};
+
+// Which value a `Nonempty` holds is no data: only `choice` gives one.
+read = ghost function (T: Type, objective: Objective(T), has: Nonempty(T)) -> T {
+    match has { //~ ERROR LUS2045
+        .(value = held) { held }
+    }
+};
