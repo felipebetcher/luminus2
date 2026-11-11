@@ -171,11 +171,17 @@ pub(crate) fn argument(
     sign: &Sign,
 ) -> Elab<Value<Unknown>> {
     let term = match entry {
-        Some(entry) => check_against(check, entry, parameter.type_)?,
+        Some(entry) => {
+            let raised = check.raised();
+            let term = check_against(check, entry, parameter.type_)?;
+            // An argument that gives a new value is bound in front of the
+            // statement, and its name is given.
+            crate::front::named(check, entry, raised, term, parameter.type_)?
+        }
         None => left_out(check, call, parameter, sign)?,
     };
     let run = check.run_mut();
-    run.written_terms.push(term);
+    run.push_term(term);
     let environment = run.environment;
     Ok(check.argument(term, environment)?)
 }

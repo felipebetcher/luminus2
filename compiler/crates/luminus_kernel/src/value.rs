@@ -59,8 +59,12 @@
 //! given up. A check that goes on does not release, since the cells it
 //! would empty are the unfoldings the next comparison would pay again.
 
-use luminus_structures::{Id, Memo, Table};
+use std::collections::HashMap;
+
+use luminus_structures::{Id, Memo, Table, WordBuildHasher};
 use luminus_terms::{Class, Member, Site, Term};
+
+use crate::action::Ran;
 
 use crate::class::TypeClass;
 
@@ -229,6 +233,30 @@ pub(crate) struct LocalNode<U> {
     pub(crate) type_: Value<U>,
     /// What a binding is bound to; none for a variable.
     pub(crate) value: Option<Value<U>>,
+    /// How its binder holds it, as far as the rule that bound it knew.
+    pub(crate) bound: BoundAs,
+    /// Whether it is a binder that the type of its function calls
+    /// through (`action.rs`).
+    pub(crate) called_through: bool,
+    /// For a binding whose value is a call that is a term only where
+    /// some members not decided yet are no actions: where those members
+    /// are kept.
+    pub(crate) provisional: Option<(u32, u32)>,
+    /// Whether a rule opened the value of a provisional binding.
+    pub(crate) relied: bool,
+}
+
+/// How a binder holds its local, for the verdict of a call through it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum BoundAs {
+    /// A variable a rule made on the way: the binder of a function type,
+    /// which only its own type mentions.
+    Unnoted,
+    /// Bound where nothing is counted: it is held `ghost`.
+    Erased,
+    /// Bound where code runs or is tracked, under a mark; `tracked` says
+    /// a tracked function stood around it.
+    Held { mark: Option<Class>, tracked: bool },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -322,6 +350,20 @@ pub struct Region<U> {
     pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
     /// The class found for a type (`class.rs`).
     pub(crate) classes: Memo<Value<U>, TypeClass>,
+    /// Whether a value of a type may hold a code address (`action.rs`).
+    pub(crate) codes: Memo<Value<U>, bool>,
+    /// What the body of each function of the block in work ran, where it
+    /// ran an action or leans on a member not decided yet (`action.rs`).
+    pub(crate) ran: HashMap<Term, Ran, WordBuildHasher>,
+    /// Whether a declared function is an action by its type, by its block
+    /// and its member.
+    pub(crate) by_type: HashMap<(u32, Member), bool, WordBuildHasher>,
+    /// The binders the type of a function calls through, for each
+    /// function type read: a range of `called_positions`.
+    pub(crate) called: HashMap<(u32, Term), (u32, u32), WordBuildHasher>,
+    pub(crate) called_positions: Vec<u32>,
+    /// The members the provisional bindings lean on.
+    pub(crate) provisional: Vec<Member>,
     trail: Vec<Cell<U>>,
     checkpoints: u32,
 }
@@ -329,7 +371,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 14],
+    lengths: [usize; 15],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -353,6 +395,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             types: Memo::new(),
             neutral_types: Memo::new(),
             classes: Memo::new(),
+            codes: Memo::new(),
+            ran: HashMap::default(),
+            by_type: HashMap::default(),
+            called: HashMap::default(),
+            called_positions: Vec::new(),
+            provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
         }
@@ -360,12 +408,17 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 14]);
+        self.release(&[0; 15]);
+        self.ran.clear();
+        self.by_type.clear();
+        self.called.clear();
+        self.called_positions.clear();
+        self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;
     }
 
-    fn lengths(&self) -> [usize; 14] {
+    fn lengths(&self) -> [usize; 15] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -381,10 +434,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.tuples.len(),
             self.neutral_types.len(),
             self.classes.len(),
+            self.codes.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 14]) {
+    fn release(&mut self, lengths: &[usize; 15]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -399,6 +453,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.tuples.truncate(lengths[11]);
         self.neutral_types.truncate(lengths[12]);
         self.classes.truncate(lengths[13]);
+        self.codes.truncate(lengths[14]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -503,15 +558,23 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// A new variable of a type.
     pub(crate) fn local(&mut self, type_: Value<U>) -> Value<U> {
-        Value::Local(Local(self.locals.push(LocalNode { type_, value: None })))
+        self.new_local(type_, None)
+    }
+
+    fn new_local(&mut self, type_: Value<U>, value: Option<Value<U>>) -> Value<U> {
+        Value::Local(Local(self.locals.push(LocalNode {
+            type_,
+            value,
+            bound: BoundAs::Unnoted,
+            called_through: false,
+            provisional: None,
+            relied: false,
+        })))
     }
 
     /// A new binding: a local of a type that has a value.
     pub(crate) fn binding(&mut self, type_: Value<U>, value: Value<U>) -> Value<U> {
-        Value::Local(Local(self.locals.push(LocalNode {
-            type_,
-            value: Some(value),
-        })))
+        self.new_local(type_, Some(value))
     }
 
     /// A tuple over a run of values.

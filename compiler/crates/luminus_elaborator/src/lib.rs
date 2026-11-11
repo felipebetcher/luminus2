@@ -1,11 +1,13 @@
 //! The source into terms: each block of a file elaborated by running the
 //! kernel's rules with unknowns, and frozen for the kernel to admit.
 
+mod actions;
 mod blocks;
 mod call;
 mod definition;
 mod elaboration;
 mod expression;
+mod front;
 mod names;
 mod quote;
 mod unify;

@@ -38,14 +38,16 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, Local, Part, Refusal, Run, Value, Wrong,
+    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refusal, Run, Value, Wrong,
 };
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
-    Binder, Block, Branch, Class, Import, Member, Target, Term, TermBuilder, Unknown, Variable,
+    Binder, Block, Branch, Class, Import, Member, Read, Target, Term, TermBuilder, Unknown,
+    Variable,
 };
 
+use crate::front::Front;
 use crate::names::{At, Constructor, Names, NotChecked, Place};
 use crate::walk::Walk;
 
@@ -249,9 +251,29 @@ pub(crate) struct Elaboration<'s> {
 
     reads: RefCell<Reads<'s>>,
 
+    /// Where a part that gives a new value is bound, innermost last
+    /// (`front.rs`).
+    pub(crate) fronts: Vec<Front<'s>>,
+    /// What each member of the block is stated to be, where the block is
+    /// elaborated again with its answer known (`actions.rs`).
+    pub(crate) proposal: Option<Vec<bool>>,
+    /// The members decided while the block is written: an action by its
+    /// type, or an erased function, which is none.
+    pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
+    /// The reasons found for each member that has its body.
+    pub(crate) reasons: Vec<(Member, Vec<Reason>)>,
+    /// The places that are refused where a member is an action.
+    pub(crate) leans: Vec<(Member, Place)>,
+    /// The bindings that stand for a call only where the members they
+    /// lean on are no actions.
+    pub(crate) provisional: Vec<Local<Unknown>>,
+    /// The member whose body the statement in work gives.
+    pub(crate) defining: Option<Member>,
+
     /// What the parts of a rule in work wrote, taken by the rule's caller.
     pub(crate) written_binders: Vec<(Variable, Binder)>,
-    pub(crate) written_terms: Vec<Term>,
+    /// Each with how many binders stood around it when it was written.
+    pub(crate) written_terms: Vec<(Term, u32)>,
     pub(crate) written_branches: Vec<Option<Branch>>,
     pub(crate) written_names: Vec<Option<&'s str>>,
 }
@@ -298,6 +320,13 @@ impl<'s> Elaboration<'s> {
             not_checked: Vec::new(),
             places: Vec::new(),
             reads: RefCell::default(),
+            fronts: Vec::new(),
+            proposal: None,
+            decided: HashMap::default(),
+            reasons: Vec::new(),
+            leans: Vec::new(),
+            provisional: Vec::new(),
+            defining: None,
             written_binders: Vec::new(),
             written_terms: Vec::new(),
             written_branches: Vec::new(),
@@ -337,6 +366,8 @@ impl<'s> Elaboration<'s> {
         self.self_value = None;
         self.self_type = None;
         self.mentions_untyped = None;
+        self.fronts.clear();
+        self.defining = None;
         self.written_binders.clear();
         self.written_terms.clear();
         self.written_branches.clear();
@@ -504,6 +535,50 @@ impl<'s> Elaboration<'s> {
         unknown
     }
 
+    /// Keeps a term a rule in work wrote, for the rule's caller.
+    pub(crate) fn push_term(&mut self, term: Term) {
+        self.written_terms.push((term, self.builder.depth()));
+    }
+
+    /// The terms written since `from`, each as it stands under the
+    /// binders open now.
+    pub(crate) fn take_terms(&mut self, from: usize) -> Vec<Term> {
+        let written = self.written_terms.split_off(from);
+        written
+            .into_iter()
+            .map(|(term, depth)| self.raised(term, depth))
+            .collect()
+    }
+
+    /// A term written under `depth` binders, as it stands under those
+    /// open now: itself where none was opened since or it sees none, and
+    /// otherwise an unknown of that depth solved to it, which freezing
+    /// raises by the binders opened between (`luminus_terms`, `block.rs`).
+    /// A name bound in front of a statement opens a binder under terms of
+    /// the statement that are written already. O(1).
+    pub(crate) fn raised(&mut self, term: Term, depth: u32) -> Term {
+        if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
+            return term;
+        }
+        let detached = self.builder.detach(depth);
+        let (unknown, _) = self.builder.unknown();
+        self.builder.attach(detached);
+        self.builder.solve(unknown, term);
+        let made = self.tick();
+        self.unknowns.push(UnknownEntry {
+            unknown,
+            role: Role::Made,
+            type_: Value::Sort(None),
+            home: self.environment,
+            made,
+            top: self.here(),
+            place: self.place(self.standing_at),
+            waiting: None,
+            dead: false,
+        });
+        self.builder.unknown_mention(unknown)
+    }
+
     /// Whether a binder is in the scope of an unknown.
     pub(crate) fn sees(&self, unknown: Unknown, binder: u32) -> bool {
         let made = self.unknowns[unknown.index()].made;
@@ -621,6 +696,18 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.builder.solution(unknown)
     }
 
+    fn acts(&self, member: Member) -> Option<bool> {
+        match &self.proposal {
+            Some(stated) => stated.get(member.index()).copied(),
+            None => self.decided.get(&member).copied(),
+        }
+    }
+
+    fn leans(&mut self, member: Member, place: Option<Place>) {
+        let place = place.unwrap_or_else(|| self.place(self.standing_at));
+        self.leans.push((member, place));
+    }
+
     fn read(&self, block: &'s Arc<Block>, member: Member, part: Part) {
         let mut reads = self.reads.borrow_mut();
         if reads
@@ -727,6 +814,9 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::BranchCount | Wrong::MissingBranch => (Code::ConstructorHasNoBranch, ""),
             Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
+            | Wrong::ActionNotStated
+            | Wrong::ActionNotWitnessed
+            | Wrong::NewValueInsideExpression
             | Wrong::RecordMatched
             | Wrong::Undeclared
             | Wrong::NotAdmitted

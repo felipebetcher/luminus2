@@ -167,7 +167,11 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.self_value = walk.self_value;
     run.self_type = walk.self_type;
 
-    let (outcome, raised) = check.resume(&walk.later, |check| walk.step.go_on(check, forced));
+    // Terms were written around where the walk stood: nothing is bound
+    // in front from it.
+    let (outcome, raised) = check.resume(&walk.later, |check| {
+        crate::front::closed(check, |check| walk.step.go_on(check, forced))
+    });
 
     let run = check.run_mut();
     run.builder.abandon(depth);
@@ -177,7 +181,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.result_parameters = result_parameters;
 
     let (term, found) = outcome.map_err(|stop| blame(check, stop, at))?;
-    if raised {
+    if raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         if walk.statement.is_some() && check.run().statements_open.last() == walk.statement.as_ref()

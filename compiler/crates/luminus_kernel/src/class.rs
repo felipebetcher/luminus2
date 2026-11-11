@@ -394,7 +394,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(class)
     }
 
-    fn same_arguments(
+    pub(crate) fn same_arguments(
         &mut self,
         left: Option<Arguments>,
         right: Option<Arguments>,
@@ -638,8 +638,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a function type takes or gives a value used once: the
     /// function runs or is tracked, and a binder or the result is declared
     /// of a type known to be used once, or a binder is written `tracked`
-    /// (rule 6 of Rules). A call of such a function, and of any tracked
-    /// function, is no term. O(the binders).
+    /// (rule 6 of Rules). A function of such a type is an action. O(the
+    /// binders).
     ///
     /// # Errors
     ///
@@ -649,10 +649,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
     ) -> Rule<'s, bool, R> {
         let mut telescope = self.telescope(function_type)?;
-        match telescope.kind() {
-            Kind::Erased => return Ok(false),
-            Kind::Tracked => return Ok(true),
-            Kind::Runs => {}
+        if telescope.kind() == Kind::Erased {
+            return Ok(false);
         }
         while telescope.given() < telescope.count() {
             let mark = self.next_binder(&telescope)?.mark;

@@ -41,6 +41,19 @@ pub trait Run<'s>: Sized {
     /// binders the unknown was made under.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
 
+    /// Whether a definition of the block in work is an action; none
+    /// where whoever writes the block has not decided yet. A rule then
+    /// goes on as if it were none, and says where it leaned on that
+    /// (`leans`, `Check::relied`).
+    fn acts(&self, member: Member) -> Option<bool> {
+        Some(self.root().acts(member).is_action())
+    }
+
+    /// Told that what stands at a place is refused where a member not
+    /// decided yet is an action: a call of it where nothing runs. Only
+    /// who answers `acts` with none is told.
+    fn leans(&mut self, _member: Member, _place: Self::Place) {}
+
     /// Told each time a rule reads a part of a member of another block.
     /// Every such read goes through here, so whoever keeps what a block
     /// read of the others keeps it from this.
@@ -72,6 +85,8 @@ pub enum Part {
     Body,
     /// The constructors of a former.
     Constructors,
+    /// Whether a definition is an action.
+    Acts,
 }
 
 /// What comparing two values answers.
@@ -142,6 +157,15 @@ pub enum Wrong {
     /// The type of a constructor does not end in its former at the
     /// constructor's own leading binders.
     ConstructorResult,
+    /// A definition that is stated to be no action has a reason to be
+    /// one (`action.rs`).
+    ActionNotStated,
+    /// A definition is stated to be an action, and nothing it mentions
+    /// where it runs shows it at its rank.
+    ActionNotWitnessed,
+    /// A part a rule looks at, or gives to a binder, holds a call that is
+    /// no term: what such a call gives has a name, bound by a statement.
+    NewValueInsideExpression,
     /// The classes or the count of uses refuse (`count.rs`).
     Fault(FaultKind),
 }

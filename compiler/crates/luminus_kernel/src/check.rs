@@ -19,6 +19,9 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) classes_inside: Vec<Inside>,
     /// The outermost of them that a type inside it met again.
     pub(crate) class_met_again: usize,
+    /// The types inside which a type that may hold a code address is
+    /// looked for (`action.rs`).
+    pub(crate) codes_inside: Vec<Inside>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -30,6 +33,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count: Count::new(),
             classes_inside: Vec::new(),
             class_met_again: usize::MAX,
+            codes_inside: Vec::new(),
         }
     }
 

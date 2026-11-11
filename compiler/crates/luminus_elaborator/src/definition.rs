@@ -24,6 +24,7 @@ use luminus_kernel::{Check, Limits, Region, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Mark, Node, Statement, StatementForm, Token};
 use luminus_terms::{Declaration, Kind, Member, Read, Term, Unknown};
 
+use crate::actions::Answer;
 use crate::blocks::BlockSource;
 use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, blame, node as at_node, token as at_token,
@@ -46,8 +47,35 @@ pub fn elaborate<'s>(
     region: Region<Unknown>,
     limits: Limits,
 ) -> (Elaborated, Region<Unknown>) {
+    match elaborate_once(statements, source, names, region, limits, None) {
+        (Ok(elaborated), region) => (elaborated, region),
+        // A rule leaned on a member that the block's answer makes an
+        // action: the block is written again under that answer.
+        (Err(acts), region) => {
+            let (elaborated, region) =
+                elaborate_once(statements, source, names, region, limits, Some(acts));
+            match elaborated {
+                Ok(elaborated) => (elaborated, region),
+                Err(_) => unreachable!("a block written under its answer is not written again"),
+            }
+        }
+    }
+}
+
+/// Elaborates a block once: under what each member is stated to be, or
+/// with the members not decided read as no actions. The error is the
+/// answer to write the block again under (`actions.rs`).
+fn elaborate_once<'s>(
+    statements: &[Statement<'s>],
+    source: &BlockSource,
+    names: &'s Names,
+    region: Region<Unknown>,
+    limits: Limits,
+    proposal: Option<Vec<bool>>,
+) -> (Result<Elaborated, Vec<bool>>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let mut check = Check::new(Elaboration::new(first, names), region, limits);
+    check.run_mut().proposal = proposal;
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -57,6 +85,12 @@ pub fn elaborate<'s>(
         check.declaring(false);
         if outcome.is_ok() {
             whole &= crate::usage::settle(&mut check);
+            // What the body runs is known with its replay.
+            let reasons = check.take_reasons();
+            let run = check.run_mut();
+            if let Some(member) = run.defining {
+                run.reasons.push((member, reasons));
+            }
         } else {
             check.discard_count();
         }
@@ -72,6 +106,11 @@ pub fn elaborate<'s>(
         }
     }
     whole &= undefined(&mut check);
+    let errors = check.run().diagnostics.len();
+    if let Answer::Again(acts) = crate::actions::settle(&mut check) {
+        return (Err(acts), check.finish().1);
+    }
+    whole &= check.run().diagnostics.len() == errors;
 
     let (run, region) = check.finish();
     let reads = run
@@ -109,7 +148,25 @@ pub fn elaborate<'s>(
         not_checked: run.not_checked,
         reads,
     };
-    (elaborated, region)
+    (Ok(elaborated), region)
+}
+
+/// Says what a member is by its type, as soon as it has one: an action
+/// where the type takes or gives a value used once, and none where the
+/// type is of an erased function, which runs nothing. Any other member is
+/// decided when the block ends.
+fn decide_by_type(check: &mut Ck<'_>, member: Member, type_: Value<Unknown>) {
+    let decided = match check.acts_by_type(type_) {
+        Ok(true) => Some(true),
+        Ok(false) => match check.telescope(type_) {
+            Ok(telescope) if telescope.kind() == Kind::Erased => Some(false),
+            _ => None,
+        },
+        Err(_) => None,
+    };
+    if let Some(decided) = decided {
+        check.run_mut().decided.insert(member, decided);
+    }
 }
 
 /// A forward declaration with no definition is an error, and its name is
@@ -184,9 +241,10 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
         } => {
             let written = new_name(check, name)?;
             let declared = declared(check, declared_type, first);
-            let member = declared.as_ref().ok().map(|(term, _)| {
+            let member = declared.as_ref().ok().map(|(term, type_)| {
                 let member = reserve(check, at_token(name));
                 check.run_mut().builder.declare_ahead(member, *term);
+                decide_by_type(check, member, *type_);
                 member
             });
             check.run_mut().own.insert(
@@ -344,6 +402,7 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
 fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usize) -> Elab<()> {
     let run = check.run_mut();
     run.self_value = Some(member);
+    run.defining = Some(member);
     let environment = run.environment;
     let expected = check.evaluate(type_, environment)?;
     let body = check.definition(expected, |check| check_against(check, value, expected))?;
@@ -368,6 +427,7 @@ fn definition<'s>(
         let (type_term, type_) = declared(check, declared_type, first)?;
         let reserved = reserve(check, at_token(name));
         check.run_mut().builder.declare_ahead(reserved, type_term);
+        decide_by_type(check, reserved, type_);
         *member = Some(reserved);
         body(check, reserved, type_term, value, first)?;
         return top_level_class(check, type_, false, declared_type);
@@ -387,6 +447,10 @@ fn definition<'s>(
             let run = check.run_mut();
             run.builder.declare_ahead(reserved, type_term);
             run.self_value = Some(reserved);
+            run.defining = Some(reserved);
+            let environment = run.environment;
+            let type_ = check.evaluate(type_term, environment)?;
+            decide_by_type(check, reserved, type_);
             *member = Some(reserved);
             Ok(())
         };
@@ -409,7 +473,9 @@ fn definition<'s>(
     finish(check, first)?;
     let type_term = write_back(check, found)?;
     let reserved = reserve(check, at_token(name));
-    check.run_mut().builder.define(reserved, type_term, term);
+    let run = check.run_mut();
+    run.builder.define(reserved, type_term, term);
+    run.defining = Some(reserved);
     *member = Some(reserved);
     top_level_class(check, found, false, value)
 }
@@ -534,10 +600,10 @@ fn at_parameters(
         let entry = &run.scope[depth + parameter.position];
         let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
         let term = run.builder.at(level);
-        run.written_terms.push(term);
+        run.push_term(term);
         Ok::<_, Stop>(local)
     })?;
     let run = check.run_mut();
-    let terms = run.written_terms.split_off(written);
+    let terms = run.take_terms(written);
     Ok((run.builder.application(head, &terms), sort))
 }

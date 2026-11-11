@@ -402,6 +402,12 @@ impl<'tree> Statement<'tree> {
             .bytes_of_tokens(first, first + self.token_count(node) as u32)
     }
 
+    /// The tokens a node covers, in the order of the source.
+    pub fn tokens(self, node: Node) -> impl Iterator<Item = Token> {
+        let first = self.first_token(node);
+        (0..self.token_count(node)).map(move |offset| self.token_after(first, offset))
+    }
+
     /// The token `offset` places after `token`.
     pub(crate) fn token_after(self, token: Token, offset: usize) -> Token {
         Token::from_index(token.index() + offset)

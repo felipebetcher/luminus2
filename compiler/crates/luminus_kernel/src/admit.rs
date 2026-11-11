@@ -16,6 +16,10 @@
 //! refused: the kernel counts by the rule an elaborator counted by, and
 //! takes no count on trust.
 //!
+//! Whether each definition is an action is stated in the block, and is
+//! checked against the reasons the typing of its body found
+//! (`action.rs`): O(the reasons) for each member.
+//!
 //! Levels, indices, positivity and termination are not checked yet.
 
 use std::collections::HashMap;
@@ -160,9 +164,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(());
         };
         let expected = self.evaluate(type_, Environment::EMPTY)?;
+        if self.acts_by_type(expected)? {
+            self.own_reason();
+        }
         self.definition(expected, |check| {
             check.check(body, Environment::EMPTY, expected)
         })
+    }
+
+    /// Whether a definition of a type is an action by that type alone: it
+    /// is a function type that takes or gives a value used once (rule 6
+    /// of Rules). O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// What the classes of the binders refuse.
+    pub fn acts_by_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        match self.weak_head(type_)? {
+            Value::FunctionType(_) => self.takes_or_gives_used_once(type_),
+            _ => Ok(false),
+        }
     }
 
     fn former(&mut self, type_: Term) -> Result<(), Refusal<R::Unknown>> {
@@ -396,10 +417,20 @@ impl Kernel {
         if let Some(last) = block.members().last() {
             settle(check, last)?;
         }
+        // A declared type runs nothing.
+        check.take_reasons();
         for member in block.members() {
             check.stated_class_fits(member).map_err(refused(member))?;
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
+            // What is stated of the member is what its body shows.
+            let reasons = check.take_reasons();
+            check
+                .stated_action(member, &reasons)
+                .map_err(|reason| Refused {
+                    member: Some(member),
+                    reason,
+                })?;
         }
         Ok(())
     }

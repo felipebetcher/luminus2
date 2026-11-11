@@ -1,0 +1,218 @@
+//! A part that gives a new value, bound in front of its statement
+//! (`language/syntax.md`, Blocks).
+//!
+//! A call that is no term gives a new value, and what it gives has a name:
+//! the kernel's rules refuse one inside a part they look at or give to a
+//! binder (`luminus_kernel`, `action.rs`). So where the walk of an
+//! argument, of a callee, of the value a field is read of, of a scrutinee
+//! or of a value a pattern opens raised one, `named` writes the part as a
+//! statement of the sequence around it, in front of the statement in work,
+//! and the part is the name of that statement. It asks after the part is
+//! walked, where it stands and against the type expected of it, so nothing
+//! is walked twice. A block or a `match` that gives a new value is bound
+//! the same way, since the rule asks of the part and not of its form.
+//!
+//! **Where it is bound.** A front is a sequence a name can be added to: a
+//! block with statements, and the body of a function or of a branch,
+//! which becomes a sequence when its first name is bound. A block with no
+//! statement only groups, and has none. Nothing is bound at the top level,
+//! where nothing runs, nor from a part whose walk is taken up after other
+//! terms were written around where it stood (`walk.rs`).
+//!
+//! **The terms written before.** The name opens a binder under terms of
+//! the statement that are written already, as the arguments before the
+//! part. Such a term is used through `Elaboration::raised`, which costs
+//! O(1) and nothing where no name was bound since the term was written.
+//!
+//! **A member not decided yet.** A call of a member of the cycle in work
+//! whose answer is not known is bound the same way, as a binding that
+//! keeps the call for its value and the members it leans on: that is a
+//! valid term whichever way the members are decided, and the end of the
+//! block reads whether a rule opened the value (`actions.rs`).
+//!
+//! Time: O(1) for each part asked, and for one that is bound its type
+//! written back. Space: one statement for each part bound.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::{Raised, Standing, Value, Verdict};
+use luminus_syntax::{Node, Statement};
+use luminus_terms::{Bound, Term, Unknown};
+
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::expression::{Writing, stand_at, write_back};
+
+/// Where a part that gives a new value is bound.
+pub(crate) enum Front<'s> {
+    /// A sequence being written.
+    Writing(Writing<'s>),
+    /// The body of a function or of a branch, which has bound no name
+    /// yet.
+    Body,
+    /// Nothing is bound here: the sequence is in the hands of the
+    /// statement that is being added to it, or the part is one whose walk
+    /// was taken up late.
+    Closed,
+}
+
+/// Walks the body of a function or of a branch as a front: where a part
+/// of it is bound in front, the body is the sequence of those names over
+/// its value.
+pub(crate) fn body<'s>(
+    check: &mut Ck<'s>,
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<Term>,
+) -> Elab<Term> {
+    let run = check.run_mut();
+    let (depth, environment) = (run.scope.len(), run.environment);
+    run.fronts.push(Front::Body);
+    let term = walk(check)?;
+    Ok(match check.run_mut().fronts.pop() {
+        Some(Front::Writing(writing)) => writing.finish(check, depth, environment, term),
+        _ => term,
+    })
+}
+
+/// Walks a part with no front around it: one whose walk is taken up
+/// late.
+pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -> T) -> T {
+    check.run_mut().fronts.push(Front::Closed);
+    let answer = walk(check);
+    check.run_mut().fronts.pop();
+    answer
+}
+
+/// Takes the sequence of the innermost front, to add a statement to it.
+/// The front is closed until `put` gives the sequence back.
+pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
+    let front = check.run_mut().fronts.last_mut()?;
+    match std::mem::replace(front, Front::Closed) {
+        Front::Writing(writing) => Some(writing),
+        Front::Body => Some(Writing::new(check, 1)),
+        Front::Closed => None,
+    }
+}
+
+pub(crate) fn put<'s>(check: &mut Ck<'s>, writing: Writing<'s>) {
+    if let Some(front) = check.run_mut().fronts.last_mut() {
+        *front = Front::Writing(writing);
+    }
+}
+
+/// The term of a part a rule looks at or gives to a binder, walked since
+/// `mark`: the part itself where it is a term, and otherwise the name of
+/// a statement that binds it in front of the statement in work.
+pub(crate) fn named(
+    check: &mut Ck<'_>,
+    node: Node,
+    mark: Raised,
+    term: Term,
+    type_: Value<Unknown>,
+) -> Elab<Term> {
+    let verdict = check.verdict_since(mark);
+    if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
+        return Ok(term);
+    }
+    let members = check.undecided_since(mark).to_vec();
+    let top_level = check.run().fronts.is_empty();
+    let Some(mut writing) = take(check) else {
+        if verdict == Verdict::Undecided {
+            // It stands where it is: refused where a member it leans on
+            // is an action.
+            let run = check.run_mut();
+            let place = run.place(at_node(node));
+            run.leans
+                .extend(members.into_iter().map(|member| (member, place)));
+            check.bound_since(mark);
+            return Ok(term);
+        }
+        return Err(if top_level {
+            check.run_mut().error(
+                Code::CallIsNoTerm,
+                at_node(node),
+                Message::new(
+                    "this gives a new value each time it runs, and nothing runs at the top level: a module hands it out through a function",
+                ),
+            )
+        } else {
+            check.run_mut().error(
+                Code::CannotInfer,
+                at_node(node),
+                Message::new(
+                    "the type of what is called here was not known when its statement was read, and the call gives a new value: write the type",
+                ),
+            )
+        });
+    };
+    let bound = bind(check, &mut writing, node, term, type_, verdict, &members);
+    put(check, writing);
+    let (level, local) = bound?;
+    check.bound_since(mark);
+    stand_at(check, at_node(node));
+    check.mention_local(local);
+    Ok(check.run_mut().builder.at(level))
+}
+
+/// Adds the statement that binds a part to a sequence. The answer is the
+/// level of the name and its local.
+fn bind<'s>(
+    check: &mut Ck<'s>,
+    writing: &mut Writing<'s>,
+    node: Node,
+    term: Term,
+    type_: Value<Unknown>,
+    verdict: Verdict,
+    members: &[luminus_terms::Member],
+) -> Elab<(u32, luminus_kernel::Local<Unknown>)> {
+    writing.reserve(check, 1);
+    let type_term = write_back(check, type_)?;
+    let environment = check.run().environment;
+    let value = check.argument(term, environment)?;
+    let binding = check.bind_in_front(&mut writing.sequence, type_, value, verdict, members)?;
+    writing.statements.push(Bound::Bind {
+        type_: type_term,
+        mark: None,
+        value: term,
+    });
+    let text = as_written(check.run().statement, node);
+    let level = writing.unnamed(check, &text, binding);
+    let Value::Local(local) = binding else {
+        return Err(Stop::from(luminus_kernel::Wrong::Malformed));
+    };
+    if verdict == Verdict::Undecided {
+        check.run_mut().provisional.push(local);
+    }
+    Ok((level, local))
+}
+
+/// A part of the source as its name is written: its tokens with one space
+/// where the source has any, none after `(` or `[` nor before `)`, `]` or
+/// `,`, and no `,` before a closing bracket (`language/syntax.md`,
+/// Blocks). The program cannot write the name, since it is no identifier.
+/// O(the tokens).
+pub(crate) fn as_written(statement: Statement<'_>, node: Node) -> String {
+    let tokens: Vec<_> = statement.tokens(node).collect();
+    let mut text = String::new();
+    let mut before: Option<(&str, u32)> = None;
+    for (at, &token) in tokens.iter().enumerate() {
+        let written = statement.token_text(token);
+        let closes = matches!(written, ")" | "]");
+        if written == ","
+            && tokens
+                .get(at + 1)
+                .is_some_and(|next| matches!(statement.token_text(*next), ")" | "]"))
+        {
+            continue;
+        }
+        let bytes = statement.token_bytes(token);
+        if let Some((last, end)) = before
+            && end < bytes.start
+            && !matches!(last, "(" | "[")
+            && !closes
+            && written != ","
+        {
+            text.push(' ');
+        }
+        text.push_str(written);
+        before = Some((written, bytes.end));
+    }
+    text
+}

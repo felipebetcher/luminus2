@@ -30,7 +30,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Captured => Code::CaptureOfRuntimeVariable,
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
-        FaultKind::UsedOnceWhereNothingIsCounted => Code::UsedOnceWhereNothingIsCounted,
+        FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
         FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
         FaultKind::TrackedOnFree | FaultKind::CountedInGhostFunction => {
             Code::GhostBinderReadsAsCounted
@@ -68,8 +68,11 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::MatchOnErased => {
             "this value is not in the program, and its type has several constructors to tell apart"
         }
-        FaultKind::UsedOnceWhereNothingIsCounted => {
-            "this call takes or gives a value used once, and nothing is counted here"
+        FaultKind::NoTermWhereNothingRuns => {
+            "this call is no term: it gives a new value each time it runs, and nothing runs here"
+        }
+        FaultKind::CalledThroughNotKnown => {
+            "the type of the function calls through this binder: give it a definition or a function that runs no action"
         }
         FaultKind::MarkDoesNotFit => "the type cannot have this mark",
         FaultKind::TrackedOnFree => {

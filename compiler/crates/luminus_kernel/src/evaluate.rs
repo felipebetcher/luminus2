@@ -138,6 +138,32 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .map(|block| &**block)
     }
 
+    /// Says that a rule read the value of a binding: where the binding
+    /// is provisional, what was typed leans on it.
+    pub(crate) fn rely(&mut self, local: crate::value::Local<U>) {
+        let node = &mut self.region.locals[local.0];
+        if node.provisional.is_some() {
+            node.relied = true;
+        }
+    }
+
+    /// Whether a definition is stated or known to be an action: one that
+    /// is not decided yet is read as none.
+    pub(crate) fn is_action<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => run.acts(global.member) == Some(true),
+            Some(block) => {
+                run.read(block, global.member, Part::Acts);
+                block.acts(global.member).is_action()
+            }
+        }
+    }
+
+    /// The block of a source; none for the block in work.
+    pub(crate) fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
+        self.sources[source.0 as usize].block
+    }
+
     /// The block of a member; none for the block in work.
     pub(crate) fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
         self.sources[global.source.0 as usize].block
@@ -930,8 +956,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         let opened = match (node.of, node.head) {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
-            (None, Head::Local(local)) => self.region.locals[local.0].value,
+            (None, Head::Local(local)) => {
+                self.rely(local);
+                self.region.locals[local.0].value
+            }
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
+            // A call of an action never reduces.
+            (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
             (None, Head::Definition { global, at, site }) => {
                 match self.declaration(run, global, Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {

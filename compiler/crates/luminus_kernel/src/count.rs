@@ -74,12 +74,13 @@
 use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Class, Kind};
+use luminus_terms::{Class, Kind, Member};
 
+use crate::action::{FunctionMark, Ran, Reason, Verdict};
 use crate::check::Check;
 use crate::class::Held;
 use crate::run::{Refusal, Run, Wrong};
-use crate::value::{Local, Value};
+use crate::value::{BoundAs, Local, Value};
 
 /// Why the classes or the count refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -107,9 +108,13 @@ pub enum FaultKind {
     /// A `match` that runs looks at a value that is not in the program,
     /// whose type has several constructors.
     MatchOnErased,
-    /// A call that takes or gives a value used once stands in an erased
-    /// position.
-    UsedOnceWhereNothingIsCounted,
+    /// A call that is no term stands where nothing runs: in an erased
+    /// position, at the top level, or, for an action that runs, in a
+    /// tracked function.
+    NoTermWhereNothingRuns,
+    /// A binder its function's type calls through is given a function
+    /// value that is not known, or one that runs an action.
+    CalledThroughNotKnown,
     /// A mark the type cannot have.
     MarkDoesNotFit,
     /// `tracked` on a type known to be `free`, which means `ghost`.
@@ -157,7 +162,16 @@ pub struct Fault<U, P> {
 /// one before it walks the part.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
-pub struct Subject(Option<u32>);
+pub struct Subject(Option<u32>, Raised);
+
+/// How many calls that are no term were typed and are not bound yet, and
+/// how many members not decided yet the calls typed lean on: a mark to
+/// compare with later.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Raised {
+    new: u32,
+    undecided: u32,
+}
 
 /// A part a driver walks later than where it stands: where its events
 /// go in the log, and where it stood. A driver that reads a source asks
@@ -239,6 +253,10 @@ pub(crate) enum Given {
     /// A binder of a function, of a constructor or of a former: where the
     /// binder is held `ghost` the argument is erased.
     Binder,
+    /// A binder of a constructor or of a former: building a value runs
+    /// nothing, and the name of a definition given there is held, not
+    /// mentioned where it runs.
+    Built,
     /// A field of a tuple, which counts once where the tuple is a result.
     Field,
     /// A name of a sequence, or of a definition. The value of a name
@@ -309,7 +327,19 @@ enum Event<U, P> {
     },
     Call {
         erased: bool,
-        used_once: bool,
+        /// Whether the call is no term.
+        no_term: bool,
+        /// Whether what is called is an action that runs.
+        runs_action: bool,
+        place: P,
+    },
+    /// A reason the member in work is an action, where this runs.
+    Reason(Reason),
+    /// A call that is a term only where none of those members, kept at
+    /// that range, is an action.
+    Leans {
+        start: u32,
+        end: u32,
         place: P,
     },
     Function {
@@ -350,9 +380,23 @@ pub(crate) struct Count<U, P> {
     /// The positions entered that are not known to be erased, innermost
     /// last: where a `_` written now would stand.
     flows: Vec<Standing<U>>,
-    /// Whether a call that is no term was typed since the flag was
-    /// lowered.
-    pub(crate) new_value: bool,
+    /// How many calls that are no term were typed and are not bound.
+    pub(crate) new_values: u32,
+    /// The members not decided yet that the calls typed and not bound
+    /// lean on.
+    pub(crate) undecided: Vec<Member>,
+    /// The members not decided yet that a call or a mention leaned on,
+    /// for the events and the functions that name a range of them.
+    pub(crate) leans: Vec<Member>,
+    /// How many reasons that hold whatever is decided were logged.
+    pub(crate) acted: u32,
+    /// How many tracked functions stand around what is typed now.
+    pub(crate) tracked: u32,
+    /// Where the log stood when a part given to a constructor or to a
+    /// tuple started.
+    built_at: Option<usize>,
+    /// The reasons the replay found where code runs.
+    reasons: Vec<Reason>,
     /// Whether declarations are in work that are not whole: the class of
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
@@ -374,7 +418,13 @@ impl<U, P: Default> Count<U, P> {
             place: P::default(),
             faults: Vec::new(),
             flows: Vec::new(),
-            new_value: false,
+            new_values: 0,
+            undecided: Vec::new(),
+            leans: Vec::new(),
+            acted: 0,
+            tracked: 0,
+            built_at: None,
+            reasons: Vec::new(),
             declaring: false,
             kinds: Vec::new(),
         }
@@ -638,11 +688,60 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// function of a call, the scrutinee of a `match`, a value a pattern
     /// opens or a field is read of. A subject no rule takes is nothing.
     pub fn subject(&mut self) -> Subject {
+        let raised = self.raised();
         if self.count.erased > 0 {
-            return Subject(None);
+            return Subject(None, raised);
         }
         self.count.events.push(Event::Nothing);
-        Subject(Some(self.count.events.len() as u32 - 1))
+        Subject(Some(self.count.events.len() as u32 - 1), raised)
+    }
+
+    /// How many calls that are no term are typed and not bound: a mark
+    /// for `verdict_since` and `bound_since`. O(1).
+    #[must_use]
+    pub fn raised(&self) -> Raised {
+        Raised {
+            new: self.count.new_values,
+            undecided: self.count.undecided.len() as u32,
+        }
+    }
+
+    /// Whether what was typed since a mark holds a call that is no term
+    /// and is not bound: it gives a new value, it does where a member not
+    /// decided yet is an action, or it is a term. O(1).
+    #[must_use]
+    pub fn verdict_since(&self, mark: Raised) -> Verdict {
+        if self.count.new_values > mark.new {
+            Verdict::NoTerm
+        } else if self.count.undecided.len() as u32 > mark.undecided {
+            Verdict::Undecided
+        } else {
+            Verdict::Term
+        }
+    }
+
+    /// The members not decided yet that the calls typed since a mark
+    /// lean on.
+    #[must_use]
+    pub fn undecided_since(&self, mark: Raised) -> &[Member] {
+        &self.count.undecided[mark.undecided as usize..]
+    }
+
+    /// Says that the calls typed since a mark are bound: a statement in
+    /// front of the one in work names what they give, or a function
+    /// holds them in its body. O(1).
+    pub fn bound_since(&mut self, mark: Raised) {
+        self.count.new_values = mark.new;
+        self.count.undecided.truncate(mark.undecided as usize);
+    }
+
+    /// Refuses a subject that gives a new value: a value a rule looks at
+    /// has a name (`language/syntax.md`, Blocks).
+    pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
+        match self.verdict_since(subject.1) {
+            Verdict::NoTerm => Err(Wrong::NewValueInsideExpression),
+            Verdict::Term | Verdict::Undecided => Ok(()),
+        }
     }
 
     fn log(&mut self, event: Event<R::Unknown, R::Place>) {
@@ -700,15 +799,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<T, E> {
         self.enter_held(type_, None, Given::Name)
             .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
+        let mark = self.raised();
         let value = value(self);
         self.leave();
+        self.nothing_runs_since(mark);
         value
+    }
+
+    /// Nothing runs at the top level: a call that is no term in the value
+    /// of a definition is refused (`language/syntax.md`, Definitions).
+    fn nothing_runs_since(&mut self, mark: Raised) {
+        match self.verdict_since(mark) {
+            Verdict::NoTerm => self.fault(FaultKind::NoTermWhereNothingRuns, None, None),
+            Verdict::Undecided => {
+                let place = self.count.place;
+                for member in self.undecided_since(mark).to_vec() {
+                    self.run.leans(member, place);
+                }
+            }
+            Verdict::Term => {}
+        }
+        self.bound_since(mark);
     }
 
     /// The same rule where the type was found from the value: the driver
     /// walked the value as `subject`.
     pub fn defined(&mut self, subject: &Subject, type_: Value<R::Unknown>) {
         self.take_subject(subject, SubjectKind::Held { type_, mark: None });
+        self.nothing_runs_since(subject.1);
     }
 
     /// Enters a position where nothing is counted.
@@ -801,11 +919,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         later: &Later<R::Unknown, R::Place>,
         walk: impl FnOnce(&mut Self) -> T,
-    ) -> (T, bool) {
+    ) -> (T, Verdict) {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![later.standing]);
         let place = std::mem::replace(&mut self.count.place, later.place);
-        let around = std::mem::replace(&mut self.count.new_value, false);
+        let around = self.raised();
         let head = self.count.events.len();
         if later.splice.is_some() {
             self.count.events.push(Event::Spliced { count: 0 });
@@ -824,14 +942,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.erased = erased;
         self.count.flows = flows;
         self.count.place = place;
-        let raised = std::mem::replace(&mut self.count.new_value, around);
+        let raised = self.verdict_since(around);
+        self.bound_since(around);
         (answer, raised)
     }
 
     /// Says that the value of the statement in work holds a call that is
     /// no term, where a part walked later found one.
     pub fn gives_new_value(&mut self) {
-        self.count.new_value = true;
+        self.count.new_values += 1;
     }
 
     /// Leaves the position entered last.
@@ -855,6 +974,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) {
         if let Value::Local(local) = local {
             let place = self.count.place;
+            self.state.region.locals[local.0].bound = if self.count.erased > 0 {
+                BoundAs::Erased
+            } else {
+                BoundAs::Held {
+                    mark,
+                    tracked: self.count.tracked > 0,
+                }
+            };
             self.log(Event::Bind {
                 local,
                 mark,
@@ -878,32 +1005,127 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::ErasedMention { place });
     }
 
-    /// A call of a function, erased or not, that takes or gives a value
-    /// used once or not.
-    pub(crate) fn called(&mut self, erased: bool, used_once: bool) {
-        if used_once {
-            self.count.new_value = true;
-            if self.count.erased > 0 {
-                self.fault(FaultKind::UsedOnceWhereNothingIsCounted, None, None);
+    /// A call of a function, erased or not, with the verdict of the
+    /// rule: a call that is no term gives a new value, and stands only
+    /// where code runs. `members` are those not decided yet that the
+    /// verdict leans on; `runs_action` says the callee is an action that
+    /// runs.
+    pub(crate) fn called(
+        &mut self,
+        erased: bool,
+        verdict: Verdict,
+        members: &[Member],
+        runs_action: bool,
+    ) {
+        let place = self.count.place;
+        match verdict {
+            Verdict::NoTerm if self.count.erased > 0 => {
+                self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
             }
+            Verdict::NoTerm => self.count.new_values += 1,
+            Verdict::Undecided if self.count.erased > 0 => {
+                for &member in members {
+                    self.run.leans(member, place);
+                }
+            }
+            Verdict::Undecided => {
+                self.count.undecided.extend_from_slice(members);
+                let start = self.count.leans.len() as u32;
+                self.count.leans.extend_from_slice(members);
+                let end = self.count.leans.len() as u32;
+                self.log(Event::Leans { start, end, place });
+            }
+            Verdict::Term => {}
         }
-        if erased || used_once {
-            let place = self.count.place;
+        let no_term = verdict == Verdict::NoTerm;
+        if erased || no_term {
             self.log(Event::Call {
                 erased,
-                used_once,
+                no_term,
+                runs_action,
                 place,
             });
         }
     }
 
-    pub(crate) fn function_begins(&mut self, kind: Kind) {
-        self.log(Event::Function { kind });
+    /// A reason the member in work is an action, where what is typed now
+    /// runs: the replay says whether it does.
+    pub(crate) fn reason(&mut self, reason: Reason, decided: Option<bool>) {
+        if self.count.erased > 0 || self.count.tracked > 0 {
+            return;
+        }
+        match (reason, decided) {
+            (_, Some(false)) => {}
+            (_, Some(true)) => self.count.acted += 1,
+            (Reason::Member(member), None) => self.count.leans.push(member),
+            (Reason::Own, None) => self.count.acted += 1,
+        }
+        self.count.events.push(Event::Reason(reason));
     }
 
-    pub(crate) fn function_ends(&mut self) {
+    /// Says that the part walked next is given whole to a binder of a
+    /// constructor, of a former or of a tuple, or that no such part
+    /// starts here.
+    pub(crate) fn given_starts(&mut self, built: bool) {
+        self.count.built_at = (built && self.count.erased == 0).then_some(self.count.events.len());
+    }
+
+    /// Whether what is typed now is the whole of a part given to a
+    /// constructor or to a tuple: the name of a definition there is held,
+    /// and runs nothing. It is, where nothing was logged since the part
+    /// started.
+    pub(crate) fn given_whole(&self) -> bool {
+        self.count.built_at == Some(self.count.events.len())
+    }
+
+    /// Tells whoever runs the rules that what stands here is refused
+    /// where a member not decided yet is an action.
+    pub(crate) fn lean_here(&mut self, member: Member) {
+        let place = self.count.place;
+        self.run.leans(member, place);
+    }
+
+    pub(crate) fn called_through_not_known(&mut self) {
+        self.fault(FaultKind::CalledThroughNotKnown, None, None);
+    }
+
+    pub(crate) fn function_begins(&mut self, kind: Kind) -> FunctionMark {
+        self.log(Event::Function { kind });
+        if kind == Kind::Tracked {
+            self.count.tracked += 1;
+        }
+        FunctionMark {
+            surely: self.count.acted,
+            leans: self.count.leans.len() as u32,
+            raised: self.raised(),
+        }
+    }
+
+    /// The end of a function: what its body ran, for a call through it.
+    /// The calls of its body are those of the function, not of what
+    /// holds it.
+    pub(crate) fn function_ends(&mut self, kind: Kind, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
+        if kind == Kind::Tracked {
+            self.count.tracked -= 1;
+        }
+        self.bound_since(begun.raised);
+        if self.count.acted > begun.surely {
+            Ran::Action
+        } else if self.count.leans.len() as u32 > begun.leans {
+            Ran::Leans {
+                start: begun.leans,
+                end: self.count.leans.len() as u32,
+            }
+        } else {
+            Ran::Nothing
+        }
+    }
+
+    /// The members not decided yet of a range of those leaned on.
+    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Member] {
+        &self.count.leans[start as usize..end as usize]
     }
 
     pub(crate) fn branches_begin(&mut self) {
@@ -1015,7 +1237,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.faults.clear();
         self.count.flows.clear();
         self.count.erased = 0;
-        self.count.new_value = false;
+        self.count.new_values = 0;
+        self.count.undecided.clear();
+        self.count.tracked = 0;
+        self.count.reasons.clear();
+    }
+
+    /// The reasons the replays since the last call found for the member
+    /// in work to be an action, in the order of the log.
+    pub fn take_reasons(&mut self) -> Vec<Reason> {
+        std::mem::take(&mut self.count.reasons)
+    }
+
+    /// A reason of the member in work that no part of its body gives:
+    /// its type.
+    pub(crate) fn own_reason(&mut self) {
+        self.count.reasons.push(Reason::Own);
     }
 
     /// Replays the log of the member in work: what the classes and the
@@ -1029,7 +1266,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut events = std::mem::take(&mut self.count.events);
         self.count.flows.clear();
         self.count.erased = 0;
-        self.count.new_value = false;
+        self.count.new_values = 0;
+        self.count.undecided.clear();
+        self.count.tracked = 0;
         let mut replay = Replay::new();
         let mut outcome = Ok(());
         // The events of a part walked later are replayed where the part
@@ -1202,18 +1441,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Call {
                 erased,
-                used_once,
+                no_term,
+                runs_action,
                 place,
             } => {
                 self.count.place = place;
                 match replay.flow() {
-                    At::Erased if used_once => {
-                        self.fault(FaultKind::UsedOnceWhereNothingIsCounted, None, None);
+                    At::Erased if no_term => {
+                        self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                    }
+                    _ if replay.tracked() && runs_action => {
+                        self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
                     }
                     At::Once { .. } | At::Copied | At::Result if erased => {
                         self.fault(FaultKind::ErasedFunctionRuns, None, None);
                     }
                     _ => {}
+                }
+            }
+            Event::Reason(reason) => {
+                if !replay.erased() && !replay.tracked() {
+                    self.count.reasons.push(reason);
+                }
+            }
+            Event::Leans { start, end, place } => {
+                if replay.erased() {
+                    for at in start..end {
+                        let member = self.count.leans[at as usize];
+                        self.run.leans(member, place);
+                    }
                 }
             }
             Event::Function { kind } => {

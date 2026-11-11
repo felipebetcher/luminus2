@@ -134,7 +134,7 @@ codes! {
     NoAccessHere = 4018, Error, "there is no access here", ["memory.md", "tokens.md#the-search-for-tokens"];
     AccessNotWhole = 4019, Error, "an access is not whole", ["memory.md", "tokens.md#the-search-for-tokens"];
     SeveralTokensAnswer = 4020, Error, "several tokens answer a request", ["tokens.md#the-search-for-tokens"];
-    UsedOnceWhereNothingIsCounted = 4021, Error, "a call that takes or gives a value used once stands where nothing is counted", ["theory.md#rules", "values.md#constants-and-keys"];
+    CallIsNoTerm = 4021, Error, "a call that is no term stands where nothing runs", ["theory.md#rules", "values.md#constants-and-keys"];
     TokensOpenedOutsideModule = 4022, Error, "a value that holds tokens is opened outside its module", ["tokens.md#the-search-for-tokens"];
     TokensDifferWherePathsMeet = 4023, Error, "tokens differ where paths meet, or a loop cannot tell which token comes back", ["syntax.md#match", "values.md#loop", "tokens.md#the-search-for-tokens"];
     StepInvariantDoesNotAdmit = 4024, Error, "a step that an open atomic invariant does not admit", ["concurrency.md#invariants"];

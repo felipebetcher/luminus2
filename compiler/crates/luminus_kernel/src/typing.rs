@@ -67,12 +67,14 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Branch, Class, Declaration, Default, Form, Kind, Read, SequenceStatement, Site,
+    Binder, Branch, Class, Declaration, Default, Form, Kind, Member, Read, SequenceStatement, Site,
     StatementCursor, Target, Term,
 };
 
+use crate::action::{Ran, Verdict};
 use crate::check::Check;
-use crate::count::{Given, Obligation, Subject, SubjectKind};
+use crate::class::Held;
+use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -127,6 +129,28 @@ impl Sequence {
     #[must_use]
     pub fn inside(&self) -> Environment {
         Environment::of(self.outside, self.frame, self.given)
+    }
+}
+
+/// A statement that binds one name, between its type and its value
+/// (`Check::bind_type`, `Check::bind_value`).
+#[derive(Debug)]
+#[must_use]
+pub struct Binding<U> {
+    mark: Option<Class>,
+    declared: Option<Value<U>>,
+    raised: Raised,
+    /// Where the statement writes no type: the value as a subject, and
+    /// whether its position is counted.
+    untyped: Option<(Subject, bool)>,
+}
+
+impl<U: Copy> Binding<U> {
+    /// The type the statement declares, which its value is checked
+    /// against.
+    #[must_use]
+    pub fn declared(&self) -> Option<Value<U>> {
+        self.declared
     }
 }
 
@@ -496,6 +520,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.erased_mention();
             }
         }
+        match self.mention_runs(global) {
+            Ok(()) | Err(Refusal::Stuck(_)) => {}
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+        }
         Ok(type_)
     }
 
@@ -512,14 +540,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Each argument stands where its binder holds it: erased for a
     /// binder held `ghost` and for every binder of an erased function,
     /// and copied for one held `free`. A call of a function, not of a
-    /// constructor or of a former, whose type takes or gives a value used
-    /// once is no term: it stands in no erased position, and a statement
-    /// that binds it binds a new value (rule 6 of Rules).
+    /// constructor or of a former, has a verdict (`action.rs`): one that
+    /// is no term stands in no erased position, and gives a new value,
+    /// which a statement names (rule 6 of Rules). So the function and
+    /// each argument hold no such call themselves.
     ///
     /// # Errors
     ///
-    /// `NotAFunction`, `ArgumentCount`, the unknown the function type
-    /// waits on, and what `argument` refuses.
+    /// `NotAFunction`, `ArgumentCount`, `NewValueInsideExpression`, the
+    /// unknown the function type waits on, and what `argument` refuses.
     pub fn call<E: From<Refusal<R::Unknown>>>(
         &mut self,
         function: Value<R::Unknown>,
@@ -529,16 +558,72 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         let mut telescope = self.telescope(function_type)?;
+        self.names_its_value(subject).map_err(refusal)?;
         self.take_subject(subject, SubjectKind::Callee);
         if telescope.count as usize != count {
             return Err(refusal(Wrong::ArgumentCount));
         }
         let erased = telescope.kind == Kind::Erased;
-        if !self.builds_a_value(function).map_err(refusal)? {
-            let used_once = self.takes_or_gives_used_once(function_type)?;
-            self.called(erased, used_once);
+        if self.builds_a_value(function).map_err(refusal)? {
+            self.fill(
+                &mut telescope,
+                erased,
+                Given::Built,
+                &mut argument,
+                &mut |_, _, _, _, _| Ok(()),
+            )?;
+            return self.result(&telescope).map_err(refusal);
         }
-        self.fill(&mut telescope, erased, Given::Binder, &mut argument)?;
+        let mut members = Vec::new();
+        let (mut verdict, runs_action) =
+            self.callee_verdict(function, function_type, telescope.kind, &mut members)?;
+        let called = if erased {
+            Vec::new()
+        } else {
+            self.called_through(telescope.closure).map_err(refusal)?
+        };
+        let mut given = Vec::new();
+        self.fill(
+            &mut telescope,
+            erased,
+            Given::Binder,
+            &mut argument,
+            &mut |check, position, mark, type_, value| {
+                if erased {
+                    return Ok(());
+                }
+                // An argument for a binder in the program that may hold a
+                // code address is closed, and holds no action.
+                match check.held(mark, type_, Held::Linear) {
+                    Ok(Held::Ghost | Held::Tracked) => return Ok(()),
+                    Ok(_) | Err(Refusal::Stuck(_)) => {}
+                    Err(wrong) => return Err(wrong),
+                }
+                if !check.holds_code(type_)? {
+                    return Ok(());
+                }
+                let before = given.len();
+                let known = check.known(value, &mut given)?;
+                if called.contains(&(position as u32)) {
+                    // A binder the type calls through is given a function
+                    // that may stand in a type.
+                    match known {
+                        Verdict::Term => {}
+                        Verdict::Undecided => {
+                            for member in given.split_off(before) {
+                                check.lean_here(member);
+                            }
+                        }
+                        Verdict::NoTerm => check.called_through_not_known(),
+                    }
+                    return Ok(());
+                }
+                verdict = verdict.max(known);
+                Ok(())
+            },
+        )?;
+        members.append(&mut given);
+        self.called(erased, verdict, &members, runs_action);
         self.result(&telescope).map_err(refusal)
     }
 
@@ -567,6 +652,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         erased: bool,
         to: Given,
         argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        given: &mut impl FnMut(
+            &mut Self,
+            usize,
+            Option<Class>,
+            Value<R::Unknown>,
+            Value<R::Unknown>,
+        ) -> Rule<'s, (), R>,
     ) -> Result<(), E> {
         for position in 0..(telescope.count - telescope.given) as usize {
             let mark = self.next_binder(telescope).map_err(refusal)?.mark;
@@ -577,6 +669,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             } else {
                 self.enter_held(expected, mark, to).map_err(refusal)?;
             }
+            self.given_starts(matches!(to, Given::Built | Given::Field));
+            let raised = self.raised();
             let value = argument(
                 self,
                 Parameter {
@@ -587,7 +681,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     default,
                 },
             )?;
+            self.given_starts(false);
             self.leave();
+            // What a call that is no term gives has a name: it is no part
+            // of a value given to a binder.
+            if self.verdict_since(raised) == Verdict::NoTerm {
+                return Err(refusal(Wrong::NewValueInsideExpression));
+            }
+            given(self, position, mark, expected, value)?;
             if mark == Some(Class::Linear) {
                 self.oblige(Obligation::InProgram { type_: expected })
                     .map_err(refusal)?;
@@ -620,7 +721,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if telescope.count as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
-        self.fill(&mut telescope, false, Given::Field, &mut field)?;
+        self.fill(
+            &mut telescope,
+            false,
+            Given::Field,
+            &mut field,
+            &mut |_, _, _, _, _| Ok(()),
+        )?;
         let start = self.state.region.frames[telescope.frame.0].start;
         Ok(self.state.region.tuple(Arguments {
             start,
@@ -655,6 +762,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mark = self.next_binder(&telescope)?.mark;
         let type_ = self.parameter(&telescope)?;
+        self.names_its_value(subject)?;
         self.take_subject(
             subject,
             SubjectKind::Project {
@@ -795,6 +903,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// a call that is no term, the name is a new value, known by its type
     /// alone (`language/syntax.md`, Blocks).
     ///
+    /// The rule is `bind_type`, the walk of the value, then `bind_value`:
+    /// a driver that binds other names of the sequence while it walks the
+    /// value, in front of this statement, asks the two itself.
+    ///
     /// # Errors
     ///
     /// `NotAType`, the unknown the type waits on, and what the parts
@@ -811,6 +923,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) -> Result<ValueAndType<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         let inside = sequence.inside();
+        let binding = self.bind_type(inside, mark, declared)?;
+        let (value, type_) = value(self, inside, binding.declared)?;
+        self.bind_value(sequence, binding, value, type_)
+            .map_err(refusal)
+    }
+
+    /// The first half of the rule of a statement that binds one name: its
+    /// type, where it writes one, and the position its value stands in.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, and what `declared` refuses.
+    pub fn bind_type<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        inside: Environment,
+        mark: Option<Class>,
+        declared: impl FnOnce(&mut Self, Environment) -> Result<Option<SortAndType<R::Unknown>>, E>,
+    ) -> Result<Binding<R::Unknown>, E> {
         self.enter_erased();
         let declared = declared(self, inside);
         self.leave();
@@ -821,38 +951,103 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             None => None,
         };
-        let around = std::mem::replace(&mut self.count.new_value, false);
-        let (value, type_) = match declared {
+        let raised = self.raised();
+        let untyped = match declared {
             Some(type_) => {
                 self.enter_held(type_, mark, Given::Name).map_err(refusal)?;
-                let value = value(self, inside, Some(type_));
-                self.leave();
-                value?
+                None
             }
             None => {
                 // The value stands where its type says, once it is found.
                 let subject = self.subject();
-                let counted = self.enter_untyped();
-                let value = value(self, inside, None);
-                self.leave_untyped(counted);
-                let (value, type_) = value?;
-                self.take_subject(&subject, SubjectKind::Held { type_, mark });
-                (value, type_)
+                Some((subject, self.enter_untyped()))
             }
         };
-        if let Some(mark) = mark {
-            self.oblige(Obligation::Fits { mark, type_ })
-                .map_err(refusal)?;
+        Ok(Binding {
+            mark,
+            declared,
+            raised,
+            untyped,
+        })
+    }
+
+    /// The second half: the value was walked and has `type_`, the type
+    /// declared where there is one. The answer is the name.
+    ///
+    /// # Errors
+    ///
+    /// What the class of the type refuses of the mark.
+    pub fn bind_value(
+        &mut self,
+        sequence: &mut Sequence,
+        binding: Binding<R::Unknown>,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let mark = binding.mark;
+        match binding.untyped {
+            None => self.leave(),
+            Some((subject, counted)) => {
+                self.leave_untyped(counted);
+                self.take_subject(&subject, SubjectKind::Held { type_, mark });
+            }
         }
-        let new_value = std::mem::replace(&mut self.count.new_value, around);
-        self.count.new_value |= new_value;
-        let name = if new_value {
-            let variable = self.state.region.local(type_);
-            self.give_value(sequence, variable).map_err(refusal)?;
-            variable
-        } else {
-            self.give_name(sequence, type_, value).map_err(refusal)?
+        if let Some(mark) = mark {
+            self.oblige(Obligation::Fits { mark, type_ })?;
+        }
+        // The calls of the value stay those of the block around: what
+        // holds a new value gives one.
+        let verdict = self.verdict_since(binding.raised);
+        let members = self.undecided_since(binding.raised).to_vec();
+        self.name_value(sequence, mark, type_, value, verdict, &members)
+    }
+
+    /// Binds the next name of a sequence to a value that was walked where
+    /// it stands in a later statement: a part that gives a new value is
+    /// bound in front of its statement (`language/syntax.md`, Blocks).
+    /// `verdict` is what the walk of the part answered, and `members`
+    /// those it leans on. The answer is the name.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the sequence has no name left.
+    pub fn bind_in_front(
+        &mut self,
+        sequence: &mut Sequence,
+        type_: Value<R::Unknown>,
+        value: Value<R::Unknown>,
+        verdict: Verdict,
+        members: &[Member],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        self.name_value(sequence, None, type_, value, verdict, members)
+    }
+
+    /// The name of a statement: a binding of the value, a binding that
+    /// leans on members not decided yet, or a new value.
+    fn name_value(
+        &mut self,
+        sequence: &mut Sequence,
+        mark: Option<Class>,
+        type_: Value<R::Unknown>,
+        value: Value<R::Unknown>,
+        verdict: Verdict,
+        members: &[Member],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let name = match verdict {
+            Verdict::NoTerm => {
+                let variable = self.state.region.local(type_);
+                self.give_value(sequence, variable)?;
+                variable
+            }
+            Verdict::Term | Verdict::Undecided => self.give_name(sequence, type_, value)?,
         };
+        if let (Verdict::Undecided, Value::Local(local)) = (verdict, name) {
+            let kept = &mut self.state.region.provisional;
+            let start = kept.len() as u32;
+            kept.extend_from_slice(members);
+            let end = kept.len() as u32;
+            self.state.region.locals[local.0].provisional = Some((start, end));
+        }
         self.bound(name, mark, None, 0);
         Ok(name)
     }
@@ -883,6 +1078,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if record.fields() as usize != count {
             return Err(Wrong::FieldCount.into());
         }
+        self.names_its_value(subject)?;
         let taken = self.take_subject(subject, SubjectKind::Opened { type_: value_type });
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
@@ -1103,7 +1299,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value<R::Unknown>,
         ) -> Result<(Option<Class>, Value<R::Unknown>), E>,
         body: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<T, E>,
-    ) -> Result<T, E> {
+    ) -> Result<(T, Ran), E> {
         let mut telescope = self.telescope_or(expected, Wrong::FunctionUnexpected)?;
         if telescope.kind != kind {
             return Err(refusal(Wrong::Kind));
@@ -1114,7 +1310,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
         let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
-        self.function_begins(kind);
+        let called = self.called_through(telescope.closure).map_err(refusal)?;
+        let begun = self.function_begins(kind);
         if kind == Kind::Erased {
             self.enter_erased();
         }
@@ -1133,6 +1330,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.fits(found, expected)?;
             self.state.region.give(start + position as u32, local);
             self.bound(local, mark, None, 0);
+            if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
+                self.state.region.locals[local.0].called_through = true;
+            }
         }
         let result = self.result(&telescope).map_err(refusal)?;
         self.enter_result(result);
@@ -1141,8 +1341,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if kind == Kind::Erased {
             self.leave();
         }
-        self.function_ends();
-        body
+        let ran = self.function_ends(kind, begun);
+        Ok((body?, ran))
     }
 
     /// The rule of a `match`: the type of the scrutinee is a `type` of no
@@ -1215,6 +1415,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let start = self.state.region.frames[frame.0].start;
         self.state.region.give(start, variable);
         let with_variable = Environment::of(environment, frame, 1);
+        self.names_its_value(subject).map_err(refusal)?;
         let taken = self.take_subject(
             subject,
             SubjectKind::Taken {
@@ -1647,7 +1848,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
             return self.nested(|check| {
-                check.function(
+                let ((), ran) = check.function(
                     expected,
                     kind,
                     binders.len(),
@@ -1657,10 +1858,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let (sort, type_) = check.binder(binder, inside)?;
                         check.is_sort(sort)?;
                         check.default(binder, inside, type_)?;
-                        Ok((binder.mark, type_))
+                        Ok::<_, Refusal<R::Unknown>>((binder.mark, type_))
                     },
                     |check, inside, result| check.check(body, inside, result),
-                )
+                )?;
+                check.function_ran(term, ran);
+                Ok(())
             });
         }
         match self.run.root().form(term) {
