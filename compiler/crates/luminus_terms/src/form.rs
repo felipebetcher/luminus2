@@ -142,6 +142,39 @@ impl Acts {
     }
 }
 
+/// One place of the list a definition is seen to end by
+/// (`language/syntax.md`, Termination).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Measure {
+    /// The parameter of that position, counted from zero: a call passes
+    /// the parameter itself, or a piece of it.
+    Parameter(u32),
+    /// A number: a call goes to the same number or to a lower one.
+    Rank(u32),
+}
+
+/// How a definition ends: when the cycle of calls it belongs to was
+/// whole, on the clock of its block, and the list each call of its cycle
+/// goes down by, in lexicographic order. Whoever writes the block states
+/// it, and the kernel checks each call against it with no search.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Termination {
+    /// The position at which the body of the definition, and the bodies
+    /// of all it mentions, were written and seen to end. The definitions
+    /// of one cycle have one; a definition unfolds, inside its block,
+    /// only at a later position.
+    pub closed: u32,
+    pub order: Box<[Measure]>,
+}
+
+/// Where a member was written, on the clock of its block: the position
+/// of its type and, for a definition, of its body.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Written {
+    pub declared: u32,
+    pub defined: u32,
+}
+
 /// What a member of a block is. Each term is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Declaration {
@@ -618,6 +651,13 @@ pub trait Read {
     /// Whether a definition is stated to be an action. A builder answers
     /// what was stated so far.
     fn acts(&self, member: Member) -> Acts;
+
+    /// How a definition is stated to end. A builder answers none until
+    /// the cycle of the definition is closed.
+    fn termination(&self, member: Member) -> Option<&Termination>;
+
+    /// Where a member was written.
+    fn written(&self, member: Member) -> Option<Written>;
 
     /// What a site that is a path reads: the site of this block it stands
     /// under, and the site of the block mentioned there.

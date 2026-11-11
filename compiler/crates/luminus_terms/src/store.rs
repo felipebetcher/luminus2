@@ -103,6 +103,8 @@ pub(crate) struct Entry {
     pub(crate) constructors: Vec<Member>,
     pub(crate) height: u32,
     pub(crate) acts: crate::form::Acts,
+    pub(crate) written: crate::form::Written,
+    pub(crate) termination: Option<crate::form::Termination>,
 }
 
 pub(crate) struct Store {
@@ -398,6 +400,16 @@ macro_rules! read_store {
             self.store
                 .entry(member)
                 .map_or(crate::form::Acts::No, |entry| entry.acts)
+        }
+
+        fn termination(&self, member: Member) -> Option<&crate::form::Termination> {
+            self.store
+                .entry(member)
+                .and_then(|entry| entry.termination.as_ref())
+        }
+
+        fn written(&self, member: Member) -> Option<crate::form::Written> {
+            self.store.entry(member).map(|entry| entry.written)
         }
 
         fn path(&self, site: Site) -> Option<(Site, Site)> {

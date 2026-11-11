@@ -23,8 +23,8 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Member,
-    Read, Site, Target, Term, Unknown,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Measure,
+    Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
     APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN, PROJECTION,
@@ -79,6 +79,10 @@ pub struct TermBuilder {
     pub(crate) solutions: Vec<Option<Term>>,
     slots: HashMap<(usize, Member), Import, WordBuildHasher>,
     paths: HashMap<(u32, u32), Site, WordBuildHasher>,
+    /// The clock of the block: it advances at each declaration, at each
+    /// body and at each cycle closed, so that each is written at a
+    /// position of its own.
+    clock: u32,
 }
 
 /// The binders that were open when `detach` set them aside.
@@ -99,6 +103,7 @@ impl TermBuilder {
             solutions: Vec::new(),
             slots: HashMap::default(),
             paths: HashMap::default(),
+            clock: 0,
         }
     }
 
@@ -174,6 +179,21 @@ impl TermBuilder {
         self.declare(member, Declaration::External { type_ });
     }
 
+    /// Leaves a definition assumed at its type: it keeps no body, and
+    /// never unfolds. For a definition that does not stand.
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn assume(&mut self, member: Member) {
+        let entry = self.store.members[member.index()].as_mut();
+        let entry = entry.expect("a member is declared before it is assumed");
+        if let Declaration::Definition { type_, .. } = entry.declaration {
+            entry.declaration = Declaration::External { type_ };
+            entry.termination = None;
+        }
+    }
+
     /// Declares a type or a type former, whose first `parameters`
     /// binders are its parameters and the rest its indices.
     pub fn former(&mut self, member: Member, type_: Term, parameters: u32) {
@@ -226,12 +246,51 @@ impl TermBuilder {
             "a member is declared once"
         );
         let acts = entry.as_ref().map_or(Acts::No, |entry| entry.acts);
+        self.clock += 1;
+        let declared = entry
+            .as_ref()
+            .map_or(self.clock, |entry| entry.written.declared);
         *entry = Some(Entry {
             declaration,
             constructors: Vec::new(),
             height: u32::MAX,
             acts,
+            written: Written {
+                declared,
+                defined: self.clock,
+            },
+            termination: None,
         });
+    }
+
+    /// States that a cycle of calls is whole and how each of its
+    /// definitions ends: from the next declaration on, each unfolds
+    /// inside the block. The kernel checks each list against the calls
+    /// of the bodies.
+    ///
+    /// # Panics
+    ///
+    /// When a member is not a definition with its body.
+    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])]) {
+        self.clock += 1;
+        for &(member, order) in cycle {
+            let entry = self.store.members[member.index()].as_mut();
+            let entry = entry.expect("a definition is declared before its cycle is closed");
+            assert!(
+                matches!(entry.declaration, Declaration::Definition { .. }),
+                "a cycle that is closed holds definitions with their bodies"
+            );
+            entry.termination = Some(Termination {
+                closed: self.clock,
+                order: order.into(),
+            });
+        }
+    }
+
+    /// The position a declaration made now would be written at.
+    #[must_use]
+    pub fn clock(&self) -> u32 {
+        self.clock
     }
 
     /// States whether a definition is an action. The kernel checks it

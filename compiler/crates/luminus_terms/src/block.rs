@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
 
-use crate::form::{Declaration, Import, Member, Site, Term, Unknown};
+use crate::form::{Declaration, Import, Member, Site, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{
     APPLICATION, BIND, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
@@ -181,6 +181,9 @@ impl TermBuilder {
                 .collect(),
             heights: Vec::new(),
         };
+        // A definition whose cycle nobody closed is closed here, alone,
+        // after every position of the builder.
+        let mut clock = self.clock();
         for (index, entry) in self.store.members.iter().enumerate() {
             let member = Member(index as u32);
             let entry = entry.as_ref().ok_or(FreezeError::Undeclared(member))?;
@@ -224,11 +227,24 @@ impl TermBuilder {
                     0,
                 ),
             };
+            let termination = match (&entry.termination, declaration) {
+                (Some(termination), _) => Some(termination.clone()),
+                (None, Declaration::Definition { .. }) => {
+                    clock += 1;
+                    Some(Termination {
+                        closed: clock,
+                        order: Box::default(),
+                    })
+                }
+                (None, _) => None,
+            };
             freezer.to.members.push(Some(Entry {
                 declaration,
                 constructors: entry.constructors.clone(),
                 height,
                 acts: entry.acts,
+                written: entry.written,
+                termination,
             }));
         }
         freezer.to.paths.sort_unstable();

@@ -10,8 +10,8 @@ pub use block::{Block, FreezeError};
 pub use builder::{Bound, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default,
-    Form, Import, Kind, Member, Never, Read, SequenceStatement, Site, StatementCursor, Statements,
-    Target, Term, Terms, Unknown,
+    Form, Import, Kind, Measure, Member, Never, Read, SequenceStatement, Site, StatementCursor,
+    Statements, Target, Term, Termination, Terms, Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
