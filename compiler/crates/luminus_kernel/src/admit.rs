@@ -90,6 +90,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         self.leave();
         let levels = typed?;
+        if self.run.root().gives_proof(member) {
+            let type_ = self.evaluate(type_, Environment::EMPTY)?;
+            if !self.class_of(type_)?.proposition {
+                return Err(Wrong::ProofNotShown.into());
+            }
+        }
         match declaration {
             Declaration::Former { type_, parameters } => self.former(type_, parameters),
             Declaration::Constructor { type_, former, .. } => {

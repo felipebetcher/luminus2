@@ -247,6 +247,9 @@ pub enum Wrong {
     /// The type of a constructor does not end in its former at the
     /// constructor's own leading binders.
     ConstructorResult,
+    /// A member is stated to give a proof, and the result of its type is
+    /// not known to be a proposition.
+    ProofNotShown,
     /// A member stated to be a name the rules know has not the shape
     /// the rule reads (`known.rs`).
     KnownShape,

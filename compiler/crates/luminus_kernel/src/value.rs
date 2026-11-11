@@ -321,6 +321,9 @@ pub(crate) struct NeutralNode<U> {
     pub(crate) elimination: Option<Elimination>,
     /// The same value with the head opened one step, once it is asked.
     pub(crate) unfolded: Option<Value<U>>,
+    /// Whether each elimination from the head on is a call or a
+    /// projection: such a neutral over a proof is a proof (`convert.rs`).
+    pub(crate) plain: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -427,6 +430,13 @@ pub struct Region<U> {
     /// function type read: a range of `called_positions`.
     pub(crate) called: HashMap<(u32, Term), (u32, u32), WordBuildHasher>,
     pub(crate) called_positions: Vec<u32>,
+    /// For each member read, where its skipped positions start among
+    /// `skipped_positions`, how many binders it has, and whether one is
+    /// skipped (`convert.rs`).
+    pub(crate) skipped: HashMap<(u32, Member), (u32, u32, bool), WordBuildHasher>,
+    /// Whether each binder of those members is declared of a proposition
+    /// or of a token type.
+    pub(crate) skipped_positions: Vec<bool>,
     /// The members the provisional bindings lean on.
     pub(crate) provisional: Vec<Member>,
     trail: Vec<Cell<U>>,
@@ -477,6 +487,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             tags: HashMap::default(),
             called: HashMap::default(),
             called_positions: Vec::new(),
+            skipped: HashMap::default(),
+            skipped_positions: Vec::new(),
             provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
@@ -495,6 +507,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.tags.clear();
         self.called.clear();
         self.called_positions.clear();
+        self.skipped.clear();
+        self.skipped_positions.clear();
         self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;
@@ -744,6 +758,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.neutral_types.truncate(0);
         self.classes.truncate(0);
         self.codes.truncate(0);
+        self.skipped.clear();
+        self.skipped_positions.clear();
     }
 
     /// A run of `count` values, each to be given once.
@@ -817,11 +833,17 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         of: Option<Neutral<U>>,
         elimination: Option<Elimination>,
     ) -> Value<U> {
+        let plain = of.is_none_or(|of| self.neutrals[of.0].plain)
+            && matches!(
+                elimination,
+                None | Some(Elimination::Apply(_) | Elimination::Project(_))
+            );
         Value::Neutral(Neutral(self.neutrals.push(NeutralNode {
             head,
             of,
             elimination,
             unfolded: None,
+            plain,
         })))
     }
 }

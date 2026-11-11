@@ -168,6 +168,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// Whether a member is stated to give a proof at any arguments. O(1).
+    pub(crate) fn gives_proof<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => run.root().gives_proof(global.member),
+            Some(block) => block.gives_proof(global.member),
+        }
+    }
+
     /// The block of a source; none for the block in work.
     pub(crate) fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
         self.sources[source.0 as usize].block
@@ -1123,6 +1131,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
+            // Nor does a lemma: what uses it depends on its type alone.
+            (None, Head::Definition { global, .. }) if self.gives_proof(run, global) => None,
             // Nor does a definition of the block in work whose cycle of
             // calls is not whole: it is not known to end yet.
             (None, Head::Definition { global, .. })

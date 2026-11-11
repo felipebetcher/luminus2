@@ -683,6 +683,13 @@ pub trait Read {
     /// Where a member was written.
     fn written(&self, member: Member) -> Option<Written>;
 
+    /// Whether a member is stated to give a proof at any arguments: a
+    /// definition or a declared member whose result is a proposition, or
+    /// a constructor of one. Such a definition never unfolds, and two
+    /// values it gives convert (`language/theory.md`, Conversion and
+    /// equality).
+    fn gives_proof(&self, member: Member) -> bool;
+
     /// The name of the language a member is stated to be.
     fn known(&self, member: Member) -> Option<Known>;
 

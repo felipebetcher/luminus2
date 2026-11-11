@@ -233,12 +233,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.step()?;
             left = self.state.force(&self.run, left)?;
             right = self.state.force(&self.run, right)?;
+            if left == right {
+                break;
+            }
+            // Two proofs of one proposition, or two tokens, before either
+            // is opened.
+            if self.single(left)? && self.single(right)? {
+                break;
+            }
             if mode == Mode::Opened {
                 left = self.state.weak_head(&self.run, left)?;
                 right = self.state.weak_head(&self.run, right)?;
-            }
-            if left == right {
-                break;
+                if left == right {
+                    break;
+                }
             }
             let pair = (left.min(right), left.max(right));
             let kept = left.has_node() && right.has_node();
@@ -342,12 +350,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state
                         .instance_of(&self.run, right.global, right.at, right.site)?,
                 );
+                let skipped = self.skipped_positions(left.global, left_given.count)?;
                 if left_at == right_at {
-                    return self.compare_calls(left_given, right_given, mode);
+                    return self.compare_calls(left_given, right_given, mode, skipped);
                 }
                 let trial = self.trial();
-                let mut answer =
-                    self.compare_arguments(left_given, right_given, left_given.count, mode)?;
+                let mut answer = self.compare_arguments(
+                    left_given,
+                    right_given,
+                    left_given.count,
+                    mode,
+                    skipped,
+                )?;
                 if answer == Conversion::Equal && !self.rigids_one(left, right, fit)? {
                     answer = Conversion::Different;
                 }
@@ -361,11 +375,96 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.tuples[left.0].fields,
                     self.state.region.tuples[right.0].fields,
                 );
-                return self.compare_calls(left, right, mode);
+                return self.compare_calls(left, right, mode, None);
             }
             _ => Conversion::Different,
         };
         Ok(Next::Answer(answer))
+    }
+
+    /// Whether a value is known, with no type found, to be of a type
+    /// all of whose values convert: a variable of a proposition or of a
+    /// token type, what a lemma or a constructor of a proposition gives,
+    /// and a call or a field of one of those. O(1) beside the class of
+    /// the type of a variable, which is kept.
+    fn single(&mut self, value: Value<R::Unknown>) -> Answer<bool> {
+        let head = match value {
+            Value::Local(local) => Head::Local(local),
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                if !node.plain {
+                    return Ok(false);
+                }
+                node.head
+            }
+            Value::Rigid(rigid) => {
+                let global = self.state.region.rigids[rigid.0].global;
+                return Ok(self.state.gives_proof(&self.run, global));
+            }
+            _ => return Ok(false),
+        };
+        match head {
+            Head::Local(local) => {
+                let type_ = self.state.region.locals[local.0].type_;
+                self.single_type(type_)
+            }
+            Head::Definition { global, .. } => Ok(self.state.gives_proof(&self.run, global)),
+            Head::Unknown(_) => Ok(false),
+        }
+    }
+
+    /// Whether a type is known to be a proposition or a token type. A
+    /// type that waits on an unknown is not known to be.
+    pub(crate) fn single_type(&mut self, type_: Value<R::Unknown>) -> Answer<bool> {
+        match self.class_of(type_) {
+            Ok(class) => Ok(class.single()),
+            Err(crate::run::Refusal::Stuck(_)) => Ok(false),
+            Err(crate::run::Refusal::Wrong(Wrong::NotAType)) => Ok(false),
+            Err(crate::run::Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
+    /// The positions of the arguments of a member that are declared of
+    /// a proposition or of a token type: where they start in the region's
+    /// run of them, where the member takes `count` arguments and one at
+    /// least is such. Found once for each member in a check, O(its
+    /// binders).
+    fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
+        let key = (global.source.0, global.member);
+        if let Some(&(start, length, any)) = self.state.region.skipped.get(&key) {
+            return Ok((any && length == count).then_some(start));
+        }
+        let root = self.state.root;
+        let declared = self.state.declared_type(&self.run, global, root, None)?;
+        let mut positions = Vec::new();
+        if let Value::FunctionType(closure) = self.weak_head(declared)? {
+            let mut telescope = self.telescope_of(closure)?;
+            while telescope.given() < telescope.count() {
+                let type_ = self.parameter(&telescope)?;
+                match self.class_of(type_) {
+                    Ok(class) => positions.push(class.single()),
+                    // Not known yet: nothing is kept.
+                    Err(crate::run::Refusal::Stuck(_)) => return Ok(None),
+                    Err(crate::run::Refusal::Wrong(wrong)) => return Err(wrong),
+                }
+                self.bind(&mut telescope)?;
+            }
+        }
+        let start = self.state.region.skipped_positions.len() as u32;
+        let (length, any) = (positions.len() as u32, positions.contains(&true));
+        self.state.region.skipped_positions.extend(positions);
+        self.state.region.skipped.insert(key, (start, length, any));
+        Ok((any && length == count).then_some(start))
+    }
+
+    /// Whether the pair of arguments at a position is not compared: the
+    /// position is declared of a proposition, and neither is an unknown
+    /// that the comparison could solve.
+    fn skips(&self, skipped: Option<u32>, position: u32, pair: [Value<R::Unknown>; 2]) -> bool {
+        skipped.is_some_and(|start| {
+            self.state.region.skipped_positions[(start + position) as usize]
+                && !pair.iter().any(|value| matches!(value, Value::Unknown(_)))
+        })
     }
 
     /// Whether two mentions of one `type`, former or constructor are one:
@@ -598,6 +697,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if mode == Mode::AsWritten {
             return Ok(Next::Answer(Conversion::Different));
         }
+        match self.compare_with_waiting_by_eta(waiting, other, mode, right)? {
+            // A proof that waits, as a `match` does, against one that is
+            // written.
+            Next::Answer(Conversion::Different) => {
+                Ok(Next::Answer(self.unless_one_value(Conversion::Different, waiting)?))
+            }
+            next => Ok(next),
+        }
+    }
+
+    fn compare_with_waiting_by_eta(
+        &mut self,
+        waiting: Value<R::Unknown>,
+        other: Value<R::Unknown>,
+        mode: Mode,
+        right: bool,
+    ) -> Answer<Next<R::Unknown>> {
         if let Some(opened) = self.opened_value(waiting)? {
             let (left, right) = if right {
                 (other, opened)
@@ -725,8 +841,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(equal_if(self.has_one_value(type_, &mut inside)?))
     }
 
-    /// Whether every value of a type is one value: a record all of whose
-    /// fields are of such types, or a function type into one. `inside`
+    /// Whether every value of a type is one value: a proposition, a
+    /// token type, a record all of whose fields are of such types, or a
+    /// function type into one. `inside`
     /// holds the records the question stands inside, and one met again
     /// answers no.
     fn has_one_value(
@@ -735,6 +852,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         inside: &mut Vec<Option<Global>>,
     ) -> Answer<bool> {
         let type_ = self.weak_head(type_)?;
+        if self.single_type(type_)? {
+            return Ok(true);
+        }
         if let Value::FunctionType(closure) = type_ {
             let mut telescope = self.telescope_of(closure)?;
             while telescope.given() < telescope.count() {
@@ -894,8 +1014,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let last = match (left.elimination, right.elimination) {
             (None, None) => Conversion::Equal,
-            (Some(Elimination::Apply(left)), Some(Elimination::Apply(right))) => {
-                self.compare_arguments(left, right, left.count, mode)?
+            (Some(Elimination::Apply(given)), Some(Elimination::Apply(right))) => {
+                // The arguments a definition is called on first are at
+                // the binders it declares.
+                let skipped = match (left.head, left.of) {
+                    (Head::Definition { global, .. }, Some(of))
+                        if self.state.region.neutrals[of.0].of.is_none() =>
+                    {
+                        self.skipped_positions(global, given.count)?
+                    }
+                    _ => None,
+                };
+                self.compare_arguments(given, right, given.count, mode, skipped)?
             }
             (Some(Elimination::Match(left)), Some(Elimination::Match(right))) => {
                 self.compare_matches(left, right, 0, mode)?
@@ -917,13 +1047,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(before.and(last))
     }
 
-    /// Compares the first `count` arguments of two runs.
+    /// Compares the first `count` arguments of two runs, but those at
+    /// the positions `skipped` says are declared of a proposition: a
+    /// proof given there is never computed.
     fn compare_arguments(
         &mut self,
         left: Arguments,
         right: Arguments,
         count: u32,
         mode: Mode,
+        skipped: Option<u32>,
     ) -> Answer<Conversion<R::Unknown>> {
         if left.count != right.count {
             return Ok(Conversion::Different);
@@ -931,6 +1064,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut answer = Conversion::Equal;
         for position in 0..count {
             let [left, right] = self.argument_pair(left, right, position)?;
+            if self.skips(skipped, position, [left, right]) {
+                continue;
+            }
             answer = answer.and(self.compare(left, right, mode)?);
             if answer == Conversion::Different {
                 break;
@@ -961,15 +1097,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Arguments,
         right: Arguments,
         mode: Mode,
+        skipped: Option<u32>,
     ) -> Answer<Next<R::Unknown>> {
         let Some(last) = left.count.checked_sub(1) else {
             return Ok(Next::Answer(equal_if(right.count == 0)));
         };
-        let before = self.compare_arguments(left, right, last, mode)?;
+        let before = self.compare_arguments(left, right, last, mode, skipped)?;
         if before == Conversion::Different {
             return Ok(Next::Answer(before));
         }
         let [left, right] = self.argument_pair(left, right, last)?;
+        if self.skips(skipped, last, [left, right]) {
+            return Ok(Next::Answer(before));
+        }
         Ok(Next::Pair {
             before,
             left,

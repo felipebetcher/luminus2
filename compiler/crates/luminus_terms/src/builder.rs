@@ -158,6 +158,11 @@ impl TermBuilder {
         (block, *member)
     }
 
+    /// The members reserved so far, in their order.
+    pub fn members(&self) -> impl Iterator<Item = Member> + use<> {
+        (0..self.store.members.len() as u32).map(Member)
+    }
+
     /// Declares a definition by its type, ahead of its body: until
     /// `define` gives the body, a mention of it does not unfold.
     ///
@@ -248,6 +253,7 @@ impl TermBuilder {
         );
         let acts = entry.as_ref().map_or(Acts::No, |entry| entry.acts);
         let known = entry.as_ref().and_then(|entry| entry.known);
+        let gives_proof = entry.as_ref().is_some_and(|entry| entry.gives_proof);
         self.clock += 1;
         let declared = entry
             .as_ref()
@@ -263,7 +269,21 @@ impl TermBuilder {
             },
             termination: None,
             known,
+            gives_proof,
         });
+    }
+
+    /// States that a member gives a proof at any arguments. The kernel
+    /// checks that the result of its type is a proposition.
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated to give a proof")
+            .gives_proof = gives_proof;
     }
 
     /// States that a member is a name the rules know, or none. The

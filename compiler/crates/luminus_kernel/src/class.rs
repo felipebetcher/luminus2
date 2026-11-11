@@ -60,6 +60,10 @@ pub struct TypeClass {
     pub used_once: Answer,
     /// Whether the type is known to be a proposition.
     pub proposition: bool,
+    /// Whether the type is a token of one value: an `external` former of
+    /// `tracked Type` none of whose binders has that sort
+    /// (`language/theory.md`, Conversion and equality).
+    pub token: bool,
 }
 
 impl TypeClass {
@@ -73,7 +77,15 @@ impl TypeClass {
             in_program,
             used_once,
             proposition: false,
+            token: false,
         }
+    }
+
+    /// Whether two values of the type convert whatever they are: it is a
+    /// proposition or a token.
+    #[must_use]
+    pub fn single(self) -> bool {
+        self.proposition || self.token
     }
 
     /// The class a declaration states in the place of `Type`.
@@ -106,6 +118,7 @@ impl TypeClass {
             in_program: self.in_program.max(other.in_program),
             used_once: self.used_once.max(other.used_once),
             proposition: self.proposition && other.proposition,
+            token: false,
         }
     }
 
@@ -116,16 +129,22 @@ impl TypeClass {
             in_program: share(self.in_program, other.in_program),
             used_once: share(self.used_once, other.used_once),
             proposition: self.proposition && other.proposition,
+            token: self.token && other.token,
         }
     }
 
     /// The class a field adds to its whole, under the mark of its binder.
     fn marked(self, mark: Option<Class>) -> Self {
-        match mark {
+        let class = match mark {
             None | Some(Class::Free | Class::Proposition) => self,
             Some(Class::Ghost) => Self::GHOST,
             Some(Class::Tracked) => Self::of(Answer::No, self.used_once),
             Some(Class::Linear) => Self::of(self.in_program, Answer::Yes),
+        };
+        // A mark changes how a proof is held, not that it is one.
+        Self {
+            proposition: self.proposition,
+            ..class
         }
     }
 
@@ -254,9 +273,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
                 let (kind, _, _) = self.state.shape(&self.run, node)?;
-                Ok(match kind {
+                let class = match kind {
                     Kind::Runs => TypeClass::FREE,
                     Kind::Erased | Kind::Tracked => TypeClass::GHOST,
+                };
+                // A function type to a proposition is a proposition.
+                let mut telescope = self.telescope_of(closure)?;
+                while telescope.given() < telescope.count() {
+                    self.bind(&mut telescope)?;
+                }
+                let result = self.result(&telescope)?;
+                let proposition = match self.known_proposition(result) {
+                    Ok(proposition) => proposition,
+                    Err(Refusal::Stuck(_)) => false,
+                    Err(wrong) => return Err(wrong),
+                };
+                Ok(TypeClass {
+                    proposition,
+                    ..class
                 })
             }
             Value::TupleType(closure) => {
@@ -270,7 +304,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 match self.stated_class(node)? {
-                    Some(class) => Ok(TypeClass::stated(class)),
+                    Some(class) => Ok(TypeClass {
+                        token: class == Class::Tracked && self.is_token_former(node.global)?,
+                        ..TypeClass::stated(class)
+                    }),
                     None => self.class_by_fields(node),
                 }
             }
@@ -285,6 +322,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Local(_) | Value::Neutral(_) => self.selected_class(type_),
             other => Err(self.refuse(other, Wrong::NotAType)),
         }
+    }
+
+    /// Whether a type is known to be a proposition, asked of the result
+    /// of a function type: a `type` answers by the class it states alone,
+    /// so that the class of a function type never reads the fields of a
+    /// `type` that may not be whole yet.
+    fn known_proposition(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        match self.weak_head(type_)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                Ok(self.stated_class(node)? == Some(Class::Proposition))
+            }
+            other => Ok(self.class_of(other)?.proposition),
+        }
+    }
+
+    /// Whether a member is an `external` none of whose binders has the
+    /// sort `tracked Type`. O(the binders).
+    fn is_token_former(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let root = self.state.root;
+        let declared = self.state.declared_type(&self.run, global, root, None)?;
+        if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
+            return Ok(true);
+        }
+        let mut telescope = self.telescope(declared)?;
+        while telescope.given() < telescope.count() {
+            let binder = self.parameter(&telescope)?;
+            if matches!(
+                self.weak_head(binder)?,
+                Value::Sort(Some(Class::Tracked), _)
+            ) {
+                return Ok(false);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(true)
     }
 
     /// What is known of a type that waits: what the sort that is its type

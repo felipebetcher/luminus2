@@ -893,6 +893,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
             | Wrong::KnownShape
+            | Wrong::ProofNotShown
             | Wrong::ActionNotStated
             | Wrong::ActionNotWitnessed
             | Wrong::NewValueInsideExpression

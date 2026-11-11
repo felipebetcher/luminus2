@@ -88,8 +88,10 @@ fn elaborate_once<'s>(
     for &index in &source.statements {
         check.run_mut().start(statements[index as usize], index);
         let diagnostics = check.run().diagnostics.len();
+        let declared = check.run().places.len();
         let outcome = statement(&mut check, &mut exports);
         check.declaring(false);
+        state_proofs(&mut check, declared);
         if outcome.is_ok() {
             whole &= crate::usage::settle(&mut check);
             // What the body runs is known with its replay.
@@ -507,6 +509,29 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             statement.root(),
             "this statement at the top of a file",
         )),
+    }
+}
+
+/// States, of each member a statement declared, whether it gives a proof
+/// at any arguments: the result of its type is known to be a proposition.
+/// `declared` is how many members the block had before the statement.
+fn state_proofs(check: &mut Ck<'_>, declared: usize) {
+    for index in declared..check.run().places.len() {
+        let member = check
+            .run()
+            .builder
+            .members()
+            .nth(index)
+            .expect("each place is of a member");
+        let Some(declaration) = check.run().builder.declaration(member) else {
+            continue;
+        };
+        let Ok(type_) = check.evaluate(declaration.type_(), luminus_kernel::Environment::EMPTY) else {
+            continue;
+        };
+        if matches!(check.class_of(type_), Ok(class) if class.proposition) {
+            check.run_mut().builder.state_gives_proof(member, true);
+        }
     }
 }
 

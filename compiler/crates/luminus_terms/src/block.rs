@@ -247,6 +247,7 @@ impl TermBuilder {
                 written: entry.written,
                 termination,
                 known,
+                gives_proof: entry.gives_proof,
             }));
         }
         freezer.to.paths.sort_unstable();

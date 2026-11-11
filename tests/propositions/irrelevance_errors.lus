@@ -1,0 +1,31 @@
+// What is no proof is compared.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Holds = proposition type (n: Natural) {
+    Yes: Self(n),
+};
+
+external Any: function (T: Type, value: T) -> ghost Type;
+external Owned: function (T: tracked Type) -> tracked Type;
+external Access: function (at: Natural) -> tracked Type;
+
+// Two numbers.
+numbers = function (a: Natural, b: Natural, any: Any(Natural, a)) -> Any(Natural, b) { any }; //~ ERROR LUS2001
+
+// Two proofs of two propositions are of two types.
+two_types = function (n: Natural, m: Natural, p: Holds(n), q: Holds(m), any: Any(Holds(n), p)) -> Any(Holds(m), q) { any }; //~ ERROR LUS2001
+
+// A type variable of any sort is not known to be a proposition.
+any_sort = function (T: Type, p: T, q: T, any: Any(T, p)) -> Any(T, q) { any }; //~ ERROR LUS2001
+
+// A former that takes a token type is no token of one value.
+owned = function (
+    n: Natural,
+    a: ghost Owned(Access(n)),
+    b: ghost Owned(Access(n)),
+    any: Any(Owned(Access(n)), a),
+) -> Any(Owned(Access(n)), b) { any }; //~ ERROR LUS2001
