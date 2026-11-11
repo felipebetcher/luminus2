@@ -45,3 +45,13 @@ apart = function (v: Vector(Single)) -> Natural {
     (length, _) = v;
     length
 };
+
+// A parameter with a default that the former leaves out takes it, and
+// the value parameters left out beside it are the fields.
+Shown = type (n: Natural) { Shown: Self(n) };
+Sized = type (T: Type, capacity: Natural = .Zero, length: Natural) {
+    (first: T, shown: Shown(capacity)),
+};
+first_of = function (sized: Sized(T = Natural)) -> Natural { sized.first };
+length_of = function (sized: Sized(T = Natural)) -> Natural { sized.length };
+at_default = function (sized: Sized(T = Natural)) -> Shown(Natural.Zero) { sized.shown };

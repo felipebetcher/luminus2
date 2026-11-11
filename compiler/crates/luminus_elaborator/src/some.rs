@@ -121,7 +121,10 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
         match filled[position] {
             Some(_) => {}
             None if sign.asked == Asked::Written && !of_a_sort => left.push(position),
-            // A type parameter, or one with a default, is found as a
+            // A parameter with a default takes it, where the fields are
+            // formed.
+            None if sign.asked != Asked::Written => {}
+            // A type parameter is written: one left out is found as a
             // call finds it.
             None => return Ok(None),
         }
@@ -150,12 +153,18 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             // they stand, under the fields before it.
             let upto = left.get(position).copied().unwrap_or(signs.len());
             while forming.next < upto {
-                let Some(entry) = filled[forming.next] else {
-                    return Err(luminus_kernel::Wrong::Malformed.into());
-                };
                 let expected = check.parameter(&forming.telescope)?;
                 let made = check.run().builder.depth();
-                let term = check_against(check, entry, expected)?;
+                let term = match filled[forming.next] {
+                    Some(entry) => check_against(check, entry, expected)?,
+                    // A parameter left out that has a default takes it,
+                    // read at the parameters before it; one that writes
+                    // `= _` is found as a binder left out is.
+                    None => match check.binder_shape(&forming.telescope)?.default {
+                        luminus_kernel::DefaultShape::Given(default) => write_back(check, default)?,
+                        _ => unknown(check, expected, node)?.0,
+                    },
+                };
                 let value = check.argument(term, inside)?;
                 check.give(&mut forming.telescope, value)?;
                 forming.arguments.push(Ok((term, made)));
