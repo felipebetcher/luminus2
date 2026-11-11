@@ -460,6 +460,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         from: Value<R::Unknown>,
         to: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        self.read_until(from, Some(to))
+    }
+
+    /// As `read_on_the_way`, to the value given or, with none, to the
+    /// end of what is kept opened. A neutral that was opened through
+    /// the weak head of what it eliminates (`evaluate.rs`,
+    /// `towards_weak_head`) has no cell for each step: the calls opened
+    /// on the way of what it eliminates are asked, and what a rule reads
+    /// there is read under the neutral's own elimination. One level of
+    /// nesting for each such neutral of a spine.
+    fn read_until(
+        &mut self,
+        from: Value<R::Unknown>,
+        to: Option<Value<R::Unknown>>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let mut at = from;
         loop {
             self.state.step()?;
@@ -467,11 +482,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if let Reading::Read(read) = self.rule_step(at)? {
                 return Ok(Some(read));
             }
-            if at == to {
+            if Some(at) == to {
                 return Ok(None);
             }
             let next = match at {
-                Value::Neutral(neutral) => self.state.region.neutrals[neutral.0].unfolded,
+                Value::Neutral(neutral) => {
+                    let node = self.state.region.neutrals[neutral.0];
+                    match (node.unfolded, self.state.region.through.get(neutral)) {
+                        (Some(unfolded), _) => Some(unfolded),
+                        (None, Some(through)) => {
+                            let (Some(of), Some(elimination)) = (node.of, node.elimination) else {
+                                return Err(Wrong::Malformed);
+                            };
+                            let inside = Value::Neutral(of);
+                            if let Some(read) =
+                                self.nested(|check| check.read_until(inside, None))?
+                            {
+                                let read =
+                                    self.state.eliminate_value(&self.run, read, elimination)?;
+                                return Ok(Some(read));
+                            }
+                            Some(through)
+                        }
+                        (None, None) => None,
+                    }
+                }
                 Value::Local(local) => self.state.region.locals[local.0].value,
                 _ => None,
             };

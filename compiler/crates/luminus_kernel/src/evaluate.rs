@@ -170,6 +170,11 @@ enum Pending<U> {
     /// The value is what the neutral eliminates, with its head opened:
     /// the neutral's own elimination is run on it.
     Opened(Neutral<U>),
+    /// The value is the weak head of what the neutral eliminates: the
+    /// neutral's own elimination is run on it, unless nothing opened.
+    Weak(Neutral<U>),
+    /// Keeps the value as the answer of `Weak` for the neutral.
+    Through(Neutral<U>),
     /// Keeps the value in the cell of a neutral, as the neutral opened.
     Unfolded(Neutral<U>),
     /// Opens the value until its head is none.
@@ -194,6 +199,8 @@ impl<U> Pending<U> {
             Self::Forced(_)
             | Self::Solved(_)
             | Self::Opened(_)
+            | Self::Weak(_)
+            | Self::Through(_)
             | Self::Unfolded(_)
             | Self::Piece { .. } => false,
         }
@@ -995,25 +1002,42 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Control::Return(value)
             }
             Pending::Opened(neutral) => self.opened(neutral, value),
+            Pending::Weak(neutral) => {
+                let node = self.region.neutrals[neutral.0];
+                match node.elimination {
+                    Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
+                        self.pending.push(Pending::Through(neutral));
+                        self.pending.push(Pending::Eliminate(elimination));
+                        Control::Deliver(value)
+                    }
+                    // Nothing of what it eliminates opened.
+                    _ => Control::Kept(neutral),
+                }
+            }
+            Pending::Through(neutral) => {
+                self.region.through.insert(neutral, value);
+                Control::Return(value)
+            }
             Pending::Unfolded(neutral) => {
                 self.region.unfold(neutral, value);
                 Control::Return(value)
             }
-            Pending::Opening => {
-                let opened = match value {
-                    Value::Neutral(neutral) => Some(Control::Unfold(neutral)),
-                    Value::Local(local) => self.opened_local(local).map(Control::Return),
-                    _ => None,
-                };
-                match opened {
-                    Some(control) => {
+            Pending::Opening => match value {
+                Value::Neutral(neutral) => {
+                    self.step()?;
+                    self.pending.push(Pending::Opening);
+                    self.towards_weak_head(neutral)
+                }
+                Value::Local(local) => match self.opened_local(local) {
+                    Some(opened) => {
                         self.step()?;
                         self.pending.push(Pending::Opening);
-                        control
+                        Control::Return(opened)
                     }
                     None => Control::Deliver(value),
-                }
-            }
+                },
+                _ => Control::Deliver(value),
+            },
             Pending::Piece { neutral, measure } => {
                 let waits = match value {
                     Value::Neutral(piece) => {
@@ -1639,6 +1663,35 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
         })
+    }
+
+    /// A neutral opened towards its weak head, for `Opening`. A neutral
+    /// that eliminates an elimination waits on the stack while what it
+    /// eliminates is opened to its weak head, and its own elimination
+    /// then runs once. One step at a time would run every level of a
+    /// spine again at each step of the head under them: the square of
+    /// the steps, for a function that calls itself and reads the
+    /// answer. Any other neutral is opened one step.
+    ///
+    /// The cell of the neutral is left alone. It holds one step, which
+    /// reads no variable, and what a rule of computation reads on the
+    /// way is found through it (`computation.rs`). What is found here
+    /// may read a variable a branch defined, so it is kept as an answer
+    /// (`Region::through`).
+    fn towards_weak_head(&mut self, neutral: Neutral<U>) -> Control<U> {
+        let node = self.region.neutrals[neutral.0];
+        let spine = node
+            .of
+            .filter(|of| node.unfolded.is_none() && self.region.neutrals[of.0].of.is_some());
+        let Some(of) = spine else {
+            return Control::Unfold(neutral);
+        };
+        if let Some(kept) = self.region.through.get(neutral) {
+            return Control::Return(kept);
+        }
+        self.pending.push(Pending::Weak(neutral));
+        self.pending.push(Pending::Opening);
+        Control::Return(Value::Neutral(of))
     }
 
     /// What a neutral eliminates is opened to a value: the neutral's own

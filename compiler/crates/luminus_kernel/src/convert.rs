@@ -992,7 +992,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mode: Mode,
         right: bool,
     ) -> Answer<Next<R::Unknown>> {
-        if let Some(opened) = self.opened_value(waiting)? {
+        // Nothing is tried as written against a value that does not
+        // wait, so the one that waits is opened to its weak head at
+        // once: a step at a time would run each level of its spine
+        // again at every step of the head (`evaluate.rs`,
+        // `towards_weak_head`).
+        let opened = self.weak_head(waiting)?;
+        if opened != waiting {
             let (left, right) = if right {
                 (other, opened)
             } else {

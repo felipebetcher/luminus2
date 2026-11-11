@@ -451,6 +451,7 @@ struct InForce<U> {
     equal: usize,
     types: usize,
     neutral_types: usize,
+    through: usize,
     classes: usize,
     codes: usize,
 }
@@ -501,6 +502,11 @@ pub struct Region<U> {
     pub(crate) types: Memo<(Term, Environment), Value<U>>,
     /// The type found for a neutral (`convert`).
     pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
+    /// For a neutral that eliminates an elimination, its elimination on
+    /// the weak head of what it eliminates (`evaluate.rs`, `Weak`). It
+    /// may read what a variable is defined as, so it is an answer and
+    /// no cell: it is forgotten as the pairs found equal are.
+    pub(crate) through: Memo<Neutral<U>, Value<U>>,
     /// The class found for a type (`class.rs`).
     pub(crate) classes: Memo<Value<U>, TypeClass>,
     /// Whether a value of a type may hold a code address (`action.rs`).
@@ -545,7 +551,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 21],
+    lengths: [usize; 22],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -578,6 +584,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             equal: Memo::new(),
             types: Memo::new(),
             neutral_types: Memo::new(),
+            through: Memo::new(),
             classes: Memo::new(),
             codes: Memo::new(),
             ran: HashMap::default(),
@@ -599,7 +606,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 21]);
+        self.release(&[0; 22]);
         self.maxes.clear();
         self.atoms.clear();
         self.ran.clear();
@@ -618,7 +625,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 21] {
+    fn lengths(&self) -> [usize; 22] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -641,10 +648,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.casts.len(),
             self.aps.len(),
             self.rows.len(),
+            self.through.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 21]) {
+    fn release(&mut self, lengths: &[usize; 22]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -666,6 +674,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.casts.truncate(lengths[18]);
         self.aps.truncate(lengths[19]);
         self.rows.truncate(lengths[20]);
+        self.through.truncate(lengths[21]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -790,6 +799,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             equal: self.equal.len(),
             types: self.types.len(),
             neutral_types: self.neutral_types.len(),
+            through: self.through.len(),
             classes: self.classes.len(),
             codes: self.codes.len(),
         });
@@ -819,6 +829,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.equal.truncate(in_force.equal);
         self.types.truncate(in_force.types);
         self.neutral_types.truncate(in_force.neutral_types);
+        self.through.truncate(in_force.through);
         self.classes.truncate(in_force.classes);
         self.codes.truncate(in_force.codes);
     }
@@ -864,6 +875,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.equal.truncate(0);
         self.types.truncate(0);
         self.neutral_types.truncate(0);
+        self.through.truncate(0);
         self.classes.truncate(0);
         self.codes.truncate(0);
         self.skipped.clear();
