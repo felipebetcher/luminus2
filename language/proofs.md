@@ -556,8 +556,9 @@ knows no class of a local, so `NoSize(P)` of a type variable needs a fact.
 
 Where a value of type `A` stands where `B` is expected, and the two are one
 type former applied to arguments that differ, the checker proves each pair of
-differing arguments equal by [Decided arithmetic](#decided-arithmetic) and
-[Decided equality](#decided-equality) and inserts the `cast`. It does so once
+differing arguments equal by a hypothesis in scope, in either order, by
+[Decided arithmetic](#decided-arithmetic) or by
+[Decided equality](#decided-equality), and inserts the `cast`. It does so once
 both types are fully known. At an argument of type `Type` it does so only where
 both are again one former that unification takes apart, a `type`, `Pointer` or
 `Array`, and then on their arguments. On failure the error is the type

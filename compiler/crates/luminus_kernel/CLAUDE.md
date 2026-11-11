@@ -124,7 +124,17 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   no branch; the branch of one that fits is checked with the variables
   the unification defined in force. A `match` holds its branches by the
   number of their constructor, with a default branch for the
-  constructors that have none.
+  constructors that have none. A branch binds its fields, then one
+  erased variable for each equation its unification left, of the type
+  the term states for it, which the rule checks to be the known `Equal`
+  of that equation; a branch for a constructor that does not fit binds
+  the equations it began with. Evaluation gives a hypothesis a new
+  variable of the stated type where a `match` takes its branch.
+- A `match` on a class of a quotient whose type is no proposition holds
+  the proof that its branch gives one value for related values, under
+  two values and the proof that they are related: the rule asks its
+  driver the branch at each value and the type of the proof
+  (`matching.rs`, `respects`), and no value reads it.
 - A variable a branch learns the value of is a binding for the extent of
   the branch (`value.rs`, Refinements): nothing is substituted in the
   context. The refinements are a tree, of which those in force are one
@@ -162,7 +172,13 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   row over binders or fields is a telescope that gives the types of the
   row (`RowNode`), so `telescope` and `record` answer for a proof and
   the rules of a call, a function, a tuple and a field read it as any
-  value. Conversion opens a row only where two types would differ.
+  value. Conversion opens a row only where two types would differ. The
+  equality of two types of one shape, two function types, two tuple
+  types or one `type` at two runs of arguments, is a tuple of the
+  equalities of their parts, each under the parts before it: that type
+  is `Value::Over`, which no term writes and the telescope reads as a
+  function type. A pair of equalities met again inside its own rows is
+  one.
 - `cast.rs` is how a `cast` computes: by the heads of its two types and
   on its value, never on its proof, and to its value between two types
   that convert. A value holds a cast as a neutral whose head is the
@@ -170,7 +186,18 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   and evaluation alone does not.
 - `proposition.rs` is rule 4: what a proposition holds, what a `match`
   and a field read out of a proof, and a `match` on a proof taken by its
-  indices.
+  indices. A statement that opens a proof with a field that is no
+  proposition stands only where the type expected of its sequence is a
+  proposition.
+- What a member with no body gives, at its arguments, is a head nothing
+  opens (`Head::Member`): a field of it, a `match` on it and a call of
+  it wait.
+- `Limits::LEVEL` is the stack one level of nesting is given, with what
+  was measured, and `Limits::for_stack` the bound of depth a stack
+  holds. A walk that nests once for each level of a term holds the
+  locals of one form in each frame: each form of `infer_form` and of
+  `check`, and each part of the rule of a call, is a function of its
+  own.
 - A comparison that reads shapes and no level runs inside
   `levels_aside`.
 - `positive.rs` is positivity, asked of the formers of a block together
@@ -227,8 +254,7 @@ levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told where the term is in a type of a
 `type` or of an `external`, in the body of a member that gives a proof,
 in what such a member is called on, and in the proof of a `cast` and in
-an `ap`. Of a `match`: the equations a unification leaves are given to
-the driver and are no hypotheses of the branch yet; a closed `Natural` is no constructor
+an `ap`. Of a `match`: a closed `Natural` is no constructor
 to it; with a default branch the constructors that have no branch count
 as fitting, so rule 5 may refuse a `match` on an erased value whose
 default takes only constructors that cannot be. Of positivity: a
@@ -237,11 +263,10 @@ states one that is not. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a
 `loop`. Of conversion and equality, there: propositions and the
 conversion of two proofs, lemmas, tokens, two `match`es that wait, `Equal`
-by rows, `cast` and `ap`, a `match` on a proof by its indices, a class of
-a quotient and the equality of two, and rule 4. Not there yet: the
-hypotheses of a branch as locals; a `match` on a quotient whose type is no
-proposition, which is refused; the rows of `Equal` at a sort for two
-function types, two tuple types and two applications of one former, which
-stay as written; a cast on a constructor of a `type` with an index whose
-indices do not convert, which waits; arithmetic, the rules of
-computation.
+by rows, at a sort too, `cast` and `ap`, a `match` on a proof by its
+indices, the hypotheses of a branch, a class of a quotient, the equality
+of two and a `match` on one that gives data, and rule 4. Not there yet: a
+cast on a constructor of a `type` with an index whose indices do not
+convert, which waits; a hypothesis for the branch of every other
+constructor; what an `Equal` stands for kept across its openings;
+arithmetic, the rules of computation.

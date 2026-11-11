@@ -126,34 +126,48 @@ built yet, and what is open.
   place of refining. Here a value holds no index, and a branch is typed
   with the index defined in place, so the same value at an index it only
   equals would be read at types its fields do not have.
-- What phase 11 planned and did not build:
-  - The hypotheses of a branch of a `match` are not bound: the equations
-    a unification leaves (`Offer::left`) and the equality of the
-    scrutinee with its constructor reach the driver and no local holds
-    them. A branch binds its fields, then its hypotheses, which changes
-    how many names a branch has for evaluation, for the rule of a branch
-    and for quote; the stage that finds a hypothesis in scope exists.
-  - A `match` on a class of a quotient whose type is no proposition is
-    refused (LUS9003): its branch owes the proof that related values give
-    one value, with the `cast` where the type depends on the class, and
-    the term of a `match` has no place for that proof yet.
-  - The rows of `Equal` at a sort for two function types of one shape,
-    two tuple types of one length and two applications of one former stay
-    as written: a field of such a row is a function type over some of the
-    binders of another, which no value is. Their casts compute.
-  - A `cast` the checker inserts where one former stands at two arguments
-    proved equal (`proofs.md`, Equal types), and the `Equal` field of a
-    tuple that makes its own type.
-  - A stuck `cast` between two function types is compared with another
-    function that waits by their parts and not at new variables.
-  - A `match` written as a `cast` has its branch walked against the type
-    at the other side with nothing refined, so a branch that names the
-    refined variable where the other side is asked is refused.
+- Nothing proves that the comparison of two equalities of types ends
+  with the right answer where a `type` holds itself. The row of
+  `Equal(List(A), List(B))` holds that equality again under the head, and
+  conversion answers that a pair of equalities it meets inside its own
+  rows is one (`luminus_kernel`, `convert.rs`, `compare_equalities`). The
+  argument: every `Equal` is read by one rule, the rows are unfoldings,
+  and two unfoldings that no finite depth tells apart are one, as two
+  recursive types are compared. Recalled and not read: Amadio and
+  Cardelli, "Subtyping recursive types", TOPLAS 1993. No program of
+  `tests/` reaches the answer: two such equalities that differ as written
+  and agree by their rows were not found.
+- The row of two applications of one `type` is the equality of the types
+  of the fields of each constructor, never of the parameters. A `type`
+  stands at the level of its fields, so a former made injective in a
+  parameter through a field stands above that parameter, which is what
+  keeps the diagonal of Hur's paradox out with the classical module
+  imported (recalled, not read: Hur, "Agda with the excluded middle is
+  inconsistent?", 2010). No published proof covers the rule with every
+  `type` the kernel admits.
+- What phase 11b left:
+  - What an `Equal` stands for is found again at each opening. A row
+    holds telescopes whose frames an opening fills, and depends on which
+    side is written with a constructor, which a refinement changes: what
+    is kept would be forgotten with each refinement and wrapped again at
+    each opening. No count shows the openings repeating.
+  - The branch of every other constructor, `_ { }`, has no hypothesis:
+    `syntax.md` gives a row reached on two paths the fact that the
+    scrutinee is none of the earlier rows, which waits for a row checked
+    once (phase 12b).
+  - A hypothesis that is a field of a record or of a tuple in scope is
+    not found: the stage reads the variables of the scope. The `Equal`
+    field a tuple with no type states is such a field.
+  - The cast inserted at equal types is written over an argument that is
+    a variable or a value that waits. Two arguments that are both written
+    with constructors, as `.Successor(n)` and `.Successor(m)` with
+    `Equal(n, m)` in scope, are the mismatch: the proof is of their
+    fields, and decided equality (phase 19) is what reads through.
+  - A cast that waits between two function types is compared with
+    another value that waits by calling both; no program reaches it.
   - A parameter with a default that the result of a constructor leaves
     out is read as repeated; where unification would find another value
     for it, the rule of a constructor refuses a valid program.
-  - What an `Equal` stands for is found again at each opening: nothing
-    keeps it for the equality.
 - Universe levels are checked for every program a file can write but one
   kind: the levels of the program, which the type of a cell of static
   memory names, wait for the phase that makes cells
@@ -250,8 +264,14 @@ built yet, and what is open.
   nests one level for each link, which generated code and a proof by
   computation reach. Evaluation on a stack of its own, as Rocq's lazy
   machine has (`kernel/cClosure.ml`, `Zupdate`), removes it for both. The
-  threads of a run have a stack of 256 megabytes and a bound of 32,768
-  levels.
+  threads of a run reserve a stack of a gigabyte and have a bound of
+  32,768 levels, 32 kilobytes a level: in a build that is not optimized a
+  `match` inside a branch of a `match` takes near 21 where the elaborator
+  drives the rules and 14 where the kernel does, a value written with
+  constructors 8 and 3.5 (`luminus_kernel`, `Limits::LEVEL`). No frame
+  holds a large value: a frame holds the locals of every arm of its
+  function, so a level costs what its functions are long, and the walks
+  that nest were split by form.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
   skeleton, the orchestrator. What the user asked and what was measured is
   in [cache.md](cache.md); the design is to be made from it. What exists:

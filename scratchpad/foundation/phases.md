@@ -129,8 +129,9 @@ by the kernel and the elaborator, and how a test runs.
 
 What phase 1 leaves to those after it:
 
-- The rules nest on the stack of the thread, about two kilobytes a level,
-  and the bound on depth is 320 by default. A body of thousands of
+- The rules nest on the stack of the thread, and the bound on depth is
+  what the stack holds at 32 kilobytes a level (`Limits::for_stack`): 64
+  levels for a thread nothing sized. A body of thousands of
   statements and a long chain are valid programs: where `Let` and blocks of
   statements come, a sequence goes by a loop and not by nesting, and the
   thread that runs a check gets a stack and a bound sized for what is left.
@@ -494,21 +495,49 @@ What phase 11 leaves to those after it:
   `settle` (`luminus_elaborator`, `unify.rs`) calls `hypothesis`: a
   decided goal is one more answer at that stage. A type written under
   binders that close before their statement ends is answered by
-  `settle_hypotheses` while they stand. Phase 19 writes the `cast` of
-  `proofs.md`, Equal types, with `Check::cast` and `Check::ap`, as
-  `transport` (`expression.rs`) does for a `match` on a proof of
-  `Equal`.
+  `settle_hypotheses` while they stand.
 - A comparison that reads shapes and no level runs inside
   `Check::levels_aside`: the shape of a known name, the sides of the
   equality of a `cast`, a type a row gives.
 - Phase 11a: the rules of computation. `Computes` is one more known
   name, a rule fires in `compare_heads` where two values differ, and
   LUS2051 is asked where the lemma is declared.
+- Phase 12b: the route of `scratchpad/foundation/README.md` for a cast
+  on a constructor of a type with an index.
+
+What phase 11b leaves to those after it:
+
+- A branch binds its fields, then its hypotheses, and the term states
+  the type of each hypothesis (`luminus_terms`, `BranchForm::hypotheses`;
+  a `Take` statement the same). Whoever walks a branch walks
+  `BranchForm::parts` and `SequenceStatement::stated`, and whoever enters
+  one gives values for the fields alone: `State::under_names` adds a new
+  variable for each hypothesis. A rule that gives a branch a new kind of
+  fact binds it there, in `bind_hypotheses` (`matching.rs`).
+- Phase 12: a hypothesis is the `Equal` the file declares
+  (`expression.rs`, `named_in_file`), which becomes the prelude's; the
+  seven programs of `tests/` that declare `Equal` only for this then
+  import it. A branch with an equation left where no `Equal` is declared
+  is LUS1004.
+- Phases 17 and 19: a decided proof of an equation enters where
+  `equation_in_scope` looks (`expression.rs`), for the cast at equal
+  types, and where `respected` looks (`rows.rs`), for a `match` on a
+  quotient; a hypothesis of a branch is a variable of the scope with no
+  name, found by the stage that exists.
+- Phase 12a: evaluation starts from the cycles measured in
+  `Limits::LEVEL`. A walk that nests once for each level of a term keeps
+  each form in a function of its own, never inlined, since a frame holds
+  the locals of every arm in a build that is not optimized: a new form is
+  a new function beside `infer_application`. A test that nests deeper
+  than 64 levels runs on a thread it sizes (`elaborated_deep`).
 - Phase 12b: the list of `scratchpad/foundation/README.md` under "What
-  phase 11 planned and did not build", with the route for a cast on a
-  constructor of a type with an index.
-- The default bound of depth is 320 (`Limits`): a level of the walk
-  takes near six kilobytes of stack in a build that is not optimized.
+  phase 11b left", and the two arguments above it that nothing proves.
+- What a member with no body gives is a head nothing opens
+  (`Head::Member`): phase 14 gives a key and a function the checker runs
+  their equations there, and phase 22 an address.
+- A statement that opens a record is given the type expected of its
+  sequence (`open_statement`), which rule 4 reads; a driver that has none
+  passes none, and a proof with a field of data is then not opened.
 
 ### Block 2: the whole theory
 

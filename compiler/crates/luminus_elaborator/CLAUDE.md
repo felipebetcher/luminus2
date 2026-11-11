@@ -90,7 +90,25 @@ rules know is stated so in its block, and each member is stated to give
 a proof where the result of its type is a proposition. A `match` on a
 proof of `Equal` whose type expected is no proposition, whose branch
 refines a variable that nothing else in scope names, is written as a
-`cast` along an `ap` (`expression.rs`, `transport`).
+`cast` along an `ap` (`expression.rs`, `transport`), its branch walked
+with the name of the variable bound to the other side.
+
+The hypotheses of a branch are names of the scope that the source cannot
+write, entered after its fields (`rows.rs`): the stage that finds a
+hypothesis in scope reads them as any other. The rules reach `Equal`
+only through a mention, so the type of a hypothesis is the `Equal` the
+file declares, and a branch that has one where none is declared is
+LUS1004. A `match` on a class of a quotient that gives data takes for
+its proof the innermost local that proves it, or that gives it at the
+two values and the proof that they are related (`rows.rs`, `respected`).
+
+A value of a type that stands where another is expected, the two one
+former at arguments a proof in scope shows equal, is cast along each
+proof, left to right (`expression.rs`, `cast_where_equal`); the decisions
+of block 4 give their proofs where `equation_in_scope` looks. A tuple
+with no type to take, where several fields hold one local that a later
+type names, states after the last of them that each other one equals the
+first.
 
 What is read of the language: definitions with and without a type, forward
 declarations, `external`, `type` with parameters, function types,
@@ -117,9 +135,8 @@ top level, and a function that calls itself or others of its cycle,
 `self` inside a lambda included.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
-binder that a decision or an instance fills; the hypotheses of a branch;
-a `match` on a quotient that gives data; the `cast` between two
-applications of one former at arguments proved equal; the
+binder that a decision or an instance fills; a hypothesis that is a
+field of a record in scope; the
 warning for `= _` that no call can find (LUS2053); the value unification
 would give, in the message of LUS2021; the kind of a function type in a
 block whose result or binders are left to be found; a write; a path
@@ -128,9 +145,7 @@ any scrutinee that is no name; a row
 reached on two paths checked once, which is checked on each today; the
 value no row takes written as a pattern, in LUS2014; LUS2037; a `type`
 in a block; an or-pattern in a binding; a some-type whose former leaves
-out a parameter that has a default; the equality a tuple with no type
-states where
-two fields hold one local that a later type names; a mark on a
+out a parameter that has a default; a mark on a
 declaration; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 `self` in a function written in a body, and the label of a function,
@@ -143,9 +158,9 @@ the count of uses, of `tests/actions/` for rule 6 of Rules, of
 `tests/levels/` for universe levels, of `tests/inductive/` for a `type`
 with indices, positivity and some-types, of `tests/matching/` for
 the rows of a `match`, refinement, `else` and two `match`es that wait,
-of `tests/propositions/` for proofs that convert, hypotheses in scope
-and rule 4, of `tests/equality/` for the rows of `Equal`, casts and
-quotients, and of
+of `tests/propositions/` for proofs that convert, hypotheses in scope,
+rule 4 and the classical module, of `tests/equality/` for the rows of
+`Equal`, casts, quotients and equal types, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
 unfolds inside its block.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
@@ -155,6 +170,7 @@ calls that each leave a binder out and hold a part that waits, a
 cycle of thousands of actions with the rank of each, which ends by a
 list the block states, the lists found for a cycle, a `match` of a few
 rows over a type of thousands of constructors, thousands of bindings
-with `else` in one sequence, a pattern nested sixty deep, and programs shaped
+with `else` in one sequence, a pattern nested sixty deep, a `cast` and an
+`ap` written by hand that the kernel admits or refuses, and programs shaped
 like mathematics at a size and at twice it, with what their blocks state
 of levels.

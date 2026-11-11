@@ -867,16 +867,23 @@ the branch `.Successor(p)` of `match s` has `p` as `x`, and a closed
 `Natural` above zero is `.Successor` of its predecessor. Any other scrutinee
 binds its fields as new values.
 
-**The hypothesis of a branch.** Every branch has an erased hypothesis with no
-name, `Equal(e, .C(fields))`, read by
-[Decided arithmetic](proofs.md#decided-arithmetic),
+**The hypotheses of a branch.** A branch has, after its fields, an erased
+hypothesis with no name for each equation its unification left, in order,
+`Equal(left, right)` at the type of the two sides. The scrutinee against its
+constructor is the last equation: where the scrutinee `e` is no name the
+branch could refine, the branch has `Equal(e, .C(fields))`. Where the
+unification solved it, `e` is `.C(fields)` in the branch by conversion, and
+`.Reflexivity` proves the equation: there is no hypothesis to bind. A branch
+for a constructor that unification omits has the equations it began with,
+those of the indices and then of the scrutinee. The branch of every other
+constructor, `_ { }`, has none. They are read by a binder left out
+([Application](#application)), [Decided arithmetic](proofs.md#decided-arithmetic),
 [Decided equality](proofs.md#decided-equality) and the casts of
-[Equal types](proofs.md#equal-types); a branch whose unification left equations
-has those instead. A field matched by `_` or left out gets a name the program
-cannot write, so the hypothesis can mention it. The hypothesis is about the
-value the scrutinee had before the branch: a write in the branch does not
-change it. The kernel types `e` again (a call that is no term is refused only
-by its typing, rule 6 of [Rules](theory.md#rules)) and reads the rest by value.
+[Equal types](proofs.md#equal-types). A field matched by `_` or left out gets a
+name the program cannot write, so a hypothesis can mention it. A hypothesis is
+about the value the scrutinee had before the branch: a write in the branch
+does not change it. A binding by a pattern with `else` leaves the hypotheses
+of its pattern to the rest of the block.
 
 **Usage.** A `match` on a value in the program is one use of it, whatever its
 constructors; each field it binds is held at the class of
@@ -992,7 +999,10 @@ constructors, where that path proves it.
 `R` depends on the class, `Equal(R(.Class(b)), cast(R(.Class(a)), R(.Class(b)),
 ap(R, .Class(a), .Class(b), .Step(related)), branch(a)), branch(b))`. Where `R`
 is a proposition it owes nothing. The proof is a local of that type in scope,
-or else a hole ([Proofs](proofs.md)); it is erased.
+or one that gives it at `a`, `b` and `related`, or else a hole
+([Proofs](proofs.md)); it is erased, and no computation reads it. A binding by
+a pattern on a class has no branch to show this of: where the block gives
+data, the class is read by a `match`.
 
 **`as`.** `pattern as name` names, refined, the whole value the pattern to its
 left takes apart; it nests and works in bindings. Using the name is one use of

@@ -19,6 +19,11 @@ only way to make one, and the block a finished one is frozen into.
   constructor.
 - A `match` holds the branch of each constructor that has one, by the
   number of the constructor, and may hold one branch for all the others.
+  The last names of a branch are its hypotheses, and the branch states
+  the type of each, under the names before it; a statement that takes a
+  value apart states those of its constructor the same way. A `match`
+  on a class of a quotient may hold the proof that its branch gives one
+  value for related values, a branch under three names.
   A former states how many of its binders are parameters. A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value
   and the number of a field.

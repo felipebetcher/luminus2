@@ -478,6 +478,20 @@ their numbers convert. Floats, addresses and arrays are compared as the types
 they stand for ([Cells and paths](memory.md), [Literals](values.md#literals)).
 Any other two equalities are compared by their arguments.
 
+The equality of two types of one shape is a tuple with no names: for two
+function types, the equality of the type of each binder and then of the
+results; for two tuple types, of the type of each field; for one `type` at two
+runs of arguments, of the type of each field of each constructor, in order.
+Each is under the binders, or the fields, before it: `function (x: A) ->
+Equal(B(x), B'(cast(A, A', _, x)))`. It is never the equality of the
+arguments: `Equal(List(A), List(B))` gives `Equal(A, B)` because a field is of
+type `A`, and a `type` whose fields do not name a parameter says nothing of
+it. Two applications of a declared former are compared by their arguments, and
+unification takes them apart ([Equal types](proofs.md#equal-types)). The
+equality of two applications of a `type` that holds itself holds itself: the
+two are compared one level at a time, and two equalities that are being
+compared are one where they are met again inside what they stand for.
+
 `.Reflexivity` proves `Equal(a, a)`. Two proofs of one equality are one, which
 the K rule of [`match`](syntax.md#match) rests on. Function and propositional
 extensionality are proofs, not externals: `same: Equal(f, g) = function (x) {
@@ -504,8 +518,9 @@ written with a constructor, field by field; on a quotient, the class of the
 cast value; between propositions, the value. It compiles to its value. A
 `match` on a proof `e: Equal(a, b)` whose motive is a type, whose one branch
 refines a variable `b` to `a`, and where nothing else in scope names `b`, is
-`cast(F(a), F(b), ap(F, a, b, e), branch)`, and the same the other way. The
-prelude's `cast(Family, value, equal)` is such a `match`.
+`cast(F(a), F(b), ap(F, a, b, e), branch)`, and the same the other way; the
+branch is read with `b` as `a`, held as `b` is. The prelude's `cast(Family,
+value, equal)` is such a `match`.
 
 **Ap.** `ap(F, a, b, e)`, with `F` a function of one binder to a sort `S`,
 proves `Equal(F(a), F(b))` at `S`. The proof `e` of a `cast` or of an `ap`

@@ -102,7 +102,11 @@ as a binding, in place, for the extent of the branch: nothing is
 substituted in the context, and what the check found under a definition
 is forgotten when it ends. Both runs of the rules take the same
 unification, so the elaborator writes no proof of it and the kernel
-trusts none.
+trusts none. What the unification could not decide is a hypothesis: a
+branch binds, after its fields, an erased variable for each equation
+left, and the term states the type of each, which the rule checks
+against its own equation. So the proofs of block 4 and a binder left out
+read what a branch knows as they read any local.
 
 A `match` holds a branch for each constructor that has one and may hold
 one for all the others, so it costs its branches whatever the type has.
@@ -149,7 +153,10 @@ on a proof, which get a telescope that gives the types of the row. A
 computes by the heads of its two types and on its value, never on its
 proof, and it is its value between two types that convert. Those rules
 compare, so they stand with conversion and not with evaluation: reading
-the head of a value opens a cast, and evaluating a term does not.
+the head of a value opens a cast, and evaluating a term does not. The
+elaborator writes one where a `match` on a proof of `Equal` gives data,
+and where a value of one former stands at arguments that a proof in
+scope shows equal to those expected.
 
 ## Classes and the count of uses
 
@@ -347,7 +354,8 @@ frozen block is final in every part and a cycle of forward declarations is
 one block, so nothing that may still change is handed over. A refusal of
 the kernel is LUS7001 at the member refused. The kernel and each
 elaboration run on threads whose stack is sized for how deep they nest,
-with a bound of depth that the stack holds. The stages to come enter
+with the bound of depth that the stack holds (`luminus_kernel`,
+`Limits::for_stack`). The stages to come enter
 inside `check`, and what builds a program takes a report with no error.
 The command line is one function, `run`, from the arguments to what is
 written and the exit status.
