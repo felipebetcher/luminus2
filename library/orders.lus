@@ -208,7 +208,7 @@ list_less_is_transitive = function (
                 .Prepend(b_head, b_tail) {
                     match c {
                         .Nil { match bc { } }
-                        .Prepend(c_head, c_tail) { .Unit }
+                        .Prepend(c_head, c_tail) { .() }
                     }
                 }
             }

@@ -541,7 +541,7 @@ public external from_to_bytes: function (T: Type = _, item: T = _, filled: Fille
 
 public at_most_yes_gives_at_most = function (a: Natural, b: Natural, yes: at_most(a, b) == .Yes) -> a <= b {
     match a {
-        .Zero { .Unit }
+        .Zero { .() }
         .Successor(a1) {
             match b {
                 .Zero { match yes { } }
@@ -1008,7 +1008,7 @@ public cells_read_from_their_window = function (
     window: take(length(cells) * size, drop(at, bytes)) == fit(length(cells) * size, cells_bytes(serial, size, cells)),
 ) -> ReadCells(P, size, cells, at) {
     match cells {
-        .Nil { .Unit }
+        .Nil { .() }
         .Prepend(cell, rest) {
             match cell {
                 .Uninitialized {
@@ -1175,7 +1175,7 @@ public value_reads_from_its_window = function (
             )
         }
         .Erased(rest) { self(rest, value, bytes, at, from, room, laid, window) }
-        .End { .Unit }
+        .End { .() }
         .Tagged(constructors, tag, start, size, _) {
             p1 = both_yes_gives_each_yes(laid);
             .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
@@ -2282,7 +2282,7 @@ public cells_read_alike_from_same_bytes = function (
     read: ReadCells(P, size, cells, at),
 ) -> ReadCells(Q, size, cells, there) {
     match cells {
-        .Nil { .Unit }
+        .Nil { .() }
         .Prepend(cell, rest) {
             split: take(size + length(rest) * size, drop(at, bytes)) == take(size + length(rest) * size, drop(there, other)) = same;
             next = same_bytes_hold_past_prefix(size, length(rest) * size, bytes, other, at, there, split);
@@ -2515,7 +2515,7 @@ public value_reads_alike_from_same_bytes = function (
             )
         }
         .Erased(rest) { self(rest, value, bytes, other, at, there, from, room, laid, same, read) }
-        .End { .Unit }
+        .End { .() }
         .Tagged(constructors, tag, start, size, _) {
             p1 = both_yes_gives_each_yes(laid);
             .Reflexivity = equal_yes_gives_equal(p1.left, a = from);
@@ -2621,7 +2621,7 @@ public numbers_read_as_cells = function (
     ),
 ) {
     match k {
-        .Zero { (.Nil, .Reflexivity, .Unit, .Unit, .Unit) }
+        .Zero { (.Nil, .Reflexivity, .(), .(), .()) }
         .Successor(k1) {
             s = size(T);
             window = take(s, drop(at, values));

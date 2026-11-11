@@ -414,7 +414,7 @@ is named are not compared; a mark is part of a type.
 or of a `type` of one constructor and no index other than a quotient,
 converts with that constructor applied to its projections, where there is a
 field. A type of one constructor with no field, or a tuple type of none, has
-one value, which every value of it is: `u: Unit` is `Unit.Unit`.
+one value, which every value of it is: `u: Unit` is `Unit.()`.
 
 **Propositions.** Two proofs of one proposition convert. Conversion skips
 arguments, fields and items declared of a proposition, compares two

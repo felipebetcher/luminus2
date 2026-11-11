@@ -456,7 +456,7 @@ public unlock = function (
         order = .Release,
         released = none,
         saw = seen_shown,
-        did = .Unit,
+        did = .(),
     );
     // The store has .Release, so the view of its write is above what the
     // thread had seen: the `P` is under it.

@@ -20,16 +20,16 @@
 (Driver, Machine, TaskCell, Fresh, Ended) = std.driver;
 driver = std.driver;
 
-public Idle = free type { public Idle };
+public Idle = free type { public () };
 
 open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), effects: Effects(done))
     -> (root = _, may = _, heap = _, effects: Effects(append(_, done)) = _, made: Option(Idle)) {
-    (made = .Some(value = .Idle))
+    (made = .Some(value = .()))
 };
 
 close = function (instance: Name, thread: ThreadId, rt: Idle, heap: Heap, done: List(Event), effects: Effects(done))
     -> (heap = _, effects: Effects(append(_, done)) = _) {
-    .Idle = rt;
+    .() = rt;
 };
 
 // Steps the root task to its end on its own `Effects`. The state of a task

@@ -635,7 +635,7 @@ public malloc: Allocator = .(
 
 A type may take an instance as a parameter with a default, and the instance
 is then in its type at no cost: `ArrayList(T, items, A: Allocator =
-memory.malloc, instance: A.Instance = A.home(.Unit))`. A function that
+memory.malloc, instance: A.Instance = A.home(.()))`. A function that
 mentions `A` only in types takes it erased, `A: ghost Allocator`; one that
 calls through it takes it as a key, `A: constant Allocator`, so the calls
 are direct. `A.State(instance)` does not determine `A`, which takes its

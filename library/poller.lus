@@ -97,7 +97,7 @@ epoll_event = function (events: u32, key: u64) -> EventOn(target) {
 // to it and to close it, once: `close_poller` takes the whole of it.
 
 public Poller = type { (number: i32) };
-public Polls = tracked type (poller: Poller, part: memory.Part = 1) { Polls };
+public Polls = tracked type (poller: Poller, part: memory.Part = 1) { () };
 
 external epoll_create1: function (done: List(TraceEvent) = _, effects: Effects(done) = _, flags: i32)
     -> (effects: Effects(append(_, done)), descriptor: i32);
@@ -123,7 +123,7 @@ public open_poller = function (done: List(TraceEvent) = _, effects: Effects(done
         }
         .No {
             made: Poller = .(number = descriptor);
-            (result = .Ok(value = (poller = made, polls = .Polls)))
+            (result = .Ok(value = (poller = made, polls = .())))
         }
     }
 };
@@ -132,10 +132,10 @@ public open_poller = function (done: List(TraceEvent) = _, effects: Effects(done
 // descriptor, it is never closed again, whatever `close` says.
 public close_poller = function (done: List(TraceEvent) = _, effects: Effects(done) = _, poller: Poller, polls: Polls(poller))
     -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
-    .Polls = polls;
+    .() = polls;
     (status) = close(descriptor = poller.number);
     match status == 0 {
-        .Yes { (result = .Ok(value = .Unit)) }
+        .Yes { (result = .Ok(value = .())) }
         .No {
             (error) = last_os_error();
             (result = .Error(reason = error))
@@ -323,7 +323,7 @@ changed = function (done: List(TraceEvent) = _, effects: Effects(done) = _, stat
             (error) = last_os_error();
             (result = .Error(reason = error))
         }
-        .No { (result = .Ok(value = .Unit)) }
+        .No { (result = .Ok(value = .())) }
     }
 };
 
@@ -689,8 +689,8 @@ public happened = function (
 // and close it, which the thread that waits keeps.
 
 public Doorbell = type { (number: i32) };
-public Rings = tracked type (bell: Doorbell, part: memory.Part = 1) { Rings };
-public Clears = tracked type (bell: Doorbell) { Clears };
+public Rings = tracked type (bell: Doorbell, part: memory.Part = 1) { () };
+public Clears = tracked type (bell: Doorbell) { () };
 
 external eventfd: function (done: List(TraceEvent) = _, effects: Effects(done) = _, initial: u32, flags: i32)
     -> (effects: Effects(append(_, done)), descriptor: i32);
@@ -744,7 +744,7 @@ public open_doorbell = function (
                 }
                 .No {
                     bell: Doorbell = .(number = poller.number);
-                    (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
+                    (result = .Ok(value = (bell, rings = .(), clears = .())))
                 }
             }
         }
@@ -766,7 +766,7 @@ public open_doorbell = function (
                 }
                 .No {
                     bell: Doorbell = .(number = descriptor);
-                    (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
+                    (result = .Ok(value = (bell, rings = .(), clears = .())))
                 }
             }
         }
@@ -793,7 +793,7 @@ public open_lone_doorbell = function (done: List(TraceEvent) = _, effects: Effec
                 }
                 .No {
                     bell: Doorbell = .(number = descriptor);
-                    (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
+                    (result = .Ok(value = (bell, rings = .(), clears = .())))
                 }
             }
         }
@@ -837,8 +837,8 @@ public clear_doorbell = function (done: List(TraceEvent), effects: Effects(done)
 // doorbell that is closed, whose number may be another file's by then.
 public close_doorbell = function (done: List(TraceEvent) = _, effects: Effects(done) = _, bell: Doorbell, rings: Rings(bell), clears: Clears(bell))
     -> (effects: Effects(append(_, done)) = _) {
-    .Rings = rings;
-    .Clears = clears;
+    .() = rings;
+    .() = clears;
     match target {
         .Arm64Apple { }
         .X86_64Linux { close(descriptor = bell.number); }

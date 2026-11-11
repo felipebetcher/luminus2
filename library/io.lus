@@ -161,7 +161,7 @@ public write_all = async function (
     access: Access(buffer, cells) = _,
 ) -> (sent: u64, result: Result(Unit, Short), below: natural(sent) <= natural(count) = _, open: Open(file, waits), access: Access(buffer, cells)) {
     loop (sent: u64 = 0, below: natural(sent) <= natural(count), ran: List(Event) = .Nil, effects: Effects(append(ran, done)), usable: Open(file, waits), whole: Access(buffer, cells)) {
-        .Yes = sent < count else { .No { (sent, result = .Ok(value = .Unit), open = usable, access = whole) } };
+        .Yes = sent < count else { .No { (sent, result = .Ok(value = .()), open = usable, access = whole) } };
         (at, left, since = since, below = kept, ends = ends, fits = fits, inside = inside) = remaining(size, count, sent, within, below);
         (piece, on = on, cells = part, is = is, filled = filled, front = front, lent = lent) =
             cut_from(size, buffer, content = cells, full, access = whole, from = at, within = inside);
@@ -250,7 +250,7 @@ public read_exact = async function (
         usable: Open(file, waits),
         whole: Access(buffer, content),
     ) {
-        .Yes = have < size else { .No { (got = have, result = .Ok(value = .Unit), after = content, open = usable, access = whole) } };
+        .Yes = have < size else { .No { (got = have, result = .Ok(value = .()), after = content, open = usable, access = whole) } };
         (at, left, since = since, below = kept) = place(size, got = have, below);
         (now = held, filled = held_full, access = holding) = hold(size, buffer, content, full, access = whole);
         (piece, rest, whole = length_field_counts_items, on = on, cells = cells, filled = filled, front = front, lent = lent) =

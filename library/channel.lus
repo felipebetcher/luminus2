@@ -1211,9 +1211,9 @@ publish: MemoryOrder = match target {
 // orders the thread's store before it and its load after it.
 full_fence = function (thread: ThreadId = _, bound: Bound = _, mask: Mask(thread, bound) = _) -> (mask = _) {
     (will = nothing) = atomic.acquires_none(thread);
-    (kept = empty) = atomic.at_plain(P = Unit, v = none, held = .Unit);
+    (kept = empty) = atomic.at_plain(P = Unit, v = none, held = .());
     (pending = waiting) = atomic.pending_at(P = Unit, v = none, thread = thread, will = nothing, kept = empty);
-    (released = (kept = after)) = atomic.fence(order = .Sequential, pending = waiting, P = Unit, Q = Unit, held = .Unit);
+    (released = (kept = after)) = atomic.fence(order = .Sequential, pending = waiting, P = Unit, Q = Unit, held = .());
     atomic.at_objective(kept = after);
 };
 

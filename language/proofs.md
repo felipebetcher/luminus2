@@ -89,7 +89,7 @@ of an order is a goal form, not its body. `NaturalLess(a, b)` is read as
 it computed, one call at a time, until the head is one. `Less` and
 `LessOrEqual` at `Natural`, `Integer` or `Part`, whose instance is not filled
 yet, are that number's order. A goal that is no goal form and computes to
-`Unit` holds by `.Unit`. A goal its procedure does not prove holds where a
+`Unit` holds by `.()`. A goal its procedure does not prove holds where a
 hypothesis computes to `Empty`, by the `match` with no branch on it. So `0 < 1`
 is decided as an order, and `4 < 4` fails as `4 < 4`.
 

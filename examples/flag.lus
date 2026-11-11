@@ -107,7 +107,7 @@ set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Eff
         value = 1,
         order = .Release,
         released = none,
-        did = .Unit,
+        did = .(),
     );
     invariant.close(handle = fact);
     // The part of the Seen is the thread's again, and what is left of the Turn

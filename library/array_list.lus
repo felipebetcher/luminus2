@@ -56,7 +56,7 @@ orders = std.orders;
 // of natural(cap) cells, so it owes that length, and the two facts are what decide
 // it (lang.md 2.10).
 
-public ArrayList = type (T: linear Type = _, items: List(T), A: Allocator = memory.malloc, instance: A.Instance = A.home(.Unit)) {
+public ArrayList = type (T: linear Type = _, items: List(T), A: Allocator = memory.malloc, instance: A.Instance = A.home(.())) {
     (
         count: u64,
         capacity: u64,
@@ -75,7 +75,7 @@ public ArrayList = type (T: linear Type = _, items: List(T), A: Allocator = memo
 public new = function (
     T: linear Type,
     A: constant Allocator = memory.malloc,
-    instance: A.Instance = A.home(.Unit),
+    instance: A.Instance = A.home(.()),
     state: A.State(instance),
     capacity: u64,
     fits: A.Fits(T) = _,
@@ -289,7 +289,7 @@ decide_order_from = function (
                 }
                 .Yes {
                     right_goes_on = items_from_inside_start_with_item(R, index, _);
-                    first: orders.list(item.order).Less(List.Nil, List.Prepend(nth(R, index, _), drop(.Successor(index), R))) = .Unit;
+                    first: orders.list(item.order).Less(List.Nil, List.Prepend(nth(R, index, _), drop(.Successor(index), R))) = .();
                     (comparison = .Less(proof = less_of_equal_lists(orders.list(item.order), first, symmetry(left_ends), symmetry(right_goes_on))))
                 }
             }
@@ -299,7 +299,7 @@ decide_order_from = function (
             match index < right_count {
                 .No {
                     right_ends = items_from_end_are_none(R, index, _);
-                    first: orders.list(item.order).Less(List.Nil, List.Prepend(nth(L, index, _), drop(.Successor(index), L))) = .Unit;
+                    first: orders.list(item.order).Less(List.Nil, List.Prepend(nth(L, index, _), drop(.Successor(index), L))) = .();
                     (comparison = .Greater(proof = less_of_equal_lists(orders.list(item.order), first, symmetry(right_ends), symmetry(left_goes_on))))
                 }
                 .Yes {

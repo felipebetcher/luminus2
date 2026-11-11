@@ -214,10 +214,10 @@ named = tracked function (T: tracked Type, token: T = _) -> (token: T) {
 gave_up = function (shielded: driver.Shielded, until: Instant, why: Stopped)
     -> Result((why: Stopped, could: driver.StoppableOf(shielded, until)), Unit) {
     match shielded {
-        .No { .Ok(value = (why, could = .Unit)) }
+        .No { .Ok(value = (why, could = .())) }
         .Yes {
             match until == never {
-                .Yes { .Error(reason = .Unit) }
+                .Yes { .Error(reason = .()) }
                 .No(refutation = before) { .Ok(value = (why, could = before)) }
             }
         }
@@ -409,7 +409,7 @@ try_now = function (
                             (tried = replied(kind = .Accept, box, asked, bound, laid = .Reflexivity, reply = .Accept(result = .Error(reason = .Cancelled)), now = asked).tried)
                         }
                     };
-                    (result = took) = system.accept_connection(listener = file, mode = .NonBlocking, waits = .NonBlocking, may = .Unit);
+                    (result = took) = system.accept_connection(listener = file, mode = .NonBlocking, waits = .NonBlocking, may = .());
                     .Error(reason) = took else {
                         .Ok(value) {
                             memory.forget(at = box.operation.file.pointer);
@@ -455,7 +455,7 @@ try_now = function (
                             memory.forget(at = box.operation.file.pointer);
                             memory.forget(at = box.operation.to.pointer);
                             memory.forget(at = box.bound.pointer);
-                            (tried = replied(kind = .Connect, box, asked, bound, laid = .Reflexivity, reply = .Connect(result = .Ok(value = .Unit)), now = asked).tried)
+                            (tried = replied(kind = .Connect, box, asked, bound, laid = .Reflexivity, reply = .Connect(result = .Ok(value = .())), now = asked).tried)
                         }
                     };
                     (tried = .Waiting(laid = .Reflexivity, now = asked))
@@ -686,7 +686,7 @@ retry = function (
             match box.operation.pointer {
                 .Accept {
                     file = box.operation.file;
-                    (result = took) = system.accept_connection(listener = file, mode = .NonBlocking, waits = .NonBlocking, may = .Unit);
+                    (result = took) = system.accept_connection(listener = file, mode = .NonBlocking, waits = .NonBlocking, may = .());
                     .Error(reason) = took else {
                         .Ok(value) {
                             memory.forget(at = box.operation.file.pointer);
@@ -738,7 +738,7 @@ retry = function (
                     memory.forget(at = box.operation.to.pointer);
                     memory.forget(at = box.bound.pointer);
                     match ended {
-                        .Ok { (tried = replied(kind = .Connect, box, asked, bound, laid, reply = .Connect(result = .Ok(value = .Unit)), now = now).tried) }
+                        .Ok { (tried = replied(kind = .Connect, box, asked, bound, laid, reply = .Connect(result = .Ok(value = .())), now = now).tried) }
                         .Error(reason) {
                             (tried = replied(kind = .Connect, box, asked, bound, laid, reply = .Connect(result = .Error(reason = .Failed(error = reason))), now = now).tried)
                         }
@@ -758,7 +758,7 @@ retry = function (
                             memory.forget(at = box.operation.file.pointer);
                             memory.forget(at = box.operation.interest.pointer);
                             memory.forget(at = box.bound.pointer);
-                            (tried = replied(kind = .Ready, box, asked, bound, laid, reply = .Ready(result = .Ok(value = .Unit)), now = now).tried)
+                            (tried = replied(kind = .Ready, box, asked, bound, laid, reply = .Ready(result = .Ok(value = .())), now = now).tried)
                         }
                     }
                 }
@@ -773,7 +773,7 @@ retry = function (
                 .No {
                     memory.forget(at = box.operation.pointer);
                     memory.forget(at = box.bound.pointer);
-                    (tried = replied(kind = .Sleep, box, asked, bound, laid, reply = .Sleep(result = .Ok(value = .Unit)), now = now).tried)
+                    (tried = replied(kind = .Sleep, box, asked, bound, laid, reply = .Sleep(result = .Ok(value = .())), now = now).tried)
                 }
             }
         }
@@ -781,7 +781,7 @@ retry = function (
             .Reflexivity = every_yield_operation_is_yield(now);
             memory.forget(at = box.operation.pointer);
             memory.forget(at = box.bound.pointer);
-            (tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .Unit)), now = now).tried)
+            (tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .())), now = now).tried)
         }
         .Notify {
             match box.operation.pointer {
@@ -845,7 +845,7 @@ retry = function (
                 .JoinNext {
                     memory.forget(at = box.operation.group.pointer);
                     memory.forget(at = box.bound.pointer);
-                    (tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .Unit))).tried)
+                    (tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .()))).tried)
                 }
             }
         }
@@ -936,7 +936,7 @@ give_up = function (
             match why {
                 .TimedOut {
                     memory.forget(at = box.bound.pointer);
-                    (tried = replied(kind = .Sleep, box, asked, bound, laid, reply = .Sleep(result = .Ok(value = .Unit)), now = now).tried)
+                    (tried = replied(kind = .Sleep, box, asked, bound, laid, reply = .Sleep(result = .Ok(value = .())), now = now).tried)
                 }
                 _ {
                     memory.forget(at = box.bound.pointer);
@@ -950,7 +950,7 @@ give_up = function (
             match why {
                 .TimedOut {
                     memory.forget(at = box.bound.pointer);
-                    (tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .Unit)), now = now).tried)
+                    (tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .())), now = now).tried)
                 }
                 _ {
                     memory.forget(at = box.bound.pointer);
@@ -1319,7 +1319,7 @@ grow_cell = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n
     (access = written) = memory.write_at(at, i = fresh, value, inside = below, access = all);
     (seated = .(
         used = append(cells, .Prepend(Content.Initialized(value), .Nil)),
-        full = append_keeps_cells_filled(cells, .Prepend(Content.Initialized(value), .Nil), filled, (here, .Unit)),
+        full = append_keeps_cells_filled(cells, .Prepend(Content.Initialized(value), .Nil), filled, (here, .())),
         allocation = owned,
         long = transitivity(appending_one_adds_one_to_length(cells, Content.Initialized(value)), transitivity(congruence(function (k) { .Successor(k) }, long), symmetry(grown))),
         holds = written,
@@ -1330,7 +1330,7 @@ grow_cell = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n
 no_seat_used = function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), access: Access(at, [.Uninitialized; n]), allocation: memory.Allocation(at)) -> (seated: Seated(at, 0)) {
     none: u64 = 0;
     whole: truncated_difference(n, none) == n = _;
-    (seated = .(used = .Nil, full = .Unit, allocation))
+    (seated = .(used = .Nil, full = .(), allocation))
 };
 
 // The word of the seat `i`, which is in use, in a table of the seats.
@@ -1394,7 +1394,7 @@ link_put = function (n: Natural = _, at: Pointer(Array(u64, n)), fresh: u64, i: 
     still: i < length(update(cells, i, .Uninitialized)) = _;
     written = write_in_front_stays_in_front(update(cells, i, .Uninitialized), rest, i, .Initialized(value), still);
     (access = back) = memory.write_at(at, i, value, inside = within, access = gone);
-    cleared = write_below_bound_keeps_all_below(cells, fresh, i, .Uninitialized, under, .Unit);
+    cleared = write_below_bound_keeps_all_below(cells, fresh, i, .Uninitialized, under, .());
     (table = .(
         seated = .(
             used = update(update(cells, i, .Uninitialized), i, .Initialized(value)),
@@ -1430,7 +1430,7 @@ link_grow = function (
     (table = .(
         seated = .(
             used = append(cells, .Prepend(Content.Initialized(value), .Nil)),
-            full = append_keeps_cells_filled(cells, .Prepend(Content.Initialized(value), .Nil), filled, (.Unit, .Unit)),
+            full = append_keeps_cells_filled(cells, .Prepend(Content.Initialized(value), .Nil), filled, (.(), .())),
             allocation = owned,
             long = transitivity(appending_one_adds_one_to_length(cells, Content.Initialized(value)), transitivity(congruence(function (k) { .Successor(k) }, long), symmetry(grown))),
             holds = written,
@@ -1443,7 +1443,7 @@ link_grow = function (
 no_link_used = function (n: Natural = _, at: Pointer(Array(u64, n)), access: Access(at, [.Uninitialized; n]), allocation: memory.Allocation(at)) -> (linked: Linked(at, 0)) {
     none: u64 = 0;
     whole: truncated_difference(n, none) == n = _;
-    (linked = .(seated = .(used = .Nil, full = .Unit, allocation), below = .Unit))
+    (linked = .(seated = .(used = .Nil, full = .(), allocation), below = .()))
 };
 // How many seats a run has. It is a type apart from the words of `Run`, so a
 // write of one of those is no question about it.
@@ -2087,7 +2087,7 @@ perform = function (
                         .JoinNext {
                             memory.forget(at = box.operation.group.pointer);
                             memory.forget(at = box.bound.pointer);
-                            .Ok(value = (tasks = length_field_counts_items, tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .Unit))).tried))
+                            .Ok(value = (tasks = length_field_counts_items, tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .()))).tried))
                         }
                     }
                 }
@@ -2133,7 +2133,7 @@ arm = function (
     (result = group) = or(a = on_poller, b = half);
     (result = changed) = poller.modify(poller = held, file, key, interest);
     match changed {
-        .Ok { (result = .Ok(value = .Unit), group) }
+        .Ok { (result = .Ok(value = .()), group) }
         .Error(reason) {
             match reason {
                 .NotFound {
@@ -2248,7 +2248,7 @@ arm_parked = function (
             .Reflexivity = every_yield_operation_is_yield(now);
             memory.forget(at = box.operation.pointer);
             memory.forget(at = box.bound.pointer);
-            (tasks, tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .Unit)), now = now).tried, until = never, group = yielded)
+            (tasks, tried = replied(kind = .Yield, box, asked, bound, laid, reply = .Yield(result = .Ok(value = .())), now = now).tried, until = never, group = yielded)
         }
         // The wait writes its key in the group's `waiter`, which the member
         // that ends next reads (lang.md 4.11). Where a member at `.Apart`
@@ -2270,7 +2270,7 @@ arm_parked = function (
                         .No {
                             memory.forget(at = box.operation.group.pointer);
                             memory.forget(at = box.bound.pointer);
-                            (tasks, tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .Unit))).tried, until = never, group = 0)
+                            (tasks, tried = replied(kind = .JoinNext, box, asked, bound, laid = driver.laid_wait_is_wait_asked(laid).was, reply = .JoinNext(result = .Ok(value = .()))).tried, until = never, group = 0)
                         }
                     }
                 }
@@ -2421,7 +2421,7 @@ begin = function (
             };
             match halted {
                 .Go {
-                    .Ok(value = (tasks, tried = replied(kind = .Yield, box, asked, bound, laid = .Reflexivity, reply = .Yield(result = .Ok(value = .Unit)), now = asked).tried, until = never, group = yielded))
+                    .Ok(value = (tasks, tried = replied(kind = .Yield, box, asked, bound, laid = .Reflexivity, reply = .Yield(result = .Ok(value = .())), now = asked).tried, until = never, group = yielded))
                 }
                 .Halt {
                     .Ok(value = (tasks, tried = replied(kind = .Yield, box, asked, bound, laid = .Reflexivity, reply = .Yield(result = .Error(reason = .Cancelled)), now = asked).tried, until = never, group = 0))
@@ -2598,7 +2598,7 @@ settle = function (
                 .No { stop }
             };
             reply: driver.YieldReply(operation, limit) = match halted {
-                .Go { .Yield(result = .Ok(value = .Unit)) }
+                .Go { .Yield(result = .Ok(value = .())) }
                 .Halt { .Yield(result = .Error(reason = .Cancelled)) }
             };
             (half = back_half, waking = waking) = driver.answer(kind = .Yield, operation, bound = limit, box, s, wake, fill, fact = answer, half, ticket, empty, reply);
@@ -3449,7 +3449,7 @@ run_loop = function (
                         (until = limit, same = yielding, empty = cleared) = driver.asked_yield(operation, bound = b, box, access = asked);
                         .Reflexivity = yielding;
                         .Yield = operation;
-                        (access = replied) = memory.write(at = box, value = .Replied(operation, bound = limit, reply = .Yield(result = .Ok(value = .Unit))), access = cleared);
+                        (access = replied) = memory.write(at = box, value = .Replied(operation, bound = limit, reply = .Yield(result = .Ok(value = .()))), access = cleared);
                         // Where no pass is under way, the one after which the
                         // root runs is over what is queued.
                         (tasks = length_field_counts_items, queued) = queued_of(tasks);

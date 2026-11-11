@@ -1181,7 +1181,7 @@ public heap: Region = .Malloc;
 public external heap_instance: Name;
 
 public Heap = tracked type (instance: Name = heap_instance) {
-    public Heap,
+    public (),
 };
 
 // What another function of C gave. Nothing allocates in it from Luminus, so it
@@ -1503,12 +1503,12 @@ public malloc: Allocator = .(
 // program, so everything allocated under it is freed before the value that
 // was computed leaves (lang.md 2.15).
 public checker_heap = function () -> constant Heap {
-    .Heap
+    .()
 };
 
 public close_checker_heap = function (heap: Heap = _) -> constant Unit {
-    .Heap = heap;
-    .Unit
+    .() = heap;
+    .()
 };
 
 // ---- Static memory ---------------------------------------------------------

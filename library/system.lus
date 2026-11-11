@@ -189,7 +189,7 @@ public descriptor_number = function (file: Descriptor) -> i32 { file.number };
 // `.WouldBlock` where it would wait. Erased: the mode is on the token.
 public Waits = ghost type { public Never, public Blocking, public NonBlocking };
 
-public Open = tracked type (file: Descriptor, waits: Waits) { Open };
+public Open = tracked type (file: Descriptor, waits: Waits) { () };
 
 // What a call that opens gives: the descriptor and the right to it, at the
 // mode the call set.
@@ -228,10 +228,10 @@ external close: function (done: List(Event) = _, effects: Effects(done) = _, des
 // never closed again: the number may be another file's by then.
 public close_descriptor = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
     -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
-    .Open = open;
+    .() = open;
     (status) = close(descriptor = file.number);
     match status == 0 {
-        .Yes { (result = .Ok(value = .Unit)) }
+        .Yes { (result = .Ok(value = .())) }
         .No {
             (error) = last_os_error();
             (result = .Error(reason = error))
@@ -275,8 +275,8 @@ public set_nonblocking = function (done: List(Event) = _, effects: Effects(done)
             (result = .Error(reason = (error, open)))
         }
         .No {
-            .Open = open;
-            (result = .Ok(value = .Open))
+            .() = open;
+            (result = .Ok(value = .()))
         }
     }
 };
@@ -358,7 +358,7 @@ public open_file = function (
         }
         .No {
             file: Descriptor = .(number = descriptor);
-            (opened = .Ok(value = .(file, open = .Open)))
+            (opened = .Ok(value = .(file, open = .())))
         }
     }
 };
@@ -826,7 +826,7 @@ public sleep = function (done: List(Event) = _, effects: Effects(done) = _, dura
     asked: Time = time_of(nanoseconds = duration);
     left: Time = .(seconds = 0, nanoseconds = 0);
     (status) = nanosleep(asked = asked.pointer, left = left.pointer);
-    .No = status == 0 else { .Yes { (result = .Ok(value = .Unit)) } };
+    .No = status == 0 else { .Yes { (result = .Ok(value = .())) } };
     (error) = last_os_error();
     // C leaves what was left of what was asked, so it fits.
     rest: Duration = match nanoseconds_of(time = left) {
@@ -862,17 +862,17 @@ public sleep_until = function (done: List(Event) = _, effects: Effects(done) = _
                 .Error(reason) { (result = .Error(reason)) }
             };
             .Some(value = rest) = elapsed(earlier = start, later = until) else {
-                .None { (result = .Ok(value = .Unit)) }
+                .None { (result = .Ok(value = .())) }
             };
             match sleep(duration = rest).result {
-                .Ok { (result = .Ok(value = .Unit)) }
+                .Ok { (result = .Ok(value = .())) }
                 .Error(reason = .(error)) { (result = .Error(reason = error)) }
             }
         }
         .X86_64Linux {
             (status) = sleep_to(until);
             match status == 0 {
-                .Yes { (result = .Ok(value = .Unit)) }
+                .Yes { (result = .Ok(value = .())) }
                 .No { (result = .Error(reason = error_of(number = status))) }
             }
         }
@@ -1186,7 +1186,7 @@ quiet = function (
                 }
             };
             match marked == 0 {
-                .Yes { (result = .Ok(value = .(file, open = .Open))) }
+                .Yes { (result = .Ok(value = .(file, open = .()))) }
                 .No {
                     (error) = last_os_error();
                     close(descriptor);
@@ -1194,7 +1194,7 @@ quiet = function (
                 }
             }
         }
-        .X86_64Linux { (result = .Ok(value = .(file, open = .Open))) }
+        .X86_64Linux { (result = .Ok(value = .(file, open = .()))) }
     }
 };
 
@@ -1309,7 +1309,7 @@ public pending_error = function (done: List(Event) = _, effects: Effects(done) =
         }
     };
     match value == 0 {
-        .Yes { (result = .Ok(value = .Unit)) }
+        .Yes { (result = .Ok(value = .())) }
         .No { (result = .Error(reason = error_of(number = value))) }
     }
 };
@@ -1359,7 +1359,7 @@ public connected = function (done: List(Event) = _, effects: Effects(done) = _, 
     length: u32 = address_size;
     (status) = getpeername(descriptor = file.number, address, length = length.pointer);
     match status == 0 {
-        .Yes { (result = .Ok(value = .Unit)) }
+        .Yes { (result = .Ok(value = .())) }
         .No {
             (error) = last_os_error();
             (result = .Error(reason = error))
@@ -1486,7 +1486,7 @@ public shutdown_write = function (done: List(Event) = _, effects: Effects(done) 
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
     (status) = shutdown(descriptor = file.number, how = shut_write);
     match status == 0 {
-        .Yes { (result = .Ok(value = .Unit)) }
+        .Yes { (result = .Ok(value = .())) }
         .No {
             (error) = last_os_error();
             (result = .Error(reason = error))

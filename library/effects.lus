@@ -110,11 +110,11 @@ public put_back = tracked function (done: List(Event), ran: List(Event) = _, eff
 // used once, and only a `free` or a `leak` takes one, so a main that returns
 // has freed every cell it allocated, or leaked it by name.
 public open_heap = tracked function (done: List(Event) = _, effects: Effects(done) = _) -> (effects = _, heap: Heap) {
-    (heap = .Heap)
+    (heap = .())
 };
 
 public close_heap = tracked function (done: List(Event) = _, effects: Effects(done) = _, heap: Heap = _) -> (effects = _) {
-    .Heap = heap;
+    .() = heap;
 };
 
 // ---- Waiting on another --------------------------------------------------

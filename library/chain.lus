@@ -64,7 +64,7 @@ Holds = tracked type (A: Allocator, instance: A.Instance, head: Option(Pointer(N
 // Its constructor is private: only this file makes one and takes one apart
 // (lang.md 4.1).
 
-public Stack = type (items: List(u64), A: Allocator = malloc, instance: A.Instance = A.home(.Unit)) {
+public Stack = type (items: List(u64), A: Allocator = malloc, instance: A.Instance = A.home(.())) {
     (head: Option(Pointer(Node)), nodes: Holds(A, instance, head, items) = _),
 };
 

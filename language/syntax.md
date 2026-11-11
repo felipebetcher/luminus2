@@ -390,7 +390,7 @@ argument. A token takes `= _` alone. `e` is elaborated at the declaration under
 the binders before it, and at each call that leaves the binder out it is
 checked against the binder's type there (LUS2022 if it does not fit):
 `ArrayList` declares `A: Allocator = memory.malloc, instance: A.Instance =
-A.home(.Unit)`, and the default of `instance` is read at the `A` of the call. A
+A.home(.())`, and the default of `instance` is read at the `A` of the call. A
 default is put in where nothing in the call's statement fixes the binder, once
 the tokens and hypotheses of the statement are found, and a later statement
 never changes what a call took: with `mk = function (n: Natural = 0) -> Is(n)`,
@@ -493,7 +493,7 @@ is, and LUS2002 where nothing fills it. It stands in an erased position only;
 elsewhere it is LUS2021, whose message gives the value unification would:
 "write `head` here". A token is never a hole. A hole whose type is a function
 into a goal form of [Proofs](proofs.md) is decided under its parameters, and a
-hole of type `Unit` is `.Unit`.
+hole of type `Unit` is `.()`.
 
 **Messages.** A message prints a type as written, implicit arguments left
 out. Where the two sides of a mismatch print the same, it prints the first

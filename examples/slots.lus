@@ -360,7 +360,7 @@ fresh = function (slot: u64) -> Fine(4, slot, logical.map_lookup(keys, start_own
         }
         .No(refutation = differ) {
             none = logical.lookup_in_singleton_elsewhere_is_none(keys, 2, slot, held, _);
-            cast(Family = function (e) { Fine(4, slot, e) }, value = .Unit, equal = symmetry(none))
+            cast(Family = function (e) { Fine(4, slot, e) }, value = .(), equal = symmetry(none))
         }
     }
 };
@@ -388,7 +388,7 @@ main = function (effects: Effects(.Nil)) -> Exited {
     (name = table, token = whole) = logical.start(
         law = slots(4),
         state = .(start_owners, .Known(7)),
-        holds = .(fresh, .Unit),
+        holds = .(fresh, .()),
     );
     // The slot goes to one holder, the setting to another, which copies it.
     (left = mine, right = shared) = logical.cut(

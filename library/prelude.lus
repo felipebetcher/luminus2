@@ -30,7 +30,7 @@
 // as a value of class `ghost` is, so where a type is chosen by a `match`, the
 // branch that holds no token and no fact is Unit, and a binder of that type
 // takes nothing and gives nothing (lang.md 4.8, 4.10).
-public Unit = proposition type { public Unit };
+public Unit = proposition type { public () };
 
 // The proposition that does not hold. A `match` on it with no branch gives
 // any value (lang.md 1.3, rule 4).
@@ -516,10 +516,10 @@ natural_remainder = function (a: Natural, b: Natural, nonzero: b != 0) -> Natura
 // The ones of `w` bits are at most `w`.
 public ones_are_at_most_width = function (w: Natural, n: Natural) -> ones(w, n) <= w {
     match n {
-        .Zero { .Unit }
+        .Zero { .() }
         .Successor(m) {
             match w {
-                .Zero { .Unit }
+                .Zero { .() }
                 .Successor(w1) {
                     rest: ones(w1, half(n)) <= w1 = self(w1, half(n));
                     _
@@ -764,7 +764,7 @@ public natural_product_by_positive_keeps_less = function (a: Natural, b: Natural
 // factors.
 public natural_positive_factor_cancels_from_less_or_equal = function (a: Natural, b: Natural, c: Natural, less_or_equal: a * c <= b * c, positive: 0 < c) -> a <= b {
     match a {
-        .Zero { .Unit }
+        .Zero { .() }
         .Successor(a1) {
             match b {
                 .Zero { absurd() }
@@ -2773,7 +2773,7 @@ public representation_without_array_is_filled = function (
     none: has_array(layout) == .No,
 ) -> FilledRep(layout, value) {
     match layout {
-        .Scalar(_, _, _) { .Unit }
+        .Scalar(_, _, _) { .() }
         .Array(_, _) { match none { } }
         .Unaligned(inner) { self(inner, value, none) }
         .Record(fields, _, _) { self(fields, value, none) }
@@ -2782,7 +2782,7 @@ public representation_without_array_is_filled = function (
             (self(layout, value.head, parts.left), self(rest, value.tail, parts.right))
         }
         .Erased(rest) { self(rest, value, none) }
-        .End { .Unit }
+        .End { .() }
         .Tagged(constructors, _, _, _, _) { self(constructors, value, none) }
         .Untagged(constructors, _, _) { self(constructors, value, none) }
         .Choice(record, rest) {
@@ -2857,7 +2857,7 @@ public append_keeps_cells_filled = function (
 public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T), every: Solid(T))
     -> FilledCells(contents(items)) {
     match items {
-        .Nil { .Unit }
+        .Nil { .() }
         .Prepend(head, tail) { (every(head), self(tail, every)) }
     }
 };
@@ -2866,7 +2866,7 @@ public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T)
 public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, value: T, here: Filled(value))
     -> FilledCells(replicate(count, .Initialized(value))) {
     match count {
-        .Zero { .Unit }
+        .Zero { .() }
         .Successor(count1) { (here, self(count1, value, here)) }
     }
 };
@@ -2875,10 +2875,10 @@ public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, va
 public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
     -> FilledCells(take(count, cells)) {
     match count {
-        .Zero { .Unit }
+        .Zero { .() }
         .Successor(count1) {
             match cells {
-                .Nil { .Unit }
+                .Nil { .() }
                 .Prepend(cell, rest) {
                     match cell {
                         .Uninitialized { match all { } }
@@ -2897,7 +2897,7 @@ public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: L
         .Zero { all }
         .Successor(count1) {
             match cells {
-                .Nil { .Unit }
+                .Nil { .() }
                 .Prepend(cell, rest) {
                     match cell {
                         .Uninitialized { match all { } }
@@ -2919,7 +2919,7 @@ public update_with_filled_keeps_cells_filled = function (
     here: Filled(value),
 ) -> FilledCells(update(cells, at, .Initialized(value))) {
     match cells {
-        .Nil { .Unit }
+        .Nil { .() }
         .Prepend(cell, rest) {
             match cell {
                 .Uninitialized { match all { } }

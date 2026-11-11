@@ -29,7 +29,7 @@
 (Pointer, Part, at_offset, at_cell) = std.memory;
 (Plain) = std.bytes;
 
-public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { Device };
+public Device = tracked type (T: Type = _, at: Pointer(T), part: Part = 1) { () };
 
 // Any part reads. The result says nothing of `got`. Two reads of one register
 // may differ, so it is no function of its arguments, and it takes a token
@@ -64,8 +64,8 @@ public split_device = tracked function (
     q: Part,
     device: Device(at, part = p + q),
 ) -> (left: Device(at, part = p), right: Device(at, part = q)) {
-    .Device = device;
-    (left = .Device, right = .Device)
+    .() = device;
+    (left = .(), right = .())
 };
 
 public join_device = tracked function (
@@ -76,9 +76,9 @@ public join_device = tracked function (
     left: Device(at, part = p),
     right: Device(at, part = q),
 ) -> (device: Device(at, part = p + q)) {
-    .Device = left;
-    .Device = right;
-    (device = .Device)
+    .() = left;
+    .() = right;
+    (device = .())
 };
 
 // By range and by cell, as an access is: `cut`, `mend`, `as_cell` and
@@ -102,8 +102,8 @@ public cut_device = tracked function (
     left: Device(at_offset(at, 0, count = k), part = part),
     right: Device(at_offset(at, k, count = truncated_difference(n, k)), part = part),
 ) {
-    .Device = device;
-    (left = .Device, right = .Device)
+    .() = device;
+    (left = .(), right = .())
 };
 
 public mend_device = tracked function (
@@ -116,9 +116,9 @@ public mend_device = tracked function (
     left: Device(at_offset(at, 0, count = k), part = part),
     right: Device(at_offset(at, k, count = truncated_difference(n, k)), part = part),
 ) -> (device: Device(at, part = part)) {
-    .Device = left;
-    .Device = right;
-    (device = .Device)
+    .() = left;
+    .() = right;
+    (device = .())
 };
 
 public as_cell_device = tracked function (
@@ -127,8 +127,8 @@ public as_cell_device = tracked function (
     part: Part,
     device: Device(at, part = part),
 ) -> (device: Device(at_cell(at, 0), part = part)) {
-    .Device = device;
-    (device = .Device)
+    .() = device;
+    (device = .())
 };
 
 public as_array_device = tracked function (
@@ -137,6 +137,6 @@ public as_array_device = tracked function (
     part: Part,
     device: Device(at_cell(at, 0), part = part),
 ) -> (device: Device(at, part = part)) {
-    .Device = device;
-    (device = .Device)
+    .() = device;
+    (device = .())
 };

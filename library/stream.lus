@@ -97,7 +97,7 @@ flush_descriptor = function (
     open: system.Open(stream, waits),
     may: May(waits),
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
-    (result = .Ok(value = .Unit))
+    (result = .Ok(value = .()))
 };
 
 public of_file: Stream(Descriptor) = .(
@@ -313,7 +313,7 @@ flush_memory = function (
     open: Held(stream, waits),
     may: May(waits),
 ) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
-    (result = .Ok(value = .Unit))
+    (result = .Ok(value = .()))
 };
 
 public of_memory: Stream(Memory) = .(
@@ -438,7 +438,7 @@ public copy = function (
         effects: Effects(append(ran, done)),
     ) {
         .Yes = moved < limit else {
-            .No { (moved, result = .Ok(value = .Unit)) }
+            .No { (moved, result = .Ok(value = .())) }
         };
         (minimum = asked) = minimum(a = limit - moved, b = size);
         (piece) = slice(at = buffer, from = 0, count = asked);
@@ -449,7 +449,7 @@ public copy = function (
             }
             .Ok(value = .(count)) {
                 .No = count == 0 else {
-                    .Yes { (moved, result = .Ok(value = .Unit)) }
+                    .Yes { (moved, result = .Ok(value = .())) }
                 };
                 (result = sent) = write_all(S = W, stream = writer, buffer, count, waits = writer_waits);
                 match sent {

@@ -536,14 +536,14 @@ public enter = function (
         .Yes {
             (error) = system.last_os_error();
             match error {
-                .Interrupted { (queue, result = .Ok(value = .Unit)) }
+                .Interrupted { (queue, result = .Ok(value = .())) }
                 // `ETIME`, the span passed; `EBUSY`, the queue of
                 // completions is full and the kernel holds more: the caller
                 // reads it and calls again.
                 .Other(number) {
-                    .No = number == span_passed else { .Yes { (queue, result = .Ok(value = .Unit)) } };
+                    .No = number == span_passed else { .Yes { (queue, result = .Ok(value = .())) } };
                     match number == busy {
-                        .Yes { (queue, result = .Ok(value = .Unit)) }
+                        .Yes { (queue, result = .Ok(value = .())) }
                         .No { (queue, result = .Error(reason = error)) }
                     }
                 }
@@ -557,7 +557,7 @@ public enter = function (
                 .Yes { queue.pending - taken }
                 .No { 0 }
             };
-            (queue = .(tail = queue.tail, pending = left, seen = queue.seen), result = .Ok(value = .Unit))
+            (queue = .(tail = queue.tail, pending = left, seen = queue.seen), result = .Ok(value = .()))
         }
     }
 };
@@ -566,7 +566,7 @@ public enter = function (
 make_room = function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, ring: Ring, mapped: Mapped(ring), queue: Queue, waiting: u32)
     -> (effects: Effects(append(_, done)) = _, may = _, queue: Queue, result: Result(Unit, Error), mapped = _) {
     match waiting < room {
-        .Yes { (queue, result = .Ok(value = .Unit)) }
+        .Yes { (queue, result = .Ok(value = .())) }
         .No { enter(ring, queue, wait = 0, until = 0, mapped = mapped) }
     }
 };
@@ -600,7 +600,7 @@ public submit = function (
     (mapped = told) = put(ring, mapped = slotted, i = submit_tail, value = next);
     (
         queue = .(tail = next, pending = wrapping_sum(a = room_made.pending, b = 1).sum, seen = room_made.seen),
-        result = .Ok(value = .Unit),
+        result = .Ok(value = .()),
         mapped = told,
     )
 };

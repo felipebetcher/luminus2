@@ -400,7 +400,7 @@ take_last = tracked function (
 // Two words in the program and the tokens of its nodes, so a LinkedList is used
 // once. Its constructor is private (lang.md 4.1).
 
-public LinkedList = type (items: List(u64), A: Allocator = malloc, instance: A.Instance = A.home(.Unit)) {
+public LinkedList = type (items: List(u64), A: Allocator = malloc, instance: A.Instance = A.home(.())) {
     (
         head: Option(Pointer(Node)),
         tail: Option(Pointer(Node)),
