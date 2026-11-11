@@ -27,31 +27,55 @@ built yet, and what is open.
   type writes is a level of the block; a site only a body writes is an
   instance the kernel reads through.
 - `async` and `await` leave the language.
+- `Blocking` leaves the language, and a wait on another thread is proved
+  to end. One token, `Obligations(thread, owed)`, of its thread and never
+  stored, holds the signals the thread owes; only `spawn` splits it. A
+  thread waits only on a signal whose level is below everything it owes. A
+  loop that waits names at its entry the finite set of signals it may wait
+  on, and for the rest of a turn that waits the signal waited on counts as
+  owed. Such a turn needs no measure. Levels are pairs of naturals in
+  lexicographic order. The findings are Board files `f_1vupjy360c` (the
+  logic) and `f_1gag4t2265` (what the model owes).
+- `unbounded` is the one mark of code that may not end. A thread enters an
+  `unbounded` loop, or waits on the outside world, only while it owes
+  nothing. `exit` is called anywhere.
+- A loop with no measure is accepted where each turn reads or writes
+  through the `Host` and the thread owes nothing across turns.
+- The `lock` of the library is a fair lock, by tickets; the compare and
+  swap of today is `try_lock`.
+- The model proves the rule of waits for memory that interleaves. That a
+  store ends up visible to the other threads is an `external` of a module
+  of the library, as `classical.lus` is: the lock over weak memory orders
+  imports it, a lock over `.Sequential` cells imports nothing, and a
+  program for another machine writes its own.
 
 ## To do, in rough order
 
-0. `language/library.md` and `language/concurrency.md` hold two things:
-   the rules the compiler keeps on the names it knows, and what the files
-   of the library offer. What a file offers goes to the top of that file;
-   the rules stay in `language/`.
 1. The loops of `library/` and `examples/` (236 lines in 25 files name
    `loop`) take the form of [`loop`](../../language/values.md#loop): a name,
    the variables bound before the loop and written with `mutable`, the list
    holding only invariants, `name()` and `name.break(...)` for `self` and the
    exits, the `Host` and the accesses the body changes as invariants. Until
    then those files keep the old form, and a test drawn from them waits.
-2. The codes of `language/errors.md` become data of `luminus_diagnostics`,
+2. The rule of waits, settled above: in `language/`, the turn that waits
+   in the rule of termination, `Obligations` among what is never stored,
+   and what `unbounded` asks; in the library, the signals, the lock by
+   tickets, `spawn` and `join`, and the module of the memory assumption,
+   with `Blocking`, `May` and `Forever` gone; in `model/`, the machine
+   with signals and obligations, that it has no fair run without end, and
+   that the signals are erased.
+3. The codes of `language/errors.md` become data of `luminus_diagnostics`,
    and the file goes when that crate holds them.
-3. `language/` against the earlier compiler: write each rule that code
+4. `language/` against the earlier compiler: write each rule that code
    has and the document lacks.
-4. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
+5. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
    `group`, `channel`). What else rests on them is not measured.
-5. The tests: the earlier repository has 4,141 programs, 126 of them with
+6. The tests: the earlier repository has 4,141 programs, 126 of them with
    `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
    what the earlier compiler answers for each.
-6. The interfaces: every crate with its public types and signatures, no
+7. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-7. The bodies.
+8. The bodies.
 
 ## Open
 
