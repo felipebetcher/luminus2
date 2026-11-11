@@ -19,6 +19,13 @@ is your call, and you will keep building on it.
   its path. Run the whole suite once, when a piece of work is ready to
   commit: it costs half a minute each time, and that was a quarter of a
   phase when it ran at every step.
+- A run that proves a point takes seconds. Size the input so it does (a
+  count at n and at 2n shows a growth at a few hundred as well as at a
+  million), and give every command you run a limit of a minute or less.
+  A run that reaches its limit is the finding: something costs more than
+  it should, so look at why with a smaller input in place of waiting. A
+  measure that truly needs minutes is run once, at the end, and said in
+  the report.
 - Use as few outside libraries as the work allows. BLAKE3 and SQLite are
   settled.
 - Write in English, in plain short sentences. Write only what the code
