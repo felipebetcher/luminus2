@@ -264,6 +264,9 @@ pub(crate) struct Elaboration<'s> {
 
     reads: RefCell<Reads<'s>>,
 
+    /// The type expected of each block being walked, innermost last;
+    /// none where nothing is expected of it yet.
+    pub(crate) block_types: Vec<Option<Value<Unknown>>>,
     /// Where a part that gives a new value is bound, innermost last
     /// (`front.rs`).
     pub(crate) fronts: Vec<Front<'s>>,
@@ -312,6 +315,7 @@ impl<'s> Elaboration<'s> {
             imported: Vec::new(),
             own: HashMap::new(),
             own_types: HashMap::new(),
+            block_types: Vec::new(),
             fields: HashMap::new(),
             scope: Vec::new(),
             innermost: HashMap::new(),
@@ -395,6 +399,7 @@ impl<'s> Elaboration<'s> {
         self.mentions_untyped = None;
         self.fronts.clear();
         self.defining = None;
+        self.block_types.clear();
         self.written_binders.clear();
         self.written_terms.clear();
         self.written_branches.clear();

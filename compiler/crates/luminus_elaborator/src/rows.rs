@@ -1,0 +1,922 @@
+//! The rows of a `match`, and of a binding by a pattern, written as the
+//! one level of constructors the core sees (`language/syntax.md`, Rows,
+//! Patterns in a binding).
+//!
+//! A row is the patterns it still has to test, each on a place, the names
+//! it has bound, and its body. A place is a value a pattern may look at:
+//! the scrutinee, or a field a split has bound. The rows are tried in
+//! order, and the tree tests, at each step, the first place in reading
+//! order where the first row has a constructor:
+//!
+//! - where the first row has no test left, it is the row taken: its
+//!   names are bound and its body is the value;
+//! - where the place is of a record, a tuple type or a `type` of one
+//!   constructor with no index, the place is opened by its fields, and
+//!   each row that tests it tests its fields instead;
+//! - otherwise the place is taken apart by a `match` of the core: the
+//!   branch of a constructor holds the rows that name it, each testing
+//!   its fields, with the rows that test nothing there; and the default
+//!   branch holds the rows that test nothing there alone.
+//!
+//! This is the compilation to decision trees with the default matrix
+//! (Maranget, "Compiling pattern matching to good decision trees", 2008,
+//! section 3), with the column chosen by the first row (its heuristic
+//! `f`; Lean's `Meta/Match`, row-major; Cockx and Abel, "Elaborating
+//! dependent (co)pattern matching", 2018, section 5.2). A constructor no
+//! row names is never looked at: it goes to the default branch, so a
+//! `match` of a few rows over a type of thousands of constructors costs
+//! its rows. Whether a constructor with no row needs one is the kernel's
+//! answer, by the unification of its indices: one that fits and has none
+//! is LUS2014.
+//!
+//! A row reached on several paths is walked on each: its body is written
+//! once for each leaf that takes it, so an error in it is said once for
+//! each, and what is said twice at one place is reported once
+//! (`definition.rs`).
+//!
+//! A binding by a pattern is the same rows with one that goes on: the
+//! pattern of the statement, whose body is the rest of the block. A split
+//! on its way is a statement of the sequence that takes the place apart,
+//! with the rows after `else` as its other branches, so the block stays
+//! flat.
+//!
+//! Time: each split reads every row once, O(rows × their tests), and a
+//! row is copied into the branch of each constructor it does not rule
+//! out. So a `match` whose rows are all constructors costs its patterns,
+//! and rows of wildcards and or-patterns over `n` places may cost
+//! exponentially in `n`, as any decision tree does (Maranget 2008,
+//! section 9). Space: the rows of the splits on the way.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::{Arm, Shape, Subject, Value, Wrong};
+use luminus_syntax::{Children, Node, Pattern, Token};
+use luminus_terms::{Bound, Branch, Term, Unknown};
+
+use crate::call::{Entries, read_entries};
+use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::expression::{
+    Writing, builds, check_against, field_signs, stand_at, text, unknown_constructor, write_back,
+};
+use crate::front::{self, Front};
+use crate::names::Constructor;
+
+/// A value a pattern may look at.
+#[derive(Clone, Copy)]
+struct Place {
+    at: Stands,
+    type_: Value<Unknown>,
+    value: Value<Unknown>,
+}
+
+/// Where the term of a place is.
+#[derive(Clone, Copy)]
+enum Stands {
+    /// The scrutinee: its term, and how many binders stood around it.
+    Root(Term, u32),
+    /// A name in scope, by the level of its binder.
+    Level(u32),
+}
+
+/// What a row gives where it is taken.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gives {
+    /// The body of a branch.
+    Body(Node),
+    /// The rest of the block the pattern is a statement of.
+    Rest,
+}
+
+#[derive(Clone)]
+struct Row {
+    /// The patterns left to test, in reading order, each on a place.
+    tests: Vec<(usize, Node)>,
+    /// The names bound so far, each to a place.
+    names: Vec<(Token, usize)>,
+    gives: Gives,
+}
+
+/// The rows of one `match` or of one binding.
+pub(crate) struct Rows {
+    places: Vec<Place>,
+    /// The `match`, or the statement, for what is said of it whole.
+    node: Node,
+    /// The scrutinee as it is written.
+    scrutinee: Node,
+    /// The scrutinee as the subject its walk was, until a split takes it.
+    subject: Option<Subject>,
+}
+
+/// What the constructors of the type of a place are, and what a pattern
+/// on it is.
+enum Kind {
+    Record,
+    Variant(Vec<Constructor>),
+}
+
+/// The term of a `match`: its rows over its scrutinee, each row a
+/// pattern and a body.
+pub(crate) fn match_rows<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    scrutinee: Node,
+    branches: &[(Node, Node)],
+    (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
+    subject: Subject,
+    expected: Value<Unknown>,
+) -> Elab<Term> {
+    let depth = check.run().builder.depth();
+    let mut rows = Rows {
+        places: vec![Place {
+            at: Stands::Root(term, depth),
+            type_,
+            value,
+        }],
+        node,
+        scrutinee,
+        subject: Some(subject),
+    };
+    let written = branches
+        .iter()
+        .map(|&(pattern, body)| Row {
+            tests: vec![(0, pattern)],
+            names: Vec::new(),
+            gives: Gives::Body(body),
+        })
+        .collect();
+    front::body(check, |check| rows.tree(check, written, expected))
+}
+
+/// A binding by a pattern, as statements of the sequence being written:
+/// the pattern on a value, and the branches after `else`. `expected` is
+/// the type of the block, which each of those branches gives.
+#[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
+pub(crate) fn bind_rows<'s>(
+    check: &mut Ck<'s>,
+    writing: &mut Writing<'s>,
+    node: Node,
+    scrutinee: Node,
+    pattern: Node,
+    others: &[(Node, Node)],
+    (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
+    subject: Subject,
+    expected: Value<Unknown>,
+) -> Elab<()> {
+    let depth = check.run().builder.depth();
+    let mut rows = Rows {
+        places: vec![Place {
+            at: Stands::Root(term, depth),
+            type_,
+            value,
+        }],
+        node,
+        scrutinee,
+        subject: Some(subject),
+    };
+    let mut written = vec![Row {
+        tests: vec![(0, pattern)],
+        names: Vec::new(),
+        gives: Gives::Rest,
+    }];
+    written.extend(others.iter().map(|&(pattern, body)| Row {
+        tests: vec![(0, pattern)],
+        names: Vec::new(),
+        gives: Gives::Body(body),
+    }));
+    rows.statements(check, writing, written, expected)
+}
+
+impl Rows {
+    /// The term of a place where the walk stands, and the place as a
+    /// subject: a name is mentioned there.
+    fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> (Term, Subject) {
+        let Place { at, type_, .. } = self.places[place];
+        match at {
+            Stands::Root(term, depth) => {
+                let term = check.run_mut().raised(term, depth);
+                let subject = self.subject.take().unwrap_or_else(|| check.subject());
+                (term, subject)
+            }
+            Stands::Level(level) => {
+                let subject = check.subject();
+                if let Value::Local(local) = self.places[place].value {
+                    check.mention_local(local);
+                }
+                let _ = type_;
+                (check.run_mut().builder.at(level), subject)
+            }
+        }
+    }
+
+    /// Where a split of a place is blamed: the scrutinee as written, or
+    /// the pattern that takes a field apart.
+    fn blamed(&self, place: usize, pattern: Node) -> Node {
+        match self.places[place].at {
+            Stands::Root(..) => self.scrutinee,
+            Stands::Level(_) => pattern,
+        }
+    }
+
+    /// Whether a place is taken apart by its fields, or by a `match`.
+    fn kind(&self, check: &mut Ck<'_>, place: usize, pattern: Node) -> Elab<Kind> {
+        let type_ = self.places[place].type_;
+        if field_signs(check, type_)?.is_some() {
+            return Ok(Kind::Record);
+        }
+        let weak = check.weak_head(type_)?;
+        let constructors = match check.shape(weak)? {
+            (Shape::Rigid(mentioned, _), _) => check
+                .run()
+                .constructors(mentioned.block, mentioned.member)
+                .map(<[Constructor]>::to_vec),
+            (Shape::Unknown { unknown, .. }, _) => {
+                return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(unknown)));
+            }
+            _ => None,
+        };
+        match constructors {
+            Some(constructors) => Ok(Kind::Variant(constructors)),
+            None => {
+                let blamed = self.blamed(place, pattern);
+                Err(check.run_mut().error(
+                    Code::MatchOnTypeWithoutConstructors,
+                    at_node(blamed),
+                    Message::new(""),
+                ))
+            }
+        }
+    }
+
+    /// The rows with every name, `_`, `as` and or-pattern at the head of
+    /// a test read: what is left to test is a constructor or a tuple on a
+    /// place. An or-pattern is a row for each of its sides, in order.
+    fn read(&self, check: &mut Ck<'_>, rows: Vec<Row>) -> Elab<Vec<Row>> {
+        let statement = check.run().statement;
+        let mut read = Vec::with_capacity(rows.len());
+        let mut work: Vec<Row> = rows.into_iter().rev().collect();
+        'rows: while let Some(mut row) = work.pop() {
+            let mut at = 0;
+            while at < row.tests.len() {
+                let (place, pattern) = row.tests[at];
+                match statement.pattern(pattern) {
+                    Pattern::Name(name) => {
+                        row.names.push((name, place));
+                        row.tests.remove(at);
+                    }
+                    Pattern::Hole => {
+                        row.tests.remove(at);
+                    }
+                    Pattern::As { pattern, name } => {
+                        row.names.push((name, place));
+                        row.tests[at] = (place, pattern);
+                    }
+                    Pattern::Alternatives(sides) => {
+                        let sides: Vec<Node> = sides.collect();
+                        same_names(check, pattern, &sides)?;
+                        for side in sides.into_iter().rev() {
+                            let mut one = row.clone();
+                            one.tests[at] = (place, side);
+                            work.push(one);
+                        }
+                        continue 'rows;
+                    }
+                    Pattern::Error => return Err(Stop::Reported),
+                    _ => at += 1,
+                }
+            }
+            read.push(row);
+        }
+        Ok(read)
+    }
+
+    /// The fields of a pattern on a place, as tests on the places of the
+    /// fields, in the order of the fields.
+    fn field_tests(
+        &mut self,
+        check: &mut Ck<'_>,
+        place: usize,
+        pattern: Node,
+        signs: &[luminus_kernel::Sign],
+        fields: usize,
+    ) -> Elab<Vec<(usize, Node)>> {
+        let statement = check.run().statement;
+        let entries: Option<Children<'_>> = match statement.pattern(pattern) {
+            Pattern::Constructor { fields, .. } => fields,
+            Pattern::UnnamedConstructor { fields } | Pattern::Tuple { fields } => Some(fields),
+            _ => None,
+        };
+        let callee = builds(check, self.places[place].type_)?;
+        let read = read_entries(
+            check,
+            pattern,
+            entries.into_iter().flatten(),
+            signs,
+            callee,
+            Entries::Patterns,
+            true,
+        )?;
+        Ok(read
+            .into_iter()
+            .enumerate()
+            .filter_map(|(field, entry)| entry.map(|entry| (fields + field, entry)))
+            .collect())
+    }
+
+    /// The rows where a place was split into the places of its fields,
+    /// which start at `fields`: a row that tests the place tests its
+    /// fields there, where `keeps` says its pattern is of this split, and
+    /// is dropped otherwise; a row that tests nothing there stays.
+    fn split(
+        &mut self,
+        check: &mut Ck<'_>,
+        rows: &[Row],
+        place: usize,
+        signs: &[luminus_kernel::Sign],
+        fields: usize,
+        mut keeps: impl FnMut(&mut Ck<'_>, Node) -> Elab<bool>,
+    ) -> Elab<Vec<Row>> {
+        let mut split = Vec::with_capacity(rows.len());
+        for row in rows {
+            let Some(at) = row.tests.iter().position(|(tested, _)| *tested == place) else {
+                split.push(row.clone());
+                continue;
+            };
+            let pattern = row.tests[at].1;
+            if !keeps(check, pattern)? {
+                continue;
+            }
+            let inner = self.field_tests(check, place, pattern, signs, fields)?;
+            let mut row = row.clone();
+            row.tests.splice(at..=at, inner);
+            split.push(row);
+        }
+        Ok(split)
+    }
+
+    /// The name the first row that names a field gives it, so that the
+    /// binder of the field has a name where one row is enough to say it.
+    fn field_names<'s>(
+        check: &Ck<'s>,
+        rows: &[Row],
+        fields: usize,
+        count: usize,
+    ) -> Vec<Option<Token>> {
+        let statement = check.run().statement;
+        (fields..fields + count)
+            .map(|field| {
+                rows.iter().find_map(|row| {
+                    row.tests
+                        .iter()
+                        .find(|(place, _)| *place == field)
+                        .and_then(|(_, pattern)| match statement.pattern(*pattern) {
+                            Pattern::Name(name) => Some(name),
+                            Pattern::As { name, .. } => Some(name),
+                            _ => None,
+                        })
+                })
+            })
+            .collect()
+    }
+
+    /// The number of the constructor a pattern on a place names.
+    fn constructor(check: &mut Ck<'_>, pattern: Node, constructors: &[Constructor]) -> Elab<u32> {
+        let statement = check.run().statement;
+        let name = match statement.pattern(pattern) {
+            Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
+            Pattern::UnnamedConstructor { .. } => None,
+            _ => {
+                return Err(check.run_mut().error(
+                    Code::TypeMismatch,
+                    at_node(pattern),
+                    Message::new("a tuple pattern takes a tuple apart, and this value is none"),
+                ));
+            }
+        };
+        constructors
+            .iter()
+            .position(|constructor| constructor.name.as_deref() == name)
+            .map(|number| number as u32)
+            .ok_or_else(|| unknown_constructor(check, pattern, name, constructors))
+    }
+
+    /// Opens a place that is a record, as a statement of a sequence: the
+    /// rows, each testing the fields where it tested the place.
+    fn open<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        rows: &[Row],
+        place: usize,
+        pattern: Node,
+    ) -> Elab<Vec<Row>> {
+        let Place { type_, value, .. } = self.places[place];
+        let Some((fields, signs)) = field_signs(check, type_)? else {
+            return Err(Wrong::Malformed.into());
+        };
+        let first = self.places.len();
+        let split = self.split(check, rows, place, &signs, first, |check, pattern| {
+            opens(check, type_, pattern, fields.of_tuple)?;
+            Ok(true)
+        })?;
+        // The name of each field is that of the first row that names it.
+        let names = Self::field_names(check, &split, first, fields.count);
+        let (term, subject) = self.mention(check, place);
+        writing.reserve(check, fields.count);
+        let mut bindings = Vec::with_capacity(fields.count);
+        stand_at(check, at_node(self.blamed(place, pattern)));
+        check.open_statement(
+            &mut writing.sequence,
+            type_,
+            value,
+            &subject,
+            fields.count,
+            |_, _, binding| bindings.push(binding),
+        )?;
+        writing.statements.push(Bound::Open {
+            value: term,
+            count: fields.count as u32,
+        });
+        for (binding, name) in bindings.into_iter().zip(names) {
+            let level = writing.name(check, name, binding)?;
+            let type_ = match binding {
+                Value::Local(local) => check.local_type(local),
+                _ => return Err(Wrong::Malformed.into()),
+            };
+            self.places.push(Place {
+                at: Stands::Level(level),
+                type_,
+                value: binding,
+            });
+        }
+        Ok(split)
+    }
+
+    /// The fields a branch binds, each a name in scope under the name
+    /// the first row that names it gives: the rows of the branch, each
+    /// testing the fields where it tested the place, and the binders of
+    /// the branch.
+    #[expect(
+        clippy::type_complexity,
+        reason = "the rows and the binders of a branch"
+    )]
+    fn enter_fields<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        rows: &[Row],
+        place: usize,
+        number: u32,
+        fields: &[Value<Unknown>],
+        constructors: &[Constructor],
+    ) -> Elab<(
+        Vec<Row>,
+        Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
+    )> {
+        let type_ = self.places[place].type_;
+        let signs = match check.fields_at(type_, number)? {
+            Some(telescope) => {
+                let all = check.signature(&telescope)?;
+                all[telescope.given() as usize..].to_vec()
+            }
+            None => Vec::new(),
+        };
+        let first = self.places.len();
+        let split = self.split(check, rows, place, &signs, first, |check, pattern| {
+            Ok(Self::constructor(check, pattern, constructors)? == number)
+        })?;
+        let names = Self::field_names(check, &split, first, fields.len());
+        let statement = check.run().statement;
+        let mut bound = Vec::with_capacity(fields.len());
+        for (field, name) in fields.iter().zip(names) {
+            let run = check.run_mut();
+            let level = run.scope.len() as u32;
+            let variable = run.builder.bind();
+            let written = name.map(|name| statement.token_text(name));
+            bound.push((variable, written.map(|written| run.builder.name(written))));
+            run.enter(written, *field);
+            let type_ = match field {
+                Value::Local(local) => check.local_type(*local),
+                _ => return Err(Wrong::Malformed.into()),
+            };
+            self.places.push(Place {
+                at: Stands::Level(level),
+                type_,
+                value: *field,
+            });
+        }
+        Ok((split, bound))
+    }
+
+    /// The rows as a term: a tree of splits, whose leaves are the bodies
+    /// of the rows taken.
+    fn tree<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        rows: Vec<Row>,
+        expected: Value<Unknown>,
+    ) -> Elab<Term> {
+        let rows = self.read(check, rows)?;
+        // A `match` with no row looks at its scrutinee still: no
+        // constructor may fit.
+        let (place, pattern) = match rows.first() {
+            None if self.subject.is_some() => (0, self.scrutinee),
+            None => return Err(Wrong::MissingBranch.into()),
+            Some(first) => match first.tests.first() {
+                Some(test) => *test,
+                None => return self.leaf(check, &rows[0], expected),
+            },
+        };
+        match self.kind(check, place, pattern)? {
+            Kind::Record if rows.is_empty() => Err(check.run_mut().error(
+                Code::ConstructorHasNoBranch,
+                at_node(self.node),
+                Message::new("the constructor of the type has no branch"),
+            )),
+            Kind::Record => {
+                let run = check.run();
+                let (depth, environment) = (run.scope.len(), run.environment);
+                let mut writing = Writing::new(check, 1);
+                let split = self.open(check, &mut writing, &rows, place, pattern)?;
+                check.run_mut().fronts.push(Front::Writing(writing));
+                let body = check.nested(|check| self.tree(check, split, expected))?;
+                let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
+                    return Err(Wrong::Malformed.into());
+                };
+                Ok(writing.finish(check, depth, environment, body))
+            }
+            Kind::Variant(constructors) => {
+                let (own, default) = self.arms(check, &rows, place, None, &constructors)?;
+                let Place { type_, value, .. } = self.places[place];
+                let (term, subject) = self.mention(check, place);
+                let variable = check.run_mut().builder.bind();
+                let motive = write_back(check, expected)?;
+                let run = check.run_mut();
+                let motive = run.builder.branch(&[(variable, None)], motive);
+                let (depth, environment) = (run.scope.len(), run.environment);
+                let mut written: Vec<(u32, Branch)> = Vec::new();
+                let mut otherwise = None;
+                let node = self.node;
+                let places = self.places.len();
+                stand_at(check, at_node(self.blamed(place, pattern)));
+                check.eliminate(
+                    type_,
+                    value,
+                    &subject,
+                    environment,
+                    &own,
+                    default,
+                    |_, _, _| Ok::<_, Stop>(Value::sort(None)),
+                    |_, _| Ok(expected),
+                    |check, offer| {
+                        check.run_mut().environment = offer.inside;
+                        let branch = self.branch(
+                            check,
+                            &rows,
+                            place,
+                            offer.arm,
+                            offer.fields,
+                            &constructors,
+                            offer.expected,
+                        );
+                        self.places.truncate(places);
+                        let run = check.run_mut();
+                        run.leave(depth);
+                        run.environment = environment;
+                        match offer.arm {
+                            Arm::Constructor(number) => written.push((number, branch?)),
+                            Arm::Default | Arm::Motive => otherwise = Some(branch?),
+                        }
+                        Ok(())
+                    },
+                    |check, number| no_branch(check, node, &constructors, number),
+                )?;
+                let run = check.run_mut();
+                Ok(run.builder.match_(term, motive, &written, otherwise))
+            }
+        }
+    }
+
+    /// Which constructors of a place have rows of their own, in order,
+    /// and whether a row tests nothing there. `but` is a constructor
+    /// that is left out.
+    fn arms(
+        &self,
+        check: &mut Ck<'_>,
+        rows: &[Row],
+        place: usize,
+        but: Option<u32>,
+        constructors: &[Constructor],
+    ) -> Elab<(Vec<u32>, bool)> {
+        let mut own = Vec::new();
+        let mut default = false;
+        for row in rows {
+            match row.tests.iter().find(|(tested, _)| *tested == place) {
+                Some(&(_, pattern)) => {
+                    let number = Self::constructor(check, pattern, constructors)?;
+                    if Some(number) != but {
+                        own.push(number);
+                    }
+                }
+                None => default = true,
+            }
+        }
+        own.sort_unstable();
+        own.dedup();
+        Ok((own, default))
+    }
+
+    /// The branch of an arm of a split: the rows it holds, as a tree
+    /// under the fields it binds.
+    #[expect(clippy::too_many_arguments, reason = "what a branch is written from")]
+    fn branch<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        rows: &[Row],
+        place: usize,
+        arm: Arm,
+        fields: &[Value<Unknown>],
+        constructors: &[Constructor],
+        expected: Value<Unknown>,
+    ) -> Elab<Branch> {
+        let (inner, bound) = match arm {
+            Arm::Constructor(number) => {
+                self.enter_fields(check, rows, place, number, fields, constructors)?
+            }
+            Arm::Default | Arm::Motive => {
+                let inner = rows
+                    .iter()
+                    .filter(|row| row.tests.iter().all(|(tested, _)| *tested != place))
+                    .cloned()
+                    .collect();
+                (inner, Vec::new())
+            }
+        };
+        let body = front::body(check, |check| {
+            check.nested(|check| self.tree(check, inner, expected))
+        })?;
+        Ok(check.run_mut().builder.branch(&bound, body))
+    }
+
+    /// The row taken: each name it bound that is not the name of its
+    /// place already is a statement in front of its body.
+    fn leaf<'s>(&mut self, check: &mut Ck<'s>, row: &Row, expected: Value<Unknown>) -> Elab<Term> {
+        let Gives::Body(body) = row.gives else {
+            return Err(Wrong::Malformed.into());
+        };
+        if self.subject.is_some() && row.names.iter().all(|(_, place)| *place != 0) {
+            // No row looks at the scrutinee: it is still a statement of
+            // what is written, with no name.
+            let type_ = self.places[0].type_;
+            let (term, _) = self.mention(check, 0);
+            let Some(mut writing) = front::take(check) else {
+                return Err(Wrong::Malformed.into());
+            };
+            let bound = writing.bind_term(check, term, type_, None);
+            front::put(check, writing);
+            bound?;
+        }
+        self.name_places(check, row)?;
+        check_against(check, body, expected)
+    }
+
+    /// Binds the names of a row to their places, in the sequence of the
+    /// front.
+    fn name_places<'s>(&mut self, check: &mut Ck<'s>, row: &Row) -> Elab<()> {
+        let statement = check.run().statement;
+        for &(name, place) in &row.names {
+            let written = statement.token_text(name);
+            // A field bound under this name is the name already.
+            if let Stands::Level(level) = self.places[place].at
+                && check
+                    .run()
+                    .find_depth(written)
+                    .is_some_and(|found| found as u32 == level)
+            {
+                continue;
+            }
+            let type_ = self.places[place].type_;
+            stand_at(check, at_token(name));
+            let (term, _) = self.mention(check, place);
+            let Some(mut writing) = front::take(check) else {
+                return Err(Wrong::Malformed.into());
+            };
+            let bound = writing.bind_term(check, term, type_, Some(name));
+            front::put(check, writing);
+            bound?;
+        }
+        Ok(())
+    }
+
+    /// The rows of a binding, as statements of the sequence being
+    /// written: the first row goes on with the block.
+    fn statements<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        mut rows: Vec<Row>,
+        expected: Value<Unknown>,
+    ) -> Elab<()> {
+        loop {
+            rows = self.read(check, rows)?;
+            let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
+                // The pattern of the statement is one of several sides.
+                return Err(crate::expression::not_read(
+                    check,
+                    self.node,
+                    "an or-pattern in a binding",
+                ));
+            };
+            let Some(&(place, pattern)) = first.tests.first() else {
+                let statement = check.run().statement;
+                for &(name, place) in &rows[0].names {
+                    let written = statement.token_text(name);
+                    if let Stands::Level(level) = self.places[place].at
+                        && check
+                            .run()
+                            .find_depth(written)
+                            .is_some_and(|found| found as u32 == level)
+                    {
+                        continue;
+                    }
+                    let type_ = self.places[place].type_;
+                    stand_at(check, at_token(name));
+                    let (term, _) = self.mention(check, place);
+                    writing.bind_term(check, term, type_, Some(name))?;
+                }
+                return Ok(());
+            };
+            match self.kind(check, place, pattern)? {
+                Kind::Record => {
+                    rows = self.open(check, writing, &rows, place, pattern)?;
+                }
+                Kind::Variant(constructors) => {
+                    let taken = Self::constructor(check, pattern, &constructors)?;
+                    let others = &rows[1..];
+                    let (own, default) =
+                        self.arms(check, others, place, Some(taken), &constructors)?;
+                    let Place { type_, value, .. } = self.places[place];
+                    let (term, subject) = self.mention(check, place);
+                    let run = check.run();
+                    let (depth, environment) = (run.scope.len(), run.environment);
+                    let mut written: Vec<(u32, Branch)> = Vec::new();
+                    let mut otherwise = None;
+                    let node = self.node;
+                    let places = self.places.len();
+                    let mut bindings = Vec::new();
+                    let signs = match check.fields_at(type_, taken)? {
+                        Some(telescope) => {
+                            let all = check.signature(&telescope)?;
+                            all[telescope.given() as usize..].to_vec()
+                        }
+                        None => Vec::new(),
+                    };
+                    writing.reserve(check, signs.len());
+                    stand_at(check, at_node(self.blamed(place, pattern)));
+                    let taking = check.take_statement(
+                        &mut writing.sequence,
+                        type_,
+                        value,
+                        &subject,
+                        taken,
+                        &own,
+                        default,
+                        expected,
+                        |_, _, binding| bindings.push(binding),
+                        |check, offer| {
+                            check.run_mut().environment = offer.inside;
+                            let branch = self.branch(
+                                check,
+                                others,
+                                place,
+                                offer.arm,
+                                offer.fields,
+                                &constructors,
+                                offer.expected,
+                            );
+                            self.places.truncate(places);
+                            let run = check.run_mut();
+                            run.leave(depth);
+                            run.environment = environment;
+                            match offer.arm {
+                                Arm::Constructor(number) => written.push((number, branch?)),
+                                Arm::Default | Arm::Motive => otherwise = Some(branch?),
+                            }
+                            Ok::<_, Stop>(())
+                        },
+                        |check, number| no_branch(check, node, &constructors, number),
+                    )?;
+                    writing.taken.push(taking);
+                    writing.statements.push(Bound::Take {
+                        value: term,
+                        constructor: taken,
+                        count: bindings.len() as u32,
+                        others: written,
+                        default: otherwise,
+                    });
+                    // The fields are names of the sequence.
+                    let first = self.places.len();
+                    let split =
+                        self.split(check, &rows, place, &signs, first, |check, pattern| {
+                            Ok(Self::constructor(check, pattern, &constructors)? == taken)
+                        })?;
+                    let names = Self::field_names(check, &split, first, bindings.len());
+                    for (binding, name) in bindings.into_iter().zip(names) {
+                        let level = writing.name(check, name, binding)?;
+                        let type_ = match binding {
+                            Value::Local(local) => check.local_type(local),
+                            _ => return Err(Wrong::Malformed.into()),
+                        };
+                        self.places.push(Place {
+                            at: Stands::Level(level),
+                            type_,
+                            value: binding,
+                        });
+                    }
+                    rows = split;
+                }
+            }
+        }
+    }
+}
+
+/// Checks a pattern that opens a record against its type: a tuple
+/// pattern on a tuple, the constructor of the record on a record.
+fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: bool) -> Elab<()> {
+    let statement = check.run().statement;
+    let written = match statement.pattern(pattern) {
+        Pattern::Tuple { .. } if of_tuple => return Ok(()),
+        Pattern::Tuple { .. } => {
+            return Err(check.run_mut().error(
+                Code::TypeMismatch,
+                at_node(pattern),
+                Message::new("a record is taken apart by its constructor: write `.(...)`"),
+            ));
+        }
+        Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
+        _ => None,
+    };
+    let weak = check.weak_head(type_)?;
+    let known = match check.shape(weak)? {
+        (Shape::Rigid(mentioned, _), _) if !of_tuple => check
+            .run()
+            .constructors(mentioned.block, mentioned.member)
+            .map(<[Constructor]>::to_vec)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    if known
+        .iter()
+        .any(|constructor| constructor.name.as_deref() == written)
+    {
+        return Ok(());
+    }
+    Err(unknown_constructor(check, pattern, written, &known))
+}
+
+/// A constructor that fits the type of the value and has no row.
+fn no_branch(check: &mut Ck<'_>, node: Node, constructors: &[Constructor], number: u32) -> Stop {
+    let name = constructors[number as usize].name.as_deref().unwrap_or("");
+    check.run_mut().error(
+        Code::ConstructorHasNoBranch,
+        at_node(node),
+        Message::new("no row takes a value of `.{name}`: add a branch for it")
+            .with("name", text(name)),
+    )
+}
+
+/// Refuses an or-pattern whose sides do not bind the same names.
+fn same_names(check: &mut Ck<'_>, pattern: Node, sides: &[Node]) -> Elab<()> {
+    let statement = check.run().statement;
+    let names = |side: Node| {
+        let mut names = Vec::new();
+        let mut work = vec![side];
+        while let Some(pattern) = work.pop() {
+            match statement.pattern(pattern) {
+                Pattern::Name(name) => names.push(statement.token_text(name)),
+                Pattern::As { pattern, name } => {
+                    names.push(statement.token_text(name));
+                    work.push(pattern);
+                }
+                Pattern::Constructor {
+                    fields: Some(fields),
+                    ..
+                }
+                | Pattern::UnnamedConstructor { fields }
+                | Pattern::Tuple { fields } => {
+                    work.extend(fields.map(|field| statement.entry(field).value));
+                }
+                Pattern::Alternatives(sides) => work.extend(sides.take(1)),
+                _ => {}
+            }
+        }
+        names.sort_unstable();
+        names
+    };
+    let first = sides.first().map(|side| names(*side));
+    if sides.iter().all(|side| Some(names(*side)) == first) {
+        return Ok(());
+    }
+    Err(check.run_mut().error(
+        Code::NamesOfPathsDisagree,
+        at_node(pattern),
+        Message::new("each side of an or-pattern binds the same names"),
+    ))
+}

@@ -654,9 +654,7 @@ fn type_definition(
             None => Err(check.run_mut().error(
                 Code::WrongNumberOfArguments,
                 at_node(constructor),
-                Message::new(
-                    "the type has an index, so each constructor writes its result type",
-                ),
+                Message::new("the type has an index, so each constructor writes its result type"),
             )),
         };
         let type_ = if binders.is_empty() {
@@ -723,7 +721,10 @@ fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node])
                 if matches!(statement.expression(primary), Expression::SelfType) =>
             {
                 let mut postfixes = postfixes.into_iter();
-                match (postfixes.next().map(|first| statement.postfix(first)), postfixes.next()) {
+                match (
+                    postfixes.next().map(|first| statement.postfix(first)),
+                    postfixes.next(),
+                ) {
                     (Some(Postfix::Call(entries)), None) => entries.into_iter().collect(),
                     _ => Vec::new(),
                 }
