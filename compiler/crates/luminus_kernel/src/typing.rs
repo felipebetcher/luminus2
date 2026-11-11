@@ -1875,8 +1875,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The value of a term under one more value.
-    fn under(
+    /// The value of a term of the block in work under one more value
+    /// than an environment holds: a motive at a value.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a term no typed term reduces to.
+    pub fn under(
         &mut self,
         term: Term,
         environment: Environment,

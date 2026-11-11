@@ -148,6 +148,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         answer
     }
 
+    /// Whether two values convert as they stand: an unknown one of them
+    /// meets is not solved, and the two are then not known to be one.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn converts_as_it_stands(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let solving = std::mem::replace(&mut self.state.solving, false);
+        let trial = self.trial();
+        let answer = self.compare(left, right, Mode::Lazy);
+        self.state.solving = solving;
+        if !matches!(answer, Ok(Conversion::Equal)) {
+            self.give_up(trial);
+        }
+        Ok(answer? == Conversion::Equal)
+    }
+
     /// Whether a type found fits a type expected: the two convert, but
     /// that a sort of the first is at a level at most that of the other,
     /// a function type fits by its result, and a `type` by its covariant

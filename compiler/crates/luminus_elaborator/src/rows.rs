@@ -549,8 +549,32 @@ impl Rows {
                 let variable = check.run_mut().builder.bind();
                 let motive = write_back(check, expected)?;
                 let run = check.run_mut();
-                let motive = run.builder.branch(&[(variable, None)], motive);
+                let constant = run.builder.branch(&[(variable, None)], motive);
                 let (depth, environment) = (run.scope.len(), run.environment);
+                // A scrutinee that waits and is no variable is refined
+                // nowhere: the type expected is read with each of its
+                // occurrences as the constructor of the branch, where
+                // the type so read still checks.
+                let waits = matches!(check.weak_head(value)?, Value::Neutral(_));
+                let abstracted = match waits {
+                    true => {
+                        let variable = check.run_mut().builder.bind();
+                        let level = check.run().builder.depth() - 1;
+                        let body = crate::quote::quote_abstracting(check, expected, value, level);
+                        let run = check.run_mut();
+                        match body {
+                            Ok(body) if body != motive => {
+                                Some((body, run.builder.branch(&[(variable, None)], body)))
+                            }
+                            _ => {
+                                run.builder.abandon(level);
+                                None
+                            }
+                        }
+                    }
+                    false => None,
+                };
+                let checks = std::cell::Cell::new(abstracted.is_some());
                 let mut written: Vec<(u32, Branch)> = Vec::new();
                 let mut otherwise = None;
                 let node = self.node;
@@ -563,8 +587,20 @@ impl Rows {
                     environment,
                     &own,
                     default,
-                    |_, _, _| Ok::<_, Stop>(Value::sort(None)),
-                    |_, _| Ok(expected),
+                    |check, inside, _| {
+                        if let Some((body, _)) = abstracted
+                            && check.infer(body, inside).is_err()
+                        {
+                            checks.set(false);
+                        }
+                        Ok::<_, Stop>(Value::sort(None))
+                    },
+                    |check, value| match abstracted {
+                        Some((body, _)) if checks.get() => {
+                            Ok(check.under(body, environment, value)?)
+                        }
+                        _ => Ok(expected),
+                    },
                     |check, offer| {
                         check.run_mut().environment = offer.inside;
                         let branch = self.branch(
@@ -588,6 +624,10 @@ impl Rows {
                     },
                     |check, number| no_branch(check, node, &constructors, number),
                 )?;
+                let motive = match abstracted {
+                    Some((_, motive)) if checks.get() => motive,
+                    _ => constant,
+                };
                 let run = check.run_mut();
                 Ok(run.builder.match_(term, motive, &written, otherwise))
             }

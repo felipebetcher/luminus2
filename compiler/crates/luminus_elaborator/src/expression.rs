@@ -765,12 +765,18 @@ fn construct<'s>(
     else {
         return Err(unknown_constructor(check, node, written, &[]));
     };
-    let Some(constructor) = constructors
+    let Some(number) = constructors
         .iter()
-        .find(|constructor| constructor.name.as_deref() == written)
+        .position(|constructor| constructor.name.as_deref() == written)
     else {
         return Err(unknown_constructor(check, node, written, &constructors));
     };
+    let constructor = &constructors[number];
+    // The parameters of the type come from the type expected; its
+    // indices are what the constructor gives.
+    let count = check
+        .fields_at(expected, number as u32)?
+        .map_or(0, |telescope| telescope.given() as usize);
 
     let run = check.run_mut();
     let (target, site) = match mentioned.block {
@@ -790,7 +796,6 @@ fn construct<'s>(
         fits(check, declared, expected, at_node(node))?;
         return Ok(head);
     };
-    let count = parameters.map_or(0, luminus_kernel::Arguments::count);
     let telescope = check.telescope(declared)?;
     let signs = check.signature(&telescope)?;
     let of_fields = signs.get(count..).unwrap_or(&[]);

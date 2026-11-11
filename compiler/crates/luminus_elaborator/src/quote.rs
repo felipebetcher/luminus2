@@ -107,6 +107,10 @@ struct Quote {
     naming: usize,
     /// Those of them the term mentions.
     named: Vec<Local<Unknown>>,
+    /// A value that waits, and the level of the binder each value that
+    /// converts with it is written as: the scrutinee of a `match`, in
+    /// its motive.
+    abstracted: Option<(Value<Unknown>, u32)>,
 }
 
 /// Writes a value as a term of a scope.
@@ -136,6 +140,7 @@ pub(crate) fn quote_naming<'s>(
         bound: naming.to_vec(),
         naming: naming.len(),
         named: Vec::new(),
+        abstracted: None,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -158,8 +163,32 @@ pub(crate) fn quote_renamed<'s>(
         bound: renaming.naming,
         naming,
         named: Vec::new(),
+        abstracted: None,
     }
     .write(check, value)
+}
+
+/// Writes a type as the motive of a `match`, in the scope as it is now:
+/// each value in it that converts with the scrutinee, which waits, is
+/// written as the binder of the motive, at `level`
+/// (`language/syntax.md`, Refinement). One comparison for each value of
+/// the type that waits.
+pub(crate) fn quote_abstracting<'s>(
+    check: &mut Ck<'s>,
+    type_: Value<Unknown>,
+    scrutinee: Value<Unknown>,
+    level: u32,
+) -> Result<Term, Escape> {
+    Quote {
+        target: Target::Here,
+        hidden: Vec::new(),
+        read: None,
+        bound: Vec::new(),
+        naming: 0,
+        named: Vec::new(),
+        abstracted: Some((scrutinee, level)),
+    }
+    .write(check, type_)
 }
 
 impl Quote {
@@ -189,6 +218,14 @@ impl Quote {
     }
 
     fn value<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
+        if let Some((scrutinee, level)) = self.abstracted {
+            let forced = check.force(value)?;
+            if matches!(forced, Value::Neutral(_) | Value::Local(_))
+                && check.converts_as_it_stands(forced, scrutinee)?
+            {
+                return Ok(check.run_mut().builder.at(level));
+            }
+        }
         check.nested(|check| self.shape(check, value))
     }
 

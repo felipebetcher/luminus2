@@ -8,9 +8,10 @@
 //! a constructor that does not fit needs no branch, and the branch of
 //! one that fits is checked with the variables the unification defined
 //! in force (`value.rs`, Refinements), against the motive at the
-//! constructor. Where equations are left, the constructor is not known
-//! to have the type of the scrutinee, and the branch is checked against
-//! the motive at the scrutinee itself.
+//! constructor. Where an equation of the indices is left, the
+//! constructor is not known to have the type of the scrutinee: the two
+//! are not compared, and the branch is checked against the motive at the
+//! scrutinee itself.
 //!
 //! Nothing is compiled to a recursor. A kernel that has only `casesOn`
 //! (Lean 4) is shown the same refinement as proofs: an `Eq.rec` for each
@@ -85,6 +86,18 @@ pub struct Offer<'a, U> {
 #[must_use]
 pub struct Taking<U> {
     before: Option<Refinement<U>>,
+}
+
+/// A constructor that fits the type of a scrutinee.
+struct Fitted<U> {
+    constructed: Constructed<U>,
+    /// The equations left, in order.
+    left: Vec<Equation<U>>,
+    /// The variables the unification defined, which are in force.
+    defined: Vec<(crate::value::Local<U>, Value<U>)>,
+    /// Whether the constructor is known to have the type of the
+    /// scrutinee: no equation of their indices is left.
+    typed: bool,
 }
 
 /// A constructor over variables for its fields.
@@ -185,7 +198,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             let before = self.state.region.refined();
             let fits = self.fit(former, global, scrutinee_type, scrutinee, environment)?;
-            let Some((constructed, left, defined)) = fits else {
+            let Some(Fitted {
+                constructed,
+                left,
+                defined,
+                typed,
+            }) = fits
+            else {
                 if has_branch {
                     // No value of the constructor is at this type: its
                     // branch is no code and no path.
@@ -225,11 +244,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.bound(*variable, *mark, taken, field as u32);
                 fields.push(*variable);
             }
-            let at = if left.is_empty() {
-                constructed.value
-            } else {
-                scrutinee
-            };
+            let at = if typed { constructed.value } else { scrutinee };
             let checked = motive(self, at).and_then(|expected| {
                 branch(
                     self,
@@ -299,11 +314,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((former, constructors))
     }
 
-    /// Whether a constructor fits the type of a scrutinee: the
-    /// constructor over variables for its fields, the equations left, and
-    /// the variables defined, which are in force. None where it does not
-    /// fit.
-    #[expect(clippy::type_complexity, reason = "what a branch is checked with")]
+    /// Whether a constructor fits the type of a scrutinee. None where it
+    /// does not; otherwise what its branch is checked with, the variables
+    /// defined being in force.
     fn fit<E: From<Refusal<R::Unknown>>>(
         &mut self,
         former: RigidNode,
@@ -311,32 +324,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         scrutinee_type: Value<R::Unknown>,
         scrutinee: Value<R::Unknown>,
         environment: Environment,
-    ) -> Result<
-        Option<(
-            Constructed<R::Unknown>,
-            Vec<Equation<R::Unknown>>,
-            Vec<(crate::value::Local<R::Unknown>, Value<R::Unknown>)>,
-        )>,
-        E,
-    > {
+    ) -> Result<Option<Fitted<R::Unknown>>, E> {
+        let before = self.state.region.refined();
         let constructed = self
             .constructed(former, constructor, environment)
             .map_err(refusal)?;
-        let mut equations = self
+        let indices = self
             .index_equations(former, constructed.type_)
             .map_err(refusal)?;
-        equations.push(Equation {
-            left: scrutinee,
-            right: constructed.value,
-            left_type: scrutinee_type,
-            right_type: constructed.type_,
-        });
         let mut defined = Vec::new();
-        let fit = self.unify_indices(equations, |_, local, value| defined.push((local, value)))?;
-        Ok(match fit {
-            Fit::Fits { left } => Some((constructed, left, defined)),
-            Fit::Never => None,
-        })
+        let Fit::Fits { mut left } =
+            self.unify_indices(indices, |_, local, value| defined.push((local, value)))?
+        else {
+            return Ok(None);
+        };
+        // Where the indices are one, the constructor has the type of the
+        // scrutinee, and the two are compared; where an equation of them
+        // is left, the two are of two types.
+        let typed = left.is_empty();
+        if typed {
+            let whole = vec![Equation {
+                left: scrutinee,
+                right: constructed.value,
+                left_type: scrutinee_type,
+                right_type: constructed.type_,
+            }];
+            match self.unify_indices(whole, |_, local, value| defined.push((local, value))) {
+                Ok(Fit::Fits { left: of_value }) => left = of_value,
+                Ok(Fit::Never) => {
+                    self.state.region.restore(before);
+                    return Ok(None);
+                }
+                Err(refusal) => {
+                    self.state.region.restore(before);
+                    return Err(refusal.into());
+                }
+            }
+        }
+        Ok(Some(Fitted {
+            constructed,
+            left,
+            defined,
+            typed,
+        }))
     }
 
     /// The equations of the indices of a `type` applied, the type of a
@@ -648,8 +678,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 member: constructors[number as usize],
             };
             let before = self.state.region.refined();
-            let Some((constructed, left, defined)) =
-                self.fit(former, global, value_type, value, environment)?
+            let Some(Fitted {
+                constructed,
+                left,
+                defined,
+                ..
+            }) = self.fit(former, global, value_type, value, environment)?
             else {
                 if has_branch {
                     let constructed = self
@@ -729,8 +763,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             member: constructors[constructor as usize],
         };
         let before = self.state.region.refined();
-        let Some((constructed, _, defined)) =
-            self.fit(former, global, value_type, value, environment)?
+        let Some(Fitted {
+            constructed,
+            defined,
+            ..
+        }) = self.fit(former, global, value_type, value, environment)?
         else {
             return Err(refusal(Wrong::NeverFits));
         };
