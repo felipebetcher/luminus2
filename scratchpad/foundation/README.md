@@ -277,8 +277,14 @@ built yet, and what is open.
   needs statements kept open to the end of their block.
 - The kind of a function type written in a block is found when the type
   is written, so a result or a binder left to be found there is LUS2002
-  where its class decides the kind. A kind that waits as a walk does
-  would accept it.
+  where its class decides the kind. Writing it erased and asking again
+  when the block ends does not accept it: the comparison that would
+  solve what was left out is with a function type of the other kind, and
+  is a mismatch before it reads the result. It asks a kind that is no
+  field of the term: derived from the binders and the result where it
+  is read and kept by the value of the function type, so that two
+  function types are compared part by part and their kinds after
+  (phase 12c, with the block written again for a kind below).
 - The class of a `type` that mentions itself at other arguments that
   are values, as `V(n)` holding `V(.Successor(n))`, is expanded until
   the bound of the check and then refused, never accepted, and reaching
