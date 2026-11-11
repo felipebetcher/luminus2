@@ -122,10 +122,16 @@ built yet, and what is open.
   different, and the value of a definition's body kept across its
   mentions. The rest is to be argued one by one.
 - A check nests on the stack of its thread, and refuses at a bound of
-  depth where a deeper stack would go on. Evaluation and the comparison of
-  last arguments loop; typing a term nested deeper than the bound,
-  comparing one, and elaborating or quoting one, do not. The threads of a
-  run have a stack of 256 megabytes and a bound of 32,768 levels.
+  depth where a deeper stack would go on. Evaluation, the comparison of
+  last arguments and every walk of a sequence of statements loop; typing a
+  term nested deeper than the bound, comparing one, and elaborating or
+  quoting one, do not. Nor does a comparison that computes through a
+  chain of definitions or of bindings, each waiting on the one before: it
+  nests one level for each link, which generated code and a proof by
+  computation reach. Evaluation on a stack of its own, as Rocq's lazy
+  machine has (`kernel/cClosure.ml`, `Zupdate`), removes it for both. The
+  threads of a run have a stack of 256 megabytes and a bound of 32,768
+  levels.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
   skeleton, the orchestrator. What the user asked and what was measured is
   in [cache.md](cache.md); the design is to be made from it. What exists:

@@ -169,6 +169,48 @@ What phase 4 leaves to those after it:
   record taken in place of `elaborate`, enter at that call;
   `Elaborated::reads` is what a record would hold.
 
+What phase 5 leaves to those after it:
+
+- A block of statements is one term, `Sequence`, of two kinds of
+  statement: `Bind`, one name with its type and its value, and `Open`, one
+  name for each field of a record. A new kind of statement is a new tag
+  in the head word of a statement (`luminus_terms`, `store.rs`) and a rule
+  beside `bind_statement` and `open_statement` (`luminus_kernel`,
+  `typing.rs`). A binding with exits, and a pattern on a type of several
+  constructors or with an index, are a `match` that goes on with the
+  block: a statement of that kind keeps the block flat.
+- A name of a sequence is a binding, a local that has a value
+  (`luminus_kernel`, `value.rs`). Whether the value is a call that is no
+  term is decided inside `bind_statement`, which then gives a variable
+  with no value: the form does not change. The count of uses has one slot
+  for each name of a frame. `mutable` on a local is a new `Bind` of the
+  same name, and the written variables of a loop are its parameters.
+- A record is a tuple type or a `type` of one constructor, and is read by
+  its fields alone: `eliminate` refuses it. `Check::record` is where a
+  type is told to be one: an index, a quotient, and which fields of a
+  proof are read enter there. `has_one_value` (`convert.rs`) is where a
+  proposition and a token become types of one value.
+- A function and a tuple are checked against a type and never have theirs
+  found. Where the kernel must find it, the elaborator binds the value
+  with its type in a sequence (`with_its_type`). A tuple opened in place is
+  written back as its fields.
+- An environment shows one value of its frame at least, so the scope an
+  unknown was made in compares equal however its frames were filled.
+- The names of a pattern, and of a tuple, go by name where they write
+  `name =` and by position otherwise; `(name)` alone on a tuple of several
+  fields is the field of that name. The class of the callee decides it in
+  phase 7.
+- Block 2: where a scrutinee is a binding whose value is the constructor
+  of the branch, the fields the branch binds are still new variables. A
+  block with no value needs `Unit`. A tuple with no type to take whose
+  later type names a local that two fields hold needs `Equal`. A field
+  through a some-type is not read. The names of a statement that opens,
+  read back by quote where the value does not wait, have a sort for a
+  type, which no rule reads.
+- A comparison that computes through a chain of bindings or of
+  definitions nests one level for each link
+  (`scratchpad/foundation/README.md`, Open).
+
 ### Block 2: the whole theory
 
 5. Bindings and sequences. A block of statements as one form of many

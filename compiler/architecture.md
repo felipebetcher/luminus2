@@ -51,6 +51,24 @@ walks a finished term; the elaborator's walks the source and writes the
 term as each part is typed. So the elaborator never types a term, and a
 rule has one text.
 
+## A sequence
+
+A block of statements is one term, a sequence: statements that each bind
+names for those after them, then a result. Its names are one frame of the
+environment, which evaluation, the rule of typing, the elaborator, quote
+and freeze each fill or copy in a loop, so a body costs its statements
+and nests no deeper for their number. The rule gives each name a binding:
+a local that has a value. It is the local wherever it is mentioned, so a
+type that names it holds the name, and it opens to its value where a rule
+needs it, as a definition does. A record, which is a tuple type or a
+`type` of one constructor, is read by its fields alone: a pattern on one
+is a statement that binds a name for each field, a field is a projection,
+and conversion has eta for it. What still nests is a comparison that has
+to compute through a chain of definitions or of bindings, one level for
+each link.
+
+## Unknowns
+
 An unknown belongs to the scope it was made in and is applied to nothing.
 Its term says how many binders were opened since, its value holds the
 environment it is read in, and its solution is a term of its scope,
