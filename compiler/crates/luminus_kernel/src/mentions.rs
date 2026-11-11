@@ -27,7 +27,7 @@
 use std::collections::HashSet;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Declaration, Default, Form, SequenceStatement, Term};
+use luminus_terms::{Declaration, Form, Term};
 
 use crate::check::Check;
 use crate::run::{Part, Run, Wrong};
@@ -318,98 +318,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 None => {}
             }
-            let branch = |check: &Self, branch| {
-                let form = check.state.branch_form(&check.run, instance, branch);
-                (form.body, form.names.len() as u32)
-            };
             match self.state.form(&self.run, instance, term) {
-                Form::Variable(_) | Form::Mention(..) => {}
-                Form::Sort(..) => {}
                 Form::Unknown { unknown, under } => match self.run.solution(unknown) {
                     Some(solution) => work.push((solution, depth, raised + under)),
                     None => mentions = mentions.and(Mentions::Waits(unknown)),
                 },
-                Form::FunctionType {
-                    binders,
-                    result: inside,
-                    ..
-                }
-                | Form::Function {
-                    binders,
-                    body: inside,
-                    ..
-                } => {
-                    for position in 0..binders.len() {
-                        let binder = binders.get(position);
-                        work.push((binder.type_, depth + position as u32, raised));
-                        if let Default::Given(default) = binder.default {
-                            work.push((default, depth + position as u32, raised));
-                        }
-                    }
-                    work.push((inside, depth + binders.len() as u32, raised));
-                }
-                Form::TupleType { binders } => {
-                    for position in 0..binders.len() {
-                        let binder = binders.get(position);
-                        work.push((binder.type_, depth + position as u32, raised));
-                        if let Default::Given(default) = binder.default {
-                            work.push((default, depth + position as u32, raised));
-                        }
-                    }
-                }
-                Form::Application {
-                    function,
-                    arguments,
-                } => {
-                    work.push((function, depth, raised));
-                    work.extend(arguments.iter().map(|argument| (argument, depth, raised)));
-                }
-                Form::Match {
-                    scrutinee,
-                    motive,
-                    branches,
-                    default,
-                } => {
-                    work.push((scrutinee, depth, raised));
-                    let branches = std::iter::once(motive)
-                        .chain(branches.iter().map(|(_, branch)| branch))
-                        .chain(default);
-                    for (body, names) in branches.map(|form| branch(self, form)) {
-                        work.push((body, depth + names, raised));
-                    }
-                }
-                Form::Sequence { statements, result } => {
-                    let mut before = depth;
-                    for statement in statements.iter() {
-                        match statement {
-                            SequenceStatement::Bind { type_, value, .. } => {
-                                work.push((type_, before, raised));
-                                work.push((value, before, raised));
-                            }
-                            SequenceStatement::Open { value, .. } => {
-                                work.push((value, before, raised));
-                            }
-                            SequenceStatement::Take {
-                                value,
-                                others,
-                                default,
-                                ..
-                            } => {
-                                work.push((value, before, raised));
-                                let others = others.iter().map(|(_, other)| other).chain(default);
-                                for (body, names) in others.map(|form| branch(self, form)) {
-                                    work.push((body, before + names, raised));
-                                }
-                            }
-                        }
-                        before += statement.slots();
-                    }
-                    work.push((result, before, raised));
-                }
-                Form::Tuple { fields } => {
-                    work.extend(fields.iter().map(|field| (field, depth, raised)));
-                }
-                Form::Projection { value, .. } => work.push((value, depth, raised)),
+                _ => self
+                    .state
+                    .parts(&self.run, instance, term, &mut |part, binders| {
+                        work.push((part, depth + binders, raised));
+                    }),
             }
         }
         Ok(mentions)

@@ -437,6 +437,13 @@ pub struct Region<U> {
     /// Whether each binder of those members is declared of a proposition
     /// or of a token type.
     pub(crate) skipped_positions: Vec<bool>,
+    /// What each term asked reads of its environment: a range of
+    /// `read_entries`, or none where it may read all it sees
+    /// (`reads.rs`). By the block of the term, the term, and whether the
+    /// scrutinee of a `match` is passed over.
+    pub(crate) reads: HashMap<(u32, Term, bool), Option<(u32, u32)>, WordBuildHasher>,
+    /// The variables those terms read, each with a field or `WHOLE`.
+    pub(crate) read_entries: Vec<(u32, u32)>,
     /// The members the provisional bindings lean on.
     pub(crate) provisional: Vec<Member>,
     trail: Vec<Cell<U>>,
@@ -489,6 +496,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             called_positions: Vec::new(),
             skipped: HashMap::default(),
             skipped_positions: Vec::new(),
+            reads: HashMap::default(),
+            read_entries: Vec::new(),
             provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
@@ -509,6 +518,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.called_positions.clear();
         self.skipped.clear();
         self.skipped_positions.clear();
+        self.reads.clear();
+        self.read_entries.clear();
         self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;

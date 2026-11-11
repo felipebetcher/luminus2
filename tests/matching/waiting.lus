@@ -1,0 +1,57 @@
+// Two `match`es that wait are one where they wait on the same value and
+// read the same of their scope.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Empty = proposition type { };
+
+external Any: function (T: Type, value: T) -> ghost Type;
+
+pick = function (n: Natural, a: Natural, unused: Natural) -> Natural {
+    match n {
+        .Zero { a }
+        .Successor(m) { m }
+    }
+};
+
+// A variable the `match` does not read is not compared.
+not_read = function (
+    n: Natural,
+    a: Natural,
+    u: Natural,
+    v: Natural,
+    any: Any(Natural, pick(n, a, u)),
+) -> Any(Natural, pick(n, a, v)) { any };
+
+first = function (n: Natural, pair: (a: Natural, b: Natural)) -> Natural {
+    match n {
+        .Zero { pair.a }
+        .Successor(m) { m }
+    }
+};
+
+// A variable read only through a field is compared at that field.
+by_field = function (
+    n: Natural,
+    x: Natural,
+    y: Natural,
+    z: Natural,
+    any: Any(Natural, first(n, (x, y))),
+) -> Any(Natural, first(n, (x, z))) { any };
+
+// Two `match`es on two proofs of one proposition: the proofs are one.
+on_proofs = function (
+    e: Empty,
+    f: Empty,
+    any: Any(Natural, match e { }),
+) -> Any(Natural, match f { }) { any };
+
+// Two `match`es written apart that wait on one value.
+written_apart = function (
+    n: Natural,
+    a: Natural,
+    any: Any(Natural, match n { .Zero { a } .Successor(m) { m } }),
+) -> Any(Natural, pick(n, a, a)) { any };

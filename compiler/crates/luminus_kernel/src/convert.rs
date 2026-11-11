@@ -611,14 +611,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Next::Answer(if same {
                 self.written_one(left, right, mode)?
             } else {
-                Conversion::Different
+                self.matches_alike(left, right, mode)?
             }));
         }
         if left_order.is_none() && right_order.is_none() {
             let written = if same {
                 self.written_one(left, right, mode)?
             } else {
-                Conversion::Different
+                self.matches_alike(left, right, mode)?
             };
             return Ok(Next::Answer(self.unless_one_value(written, left)?));
         }
@@ -658,7 +658,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let written = if same {
                     self.written_one(left, right, mode)?
                 } else {
-                    Conversion::Different
+                    self.matches_alike(left, right, mode)?
                 };
                 Next::Answer(self.unless_one_value(written, left)?)
             }
@@ -1002,12 +1002,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.neutrals[left.0],
             self.state.region.neutrals[right.0],
         );
-        let before = match (left.of, right.of) {
-            (None, None) => Conversion::Equal,
-            (Some(left), Some(right)) => {
-                self.nested(|check| check.compare_spines(left, right, mode))?
+        // What two `match`es wait on is compared as two values, so two
+        // proofs are one whatever their heads; any other elimination is
+        // of one head, compared from the head outward.
+        let by_value = matches!(
+            (left.elimination, right.elimination),
+            (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
+                | (Some(Elimination::Take(..)), Some(Elimination::Take(..)))
+        );
+        let before = if by_value {
+            let (left, right) = (Self::eliminated_value(left)?, Self::eliminated_value(right)?);
+            self.compare(left, right, mode)?
+        } else {
+            match (left.of, right.of) {
+                (None, None) => Conversion::Equal,
+                (Some(left), Some(right)) => {
+                    self.nested(|check| check.compare_spines(left, right, mode))?
+                }
+                _ => Conversion::Different,
             }
-            _ => Conversion::Different,
         };
         if before == Conversion::Different {
             return Ok(before);
@@ -1027,17 +1040,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 self.compare_arguments(given, right, given.count, mode, skipped)?
             }
-            (Some(Elimination::Match(left)), Some(Elimination::Match(right))) => {
-                self.compare_matches(left, right, 0, mode)?
+            (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) => {
+                let waited = Self::eliminated_value(left)?;
+                self.compare_matches(closure, other, 0, Some(waited), mode)?
             }
-            (Some(Elimination::Take(left, stopped)), Some(Elimination::Take(right, other)))
-                if stopped == other =>
+            (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at)))
+                if stopped == at =>
             {
                 // The names bound before the statement stand in front of
                 // what the sequence reads of its scope.
-                let node = self.state.region.closures[left.0];
+                let node = self.state.region.closures[closure.0];
                 let before = self.state.names_before(&self.run, node, stopped)?;
-                self.compare_matches(left, right, before, mode)?
+                self.compare_matches(closure, other, before, None, mode)?
             }
             (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
                 equal_if(left == right)
@@ -1119,14 +1133,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// Two `match`es that wait are one where they are one term and their
-    /// environments agree on what the term can see, and on the `inner`
-    /// values that stand in front of that.
+    /// The value a neutral eliminates: the neutral inside it, or its
+    /// head where it eliminates the head itself.
+    fn eliminated_value(node: crate::value::NeutralNode<R::Unknown>) -> Answer<Value<R::Unknown>> {
+        match (node.of, node.head) {
+            (Some(of), _) => Ok(Value::Neutral(of)),
+            (None, Head::Local(local)) => Ok(Value::Local(local)),
+            (None, Head::Unknown(flexible)) => Ok(Value::Unknown(flexible)),
+            (None, Head::Definition { .. }) => Err(Wrong::Malformed),
+        }
+    }
+
+    /// Two values that wait on two heads, where each is a `match`, or a
+    /// sequence stopped at one statement: compared as two of one head
+    /// are, by what they wait on and by their terms. None for any other
+    /// two.
+    fn matches_alike(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (Value::Neutral(left), Value::Neutral(right)) = (left, right) else {
+            return Ok(Conversion::Different);
+        };
+        let (left_node, right_node) = (
+            self.state.region.neutrals[left.0],
+            self.state.region.neutrals[right.0],
+        );
+        match (left_node.elimination, right_node.elimination) {
+            (Some(Elimination::Match(_)), Some(Elimination::Match(_)))
+            | (Some(Elimination::Take(..)), Some(Elimination::Take(..))) => {
+                self.nested(|check| check.compare_spines(left, right, mode))
+            }
+            _ => Ok(Conversion::Different),
+        }
+    }
+
+    /// Two `match`es that wait are one where they are one term and agree
+    /// on what the term reads of its environment, a variable read only
+    /// through fields at those fields, and on the `inner` values that
+    /// stand in front of that. `waited` is the value the left one waits
+    /// on, where the two are `match`es: the scrutinee is then no part of
+    /// what is read, and two `match`es of two terms, as two on two proofs
+    /// are, are one where their motives and their branches are.
+    ///
+    /// Time: O(what the term reads), beside the walk of the term the
+    /// first time it is asked (`reads.rs`).
     fn compare_matches(
         &mut self,
         left: Closure,
         right: Closure,
         inner: u32,
+        waited: Option<Value<R::Unknown>>,
         mode: Mode,
     ) -> Answer<Conversion<R::Unknown>> {
         let (left, right) = (
@@ -1134,13 +1193,94 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.closures[right.0],
         );
         if !self.state.same_term(left, right) {
-            return Ok(Conversion::Different);
+            return match waited {
+                Some(waited) => self.compare_arms(left, right, waited, mode),
+                None => Ok(Conversion::Different),
+            };
         }
         let mut answer = Conversion::Equal;
-        for index in 0..inner + self.state.free_range(&self.run, left) {
+        let reads = self.state.reads(&self.run, left, waited.is_some())?;
+        let whole = match reads {
+            Some(_) => inner,
+            None => inner + self.state.free_range(&self.run, left),
+        };
+        for index in 0..whole {
             let left = self.state.lookup(left.environment, index)?;
             let right = self.state.lookup(right.environment, index)?;
             answer = answer.and(self.compare(left, right, mode)?);
+            if answer == Conversion::Different {
+                return Ok(answer);
+            }
+        }
+        let (start, count) = reads.unwrap_or((0, 0));
+        for entry in start..start + count {
+            let (index, field) = self.state.region.read_entries[entry as usize];
+            let mut one = self.state.lookup(left.environment, inner + index)?;
+            let mut other = self.state.lookup(right.environment, inner + index)?;
+            if field != crate::reads::WHOLE && one != other {
+                one = self.state.project(&self.run, one, field)?;
+                other = self.state.project(&self.run, other, field)?;
+            }
+            answer = answer.and(self.compare(one, other, mode)?);
+            if answer == Conversion::Different {
+                break;
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Two `match`es of two terms that wait on one value: one where they have
+    /// branches for the same constructors, and their motives and their
+    /// branches are one under the same new variables. O(the branches)
+    /// comparisons.
+    fn compare_arms(
+        &mut self,
+        left: crate::value::ClosureNode,
+        right: crate::value::ClosureNode,
+        waited: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (branches, default) = self.state.match_branches(&self.run, left)?;
+        if (branches.clone(), default) != self.state.match_branches(&self.run, right)? {
+            return Ok(Conversion::Different);
+        }
+        let Some(type_) = self.type_of_waiting(waited)? else {
+            return Ok(Conversion::Different);
+        };
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            return Ok(Conversion::Different);
+        };
+        let former = self.state.region.rigids[former.0];
+        let constructors = self.state.constructors(&self.run, former.global);
+        let scrutinee = self.state.region.local(type_);
+        let mut arms = vec![(Arm::Motive, vec![scrutinee])];
+        for (number, fields) in branches {
+            let Some(&member) = constructors.get(number as usize) else {
+                return Err(Wrong::Malformed);
+            };
+            let constructor = Global {
+                source: former.global.source,
+                member,
+            };
+            let mut variables = Vec::new();
+            if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
+                while telescope.given() < telescope.count() {
+                    variables.push(self.bind(&mut telescope)?);
+                }
+            }
+            if variables.len() != fields {
+                return Err(Wrong::Malformed);
+            }
+            arms.push((Arm::Constructor(number), variables));
+        }
+        if default {
+            arms.push((Arm::Default, Vec::new()));
+        }
+        let mut answer = Conversion::Equal;
+        for (arm, variables) in arms {
+            let one = self.state.enter_branch(&self.run, left, arm, &variables)?;
+            let other = self.state.enter_branch(&self.run, right, arm, &variables)?;
+            answer = answer.and(self.compare(one, other, mode)?);
             if answer == Conversion::Different {
                 break;
             }

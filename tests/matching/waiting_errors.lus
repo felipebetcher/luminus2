@@ -1,0 +1,51 @@
+// Two `match`es that wait on two values, or read two values, are two.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+external Any: function (T: Type, value: T) -> ghost Type;
+
+pick = function (n: Natural, a: Natural, unused: Natural) -> Natural {
+    match n {
+        .Zero { a }
+        .Successor(m) { m }
+    }
+};
+
+two_scrutinees = function (
+    n: Natural,
+    m: Natural,
+    a: Natural,
+    any: Any(Natural, pick(n, a, a)),
+) -> Any(Natural, pick(m, a, a)) { any }; //~ ERROR LUS2001
+
+two_reads = function (
+    n: Natural,
+    a: Natural,
+    b: Natural,
+    any: Any(Natural, pick(n, a, a)),
+) -> Any(Natural, pick(n, b, a)) { any }; //~ ERROR LUS2001
+
+first = function (n: Natural, pair: (a: Natural, b: Natural)) -> Natural {
+    match n {
+        .Zero { pair.a }
+        .Successor(m) { m }
+    }
+};
+
+two_fields = function (
+    n: Natural,
+    x: Natural,
+    y: Natural,
+    z: Natural,
+    any: Any(Natural, first(n, (x, z))),
+) -> Any(Natural, first(n, (y, z))) { any }; //~ ERROR LUS2001
+
+// Two branches that differ.
+two_branches = function (
+    n: Natural,
+    a: Natural,
+    any: Any(Natural, match n { .Zero { a } .Successor(m) { a } }),
+) -> Any(Natural, pick(n, a, a)) { any }; //~ ERROR LUS2001
