@@ -40,10 +40,15 @@ only way to make one, and the block a finished one is frozen into.
   alone when the block is frozen.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
-  `Quotient` with its `Equivalent`, `Objective`. A member states whether
+  `Quotient` with its `Equivalent`, `Objective`, `Computes` with its
+  `Equal`. A member states whether
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.
+- A block states the rules of computation its check reads
+  (`state_rule`, `Block::rules`): each is a mention of the lemma of the
+  rule, copied by `freeze` as any term, so the lemma is an import and
+  has a site where its block has levels.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

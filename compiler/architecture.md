@@ -158,6 +158,33 @@ elaborator writes one where a `match` on a proof of `Equal` gives data,
 and where a value of one former stands at arguments that a proof in
 scope shows equal to those expected.
 
+## Rules of computation
+
+A rule of computation is the type of its lemma and is stored nowhere
+else. The rules in force somewhere are a persistent map from the head of
+a left side to a tree of the left sides on it, keyed by the address of a
+block and a member, so a version of it is a value: the names of a file
+hold the rules of the lemmas of the blocks before, in the order the
+blocks of the file stand in, and a block is elaborated under that version
+whatever order a run takes.
+
+A call that is stuck is read by a rule where the head of a value is read
+and where conversion opens it; evaluation fires none. The tree proposes a
+rule and the values of its parameters. The call is then compared with the
+left side at those values, and is the right side there: a reading rests
+on conversion and on the lemma. The two sides are read under a mention of
+the lemma, which the block in work states, so the lemma is an import as
+any member, its levels are those of one mention, and the kernel reads the
+rules a block states and no other. A block mentions only blocks admitted
+before it, so no rule is read inside the block of its lemma.
+
+The kernel checks nothing of what keeps conversion a decision: that a
+rule ends, that its critical pairs with the other rules join and that it
+joins the definitions are asked by the elaborator where the lemma is
+declared (`luminus_kernel`, `rule_stands.rs`), with the rules in scope
+and the order of the definitions, which no block holds. A set of rules
+that does not end reaches the bound of a check, which refuses.
+
 ## Classes and the count of uses
 
 The class of a type is found on its value, after substitution: whether a

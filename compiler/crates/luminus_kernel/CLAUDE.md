@@ -149,8 +149,8 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   statements is one frame. A sequence that holds one is checked against
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
-  members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient` and
-  `Objective`, each with the members its rule produces, and
+  members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
+  `Objective` and `Computes`, each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
   trust, and no table of the run holds them.
 - Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
@@ -192,6 +192,23 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 - What a member with no body gives, at its arguments, is a head nothing
   opens (`Head::Member`): a field of it, a `match` on it and a call of
   it wait.
+- `rules.rs` is the rules of computation in force somewhere: `Rule`,
+  read off the type of a lemma, and `Rules`, a persistent map from a
+  head to a discrimination tree of the left sides on it. `Run::rules`
+  gives those of the block in work. `computation.rs` reads a stuck call
+  by one: `Check::weak_head` and conversion share the step, which asks
+  the first call opened on the way whose head has a rule. The tree only
+  proposes; the call is compared with the left side at the values found
+  and is then the right side, both read under the mention of the lemma
+  that `Run::rule_read` gives. The kernel's run reads the mentions the
+  block states (`Block::rules`), each of a member of another block. A
+  match that meets an unsolved unknown waits, and the comparison is
+  stuck.
+- `rule_stands.rs` is what LUS2051 asks of a lemma that states a rule:
+  the recursive path order, the critical pairs with the rules in force,
+  and the join with the definitions. Whoever proposes a block runs it,
+  with the order of the definitions and the rules in scope;
+  `Kernel::admit` never does, and no answer of the kernel rests on it.
 - `Limits::LEVEL` is the stack one level of nesting is given, with what
   was measured, and `Limits::for_stack` the bound of depth a stack
   holds. A walk that nests once for each level of a term holds the
@@ -269,4 +286,5 @@ of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
 convert, which waits; a hypothesis for the branch of every other
 constructor; what an `Equal` stands for kept across its openings;
-arithmetic, the rules of computation.
+arithmetic. The rules of computation are there; a literal in a left
+side and a closed `Natural` read as a constructor wait for literals.

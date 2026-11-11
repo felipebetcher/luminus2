@@ -168,6 +168,39 @@ built yet, and what is open.
   - A parameter with a default that the result of a constructor leaves
     out is read as repeated; where unification would find another value
     for it, the rule of a constructor refuses a valid program.
+- What phase 11a left, of the rules of computation:
+  - Nothing proves that conversion ends once rules are read together
+    with unfolding, a `match` and a call of a function. The path order
+    ends the rules alone, with a definition above those whose body is
+    written before; the published combinations of first-order rules with
+    a typed calculus (recalled, not read: Breazu-Tannen and Gallier 1989,
+    Okada 1989, Blanqui's calculus of algebraic constructions 2005) do
+    not cover definitions by structural recursion as the kernel has
+    them. The bound of a check refuses what does not end.
+  - Nothing proves that the values a match binds have the types the
+    lemma states for its parameters. The call is compared with the left
+    side at those values, and a member a value is written with is
+    compared with the one the left side names, levels included; that
+    this is enough for every left side is the question of Blanqui, "Type
+    safety of rewrite rules in dependent types" (abstract read).
+  - A right side that is not first order, as the fusion of two `map`s,
+    whose right side holds a function, is refused as not shown to end:
+    the order would be the higher-order path order (recalled, not read:
+    Jouannaud and Rubio).
+  - A critical pair is joined by conversion as it stands, and a
+    parameter is split once: a rule whose pair joins only by another
+    order of reading, or only after a field of a constructor is split,
+    is refused.
+  - A block reads a lemma at one mention, so at one choice of its
+    levels: a block that reads one rule at two levels makes them one,
+    which may close a cycle of levels (LUS2006) where two mentions would
+    not.
+  - The block states the rules its elaboration read. A rule that only
+    the kernel's driver over the frozen block would read is then not
+    stated, and the block is refused by the kernel (LUS7001); none was
+    found.
+  - What a rule reads a call as is found again each time the call is
+    opened: no count shows it repeating.
 - Universe levels are checked for every program a file can write but one
   kind: the levels of the program, which the type of a cell of static
   memory names, wait for the phase that makes cells
@@ -412,6 +445,24 @@ built yet, and what is open.
   a rule that calls conversion); Agda `TypeChecking/Conversion.hs`. Read
   at the source: the heads of the earlier compiler's `lus_kernel/conv.rs`
   and `equality.rs`, and its review, Board file `f_qguakz4i0q`.
+- Rules of computation. Read at the source: the earlier compiler's
+  `lus_kernel/rewrite.rs`, `lus_core/rewrite.rs`, `lus_elab/rewrite.rs`
+  and its rationale (one split of one parameter; overlaps refused; a
+  left side that holds its own head not asked); Lean 4
+  `Meta/DiscrTree/Main.lean` (the arity on each key, the edge of a
+  variable always tried, children in a sorted array); Dedukti
+  `kernel/dtree.mli` (a tree of switches on the stack of arguments).
+  Read, each through a fetch that quotes it: Agda's manual, "Rewriting"
+  (a rule fires only on a term otherwise neutral; confluence by the
+  triangle property; termination not checked; the rules of a module
+  imported with it); Rocq's manual, "User-defined rewrite rules"
+  (neither confluence nor termination checked; type preservation left
+  to the user). Abstract only: Blanqui, "Type safety of rewrite rules in
+  dependent types", FSCD 2020. Recalled, not read: Cockx, Tabareau and
+  Winterhalter, "The taming of the rew", POPL 2021; Knuth and Bendix
+  1970; Newman 1942; Dershowitz, "Orderings for term-rewriting
+  systems", 1982; CeTA; Robinson 1965; Bagwell, "Ideal hash trees",
+  2001; Maranget 2008.
 - Prompting Claude Fable 5.2:
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2
 - The components of agent memory:

@@ -539,6 +539,33 @@ What phase 11b leaves to those after it:
   sequence (`open_statement`), which rule 4 reads; a driver that has none
   passes none, and a proof with a field of data is then not opened.
 
+What phase 11a leaves to those after it:
+
+- A stuck call is read by a rule of computation wherever the head of a
+  value is read (`Check::weak_head`) and where conversion opens it
+  (`luminus_kernel`, `computation.rs`). Phases 17 to 19 read a stuck
+  call through `Check::weak_head` and add no rule of their own.
+- Phase 12: the rules in force for a block are `Names::rules`
+  (`luminus_elaborator`), those of the lemmas of the blocks before it
+  in the order of the blocks of its file. How the rules of a module
+  imported add to them, and where a definition of another module stands
+  in the order of the path order (`definition.rs`, `precedence`), are
+  that phase's; `Computes` is stated by its name in any file
+  (`state_known`), which becomes "declared in the prelude".
+- Phase 13: a literal in a left side is a new `Key` (`rules.rs`), and
+  a closed `Natural` is `.Zero` or `.Successor` where `symbol_of`
+  (`computation.rs`) says which member a value is written with; the
+  unifier of two left sides (`rule_stands.rs`, `unify`) meets a literal
+  against `.Successor` there too. An operator in a left side is the
+  call it stands for.
+- Phase 31: a block is given the rules of exactly the blocks before it
+  in the file; the snapshot is a value (`Rules`), so blocks elaborated
+  at the same time share it with no lock. `Part::Rules` is told for
+  each head whose rules a comparison asked: a record of a block holds
+  for the rules on those heads.
+- The list of `scratchpad/foundation/README.md` under "What phase 11a
+  left".
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

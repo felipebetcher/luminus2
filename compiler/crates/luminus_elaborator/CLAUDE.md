@@ -57,7 +57,12 @@ language. Where a rule does not serve it, the rule changes in
 - `quote`: a value written back as a term. A binding in scope is written
   as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
-  it.
+  it. They hold the rules of computation in force: those of the lemmas
+  of the blocks before, in the order of the blocks of the file. A lemma
+  whose type states `Computes` is asked `rule_stands` once its block is
+  frozen (`definition`), LUS2051 where it is none, and a rule a
+  comparison reads is stated in the block as a mention of its lemma
+  (`elaboration`, `rule_read`).
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics. The rules log the count while the walk goes; the walk
   says where each part stands in the source, and the log is replayed when
