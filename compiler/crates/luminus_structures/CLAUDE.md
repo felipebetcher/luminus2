@@ -1,0 +1,15 @@
+# The structures
+
+What more than one crate needs to hold data, each here because something
+uses it. Nothing here knows a term or a rule.
+
+- `Id<T>` and `Table<T>`: a typed index of 32 bits, never zero inside, and
+  the dense vector it indexes.
+- `InternTable<T>`: makes equal things one id, for things their owner
+  holds. The caller gives the hash and says whether a candidate is the one.
+- `Names`: each text once, as a `Name`.
+- `Memo<K, V>`: a map of answers that forgets what was added since a mark.
+- `hash_words` and `WordHasher`: the hash of the tables of a run. A key
+  that outlives a run is not this hash.
+
+It depends on nothing.

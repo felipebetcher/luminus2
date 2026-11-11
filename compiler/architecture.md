@@ -6,7 +6,7 @@ crate depends on one below it.
 | Crate | Holds | Depends on |
 |---|---|---|
 | `luminus_structures` | the structures every crate uses | nothing |
-| `luminus_terms` | core terms, their constructors, the signature | structures |
+| `luminus_terms` | core terms, their constructors, the frozen block | structures |
 | `luminus_kernel` | the rules of the language, once, and the check of a finished definition | terms, structures |
 | `luminus_syntax` | tokens and the tree of the source | structures |
 | `luminus_diagnostics` | errors as data | structures |
@@ -17,6 +17,30 @@ crate depends on one below it.
 | `luminus_cli` | the program `luminus` | all of them |
 
 The elaborator elaborates: it turns the source into terms, searches and
-proposes. The kernel verifies: it holds the rules, and a definition enters
-the signature only through it. Whoever needs a rule calls the kernel. The
-kernel calls nothing above it.
+proposes. The kernel verifies: it holds the rules, and a block stands only
+through it. Whoever needs a rule calls the kernel. The kernel calls nothing
+above it.
+
+## A block
+
+The unit that passes between crates is the block of `language/theory.md`:
+one cycle of forward declarations, or one other top-level statement. It is
+written in a `TermBuilder` and frozen into a `Block`, immutable and shared
+by `Arc`. A block names a member of another block through its own table
+of imports, which holds that block, so there is no table of every
+definition: a block reaches all it mentions, from any thread, with no lock.
+
+Two types say how far a block has come. A `Block` is proposed: anyone
+freezes one, and an elaborator reads those it wrote before the kernel has
+answered. An `Admitted` is a block the kernel checked, and only
+`Kernel::admit` makes one. What must read only checked definitions, as the
+backend and a verdict kept for another run, takes an `Admitted`.
+
+## Who runs the rules
+
+The rules are the methods of `Check<R>` in `luminus_kernel`, and `R: Run`
+is who runs them. The kernel's `R` reads a frozen block and its type of
+unknowns has no value. An elaborator's `R` reads the builder of the block
+it is writing, answers for its unknowns, and is called where a comparison
+meets an unsolved one. Both go through the same evaluation, conversion and
+telescope, over terms of the builder and of frozen blocks alike.

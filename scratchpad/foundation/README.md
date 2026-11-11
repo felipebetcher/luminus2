@@ -9,19 +9,16 @@ built yet, and what is open.
 - No crate of the earlier compiler is kept. What is kept is `language/`,
   the library, the examples, the tests, and what that compiler answers for
   each program.
-- One value type for the kernel and the elaborator: values in a region,
-  copied freely.
-- The rules live in `luminus_kernel`, generic over the unknowns. The
-  kernel's instance has a type of unknowns with no value. Conversion
-  answers equal, different, or stuck on this unknown. The unifier stays in
-  the elaborator.
-- The kernel pass stays, on its own thread, as the one trusted point.
-- A term is made only by the constructor of its form. A function is built
-  from "given the parameter, the body", so no index is written by hand. A
-  mention is made new, copied from a value, or read by the evaluator; its
-  declared type is read only through it.
-- Only a rule gives "checked", "equal" or a fact about levels.
-- The signature takes a definition only from the kernel.
+- The unifier stays in the elaborator: it is what the rules call where a
+  comparison meets an unsolved unknown (`Run::flexible`).
+- The kernel pass stays, on its own thread, as the one trusted point. The
+  thread that runs it gives it its stack: the bound on how deep a check
+  nests is a number of that thread (`Limits`).
+- A value is written back as a term by the elaborator, which copies the
+  site the value stands at. A site read under a mention is a path, and the
+  block then holds a table from such a site to its parent and its inner
+  site; a site stays a number, so no form changes.
+- Only a rule gives a fact about levels.
 - Levels: a mention writes one site; a level of the block mentioned is a
   path under the site, made only where a rule reads it. A site a declared
   type writes is a level of the block; a site only a body writes is an
@@ -116,13 +113,21 @@ built yet, and what is open.
   `external` with its lemma and the lowering to the machine are trusted.
 - Typing shared in full between kernel and elaborator. Rocq and Matita
   share conversion and reduction; only Lean 2 shared the typer, and Lean 3
-  left that design. A small prototype, with unknowns deferred as
-  constraints, comes before the rest of the rules.
-- Which shortcuts of evaluation enter the rules, where each is trusted: the
-  skip on one object and the memo of pairs found equal are sound inside a
-  check; the rest is to be argued one by one.
-- The lifetime of the kernel's region, since it keeps values across
-  definitions.
+  left that design. What is shared now: evaluation, conversion, the
+  telescope that takes the binders of a function type one at a time, the
+  rules of a declaration, and typing over a finished term, each generic
+  over who runs it. Whether an elaborator's walk over the source needs a
+  rule beyond those is shown when it is written.
+- Which shortcuts of evaluation enter the rules, where each is trusted.
+  In the rules: the skip on one object, the pairs found equal, two calls of
+  one definition tried as written, the higher definition opened first, and
+  the type found for a term in an environment. Not in them: pairs found
+  different, and the value of a definition's body kept across its
+  mentions. The rest is to be argued one by one.
+- A check nests on the stack of its thread, and refuses at a bound of
+  depth where a deeper stack would go on. Evaluation and the comparison of
+  last arguments loop; typing a term nested deeper than the bound, and
+  comparing one, do not.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
   skeleton, the orchestrator, the kernel in parallel. What the user asked
   and what was measured is in [cache.md](cache.md); the design is to be
