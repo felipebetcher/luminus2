@@ -65,13 +65,11 @@ pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
             own(member, &mut rank, &mut reached);
         }
     }
-    for (member, reasons) in &run.reasons {
-        for reason in reasons {
-            match reason {
-                Reason::Own => own(*member, &mut rank, &mut reached),
-                Reason::Member(mentioned) => {
-                    users[mentioned.index()].push(member.index() as u32);
-                }
+    for (member, reason) in &run.reasons {
+        match reason {
+            Reason::Own => own(*member, &mut rank, &mut reached),
+            Reason::Member(mentioned) => {
+                users[mentioned.index()].push(member.index() as u32);
             }
         }
     }

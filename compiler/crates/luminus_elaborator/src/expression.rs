@@ -281,6 +281,26 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         return Ok(postpone(check, step, Some(expected), on, at_node(node))?.0);
     }
     match statement.expression(node) {
+        Expression::Lambda { parameters, body } if lifts(check) => lifted(check, node, |check| {
+            let type_term = write_back(check, expected)?;
+            let function = lambda(check, node, parameters, body, expected)?;
+            Ok((type_term, expected, function))
+        }),
+        Expression::Function { body: Some(_), .. } if lifts(check) => {
+            lifted_function(check, node, node, None, expected)
+        }
+        Expression::Marked {
+            mark,
+            constant: false,
+            operand,
+        } if lifts(check)
+            && matches!(
+                statement.expression(operand),
+                Expression::Function { body: Some(_), .. }
+            ) =>
+        {
+            lifted_function(check, node, operand, mark, expected)
+        }
         Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
         Expression::Constructor { name } => construct(check, node, expected, Some(name), None),
         Expression::UnnamedConstructor { entries } => {
@@ -332,6 +352,65 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             Ok(term)
         }
     }
+}
+
+/// Whether a function written here is a member of the block of its own:
+/// it is given whole as a field of a constructor or of a tuple, in the
+/// value of a definition at the top level. Building a record runs
+/// nothing, so what such a function runs makes no action of the record
+/// (`language/theory.md`, rule 6 of Rules): the field holds the name of
+/// the member, which is an action or none by its own body.
+fn lifts(check: &Ck<'_>) -> bool {
+    check.run().scope.is_empty() && check.given_whole()
+}
+
+/// Writes a function as a member of the block: `walk` answers the type of
+/// the function, as a term and as a value, and the function. The answer
+/// is the mention of the member, which the field holds. What the walk
+/// runs is a reason of that member alone. The member has its type from
+/// here on, and its body when the statement stands.
+fn lifted<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<(Term, Value<Unknown>, Term)>,
+) -> Elab<Term> {
+    let member = crate::definition::reserve(check, at_node(node));
+    check.member_begins(member);
+    let self_value = check.run_mut().self_value.take();
+    let walked = walk(check);
+    check.run_mut().self_value = self_value;
+    check.member_ends();
+    let run = check.run_mut();
+    match walked {
+        Ok((type_term, type_, function)) => {
+            run.builder.declare_ahead(member, type_term);
+            run.lifted.push((member, type_term, function));
+            crate::definition::decide_by_type(check, member, type_);
+            Ok(check.run_mut().builder.mention(Target::Own(member), None))
+        }
+        Err(stop) => {
+            let nothing = run.builder.tuple_type(&[]);
+            run.builder.external(member, nothing);
+            Err(stop)
+        }
+    }
+}
+
+/// A `function` with its binders written, as a member of the block of
+/// its own, against the type expected of the field that holds it.
+fn lifted_function(
+    check: &mut Ck<'_>,
+    node: Node,
+    function_node: Node,
+    mark: Option<Mark>,
+    expected: Value<Unknown>,
+) -> Elab<Term> {
+    lifted(check, node, |check| {
+        let written = function(check, function_node, mark, None)?;
+        fits(check, written.type_, expected, at_node(node))?;
+        let type_term = written.type_term.ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok((type_term, written.type_, written.term))
+    })
 }
 
 fn sort(check: &mut Ck<'_>, class: Option<Class>) -> (Term, Value<Unknown>) {

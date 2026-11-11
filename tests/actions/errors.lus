@@ -84,3 +84,15 @@ count = function (n: Natural, word: Word) -> Word {
         }
     }
 };
+
+
+// A function written in a record at the top level that runs an action: a
+// call through the field gives a new value each time.
+Operations = type { (run: function (word: Word) -> Word) };
+written: Operations = .(run = function (word) { fresh(word) });
+j = function (word: Word) -> Word {
+    first = written.run(word);
+    second = written.run(word);
+    proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
+    add(first, second)
+};

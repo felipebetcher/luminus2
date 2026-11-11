@@ -28,6 +28,7 @@ use std::sync::Arc;
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{Block, Class, Declaration, Form, Import, Member, Never, Read, Target, Term};
 
+use crate::action::Reason;
 use crate::check::Check;
 use crate::class::Answer;
 use crate::count::FaultKind;
@@ -424,7 +425,11 @@ impl Kernel {
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
             // What is stated of the member is what its body shows.
-            let reasons = check.take_reasons();
+            let reasons: Vec<Reason> = check
+                .take_reasons()
+                .into_iter()
+                .map(|(_, reason)| reason)
+                .collect();
             check
                 .stated_action(member, &reasons)
                 .map_err(|reason| Refused {

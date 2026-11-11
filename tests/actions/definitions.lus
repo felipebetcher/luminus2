@@ -97,3 +97,16 @@ still_a_term = function (word: Word, kept: ghost Kept(fresh)) -> Word {
     proof: Same(value, keeps(word, kept)) = reflexive(value);
     value
 };
+
+// A function written in place as a field of a record at the top level is
+// a definition of its own: where it runs an action, the record is still
+// no action, and its other fields compute.
+written: Operations = .(run = function (word) { fresh(word) }, size = .Successor(.Zero));
+written_size: SameNatural(written.size, .Successor(.Zero)) = reflexive_natural(written.size);
+through_written = function (word: Word) -> Word { written.run(word) };
+declared: Operations = .(run = function (word: Word) -> Word { double(word) }, size = .Zero);
+through_declared = function (word: Word) -> Word {
+    value = declared.run(word);
+    proof: Same(value, double(word)) = reflexive(value);
+    value
+};

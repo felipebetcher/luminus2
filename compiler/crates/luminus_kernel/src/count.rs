@@ -335,6 +335,10 @@ enum Event<U, P> {
     },
     /// A reason the member in work is an action, where this runs.
     Reason(Reason),
+    /// The start and the end of a function that is a member of its own:
+    /// what its body runs is a reason of that member.
+    Member(Member),
+    EndMember,
     /// A call that is a term only where none of those members, kept at
     /// that range, is an action.
     Leans {
@@ -395,8 +399,9 @@ pub(crate) struct Count<U, P> {
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
     built_at: Option<usize>,
-    /// The reasons the replay found where code runs.
-    reasons: Vec<Reason>,
+    /// The reasons the replay found where code runs, each with the
+    /// member it is a reason of where that is not the member in work.
+    reasons: Vec<(Option<Member>, Reason)>,
     /// Whether declarations are in work that are not whole: the class of
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
@@ -535,6 +540,8 @@ struct Replay<U, P> {
     bound: Vec<u32>,
     /// Whether control never gets past this point of the path.
     never_returns: bool,
+    /// The members whose functions stand around this point.
+    members: Vec<Member>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
@@ -550,6 +557,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             trail: Vec::new(),
             bound: Vec::new(),
             never_returns: false,
+            members: Vec::new(),
         }
     }
 
@@ -1074,7 +1082,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// constructor or to a tuple: the name of a definition there is held,
     /// and runs nothing. It is, where nothing was logged since the part
     /// started.
-    pub(crate) fn given_whole(&self) -> bool {
+    #[must_use]
+    pub fn given_whole(&self) -> bool {
         self.count.built_at == Some(self.count.events.len())
     }
 
@@ -1242,16 +1251,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.tracked = 0;
     }
 
-    /// The reasons the replays since the last call found for the member
-    /// in work to be an action, in the order of the log.
-    pub fn take_reasons(&mut self) -> Vec<Reason> {
+    /// The reasons the replays since the last call found for a member to
+    /// be an action, in the order of the log: for the member in work, or
+    /// for the member named, whose function stood around the reason
+    /// (`member_begins`).
+    pub fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
         std::mem::take(&mut self.count.reasons)
     }
 
     /// A reason of the member in work that no part of its body gives:
     /// its type.
     pub(crate) fn own_reason(&mut self) {
-        self.count.reasons.push(Reason::Own);
+        self.count.reasons.push((None, Reason::Own));
+    }
+
+    /// Says that what is walked until `member_ends` is the function of
+    /// another member of the block, written inside the member in work: a
+    /// driver that writes a function given as a field of a record at the
+    /// top level as a member of its own says so, and what the function
+    /// runs is then a reason of that member alone.
+    pub fn member_begins(&mut self, member: Member) {
+        self.log(Event::Member(member));
+    }
+
+    pub fn member_ends(&mut self) {
+        self.log(Event::EndMember);
     }
 
     /// Replays the log of the member in work: what the classes and the
@@ -1460,8 +1484,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Reason(reason) => {
                 if !replay.erased() && !replay.tracked() {
-                    self.count.reasons.push(reason);
+                    let member = replay.members.last().copied();
+                    self.count.reasons.push((member, reason));
                 }
+            }
+            Event::Member(member) => replay.members.push(member),
+            Event::EndMember => {
+                replay.members.pop();
             }
             Event::Leans { start, end, place } => {
                 if replay.erased() {

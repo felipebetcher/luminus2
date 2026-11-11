@@ -88,12 +88,26 @@ fn elaborate_once<'s>(
             // What the body runs is known with its replay.
             let reasons = check.take_reasons();
             let run = check.run_mut();
-            if let Some(member) = run.defining {
-                run.reasons.push((member, reasons));
+            let defining = run.defining;
+            for (of, reason) in reasons {
+                if let Some(member) = of.or(defining) {
+                    run.reasons.push((member, reason));
+                }
+            }
+            // A function written as a member of its own has its body now.
+            for (member, type_, function) in std::mem::take(&mut run.lifted) {
+                run.builder.define(member, type_, function);
             }
         } else {
             check.discard_count();
             check.take_reasons();
+            // What the statement lifted stays as members nothing
+            // mentions, of a type that is closed.
+            let run = check.run_mut();
+            let nothing = run.builder.tuple_type(&[]);
+            for (member, _, _) in std::mem::take(&mut run.lifted) {
+                run.builder.external(member, nothing);
+            }
         }
         if let Err(stop) = outcome {
             whole = false;
@@ -156,7 +170,7 @@ fn elaborate_once<'s>(
 /// where the type takes or gives a value used once, and none where the
 /// type is of an erased function, which runs nothing. Any other member is
 /// decided when the block ends.
-fn decide_by_type(check: &mut Ck<'_>, member: Member, type_: Value<Unknown>) {
+pub(crate) fn decide_by_type(check: &mut Ck<'_>, member: Member, type_: Value<Unknown>) {
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
         Ok(false) => match check.telescope(type_) {
@@ -195,7 +209,7 @@ fn undefined(check: &mut Ck<'_>) -> bool {
 }
 
 /// A new member, at the place its errors are reported.
-fn reserve(check: &mut Ck<'_>, at: At) -> Member {
+pub(crate) fn reserve(check: &mut Ck<'_>, at: At) -> Member {
     let run = check.run_mut();
     let place = run.place(at);
     run.places.push(place);

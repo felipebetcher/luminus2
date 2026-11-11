@@ -260,8 +260,12 @@ pub(crate) struct Elaboration<'s> {
     /// The members decided while the block is written: an action by its
     /// type, or an erased function, which is none.
     pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
-    /// The reasons found for each member that has its body.
-    pub(crate) reasons: Vec<(Member, Vec<Reason>)>,
+    /// The reasons found for the members that have their bodies.
+    pub(crate) reasons: Vec<(Member, Reason)>,
+    /// The functions the statement in work wrote as members of their
+    /// own, each with its type and its term: they are given their bodies
+    /// when the statement stands (`expression.rs`, `lifted`).
+    pub(crate) lifted: Vec<(Member, Term, Term)>,
     /// The places that are refused where a member is an action.
     pub(crate) leans: Vec<(Member, Place)>,
     /// The bindings that stand for a call only where the members they
@@ -324,6 +328,7 @@ impl<'s> Elaboration<'s> {
             proposal: None,
             decided: HashMap::default(),
             reasons: Vec::new(),
+            lifted: Vec::new(),
             leans: Vec::new(),
             provisional: Vec::new(),
             defining: None,
