@@ -135,6 +135,15 @@ pub enum StatementShape<U> {
     Fields,
 }
 
+/// A binder at which two environments of one scope differ.
+#[derive(Clone, Copy, Debug)]
+pub struct Differs<U> {
+    /// How many binders stand outside it.
+    pub level: u32,
+    pub home: Value<U>,
+    pub read: Value<U>,
+}
+
 /// What a binder says beside its type.
 #[derive(Clone, Debug)]
 pub struct BinderShape<U> {
@@ -287,6 +296,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .region
             .value(arguments.start + position as u32)
             .ok_or(Wrong::Malformed)
+    }
+
+    /// The binders at which two environments of one scope of `depth`
+    /// binders hold different values, innermost first: the level of the
+    /// binder, its value in `home` and its value in `read`. None where
+    /// one of them does not hold that many values. The walk stops at the
+    /// first frame the two share, so it costs the binders from the
+    /// innermost to the last that differs, and nothing in the scope
+    /// outside them.
+    #[must_use]
+    pub fn differing(
+        &self,
+        mut home: Environment,
+        mut read: Environment,
+        depth: u32,
+    ) -> Option<Vec<Differs<R::Unknown>>> {
+        let mut differ = Vec::new();
+        let mut level = depth;
+        while home != read {
+            level = level.checked_sub(1)?;
+            let (at_home, in_read) = (self.innermost(&mut home)?, self.innermost(&mut read)?);
+            if at_home != in_read {
+                differ.push(Differs {
+                    level,
+                    home: at_home,
+                    read: in_read,
+                });
+            }
+        }
+        Some(differ)
+    }
+
+    /// The innermost value of an environment, which is left as the
+    /// environment outside that value.
+    fn innermost(&self, environment: &mut Environment) -> Option<Value<R::Unknown>> {
+        let frame = environment.frame?;
+        let node = self.state.region.frames[frame.0];
+        let value = self.state.region.value(node.start + environment.visible - 1)?;
+        *environment = Environment::of(node.parent, frame, environment.visible - 1);
+        Some(value)
     }
 
     /// The mention the reading of a block stands under; none for the

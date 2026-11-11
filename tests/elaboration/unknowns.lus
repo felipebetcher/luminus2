@@ -79,3 +79,23 @@ escapes = function (either: Either) -> Natural {
         .Right(value) { Sized(value).Make }
     })
 };
+
+// An unknown read under other variables than those of its scope: the
+// `_` in the result of a function written in a block is read under the
+// variables its body is checked with, and is solved by naming each as its
+// binder.
+local = function (n: Natural, sized: Sized(n)) -> Sized(n) {
+    inner = function (m: Natural, given: Sized(m)) -> Sized(_) { given };
+    inner(n, sized)
+};
+typed = function (n: Natural, sized: Sized(n)) -> Sized(n) {
+    inner: function (m: Natural, given: Sized(m)) -> Sized(_) = function (m, given) { given };
+    inner(n, sized)
+};
+
+// Read at a value that is no variable, it waits, and nothing else fixes
+// it: a function of `m` that gives `two` at `two` is not one function.
+at_value = function (sized: Sized(two)) -> Natural {
+    inner: function (m: Natural, given: Sized(_)) -> Natural = function (m, given) { m }; //~ ERROR LUS2002
+    inner(two, sized)
+};

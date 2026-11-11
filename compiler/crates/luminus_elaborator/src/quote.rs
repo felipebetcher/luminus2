@@ -79,8 +79,26 @@ enum Binders {
     TupleType,
 }
 
+/// How the solution of an unknown is read where its unknown stood in
+/// another environment than that of its scope: the inverse of the values
+/// that differ, each a variable met once (`unify.rs`).
+#[derive(Clone, Default)]
+pub(crate) struct Renaming {
+    /// Each variable of the environment read, with the level of the
+    /// binder it stands for.
+    pub(crate) naming: Vec<(Local<Unknown>, u32)>,
+    /// The variables of the scope that those binders hold at home: the
+    /// solution does not mention them, since it would read them as the
+    /// others.
+    pub(crate) hidden: Vec<Local<Unknown>>,
+    /// The environment read; none for that of the scope.
+    pub(crate) read: Option<Environment>,
+}
+
 struct Quote {
     target: Target,
+    hidden: Vec<Local<Unknown>>,
+    read: Option<Environment>,
     /// The locals the quote was given names for, then the variables of the
     /// binders the quote opened, with their levels.
     bound: Vec<(Local<Unknown>, u32)>,
@@ -112,6 +130,8 @@ pub(crate) fn quote_naming<'s>(
 ) -> Result<Term, Escape> {
     let mut state = Quote {
         target,
+        hidden: Vec::new(),
+        read: None,
         bound: naming.to_vec(),
         naming: naming.len(),
         named: Vec::new(),
@@ -119,6 +139,26 @@ pub(crate) fn quote_naming<'s>(
     let term = state.write(check, value);
     named.append(&mut state.named);
     term
+}
+
+/// Writes a value as the solution of an unknown that stood in another
+/// environment than that of its scope, by the renaming that inverts it.
+pub(crate) fn quote_renamed<'s>(
+    check: &mut Ck<'s>,
+    value: Value<Unknown>,
+    unknown: Unknown,
+    renaming: Renaming,
+) -> Result<Term, Escape> {
+    let naming = renaming.naming.len();
+    Quote {
+        target: Target::ScopeOf(unknown),
+        hidden: renaming.hidden,
+        read: renaming.read,
+        bound: renaming.naming,
+        naming,
+        named: Vec::new(),
+    }
+    .write(check, value)
 }
 
 impl Quote {
@@ -373,6 +413,9 @@ impl Quote {
                 self.bound[position].1
             }
             None => {
+                if self.hidden.contains(&local) {
+                    return Err(Escape::OutOfScope);
+                }
                 let binder = *run.locals.get(&local).ok_or(Escape::OutOfScope)?;
                 let record = run.binders[binder as usize];
                 let seen = match self.target {
@@ -396,6 +439,21 @@ impl Quote {
     ) -> Result<Term, Escape> {
         let run = check.run_mut();
         if environment != run.unknowns[unknown.index()].home {
+            // Read where the solution is read, an unknown of the scope
+            // the solution is written in is itself there.
+            return match self.target {
+                Target::ScopeOf(solved)
+                    if self.read == Some(environment)
+                        && solved != unknown
+                        && run.within(unknown, solved)
+                        && run.within(solved, unknown) =>
+                {
+                    Ok(run.builder.unknown_mention(unknown))
+                }
+                _ => Err(Escape::Waits(unknown)),
+            };
+        }
+        if self.read.is_some() {
             return Err(Escape::Waits(unknown));
         }
         match self.target {

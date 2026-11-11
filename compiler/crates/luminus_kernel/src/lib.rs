@@ -17,7 +17,7 @@ pub use class::{Answer, Held, TypeClass};
 pub use count::{Fault, FaultKind, Faults, Standing, Subject};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
-    Asked, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, Mentioned,
+    Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape, Mentioned,
     NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
 pub use typing::{Fields, Parameter, Sequence, Telescope};

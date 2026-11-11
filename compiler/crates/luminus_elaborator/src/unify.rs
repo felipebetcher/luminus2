@@ -13,12 +13,17 @@
 //! in the scope. Anything else waits on the unknown.
 //!
 //! An unknown read in another environment than that of its scope, as the
-//! result type of a function type whose binder was since given an
-//! argument, waits on itself: solving it there is inverting the values of
-//! the frames that differ, each a variable met once, and is not built.
-//! The rule of a call with implicit binders leans on it: the motive of a
-//! `match` applied to a constructor, and a `_` under a binder that a call
-//! instantiates, are such readings.
+//! result type of a function type whose binder was since given a variable,
+//! is solved by inverting what differs: where each binder whose value
+//! differs holds a variable met once, the other side is written with each
+//! such variable named as its binder, which is Miller's pattern rule read
+//! as the inverse of a partial renaming (Abel and Pientka, section 3; the
+//! `invert` of Kovács's elaboration-zoo). The two environments are walked
+//! from the innermost binder until they share a frame, so the cost is the
+//! binders that differ and the solution, and nothing in the scope around
+//! them. A value that differs and is no variable makes the equation no
+//! pattern: it waits on the unknown, and computes once another equation
+//! solves it.
 //!
 //! A comparison that waits is kept in a list threaded from the unknown it
 //! waits on; solving the unknown moves the list to a queue, which the
@@ -32,12 +37,12 @@
 //! waits after that is "cannot infer" for the oldest unknown left.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Conversion, Held, Refusal, Shape, Value, Wrong};
+use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Role, Stop, Waiting, attempt, blame, give_up, keep};
 use crate::names::{At, Place};
-use crate::quote::{Escape, Target, quote};
+use crate::quote::{Escape, Renaming, Target, quote, quote_renamed};
 
 /// Compares two values where the head of `flexible` is the unsolved
 /// `unknown`.
@@ -58,7 +63,25 @@ pub(crate) fn flexible(
         return Ok(Conversion::Stuck(unknown));
     };
     if environment != home {
-        return Ok(Conversion::Stuck(unknown));
+        let Some(renaming) = inverse(check, unknown, home, environment)? else {
+            return Ok(Conversion::Stuck(unknown));
+        };
+        let trial = attempt(check);
+        return Ok(match quote_renamed(check, other, unknown, renaming) {
+            Ok(term) => {
+                keep(check, trial);
+                check.run_mut().solve(unknown, term);
+                Conversion::Equal
+            }
+            Err(escape) => {
+                give_up(check, trial);
+                match escape {
+                    Escape::Wrong(wrong) => return Err(wrong),
+                    Escape::Waits(on) => Conversion::Stuck(on),
+                    Escape::OutOfScope | Escape::Occurs => Conversion::Stuck(unknown),
+                }
+            }
+        });
     }
     let (shape, other) = check.shape(other)?;
     let other_unknown = match shape {
@@ -91,6 +114,47 @@ pub(crate) fn flexible(
             Ok(Conversion::Stuck(unknown))
         }
     }
+}
+
+/// The renaming that inverts the reading of an unknown in an environment
+/// other than that of its scope: each binder whose value differs holds
+/// there a variable, met once and not a variable of the scope, which the
+/// solution names as that binder. None where a value that differs is no
+/// such variable: the equation is then no pattern, and waits. O(the
+/// binders from the innermost to the last that differs, squared where
+/// many differ, since each is looked for among those before it).
+fn inverse(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    home: Environment,
+    read: Environment,
+) -> Result<Option<Renaming>, Wrong> {
+    let depth = check.run().builder.unknown_depth(unknown);
+    let Some(differ) = check.differing(home, read, depth) else {
+        return Ok(None);
+    };
+    let mut renaming = Renaming {
+        read: Some(read),
+        ..Renaming::default()
+    };
+    for slot in differ {
+        let Value::Local(local) = check.force(slot.read)? else {
+            return Ok(None);
+        };
+        let run = check.run();
+        let of_scope = run
+            .locals
+            .get(&local)
+            .is_some_and(|binder| run.sees(unknown, *binder));
+        if of_scope || renaming.naming.iter().any(|(met, _)| *met == local) {
+            return Ok(None);
+        }
+        renaming.naming.push((local, slot.level));
+        if let Value::Local(hidden) = check.force(slot.home)? {
+            renaming.hidden.push(hidden);
+        }
+    }
+    Ok(Some(renaming))
 }
 
 /// Solves an unknown to a value, where the value is written in its scope.
