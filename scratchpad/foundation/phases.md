@@ -566,6 +566,62 @@ What phase 11a leaves to those after it:
 - The list of `scratchpad/foundation/README.md` under "What phase 11a
   left".
 
+What phase 12 leaves to those after it:
+
+- A file that is checked is a `Module` (`luminus_elaborator`,
+  `names.rs`), frozen, and a module is never a term: a path is resolved
+  where it is written (`resolve.rs`). A phase that needs a name of
+  another module reads it through `Module::field`, which is where
+  LUS1005 and what the block depended on are, and one that needs a name
+  the checker writes itself, as `Equal`, asks `known_name`
+  (`expression.rs`), which finds the prelude's whatever the file binds.
+- Every program of `tests/` has the root `std` at `tests/std`
+  (`tests/CLAUDE.md`). A phase that reads more of the library adds to
+  `tests/std/prelude.lus` the declarations its programs need, as
+  `library/prelude.lus` writes them, and `tests/std/fixed_integers.lus`
+  when it reads that file: it is bare in every file once it exists.
+- Phase 13: a name of the library that an operator or a literal stands
+  for is looked up in the bare modules (`Names`, `Header::bare`), as
+  `known_name` does, and is LUS1004 naming the form where the run has
+  none. `Natural`, `Accessible` and the names phase 13 teaches the
+  rules are stated where the prelude declares them (`definition.rs`,
+  `state_known`, which reads `Header::knows`).
+- A pattern as a binder of a lambda is LUS9003 today. The phase that
+  reads it goes through `rows.rs`, `opens`, which holds the lookup of
+  visibility, so it adds no check of its own, and adds the program
+  `tests/modules/visibility` lacks for it.
+- Phase 22: a file that writes a step of Cells and paths reaches
+  `std.memory`. The scan (`blocks.rs`, `reaches`) says the paths
+  written; it is to say such a step too, and `sources.rs` to add the
+  edge as it adds those of the bare modules.
+- Phase 24: the search builds and opens a value only where
+  `Elaboration::may_write` lets the constructor be written, which is
+  the whole of what keeps a private constructor private
+  (`compiler/architecture.md`, Modules). A field path that takes a
+  field used once through a private constructor is LUS4022 already
+  (`expression.rs`, `taken_out`), and so is one whose class is not
+  known, as a field of a type parameter: the search's own rule is to
+  say whether that last one is refused.
+- Phase 31: `check` takes the modules a height at a time and starts its
+  threads once for each height, so a chain of modules costs a start of
+  threads for each link: a queue of the modules whose imports are done
+  takes its place. `Elaborated::names_read` and `reads` say what a
+  block depended on outside its file, and `check` drops both. A
+  `Module` holds its place in the order of the run (`Header::position`),
+  which the path order of LUS2051 compares: a record kept for another
+  run needs the order of two modules, by height and path, and not that
+  number. A checked module is not shared between the programs of the
+  test run, which each check `tests/std` again.
+- Phase 33: a run has no root unless `--root` gives one, the library
+  included. An error of a root stands in a file of the report named
+  `<roots>`, whose text is the roots as given. `std.target` is not
+  written.
+- A definition is not printed behind its module, and the three close
+  names of LUS1004 are the only names an error computes: both wait for
+  a term in a message.
+- The list of `scratchpad/foundation/README.md` under "What phase 12
+  left".
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

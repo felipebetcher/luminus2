@@ -2,11 +2,20 @@
 
 The program `luminus`, and the library it is made of.
 
-- `sources`: the files of a run, read and parsed.
+- `sources`: the files of a run and the graph of its modules. The files
+  the paths name are read, each is scanned for the paths it writes from a
+  root, and the files those end in are read in turn, a wave at a time on
+  every thread. It reports a path that reaches no file (LUS1002) and a
+  clash of roots or of a file with a folder (LUS1013).
+- `order`: the order of the modules, by height and then by path, and the
+  cycles among them, by strongly connected parts with a stack of its
+  own.
 - `check`: the check of the sources and its `Report`. It orders the work
-  of a run: each file into its blocks, each block elaborated and handed to
-  the kernel, which admits on a thread of its own. A stage of the compiler
-  enters here. `check_syntax` reads the files and goes no further.
+  of a run: what the graph refuses (LUS1003, and each file not checked
+  for the module it imports), then the modules a height at a time, each
+  file into its blocks, each block elaborated and handed to the kernel,
+  which admits on a thread of its own. A stage of the compiler enters
+  here. `check_syntax` reads the files and goes no further.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.
 - `command`: `run`, from the arguments to what is written and the exit
@@ -17,4 +26,6 @@ The program `luminus`, and the library it is made of.
 
 `tests/programs.rs` is the runner of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --
-[FILTER]...`. It is the one test of this crate.
+[FILTER]...`. `tests/modules.rs` holds what no program shows of a run of
+many modules: a chain of thousands, a module of thousands of names read
+by one, and the order of a report.

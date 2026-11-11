@@ -27,7 +27,7 @@ The unit that passes between crates is the block of `language/theory.md`:
 one cycle of forward declarations, or one other top-level statement. It is
 written in a `TermBuilder` and frozen into a `Block`, immutable and shared
 by `Arc`. A block names a member of another block through its own table
-of imports, which holds that block, so there is no table of every
+of imports, which holds that block, so the terms need no table of every
 definition: a block reaches all it mentions, from any thread, with no lock.
 
 Two types say how far a block has come. A `Block` is proposed: anyone
@@ -158,6 +158,53 @@ elaborator writes one where a `match` on a proof of `Equal` gives data,
 and where a value of one former stands at arguments that a proof in
 scope shows equal to those expected.
 
+## Modules
+
+A file is a module, and a module is never a term. The language lets one
+stand only on the right of a definition or of a pattern and at the head
+of a path, so every path through a module is resolved where it is
+written, to the member it ends in, and the kernel is shown a mention of
+that member: it sees finished blocks and nothing to resolve. A
+definition whose value is nothing but such a path binds its name to the
+module or to the member itself, at the top level and in a block, so a
+type exported again is the same member and nothing unfolds.
+
+A file that is checked is a `Module` (`luminus_elaborator`, `names.rs`):
+its names, each with whether it is `public` and what it stands for, the
+constructors of its types, and its rules of computation. It is frozen
+and shared by `Arc`. A file that reaches it copies nothing: a field is
+one lookup, and the names of the prelude are looked up in the prelude's
+module, last, wherever a file binds none. `Program` is the scope outside
+every file: the roots, what each path written reaches, each module, and
+the module of each block by the address of the block, which is how a
+type that reached a file by computation is told to be another module's.
+
+The modules a file reaches are known from its syntax alone: a path whose
+head is a root that no local, and no statement of the top level before
+it, hides. So the graph is read before anything is elaborated
+(`luminus_cli`, `sources.rs`), a wave of files at a time, and a module
+is loaded when first reached. The order of a run is by height, the
+longest chain of modules below a module, then by path (`order.rs`): the
+modules of one height reach none of each other and are elaborated at
+the same time, each reading the frozen modules below it with no lock.
+
+Names, paths and visibility are the elaborator's, and the kernel checks
+nothing of them. Visibility says what a source may name, and the kernel
+never sees the source: a type found by unfolding a `public` function of
+another module is written back with the private members it computes to,
+so a rule of the kernel on mentions would refuse valid blocks. What
+`language/tokens.md` promises of a private constructor, that every
+value of the type comes out of a function of its module, therefore
+rests on the elaborator: on one lookup that every way of writing a
+constructor goes through (`Elaboration::may_write`), on the one that
+reads a name of another module (`Module::field`), and on the search for
+tokens asking the first before it builds or opens a value.
+
+What a block read of other modules is two lists (`Elaborated`): each
+name it looked up in a module with whether it was found, absent or not
+`public`, and each part of a member the rules read. A record of a block
+kept across runs holds for as long as those answer the same.
+
 ## Rules of computation
 
 A rule of computation is the type of its lemma and is stored nowhere
@@ -166,7 +213,10 @@ a left side to a tree of the left sides on it, keyed by the address of a
 block and a member, so a version of it is a value: the names of a file
 hold the rules of the lemmas of the blocks before, in the order the
 blocks of the file stand in, and a block is elaborated under that version
-whatever order a run takes.
+whatever order a run takes. A rule is stated in the file of the head of
+its left side, so the rules on a head of another module are those of
+that module, whole, and whoever runs the rules finds them by the head
+(`Run::rules`): nothing is merged for a file that reaches many modules.
 
 A call that is stuck is read by a rule where the head of a value is read
 and where conversion opens it; evaluation fires none. The tree proposes a
@@ -372,9 +422,13 @@ stands; a diagnostic holds its text.
 
 `luminus_cli` is a library and the program over it. `Sources` holds the
 files of a run, each with its tree and its lines, read and parsed on
-every thread. `check` takes the sources and gives a `Report`, the
-diagnostics in the order a run reports them, and is where the work of a
-run is ordered. A file is grouped into its blocks; each block is
+every thread: the files the paths name and every file they reach through
+the roots, with the graph of what each reaches. `check` takes the
+sources and gives a `Report`, the diagnostics in the order a run reports
+them, and is where the work of a run is ordered: the modules by height,
+those of one height at the same time. A file on a cycle, or that reaches
+a file that is not checked, is listed and not elaborated. A file is
+grouped into its blocks; each block is
 elaborated after those it mentions, frozen, and handed to the kernel,
 which admits blocks on a thread of its own while elaboration goes on. A
 frozen block is final in every part and a cycle of forward declarations is
@@ -392,4 +446,6 @@ in its own process for every program of `tests/`, and `check_syntax` for
 those of `tests/syntax/`, on every thread, and
 compares the report with the marks of the program. No process is started
 and no output is read back, so what is checked once, as the library will
-be, can be shared by every program.
+be, can be shared by every program. Every program is given the root
+`std` at `tests/std`, and a program of several files is a folder
+(`tests/CLAUDE.md`).

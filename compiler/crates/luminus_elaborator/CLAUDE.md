@@ -8,7 +8,10 @@ language. Where a rule does not serve it, the rule changes in
 
 - `blocks`: the statements of a file grouped into the blocks of
   `language/theory.md`, each after those it mentions, by a walk that
-  knows which names the locals of a statement hide.
+  knows which names the locals of a statement hide. `reaches` is the
+  same walk over the names of the roots: the paths a file writes from a
+  root, read from its syntax alone, which is how a run knows its graph
+  of modules before it elaborates anything.
 - `definition`: `elaborate`, one block from its statements to an
   `Elaborated`: the frozen block, the names it gives, the place of each
   member, its diagnostics, what was not checked, and what it read of other
@@ -57,12 +60,26 @@ language. Where a rule does not serve it, the rule changes in
 - `quote`: a value written back as a term. A binding in scope is written
   as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
-  it. They hold the rules of computation in force: those of the lemmas
-  of the blocks before, in the order of the blocks of the file. A lemma
-  whose type states `Computes` is asked `rule_stands` once its block is
-  frozen (`definition`), LUS2051 where it is none, and a rule a
-  comparison reads is stated in the block as a mention of its lemma
-  (`elaboration`, `rule_read`).
+  it: each name with whether it is `public` and what it stands for, a
+  member, a module, or a definition that failed. `Names::finish` freezes
+  them into the `Module` the file is, which other files read by
+  `Module::field`, one lookup. `Program` is the modules of a run as a
+  file sees them: the roots, what each path reaches, and the module of
+  each block. The names hold the rules of computation in force: those of
+  the lemmas of the blocks before, in the order of the blocks of the
+  file; the rules on a head of another module are that module's
+  (`Elaboration::rules`). A lemma whose type states `Computes` is asked
+  `rule_stands` once its block is frozen (`definition`), LUS2051 where
+  it is none or where the head of its left side is of another module,
+  and a rule a comparison reads is stated in the block as a mention of
+  its lemma (`elaboration`, `rule_read`).
+- `resolve`: what a name and a path stand for. The scopes of a name,
+  innermost first, the prelude's modules last; a path through a root or
+  a module followed a step at a time to the member it ends in; and
+  `stands_for`, which says that the value of a definition or of a
+  binding is nothing but such a path, so that its name is bound to the
+  module or the member and no member is made. A name a block binds so
+  is no local: it is kept beside the scope (`Elaboration::bind_alias`).
 - `usage`: what the classes and the count of uses refuse of a statement,
   as diagnostics. The rules log the count while the walk goes; the walk
   says where each part stands in the source, and the log is replayed when
@@ -90,7 +107,20 @@ type written under binders that close before their statement ends, and
 the value of a block, are answered while their scope stands. A later
 phase gives its answer at its stage, and adds no other pass.
 
-A top-level declaration that has the name and the shape of a name the
+Visibility is two lookups and nothing else. A name of another module
+is read through `Module::field`, which answers LUS1005 for one that is
+not `public` and LUS2011 for one the module has not. A constructor is
+written through `Elaboration::may_write`: a value built with or without
+its type before the dot (`expression.rs`, `constructing`), a branch of
+a `match` and of a binding with `else` (`rows.rs`, `arms`), and a
+pattern that opens a record (`rows.rs`, `opens`), which or-patterns and
+patterns inside patterns come down to. A field path reads through any
+constructor a field that is copied, and is LUS4022 for one used once
+(`expression.rs`, `taken_out`). Each lookup of a name in another module
+is kept (`Elaborated::names_read`).
+
+A top-level declaration of the prelude, the file whose `Header` says it
+knows, that has the name and the shape of a name the
 rules know is stated so in its block, and each member is stated to give
 a proof where the result of its type is a proposition. A `match` on a
 proof of `Equal` whose type expected is no proposition, whose branch
@@ -101,8 +131,9 @@ with the name of the variable bound to the other side.
 The hypotheses of a branch are names of the scope that the source cannot
 write, entered after its fields (`rows.rs`): the stage that finds a
 hypothesis in scope reads them as any other. The rules reach `Equal`
-only through a mention, so the type of a hypothesis is the `Equal` the
-file declares, and a branch that has one where none is declared is
+only through a mention, so the type of a hypothesis is the `Equal` of
+the prelude, whatever the file binds that name to (`expression.rs`,
+`known_name`), and a branch that has one in a run with no prelude is
 LUS1004. A `match` on a class of a quotient that gives data takes for
 its proof the innermost local that proves it, or that gives it at the
 two values and the proof that they are related (`rows.rs`, `respected`).
@@ -154,8 +185,11 @@ out a parameter that has a default; a mark on a
 declaration; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 `self` in a function written in a body, and the label of a function,
-which wait for `loop`; modules. A term in a message is not written: a mismatch says no more than
-its code and its place.
+which wait for `loop`; the edge to `std.memory` of a file that writes a
+step of Cells and paths, and the name of the library that a form stands
+for in LUS1004, which wait for those forms. A term in a message is not
+written: a mismatch says no more than its code and its place, and a
+definition is not yet printed behind its module.
 
 A test of what the compiler says of a program is a program of
 `tests/elaboration/`, of `tests/usage/` for the classes, the marks and
@@ -167,7 +201,9 @@ of `tests/propositions/` for proofs that convert, hypotheses in scope,
 rule 4 and the classical module, of `tests/equality/` for the rows of
 `Equal`, casts, quotients and equal types, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
-unfolds inside its block.
+unfolds inside its block, and of `tests/modules/` for paths, visibility,
+the prelude, roots, cycles of modules and rules across modules, each a
+folder of several files.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
 of thousands of statements under the default bound of depth, thousands of

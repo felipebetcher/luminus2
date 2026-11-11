@@ -10,6 +10,14 @@ checks it. Evaluating a term to compare it is part of checking.
 It depends on `luminus_terms` and `luminus_structures`. Its instance of the
 rules has no unknown, by type. `extern` is the only trust boundary.
 
+The kernel knows no module, no name and no visibility. It is shown
+blocks whose mentions are resolved, and answers whether each is typed.
+Whether a source may name a private member or write a private
+constructor is checked by the elaborator, where the source is read
+(`compiler/architecture.md`, Modules): reduction carries private
+members of one module into the terms of another, so no rule on mentions
+could stand here.
+
 ## How it is laid out
 
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
@@ -195,7 +203,10 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 - `rules.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`
-  gives those of the block in work. `computation.rs` reads a stuck call
+  gives those in force on a head for the block in work: whoever runs the
+  rules for a file finds the rules of another module by the head, since
+  a rule is stated in the file of its head, and the kernel's own run
+  answers with the rules the block states. `computation.rs` reads a stuck call
   by one: `Check::weak_head` and conversion share the step, which asks
   the first call opened on the way whose head has a rule. The tree only
   proposes; the call is compared with the left side at the values found

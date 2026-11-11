@@ -201,6 +201,32 @@ built yet, and what is open.
     found.
   - What a rule reads a call as is found again each time the call is
     opened: no count shows it repeating.
+- What phase 12 left, of modules:
+  - A rule of computation is stated in the file of the head of its left
+    side (`language/theory.md`), so a program cannot state a rule about
+    a definition of a module it does not own. The wider rule to look at
+    if programs ask for it: a rule on a head of another module whose
+    left side names a definition, a type or a constructor of the
+    stating module, as Rust lets an instance of a foreign trait stand
+    on a local type. It is not free. Two modules that do not reach each
+    other can each state such a rule on one head, `f(.A(x), y)` in one
+    and `f(x, .B(y))` in the other, and the two left sides unify at
+    `f(.A(x), .B(y))` in a third module that reaches both: that pair is
+    checked by neither lemma, so it would have to be checked where the
+    two meet, at an import, where nobody can change either rule. The
+    rules in force in a file would also be a union over the modules it
+    reaches, which is no longer a lookup by the head. Agda takes the
+    rules of every module imported and checks confluence against the
+    imported module's own rules alone (`Interaction/Imports.hs`,
+    `mergeInterface`; issue #8273).
+  - A field path through a private constructor is refused where the
+    class of the field is not known, as a field of a type parameter
+    (LUS4022): at an instance where the field is copied it is a valid
+    program the compiler refuses. The exact rule is the search's
+    (phase 24).
+  - Nothing of visibility is checked by the kernel
+    (`compiler/architecture.md`, Modules), so that a private
+    constructor stays private rests on the elaborator's lookup.
 - Universe levels are checked for every program a file can write but one
   kind: the levels of the program, which the type of a cell of static
   memory names, wait for the phase that makes cells
@@ -309,7 +335,9 @@ built yet, and what is open.
   skeleton, the orchestrator. What the user asked and what was measured is
   in [cache.md](cache.md); the design is to be made from it. What exists:
   the kernel admits on its own thread beside elaboration, `check` orders
-  the work by block, and each block gives what it read of the others. Not
+  the work by module and by block, the modules of one height at the same
+  time, and each block gives what it read of the others: the parts of
+  members, and the names it looked up in other modules. Not
   there: blocks of one file elaborated at the same time, and a record
   taken in place of an elaboration.
 - Outside libraries beyond BLAKE3 and SQLite.
@@ -445,6 +473,26 @@ built yet, and what is open.
   a rule that calls conversion); Agda `TypeChecking/Conversion.hs`. Read
   at the source: the heads of the earlier compiler's `lus_kernel/conv.rs`
   and `equality.rs`, and its review, Board file `f_qguakz4i0q`.
+- Modules. Read at the source: the earlier compiler's
+  `lus_elab/graph.rs` (the graph read again to a fixpoint, since a
+  pattern on a module hid a root only where its entry stood), its
+  `tests/modules`, and `docs/rationale.md`, 2.9 and what it says of
+  private constructors. Read, each through a fetch that quotes it: Zig
+  `src/Zcu.zig` and `src/InternPool.zig` (`Namespace` as two maps of
+  declarations by name; the dependencies of incremental compilation,
+  `namespace_name`: "the (non-)existence of some name in a namespace");
+  `rustc_resolve` `lib.rs` and `ident.rs` (ribs; the tables of another
+  crate "not populated until accessed"; `visit_scopes`, with the
+  standard prelude a module looked in last); OCaml
+  `typing/persistent_env.ml` (an interface read at the first lookup of
+  its name, digests of the interfaces imported); Lean 4
+  `PrivateName.lean` and `ConstMap.lean` (private names mangled with
+  their module, imported constants in per-file tries); Agda's manual,
+  "Rewriting" (rules imported transitively, for subject reduction),
+  `Interaction/Imports.hs` and PR #7934. Summary only: Rocq's manual on
+  rewrite rules and modules; Lean's `finalizeImport`. Recalled, not
+  read: Rossberg, "1ML", ICFP 2015; Mokhov, Mitchell and Peyton Jones,
+  "Build systems à la carte"; Rust's orphan rule; Tarjan 1972.
 - Rules of computation. Read at the source: the earlier compiler's
   `lus_kernel/rewrite.rs`, `lus_core/rewrite.rs`, `lus_elab/rewrite.rs`
   and its rationale (one split of one parameter; overlaps refused; a
