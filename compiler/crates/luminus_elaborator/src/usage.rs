@@ -1,0 +1,180 @@
+//! What the classes and the count of uses refuse of a definition, as
+//! diagnostics.
+//!
+//! The rules log the count while the walk goes (`luminus_kernel`,
+//! `count.rs`), and the walk says where each part stands. When a statement
+//! is whole its log is replayed, and each fault is written here with the
+//! name of the local it is about, the field of it where the count is of a
+//! field, and the other place it names: the first use, or the end of the
+//! path that lacks one.
+//!
+//! Time: O(1) for each fault, beside the fields of the path it names.
+
+use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
+use luminus_kernel::{Fault, FaultKind};
+use luminus_terms::Unknown;
+
+use crate::elaboration::{Ck, node as at_node};
+use crate::names::{At, Place};
+
+/// The code of a fault.
+pub(crate) fn code(kind: FaultKind) -> Code {
+    match kind {
+        FaultKind::UsedTwice
+        | FaultKind::NeverUsed
+        | FaultKind::BranchesDisagree
+        | FaultKind::Copied
+        | FaultKind::PartLeft
+        | FaultKind::ErasedUsed
+        | FaultKind::TokenWhereValueRuns => Code::UsageDoesNotMatchClass,
+        FaultKind::Captured => Code::CaptureOfRuntimeVariable,
+        FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
+        FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
+        FaultKind::UsedOnceWhereNothingIsCounted => Code::UsedOnceWhereNothingIsCounted,
+        FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
+        FaultKind::TrackedOnFree | FaultKind::CountedInGhostFunction => {
+            Code::GhostBinderReadsAsCounted
+        }
+        FaultKind::ClassDoesNotBelong => Code::ClassArgumentDoesNotFit,
+        FaultKind::BareType => Code::BareType,
+        FaultKind::DeclaredValueNothingGives => Code::DeclaredValueNothingGives,
+        FaultKind::KindWaitsOnType | FaultKind::Waits => Code::CannotInfer,
+    }
+}
+
+/// What a fault says. `{name}` is the local, with the field of it.
+pub(crate) fn text(kind: FaultKind) -> &'static str {
+    match kind {
+        FaultKind::UsedTwice => "`{name}` is used once, and is used here again",
+        FaultKind::NeverUsed => "`{name}` is used once, and a path ends without using it",
+        FaultKind::BranchesDisagree => {
+            "`{name}` is used once, and is used here by one branch and not by another"
+        }
+        FaultKind::Copied => {
+            "`{name}` is used once, and would be copied here: it flows into a binder held `free`"
+        }
+        FaultKind::PartLeft => {
+            "a field is read of a value with no name, and its other fields are used once: bind the value, or open it by a pattern"
+        }
+        FaultKind::ErasedUsed => "`{name}` is erased, and is used here where a value must exist",
+        FaultKind::TokenWhereValueRuns => {
+            "`{name}` is a token, and is given here where a value must exist in the program"
+        }
+        FaultKind::Captured => {
+            "`{name}` is a variable of the program around this function: take it as a binder"
+        }
+        FaultKind::ErasedFunctionRuns => "an erased function is used here, where it would run",
+        FaultKind::MatchOnErased => {
+            "this value is not in the program, and its type has several constructors to tell apart"
+        }
+        FaultKind::UsedOnceWhereNothingIsCounted => {
+            "this call takes or gives a value used once, and nothing is counted here"
+        }
+        FaultKind::MarkDoesNotFit => "the type cannot have this mark",
+        FaultKind::TrackedOnFree => {
+            "`tracked` on a type known to be `free` means `ghost`: write `ghost`"
+        }
+        FaultKind::CountedInGhostFunction => {
+            "a `ghost function` does not take a value used once: write `ghost`"
+        }
+        FaultKind::ClassDoesNotBelong => "the class of this type is not one asked here",
+        FaultKind::BareType => "declare the class: write a mark before `Type`",
+        FaultKind::DeclaredValueNothingGives => {
+            "a value used once at the top level: a module hands one out through a function"
+        }
+        FaultKind::KindWaitsOnType => {
+            "whether this function runs waits on the class of the type being defined: write `ghost function`, or bring the fields used once before it"
+        }
+        FaultKind::Waits => "nothing fixes the class of a type here",
+    }
+}
+
+/// What the other place of a fault says.
+fn note(kind: FaultKind) -> &'static str {
+    match kind {
+        FaultKind::UsedTwice => "it was used here before",
+        FaultKind::NeverUsed => "the path that ends here does not use it",
+        _ => "the branch that ends here does not use it",
+    }
+}
+
+/// The local of a fault as the source names it, with the fields of the
+/// path.
+fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
+    let Some(local) = fault.local else {
+        return String::new();
+    };
+    let run = check.run();
+    let name = run
+        .locals
+        .get(&local)
+        .and_then(|binder| run.binders[*binder as usize].name);
+    let mut text = name.unwrap_or("_").to_owned();
+    let mut type_ = check.local_type(local);
+    let mut value = luminus_kernel::Value::Local(local);
+    for &field in &fault.path {
+        let Ok(Some(fields)) = check.fields(type_) else {
+            break;
+        };
+        let names = match &fields.telescope {
+            Some(telescope) => check.telescope_names(telescope).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let given = fields.telescope.map_or(0, |telescope| telescope.given());
+        let name = names.get((given + field) as usize).cloned().flatten();
+        text.push('.');
+        text.push_str(name.as_deref().unwrap_or("_"));
+        let subject = check.subject();
+        let Ok((field_type, field_value)) = check.projection(type_, value, &subject, field) else {
+            break;
+        };
+        (type_, value) = (field_type, field_value);
+    }
+    text
+}
+
+/// Replays the log of the statement in work and writes what it refuses.
+/// The answer is whether the statement stands.
+pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
+    let root = check.run().statement.root();
+    let whole = check.run().place(at_node(root));
+    let faults = match check.settle() {
+        Ok(faults) => faults,
+        Err(wrong) => {
+            let stop = crate::elaboration::blame(check, wrong.into(), at_node(root));
+            debug_assert!(matches!(stop, crate::elaboration::Stop::Reported));
+            return false;
+        }
+    };
+    let mut stands = true;
+    for fault in faults {
+        stands &= fault.kind.is_warning();
+        let name = named(check, &fault);
+        let place = fault.place.unwrap_or(whole);
+        let message = Message::new(text(fault.kind)).with("name", Named::Text(name));
+        let mut diagnostic = Diagnostic::new(code(fault.kind), place, message);
+        if let Some(other) = fault.other.flatten() {
+            diagnostic = diagnostic.with_note(other, Message::new(note(fault.kind)));
+        }
+        if fault.kind.is_warning()
+            && let At::Node(written) = place.at
+        {
+            // The fix writes `ghost`: in place of `tracked`, or before a
+            // type that writes no mark.
+            let statement = check.run().statement;
+            let first = statement.first_token(written);
+            let at = Place {
+                statement: place.statement,
+                at: At::Token(first),
+            };
+            let replacement = match fault.kind {
+                FaultKind::TrackedOnFree => "ghost".to_owned(),
+                _ => format!("ghost {}", statement.token_text(first)),
+            };
+            diagnostic = diagnostic.with_edit(at, replacement);
+        }
+        check.run_mut().diagnostics.push(diagnostic);
+    }
+    check.discard_count();
+    stands
+}

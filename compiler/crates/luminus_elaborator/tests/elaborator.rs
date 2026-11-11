@@ -211,3 +211,33 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
     assert_eq!(kinds, [true, false]);
     assert!(matches!(block.form(result), Form::Variable(0)));
 }
+
+/// The count of uses costs what is written: a token carried through
+/// thousands of statements, each binding a local used once, then a
+/// `match` of hundreds of branches that each use the last one, is counted
+/// by the elaborator and again by the kernel, with a slot for each local
+/// and no table for each branch.
+#[test]
+fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
+    use std::fmt::Write;
+    let (statements, branches) = (20_000, 500);
+    let mut text = String::from(
+        "external Token: tracked Type;\nexternal step: function (token: Token) -> Token;\n",
+    );
+    text.push_str("Choice = free type {");
+    for branch in 0..branches {
+        write!(text, " C{branch},").unwrap();
+    }
+    text.push_str(" };\n");
+    text.push_str("long = function (t0: Token, choice: Choice) -> Token {\n");
+    for index in 1..=statements {
+        writeln!(text, "    t{index} = step(t{});", index - 1).unwrap();
+    }
+    text.push_str("    match choice {\n");
+    for branch in 0..branches {
+        writeln!(text, "        .C{branch} {{ step(t{statements}) }}").unwrap();
+    }
+    text.push_str("    }\n};\n");
+    let all = elaborated(&text);
+    assert_eq!(all.len(), 4);
+}

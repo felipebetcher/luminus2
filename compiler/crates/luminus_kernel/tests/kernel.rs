@@ -27,7 +27,7 @@ fn arrow(builder: &mut TermBuilder, types: &[Term], result: Term) -> Term {
         .iter()
         .map(|type_| (builder.bind(), binder(*type_)))
         .collect();
-    builder.function_type(Kind::Runs, &binders, result)
+    builder.function_type(Kind::Erased, &binders, result)
 }
 
 fn plain_type(builder: &mut TermBuilder) -> Term {
@@ -104,7 +104,7 @@ fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
     let successor = builder.branch(&[(p, None)], next);
     let chosen = builder.match_(scrutinee, motive, &[Some(zero), Some(successor)]);
     let body = builder.function(
-        Kind::Runs,
+        Kind::Erased,
         &[(a, binder(natural)), (b, binder(natural))],
         chosen,
     );
@@ -133,7 +133,7 @@ fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
     let itself = builder.mention(Target::Own(sized), None);
     let size_term = builder.variable(size);
     let result = builder.application(itself, &[size_term]);
-    let make_type = builder.function_type(Kind::Runs, &[(size, binder(natural))], result);
+    let make_type = builder.function_type(Kind::Erased, &[(size, binder(natural))], result);
     builder.constructor(make, sized, make_type);
     let block = Arc::new(builder.freeze().unwrap());
     kernel.admit(Arc::clone(&block)).unwrap();
@@ -219,10 +219,10 @@ fn a_function_over_any_type_is_admitted_and_called() {
         )
     };
     let (binders, result, _) = signature(&mut builder);
-    let identity_type = builder.function_type(Kind::Runs, &binders, result);
+    let identity_type = builder.function_type(Kind::Erased, &binders, result);
     let (binders, _, value) = signature(&mut builder);
     let value = builder.variable(value);
-    let body = builder.function(Kind::Runs, &binders, value);
+    let body = builder.function(Kind::Erased, &binders, value);
     builder.define(identity, identity_type, body);
 
     // used: Natural = identity(Natural, 1)
@@ -250,7 +250,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let t = builder.bind();
     let t_term = builder.variable(t);
     let result = builder.application(itself, &[t_term]);
-    let none_type = builder.function_type(Kind::Runs, &[(t, binder(type_))], result);
+    let none_type = builder.function_type(Kind::Erased, &[(t, binder(type_))], result);
     builder.constructor(none, option, none_type);
     let t = builder.bind();
     let t_term = builder.variable(t);
@@ -258,7 +258,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let t_inside = builder.variable(t);
     let result = builder.application(itself, &[t_inside]);
     let some_type = builder.function_type(
-        Kind::Runs,
+        Kind::Erased,
         &[(t, binder(type_)), (value, binder(t_term))],
         result,
     );
@@ -289,7 +289,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     };
     let (binders, t, _, _) = signature(&mut builder);
     let result = builder.variable(t);
-    let or_type = builder.function_type(Kind::Runs, &binders, result);
+    let or_type = builder.function_type(Kind::Erased, &binders, result);
     let (binders, t, option_variable, otherwise) = signature(&mut builder);
     let scrutinee = builder.variable(option_variable);
     let scrutinized = builder.bind();
@@ -301,7 +301,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let value_term = builder.variable(value);
     let some_branch = builder.branch(&[(value, None)], value_term);
     let chosen = builder.match_(scrutinee, motive, &[Some(none_branch), Some(some_branch)]);
-    let body = builder.function(Kind::Runs, &binders, chosen);
+    let body = builder.function(Kind::Erased, &binders, chosen);
     builder.define(or, or_type, body);
 
     // Sized(2) = .Make(or(Natural, .Some(Natural, 2), 0))
@@ -432,6 +432,7 @@ struct Trial<'s> {
 
 impl<'s> Run<'s> for Trial<'s> {
     type Unknown = Unknown;
+    type Place = ();
     type Root = TermBuilder;
 
     fn root(&self) -> &TermBuilder {
@@ -608,7 +609,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let made = builder.bind();
     let made_term = builder.variable(made);
     let field = builder.projection(made_term, 0);
-    let body = builder.function(Kind::Runs, &[(made, binder(record))], field);
+    let body = builder.function(Kind::Erased, &[(made, binder(record))], field);
     builder.define(member, type_, body);
     let make = builder.import(&boxes, make);
     let make = builder.mention(make, None);
@@ -631,7 +632,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let size_term = builder.variable(size);
     let branch = builder.branch(&[(size, None)], size_term);
     let matched = builder.match_(scrutinee, motive, &[Some(branch)]);
-    let body = builder.function(Kind::Runs, &[(made, binder(record))], matched);
+    let body = builder.function(Kind::Erased, &[(made, binder(record))], matched);
     builder.define(member, type_, body);
     assert_eq!(
         admit(&mut kernel, builder),
@@ -661,4 +662,71 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
         admit(&mut kernel, builder),
         refused(member, Wrong::TupleUnexpected)
     );
+}
+
+/// The kernel counts the uses of a finished definition itself: a token
+/// used once is admitted, and one used twice or never is refused, with no
+/// count handed to it.
+#[test]
+fn the_count_of_uses_is_the_kernels_own() {
+    use luminus_kernel::FaultKind;
+    use luminus_terms::Class;
+
+    // `external Token: tracked Type;` and a function of two tokens to one
+    // that runs, whose body is given.
+    let over_two = |body: fn(&mut TermBuilder, Variable, Variable) -> Term| {
+        let mut builder = TermBuilder::new();
+        let (token, function) = (builder.reserve(), builder.reserve());
+        let site = builder.site();
+        let tracked = builder.sort(Some(Class::Tracked), site);
+        builder.external(token, tracked);
+        let token = builder.mention(Target::Own(token), None);
+        let type_ = {
+            let binders = [
+                (builder.bind(), binder(token)),
+                (builder.bind(), binder(token)),
+            ];
+            builder.function_type(Kind::Runs, &binders, token)
+        };
+        let (first, second) = (builder.bind(), builder.bind());
+        let value = body(&mut builder, first, second);
+        let binders = [(first, binder(token)), (second, binder(token))];
+        let written = builder.function(Kind::Runs, &binders, value);
+        builder.define(function, type_, written);
+        (builder, function)
+    };
+
+    let mut kernel = Kernel::default();
+    // function (first, second) { second }: `first` is never used.
+    let (builder, function) = over_two(|builder, _, second| builder.variable(second));
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(function, Wrong::Fault(FaultKind::NeverUsed))
+    );
+    // function (first, second) { first }: `second` is never used.
+    let (builder, function) = over_two(|builder, first, _| builder.variable(first));
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(function, Wrong::Fault(FaultKind::NeverUsed))
+    );
+}
+
+/// A function whose type says it runs, where the rule finds it erased, is
+/// refused: the kind is found, not taken as written.
+#[test]
+fn a_kind_the_rule_does_not_find_is_refused() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let mut builder = TermBuilder::new();
+    let same = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let type_ = {
+        let binders = [(builder.bind(), binder(natural))];
+        builder.function_type(Kind::Runs, &binders, natural)
+    };
+    let n = builder.bind();
+    let value = builder.variable(n);
+    let body = builder.function(Kind::Runs, &[(n, binder(natural))], value);
+    builder.define(same, type_, body);
+    assert_eq!(admit(&mut kernel, builder), refused(same, Wrong::Kind));
 }

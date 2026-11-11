@@ -1,0 +1,81 @@
+// The class of a type, and where a mark is written.
+
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+external Pointer: function (T: Type) -> free Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+List = type (T: Type) { Empty, Push(head: T, rest: Self(T)) };
+Option = type (T: Type) { None, Some(value: T) };
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+
+// A sort selects types by their class, after substitution.
+free_one = function (T: free Type, value: T) -> (first: T, second: T) {
+    (first = value, second = value)
+};
+in_program = function (T: linear Type, value: T) -> T { value };
+out_of_program = function (T: tracked Type, value: T) -> T { value };
+erased_one = function (T: ghost Type, value: T) -> (first: T, second: T) {
+    (first = value, second = value)
+};
+
+a = function (word: Word) -> (first: Word, second: Word) { free_one(Word, word) };
+b = function (pair: Pair(Word, Word)) -> (first: Pair(Word, Word), second: Pair(Word, Word)) {
+    free_one(Pair(Word, Word), pair)
+};
+c = function (address: Pointer(Token)) -> (first: Pointer(Token), second: Pointer(Token)) {
+    free_one(Pointer(Token), address)
+};
+d = function (option: Option(Resource)) -> Option(Resource) { in_program(Option(Resource), option) };
+e = function (token: Token) -> Token { out_of_program(Token, token) };
+f = function (n: Natural) -> (first: Natural, second: Natural) { erased_one(Natural, n) };
+g = function (list: List(Natural)) -> (first: List(Natural), second: List(Natural)) {
+    erased_one(List(Natural), list)
+};
+// A `type` of several constructors that holds a token needs a tag, and
+// is in the program.
+h = function (option: Option(Token)) -> Option(Token) { in_program(Option(Token), option) };
+// A record of tokens is a token.
+i = function (pair: Pair(Token, Token)) -> Pair(Token, Token) {
+    out_of_program(Pair(Token, Token), pair)
+};
+
+// A mark at the head of the type of a binder says how it holds the value.
+once = function (word: linear Word) -> (out: linear Word) { (out = word) };
+mentioned = function (word: ghost Word, token: Token) -> Token { token };
+owned = function (T: Type, value: tracked T) -> (value: tracked T) { (value = value) };
+
+// A mark that changes nothing has no effect.
+plain = function (token: tracked Token, word: free Word, n: ghost Natural) -> (token: Token, word: Word) {
+    (token = token, word = word)
+};
+
+// A type states its class.
+Handle = linear type { (word: Word) };
+Fact = ghost type { (word: Word) };
+Count = free type { (word: Word) };
+open = function (handle: Handle) -> Word {
+    .(word) = handle;
+    word
+};
+many = function (count: Count) -> (first: Count, second: Count) { (first = count, second = count) };
+
+// A recursive type has the least class its fields allow, at its
+// arguments.
+j = function (list: List(Word)) -> (first: List(Word), second: List(Word)) {
+    free_one(List(Word), list)
+};
+k = function (list: List(Token)) -> List(Token) { in_program(List(Token), list) };
+
+// A type that waits on a value has the class its branches share.
+Kind = free type { Small, Large };
+Mail = function (kind: Kind) -> Type {
+    match kind {
+        .Small { Word }
+        .Large { Pair(Word, Word) }
+    }
+};
+l = function (kind: Kind, mail: Mail(kind)) -> (first: Mail(kind), second: Mail(kind)) {
+    (first = mail, second = mail)
+};

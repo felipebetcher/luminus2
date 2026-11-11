@@ -74,7 +74,8 @@ pub(crate) struct ScopeEntry<'s> {
 
 /// When a binder was in scope, and where.
 #[derive(Clone, Copy)]
-pub(crate) struct BinderRecord {
+pub(crate) struct BinderRecord<'s> {
+    pub(crate) name: Option<&'s str>,
     /// How many binders stood outside it.
     pub(crate) level: u32,
     pub(crate) opened: u64,
@@ -139,7 +140,7 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: HashMap<&'s str, usize>,
-    pub(crate) binders: Vec<BinderRecord>,
+    pub(crate) binders: Vec<BinderRecord<'s>>,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
     pub(crate) environment: Environment,
     clock: u64,
@@ -249,6 +250,7 @@ impl<'s> Elaboration<'s> {
         let opened = self.tick();
         let binder = self.binders.len() as u32;
         self.binders.push(BinderRecord {
+            name,
             level: self.scope.len() as u32,
             opened,
             closed: None,
@@ -418,6 +420,8 @@ impl<'s> Elaboration<'s> {
 
 impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
+    /// None before the first place is said.
+    type Place = Option<Place>;
     type Root = TermBuilder;
 
     fn root(&self) -> &TermBuilder {
@@ -536,6 +540,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             }
             Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, ""),
             Wrong::BranchCount | Wrong::MissingBranch => (Code::ConstructorHasNoBranch, ""),
+            Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
             | Wrong::RecordMatched
             | Wrong::Undeclared

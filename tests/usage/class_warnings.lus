@@ -1,0 +1,10 @@
+// `tracked` on a type known to be `free` means `ghost`.
+
+external Word: free Type;
+external Token: tracked Type;
+
+held = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNING LUS2057
+
+// A `ghost function` takes nothing used once: its binder only mentions
+// the token.
+stated = ghost function (token: Token, word: Word) -> Word { word }; //~ WARNING LUS2057

@@ -2,6 +2,8 @@
 
 use luminus_terms::Term;
 
+use crate::class::Inside;
+use crate::count::Count;
 use crate::evaluate::State;
 use crate::run::{Limits, Run, Wrong};
 use crate::value::{Checkpoint, Environment, Region, Value};
@@ -11,6 +13,12 @@ use crate::value::{Checkpoint, Environment, Region, Value};
 pub struct Check<'s, R: Run<'s>> {
     pub(crate) run: R,
     pub(crate) state: State<'s, R::Unknown>,
+    /// The log of the count of uses of the member in work.
+    pub(crate) count: Count<R::Unknown, R::Place>,
+    /// The types whose class is being found, outermost first.
+    pub(crate) classes_inside: Vec<Inside>,
+    /// The outermost of them that a type inside it met again.
+    pub(crate) class_met_again: usize,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -19,6 +27,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Self {
             run,
             state: State::new(region, limits),
+            count: Count::new(),
+            classes_inside: Vec::new(),
+            class_met_again: usize::MAX,
         }
     }
 
@@ -53,7 +64,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Marks the state of the check, to come back to with `rollback`.
     /// Checkpoints nest: the last one made is the first one closed.
     pub fn checkpoint(&mut self) -> Checkpoint {
-        self.state.region.checkpoint()
+        let mut checkpoint = self.state.region.checkpoint();
+        checkpoint.count = self.count.written();
+        checkpoint
     }
 
     /// Gives up what was done since a checkpoint: the cells forced and the
@@ -62,6 +75,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// rules takes back the unknowns it solved since.
     pub fn rollback(&mut self, checkpoint: Checkpoint) {
         self.state.region.rollback(&checkpoint);
+        self.count.truncate(checkpoint.count);
     }
 
     /// Keeps what was done since a checkpoint.

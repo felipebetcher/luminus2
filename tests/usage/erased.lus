@@ -1,0 +1,57 @@
+// The erased fragment: what is erased is typed and never counted.
+
+external Word: free Type;
+external Token: tracked Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Option = type (T: Type) { None, Some(value: T) };
+Unit = type { () };
+
+// A function whose result is `ghost` and that takes nothing used once is
+// erased: it counts nothing.
+double = function (n: Natural) -> Natural { .Successor(.Successor(n)) };
+pick = function (first: Natural, second: Natural) -> Natural { first };
+// A binder of a class not known does not make it run.
+first_of = function (T: Type, first: T, second: T) -> Natural { .Zero };
+
+// An erased value is an argument for a binder held `ghost`, any number of
+// times, and a call of an erased function stands there.
+take = function (token: Token, n: Natural, m: Natural) -> Token { token };
+give = function (token: Token, n: Natural) -> Token {
+    take(token, double(n), pick(n, n))
+};
+
+// A binding whose type is `ghost` is erased, and so is one written
+// `ghost`.
+bound = function (token: Token, n: Natural, word: Word) -> Token {
+    twice = double(n);
+    shadow: ghost Word = word;
+    take(token, twice, twice)
+};
+
+// A `ghost function` counts nothing, whatever it takes.
+spec = ghost function (word: Word, other: Word) -> Word { word };
+
+// A `match` on an erased value where an erased value is expected.
+predecessor = function (n: Natural) -> Natural {
+    match n {
+        .Zero { Natural.Zero }
+        .Successor(m) { m }
+    }
+};
+with_match = function (token: Token, n: Natural) -> Token {
+    take(token, match n { .Zero { Natural.Zero } .Successor(m) { m } }, n)
+};
+
+// A field held `ghost` of a result is erased.
+measured = function (token: Token, n: Natural) -> (token: Token, size: Natural) {
+    (token = token, size = double(n))
+};
+
+// A record of one constructor is taken apart whatever its class: it is no
+// use of an erased value, and the one use of a token.
+Both = type { (first: Token, size: Natural) };
+apart = function (both: Both) -> Token {
+    .(first, size) = both;
+    take(first, size, size)
+};

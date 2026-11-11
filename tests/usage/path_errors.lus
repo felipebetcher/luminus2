@@ -1,0 +1,69 @@
+// What the count refuses of a record, of a branch and of a lambda.
+
+external Word: free Type;
+external Token: tracked Type;
+external join: function (first: Token, second: Token) -> Token;
+
+Empty = type { };
+Choice = free type { Left, Right };
+Pair = type { (first: Token, second: Token) };
+
+// A field used twice.
+twice = function (pair: Pair) -> Pair { //~ ERROR LUS4001
+    .(first = pair.first, second = pair.first) //~ ERROR LUS4001
+};
+
+// The whole after a field.
+whole = function (pair: Pair) -> (token: Token, pair: Pair) {
+    (token = pair.first, pair = pair) //~ ERROR LUS4001
+};
+
+// A field a pattern named, read again by its path.
+opened = function (pair: Pair) -> Token {
+    .(first, second) = pair;
+    join(join(first, second), pair.first) //~ ERROR LUS4001
+};
+
+// A field a pattern leaves out is still owed.
+left_out = function (pair: Pair) -> Token { //~ ERROR LUS4001
+    .(first) = pair;
+    first
+};
+
+// A field left unused.
+half = function (pair: Pair) -> Token { //~ ERROR LUS4001
+    pair.first
+};
+
+// A second use on a path that never returns is still refused.
+still = function (empty: Empty, token: Token) -> Token {
+    kept = join(token, token); //~ ERROR LUS4001
+    match empty { }
+};
+
+// A branch that returns still owes its token.
+owes = function (choice: Choice, empty: ghost Empty, token: Token, other: Token) -> Token {
+    match choice {
+        .Left { join(token, other) } //~ ERROR LUS4001
+        .Right { other }
+    }
+};
+
+// A copy of a value used once.
+external keep: function (word: Word) -> Word;
+copy = function (word: linear Word) -> Word {
+    keep(word) //~ ERROR LUS4001
+};
+
+// A field read of a value with no name leaves its other fields.
+external build: function (word: Word) -> Pair;
+both = function (first: Token, second: Token) -> Pair { .(first = first, second = second) };
+left = function (first: Token, second: Token) -> Token {
+    both(first, second).first //~ ERROR LUS4001
+};
+
+// A value used once that a statement drops.
+dropped = function (word: Word) -> Word {
+    build(word); //~ ERROR LUS4001
+    word
+};

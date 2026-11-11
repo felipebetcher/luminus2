@@ -53,6 +53,12 @@ pub fn elaborate<'s>(
         check.run_mut().start(statements[index as usize], index);
         let diagnostics = check.run().diagnostics.len();
         let outcome = statement(&mut check, &mut exports);
+        check.declaring(false);
+        if outcome.is_ok() {
+            whole &= crate::usage::settle(&mut check);
+        } else {
+            check.discard_count();
+        }
         if let Err(stop) = outcome {
             whole = false;
             let root = check.run().statement.root();
@@ -199,7 +205,10 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             ..
         } => {
             let written = new_name(check, name)?;
-            let declared = declared(check, declared_type, first);
+            let declared = declared(check, declared_type, first).and_then(|(term, type_)| {
+                top_level_class(check, type_, true, declared_type)?;
+                Ok((term, type_))
+            });
             let member = declared.as_ref().ok().map(|(term, _)| {
                 let member = reserve(check, at_token(name));
                 check.run_mut().builder.external(member, *term);
@@ -321,6 +330,10 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
         return Err(Wrong::Malformed.into());
     };
     let outcome = body(check, member, type_, value, first);
+    let outcome = outcome.and_then(|()| {
+        let type_ = check.evaluate(type_, check.run().environment)?;
+        top_level_class(check, type_, false, value)
+    });
     if outcome.is_err() {
         check.run_mut().builder.external(member, type_);
     }
@@ -332,7 +345,7 @@ fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usi
     run.self_value = Some(member);
     let environment = run.environment;
     let expected = check.evaluate(type_, environment)?;
-    let body = check_against(check, value, expected)?;
+    let body = check.definition(expected, |check| check_against(check, value, expected))?;
     finish(check, first)?;
     check.run_mut().builder.define(member, type_, body);
     Ok(())
@@ -351,11 +364,12 @@ fn definition<'s>(
 ) -> Elab<()> {
     let statement = check.run().statement;
     if let Some(declared_type) = declared_type {
-        let (type_term, _) = declared(check, declared_type, first)?;
+        let (type_term, type_) = declared(check, declared_type, first)?;
         let reserved = reserve(check, at_token(name));
         check.run_mut().builder.declare_ahead(reserved, type_term);
         *member = Some(reserved);
-        return body(check, reserved, type_term, value, first);
+        body(check, reserved, type_term, value, first)?;
+        return top_level_class(check, type_, false, declared_type);
     }
     let (mark, form) = match statement.expression(value) {
         Expression::Marked {
@@ -375,7 +389,9 @@ fn definition<'s>(
             *member = Some(reserved);
             Ok(())
         };
+        let subject = check.subject();
         let written = function(check, form, mark, Some(&mut declare))?;
+        check.defined(&subject, written.type_);
         finish(check, first)?;
         let (Some(reserved), Some(type_term)) = (*member, written.type_term) else {
             return Err(Wrong::Malformed.into());
@@ -386,13 +402,28 @@ fn definition<'s>(
             .define(reserved, type_term, written.term);
         return Ok(());
     }
+    let subject = check.subject();
     let (term, found) = infer(check, value)?;
+    check.defined(&subject, found);
     finish(check, first)?;
     let type_term = write_back(check, found)?;
     let reserved = reserve(check, at_token(name));
     check.run_mut().builder.define(reserved, type_term, term);
     *member = Some(reserved);
-    Ok(())
+    top_level_class(check, found, false, value)
+}
+
+/// What the class of its type asks of a member of the top level, blamed
+/// at a node.
+fn top_level_class(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    external: bool,
+    node: Node,
+) -> Elab<()> {
+    check
+        .declared_class(type_, external)
+        .map_err(|refusal| blame(check, refusal.into(), at_node(node)))
 }
 
 /// A `type`: its former, of the type its parameters give, then each
@@ -417,6 +448,8 @@ fn type_definition(
         return Err(Wrong::Malformed.into());
     };
     let class = mark.map(class_of);
+    // The class of the type is known with its last constructor.
+    check.declaring(true);
     let parameters: Vec<Node> = parameters.into_iter().flatten().collect();
     let sort = |check: &mut Ck<'_>| {
         let builder = &mut check.run_mut().builder;
@@ -426,7 +459,7 @@ fn type_definition(
     let former_type = if parameters.is_empty() {
         sort(check)?.0
     } else {
-        binders_to(check, Kind::Runs, &parameters, sort)?.0
+        binders_to(check, None, &parameters, sort)?.0
     };
     finish(check, first)?;
     let former = reserve(check, at_token(name));
@@ -456,7 +489,9 @@ fn type_definition(
                 .map_err(|refusal| blame(check, refusal.into(), at_node(constructor)))?;
             term
         } else {
-            binders_to(check, Kind::Runs, &binders, result)?.0
+            // Building a value is no call: the kind of the type of a
+            // constructor says nothing, and is not found.
+            binders_to(check, Some(Kind::Runs), &binders, result)?.0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
@@ -473,7 +508,9 @@ fn type_definition(
             .push(written.clone());
         constructors.push(written);
     }
-    Ok(())
+    check
+        .stated_class_fits(former)
+        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))
 }
 
 /// The former at the parameters in scope from `depth`: what a constructor
@@ -489,14 +526,22 @@ fn at_parameters(
         return Ok((head, former_type));
     }
     let written = check.run().written_terms.len();
-    let sort = check.call(former_type, count, |check, position, _| {
-        let run = check.run_mut();
-        let entry = &run.scope[depth + position];
-        let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
-        let term = run.builder.at(level);
-        run.written_terms.push(term);
-        Ok::<_, Stop>(local)
-    })?;
+    let subject = check.subject();
+    let applied = check.argument(head, check.run().environment)?;
+    let sort = check.call(
+        applied,
+        former_type,
+        &subject,
+        count,
+        |check, position, _| {
+            let run = check.run_mut();
+            let entry = &run.scope[depth + position];
+            let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
+            let term = run.builder.at(level);
+            run.written_terms.push(term);
+            Ok::<_, Stop>(local)
+        },
+    )?;
     let run = check.run_mut();
     let terms = run.written_terms.split_off(written);
     Ok((run.builder.application(head, &terms), sort))

@@ -565,7 +565,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type of a value that waits: that of its head, then one step
     /// for each elimination. None where the head is an unknown. O(the
     /// eliminations) the first time for a neutral, O(1) after.
-    fn type_of_waiting(&mut self, waiting: Value<R::Unknown>) -> Answer<Option<Value<R::Unknown>>> {
+    pub(crate) fn type_of_waiting(
+        &mut self,
+        waiting: Value<R::Unknown>,
+    ) -> Answer<Option<Value<R::Unknown>>> {
         let neutral = match waiting {
             Value::Local(local) => return Ok(Some(self.state.region.locals[local.0].type_)),
             Value::Neutral(neutral) => neutral,

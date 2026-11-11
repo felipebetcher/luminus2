@@ -1,0 +1,613 @@
+//! The class of a type, and how a binder holds its value
+//! (`language/theory.md`, Classes, Where marks are written, rule 2 of
+//! Rules; `language/syntax.md`, Inductive types).
+//!
+//! A class is two answers: is a value of the type in the program, and is
+//! it used once. Each is yes, no, or not known, and the five classes of
+//! the language are the answers that are all known. An answer not known
+//! is what the text calls "counts as": a generic body is checked as if it
+//! were yes, and an instance may answer no. So there are no class
+//! variables, and the class of an applied type is found after
+//! substitution, on the value of the type.
+//!
+//! - A sort is `ghost`. A function type is `free` where the function runs
+//!   and `ghost` otherwise.
+//! - A tuple type and a `type` that states no class join their fields,
+//!   each as its mark holds it: the whole is in the program where a field
+//!   is and used once where a field is. A `type` of several constructors
+//!   that is used once needs a tag, and so is in the program.
+//! - A declared type, and a `type` that states its class, have the class
+//!   the sort that ends their declared type writes.
+//! - Any type that waits, a variable, an applied variable, a projection,
+//!   a call that does not reduce, has what the sort that is its type
+//!   selects: one rule for all of them.
+//! - A `match` that waits keeps each answer its branches share.
+//!
+//! A recursive `type` is the least class its fields allow: a mention of a
+//! type whose class is being found, at arguments that convert, adds
+//! nothing. A class found while an outer type was met again is not kept,
+//! since it may lack what the outer type adds (the same care as a cycle of
+//! a coinductive query, rustc's `rustc_trait_selection`, the provisional
+//! results of its solver). A type that mentions itself at other arguments
+//! is expanded, within the bound of the check.
+//!
+//! Time: one visit for each type value, kept in a memo of the region; a
+//! `type` costs its fields once for each of its applications that is
+//! another value, and a cycle of `n` types costs `n` squared the first
+//! time. Space: one answer for each type value asked.
+
+use luminus_terms::{Class, Declaration, Kind};
+
+use crate::check::Check;
+use crate::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::value::{Arguments, ClosureNode, Elimination, Global, Head, RigidNode, Value};
+
+/// One answer of a class.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Answer {
+    No,
+    /// Not known: yes in a generic body, either at an instance.
+    Maybe,
+    Yes,
+}
+
+/// The class of a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TypeClass {
+    pub in_program: Answer,
+    pub used_once: Answer,
+    /// Whether the type is known to be a proposition.
+    pub proposition: bool,
+}
+
+impl TypeClass {
+    pub const FREE: Self = Self::of(Answer::Yes, Answer::No);
+    pub const LINEAR: Self = Self::of(Answer::Yes, Answer::Yes);
+    pub const TRACKED: Self = Self::of(Answer::No, Answer::Yes);
+    pub const GHOST: Self = Self::of(Answer::No, Answer::No);
+
+    const fn of(in_program: Answer, used_once: Answer) -> Self {
+        Self {
+            in_program,
+            used_once,
+            proposition: false,
+        }
+    }
+
+    /// The class a declaration states in the place of `Type`.
+    fn stated(class: Class) -> Self {
+        match class {
+            Class::Free => Self::FREE,
+            Class::Linear => Self::LINEAR,
+            Class::Tracked => Self::TRACKED,
+            Class::Ghost => Self::GHOST,
+            Class::Proposition => Self {
+                proposition: true,
+                ..Self::GHOST
+            },
+        }
+    }
+
+    /// What is known of a type that waits, from the sort it belongs to.
+    fn selected(sort: Option<Class>) -> Self {
+        match sort {
+            None => Self::of(Answer::Maybe, Answer::Maybe),
+            Some(Class::Linear) => Self::of(Answer::Yes, Answer::Maybe),
+            Some(Class::Tracked) => Self::of(Answer::No, Answer::Maybe),
+            Some(class) => Self::stated(class),
+        }
+    }
+
+    /// The class of a whole of two parts.
+    fn join(self, other: Self) -> Self {
+        Self {
+            in_program: self.in_program.max(other.in_program),
+            used_once: self.used_once.max(other.used_once),
+            proposition: self.proposition && other.proposition,
+        }
+    }
+
+    /// What two branches share.
+    fn shared(self, other: Self) -> Self {
+        let share = |left, right| if left == right { left } else { Answer::Maybe };
+        Self {
+            in_program: share(self.in_program, other.in_program),
+            used_once: share(self.used_once, other.used_once),
+            proposition: self.proposition && other.proposition,
+        }
+    }
+
+    /// The class a field adds to its whole, under the mark of its binder.
+    fn marked(self, mark: Option<Class>) -> Self {
+        match mark {
+            None | Some(Class::Free | Class::Proposition) => self,
+            Some(Class::Ghost) => Self::GHOST,
+            Some(Class::Tracked) => Self::of(Answer::No, self.used_once),
+            Some(Class::Linear) => Self::of(self.in_program, Answer::Yes),
+        }
+    }
+
+    /// Whether the type is known to be used once, as a binder or a result
+    /// that decides the kind of a function reads it: a type that counts as
+    /// `tracked` is read so.
+    #[must_use]
+    pub fn known_used_once(self) -> bool {
+        self.used_once == Answer::Yes
+            || (self.in_program == Answer::No && self.used_once == Answer::Maybe)
+    }
+
+    /// Whether the type belongs to a marked sort.
+    #[must_use]
+    pub fn belongs(self, sort: Class) -> bool {
+        match sort {
+            Class::Free => self.in_program == Answer::Yes && self.used_once == Answer::No,
+            Class::Linear => self.in_program == Answer::Yes,
+            Class::Tracked => self.in_program == Answer::No,
+            Class::Ghost => self.in_program == Answer::No && self.used_once == Answer::No,
+            Class::Proposition => self.proposition,
+        }
+    }
+
+    /// Why a mark does not stand on a type of this class; none where it
+    /// does.
+    #[must_use]
+    pub fn refuses(self, mark: Class) -> Option<crate::count::FaultKind> {
+        use crate::count::FaultKind;
+        let known_free = self.in_program == Answer::Yes && self.used_once == Answer::No;
+        match mark {
+            Class::Free if !known_free => Some(FaultKind::MarkDoesNotFit),
+            Class::Linear if self.in_program == Answer::No => Some(FaultKind::MarkDoesNotFit),
+            Class::Proposition if !self.proposition => Some(FaultKind::MarkDoesNotFit),
+            Class::Tracked if known_free => Some(FaultKind::TrackedOnFree),
+            _ => None,
+        }
+    }
+}
+
+/// How a binder holds its value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Held {
+    /// In the program, used any number of times.
+    Free,
+    /// In the program, used once.
+    Linear,
+    /// Out of the program, used once.
+    Tracked,
+    /// Only mentioned: neither in the program nor counted.
+    Ghost,
+}
+
+impl Held {
+    /// How a binder of a class holds its value under a mark.
+    fn of(mark: Option<Class>, class: TypeClass) -> Self {
+        let once = class.used_once != Answer::No;
+        match mark {
+            Some(Class::Ghost) => Self::Ghost,
+            Some(Class::Tracked) if once => Self::Tracked,
+            Some(Class::Tracked) => Self::Ghost,
+            Some(Class::Linear) => Self::Linear,
+            Some(Class::Free) => Self::Free,
+            None | Some(Class::Proposition) => match (class.in_program != Answer::No, once) {
+                (true, true) => Self::Linear,
+                (true, false) => Self::Free,
+                (false, true) => Self::Tracked,
+                (false, false) => Self::Ghost,
+            },
+        }
+    }
+
+    /// How a field held so is held in a value held at `self`
+    /// (`language/syntax.md`, Taking a value apart).
+    #[must_use]
+    pub fn holds(self, field: Self) -> Self {
+        match (self, field) {
+            (Self::Ghost, _) | (Self::Tracked, Self::Free) => Self::Ghost,
+            (Self::Tracked, Self::Linear) => Self::Tracked,
+            (_, field) => field,
+        }
+    }
+
+    /// Whether the value is counted, with a count that must be 1.
+    #[must_use]
+    pub fn once(self) -> bool {
+        matches!(self, Self::Linear | Self::Tracked)
+    }
+}
+
+/// A type whose class is being found.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Inside {
+    Former(Global, Option<Arguments>),
+    Match(ClosureNode),
+}
+
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The class of a type.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, `NotAType` for what is no type, and
+    /// the bound of the check.
+    pub fn class_of(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        let type_ = self.weak_head(type_)?;
+        if let Some(known) = self.state.region.classes.get(type_) {
+            return Ok(known);
+        }
+        let depth = self.classes_inside.len();
+        let class = self.nested(|check| check.class_of_head(type_))?;
+        if self.class_met_again >= depth {
+            self.state.region.classes.insert(type_, class);
+        }
+        Ok(class)
+    }
+
+    fn class_of_head(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        match type_ {
+            Value::Sort(_) => Ok(TypeClass::GHOST),
+            Value::FunctionType(closure) => {
+                let node = self.state.region.closures[closure.0];
+                let (kind, _, _) = self.state.shape(&self.run, node)?;
+                Ok(match kind {
+                    Kind::Runs => TypeClass::FREE,
+                    Kind::Erased | Kind::Tracked => TypeClass::GHOST,
+                })
+            }
+            Value::TupleType(closure) => {
+                let telescope = self.telescope_of(closure)?;
+                let start = TypeClass {
+                    proposition: true,
+                    ..TypeClass::GHOST
+                };
+                self.fields_class(telescope, start)
+            }
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match self.stated_class(node)? {
+                    Some(class) => Ok(TypeClass::stated(class)),
+                    None => self.class_by_fields(node),
+                }
+            }
+            Value::Neutral(neutral)
+                if matches!(
+                    self.state.region.neutrals[neutral.0].elimination,
+                    Some(Elimination::Match(_))
+                ) =>
+            {
+                self.match_class(type_)
+            }
+            Value::Local(_) | Value::Neutral(_) => self.selected_class(type_),
+            other => Err(self.refuse(other, Wrong::NotAType)),
+        }
+    }
+
+    /// What is known of a type that waits: what the sort that is its type
+    /// selects.
+    fn selected_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        let Some(sort) = self.type_of_waiting(type_)? else {
+            return Err(self.refuse(type_, Wrong::NotAType));
+        };
+        match self.weak_head(sort)? {
+            Value::Sort(class) => Ok(TypeClass::selected(class)),
+            other => Err(self.refuse(other, Wrong::NotAType)),
+        }
+    }
+
+    /// The class the sort that ends the declared type of a member writes,
+    /// where the member is applied to all it takes.
+    fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
+        let declared = self
+            .state
+            .declared_type(&self.run, node.global, node.at, node.site)?;
+        let result = match node.arguments {
+            None => declared,
+            Some(arguments) => {
+                let mut telescope = self.telescope(declared)?;
+                for position in 0..arguments.count {
+                    let argument = self.state.region.value(arguments.start + position);
+                    self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+                }
+                self.result(&telescope)?
+            }
+        };
+        match self.weak_head(result)? {
+            Value::Sort(class) => Ok(class),
+            other => Err(self.refuse(other, Wrong::NotAType)),
+        }
+    }
+
+    /// The class the fields of a `type` give it, at its arguments.
+    fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
+        let Some(Declaration::Former { .. }) =
+            self.state.declaration(&self.run, node.global, Part::Kind)
+        else {
+            // A declared type that writes bare `Type` is refused where it
+            // is declared; until then nothing is known of it.
+            return Ok(TypeClass::selected(None));
+        };
+        for at in 0..self.classes_inside.len() {
+            let Inside::Former(global, arguments) = self.classes_inside[at] else {
+                continue;
+            };
+            if self.state.same_global(global, node.global)
+                && self.same_arguments(arguments, node.arguments)?
+            {
+                self.class_met_again = self.class_met_again.min(at);
+                return Ok(TypeClass::GHOST);
+            }
+        }
+        let depth = self.classes_inside.len();
+        self.classes_inside
+            .push(Inside::Former(node.global, node.arguments));
+        let class = self.constructors_class(node);
+        self.classes_inside.truncate(depth);
+        if self.class_met_again >= depth {
+            self.class_met_again = usize::MAX;
+        }
+        class
+    }
+
+    fn constructors_class(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
+        let constructors = self.state.constructors(&self.run, node.global);
+        let parameters = node.arguments.unwrap_or(Arguments::NONE);
+        let mut class = TypeClass::GHOST;
+        for &constructor in &constructors {
+            let constructor = Global {
+                source: node.global.source,
+                member: constructor,
+            };
+            let declared = self
+                .state
+                .declared_type(&self.run, constructor, node.at, node.site)?;
+            let Value::FunctionType(closure) = self.weak_head(declared)? else {
+                continue;
+            };
+            let mut telescope = self.telescope_of(closure)?;
+            for position in 0..parameters.count {
+                let value = self.state.region.value(parameters.start + position);
+                self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
+                    .map_err(|_| Wrong::FieldCount)?;
+            }
+            class = self.fields_class(telescope, class)?;
+        }
+        if constructors.len() > 1 {
+            class.in_program = class.in_program.max(class.used_once);
+        }
+        Ok(class)
+    }
+
+    /// Joins to a class the fields a telescope has left, each under a new
+    /// variable for those before it.
+    fn fields_class(
+        &mut self,
+        mut telescope: crate::typing::Telescope,
+        mut class: TypeClass,
+    ) -> Rule<'s, TypeClass, R> {
+        while telescope.given() < telescope.count() {
+            let mark = self.next_binder(&telescope)?.mark;
+            let field = self.parameter(&telescope)?;
+            class = class.join(self.class_of(field)?.marked(mark));
+            let variable = self.state.region.local(field);
+            self.give(&mut telescope, variable)?;
+        }
+        Ok(class)
+    }
+
+    fn same_arguments(
+        &mut self,
+        left: Option<Arguments>,
+        right: Option<Arguments>,
+    ) -> Result<bool, Wrong> {
+        let (left, right) = (
+            left.unwrap_or(Arguments::NONE),
+            right.unwrap_or(Arguments::NONE),
+        );
+        if left.count != right.count {
+            return Ok(false);
+        }
+        for position in 0..left.count {
+            let one = self.state.region.value(left.start + position);
+            let other = self.state.region.value(right.start + position);
+            let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
+            if self.convert(one, other)? != Conversion::Equal {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The class of a `match` that waits: each answer its branches share,
+    /// a branch that is the same `match` again not counting.
+    fn match_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        let Value::Neutral(neutral) = type_ else {
+            return Err(Wrong::Malformed.into());
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(Elimination::Match(closure)) = node.elimination else {
+            return Err(Wrong::Malformed.into());
+        };
+        let closure = self.state.region.closures[closure.0];
+        let scrutinee = match (node.of, node.head) {
+            (Some(of), _) => Value::Neutral(of),
+            (None, Head::Local(local)) => Value::Local(local),
+            _ => return self.selected_class(type_),
+        };
+        let Some(scrutinee_type) = self.type_of_waiting(scrutinee)? else {
+            return self.selected_class(type_);
+        };
+        let Value::Rigid(former) = self.weak_head(scrutinee_type)? else {
+            return self.selected_class(type_);
+        };
+        let former = self.state.region.rigids[former.0];
+        let again = |check: &Self, other: ClosureNode| {
+            check.classes_inside.iter().any(
+                |inside| matches!(inside, Inside::Match(met) if check.state.same_term(*met, other)),
+            )
+        };
+        if again(self, closure) {
+            return self.selected_class(type_);
+        }
+        let depth = self.classes_inside.len();
+        self.classes_inside.push(Inside::Match(closure));
+        let class = self.branches_class(former, closure);
+        self.classes_inside.truncate(depth);
+        class.map(|class| class.unwrap_or(TypeClass::GHOST))
+    }
+
+    fn branches_class(
+        &mut self,
+        former: RigidNode,
+        closure: ClosureNode,
+    ) -> Rule<'s, Option<TypeClass>, R> {
+        let constructors = self.state.constructors(&self.run, former.global);
+        let mut shared: Option<TypeClass> = None;
+        for (number, constructor) in constructors.into_iter().enumerate() {
+            let Some(fields) = self.state.branch_fields(&self.run, closure, number)? else {
+                continue;
+            };
+            let constructor = Global {
+                source: former.global.source,
+                member: constructor,
+            };
+            let (_, _, bound) = self.constructed::<Refusal<R::Unknown>>(
+                former,
+                constructor,
+                closure.environment,
+                |_, _| Ok(fields),
+            )?;
+            let bound: Vec<Value<R::Unknown>> = bound.into_iter().map(|field| field.0).collect();
+            let branch = self
+                .state
+                .enter_branch(&self.run, closure, Some(number), &bound)?;
+            let branch = self.weak_head(branch)?;
+            if let Value::Neutral(neutral) = branch
+                && let Some(Elimination::Match(inner)) =
+                    self.state.region.neutrals[neutral.0].elimination
+            {
+                let inner = self.state.region.closures[inner.0];
+                if self.state.same_term(inner, closure) {
+                    continue;
+                }
+            }
+            let class = self.class_of(branch)?;
+            shared = Some(shared.map_or(class, |shared| shared.shared(class)));
+        }
+        Ok(shared)
+    }
+
+    /// Whether a field of a `type` is used once, at variables for its
+    /// parameters: those `parameters` gave.
+    pub(crate) fn fields_used_once(
+        &mut self,
+        former: Global,
+        parameters: Option<&crate::typing::Telescope>,
+    ) -> Rule<'s, bool, R> {
+        let root = self.state.root;
+        let arguments = parameters.map(|telescope| self.given(telescope));
+        let class = self.class_by_fields(RigidNode {
+            global: former,
+            at: root,
+            site: None,
+            arguments,
+        })?;
+        Ok(class.used_once != Answer::No)
+    }
+
+    /// The class a value held `tracked` is read at: a `ghost type` is read
+    /// by its fields there, which may hold a token.
+    fn class_under_tracked(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
+        let weak = self.weak_head(type_)?;
+        if let Value::Rigid(rigid) = weak {
+            let node = self.state.region.rigids[rigid.0];
+            if self.stated_class(node)? == Some(Class::Ghost)
+                && let Some(Declaration::Former { .. }) =
+                    self.state.declaration(&self.run, node.global, Part::Kind)
+            {
+                return self.nested(|check| check.class_by_fields(node));
+            }
+        }
+        self.class_of(weak)
+    }
+
+    /// How a binder of a type holds its value, under its mark, inside a
+    /// value held at `inside`: `Linear` for a binder that stands alone.
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` refuses.
+    pub fn held(
+        &mut self,
+        mark: Option<Class>,
+        type_: Value<R::Unknown>,
+        inside: Held,
+    ) -> Rule<'s, Held, R> {
+        if mark == Some(Class::Ghost) || inside == Held::Ghost {
+            return Ok(Held::Ghost);
+        }
+        let class = if mark == Some(Class::Tracked) || inside == Held::Tracked {
+            self.class_under_tracked(type_)?
+        } else {
+            self.class_of(type_)?
+        };
+        Ok(inside.holds(Held::of(mark, class)))
+    }
+
+    /// The kind of a function type that states none: erased where its
+    /// result is a type, or is `ghost` with no binder declared of a type
+    /// known to be used once.
+    pub(crate) fn kind_found(
+        &mut self,
+        binders: &[(Option<Class>, Value<R::Unknown>)],
+        result: Value<R::Unknown>,
+    ) -> Rule<'s, Kind, R> {
+        let result = self.weak_head(result)?;
+        if let Value::Sort(_) = result {
+            return Ok(Kind::Erased);
+        }
+        let class = self.class_of(result)?;
+        if class.in_program != Answer::No || class.used_once != Answer::No {
+            return Ok(Kind::Runs);
+        }
+        for &(mark, type_) in binders {
+            if mark == Some(Class::Tracked) || self.class_of(type_)?.marked(mark).known_used_once()
+            {
+                return Ok(Kind::Runs);
+            }
+        }
+        Ok(Kind::Erased)
+    }
+
+    /// Whether a function type takes or gives a value used once: the
+    /// function runs or is tracked, and a binder or the result is declared
+    /// of a type known to be used once, or a binder is written `tracked`
+    /// (rule 6 of Rules). A call of such a function, and of any tracked
+    /// function, is no term. O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// `NotAFunction`, and what `class_of` refuses.
+    pub fn takes_or_gives_used_once(
+        &mut self,
+        function_type: Value<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        let mut telescope = self.telescope(function_type)?;
+        match telescope.kind() {
+            Kind::Erased => return Ok(false),
+            Kind::Tracked => return Ok(true),
+            Kind::Runs => {}
+        }
+        while telescope.given() < telescope.count() {
+            let mark = self.next_binder(&telescope)?.mark;
+            let type_ = self.parameter(&telescope)?;
+            if mark == Some(Class::Tracked) || self.class_of(type_)?.marked(mark).known_used_once()
+            {
+                return Ok(true);
+            }
+            let variable = self.state.region.local(type_);
+            self.give(&mut telescope, variable)?;
+        }
+        let result = self.result(&telescope)?;
+        Ok(self.class_of(result)?.known_used_once())
+    }
+}

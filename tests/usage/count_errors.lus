@@ -1,0 +1,31 @@
+// What the count of uses refuses.
+
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+Choice = free type { Left, Right };
+external give: function (token: Token) -> Token;
+
+// Used twice.
+double = function (token: Token) -> (first: Token, second: Token) {
+    (first = token, second = token) //~ ERROR LUS4001
+};
+
+// Never used.
+lost = function (token: Token, word: Word) -> Word { //~ ERROR LUS4001
+    word
+};
+
+// Used by one branch and not by the other.
+uneven = function (choice: Choice, token: Token, other: Token) -> Token {
+    match choice {
+        .Left { token } //~ ERROR LUS4001
+        .Right { other } //~ ERROR LUS4001
+    }
+};
+
+// A local bound in a block and left there.
+leak = function (token: Token, word: Word) -> Word {
+    held = give(token); //~ ERROR LUS4001
+    word
+};

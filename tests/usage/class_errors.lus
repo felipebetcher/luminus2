@@ -1,0 +1,58 @@
+// What the classes and the marks refuse.
+
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+external Bare: Type; //~ ERROR LUS2017
+external Former: function (T: Type) -> Type; //~ ERROR LUS2017
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Option = type (T: Type) { None, Some(value: T) };
+
+free_one = function (T: free Type, value: T) -> (first: T, second: T) {
+    (first = value, second = value)
+};
+in_program = function (T: linear Type, value: T) -> T { value };
+erased_one = function (T: ghost Type, value: T) -> (first: T, second: T) {
+    (first = value, second = value)
+};
+
+// A type that does not belong to the sort asked.
+a = function (token: Token) -> (first: Token, second: Token) {
+    free_one(Token, token) //~ ERROR LUS2019
+};
+b = function (option: Option(Token)) -> (first: Option(Token), second: Option(Token)) {
+    free_one(Option(Token), option) //~ ERROR LUS2019
+};
+c = function (token: Token) -> Token { in_program(Token, token) }; //~ ERROR LUS2019
+d = function (word: Word) -> (first: Word, second: Word) {
+    // The function is erased too, and its result would run.
+    erased_one(Word, word) //~ ERROR LUS2019 //~ ERROR LUS4002
+};
+e = function (T: Type, value: T) -> (first: T, second: T) {
+    free_one(T, value) //~ ERROR LUS2019
+};
+
+// A mark the type cannot have.
+f = function (token: free Token) -> Token { token }; //~ ERROR LUS2018
+g = function (token: linear Token) -> Token { token }; //~ ERROR LUS2018
+h = function (n: linear Natural, token: Token) -> Token { token }; //~ ERROR LUS2018 //~ ERROR LUS4001
+i = function (T: Type, value: free T) -> T { value }; //~ ERROR LUS2018
+j = function (word: proposition Word) -> Word { word }; //~ ERROR LUS2018
+
+// A mark inside a larger type.
+k = function (option: Option(ghost Word), token: Token) -> Token { token }; //~ ERROR LUS2018
+
+// `linear` on a type of a class not known is read at each instance.
+// The token is then given where a value must exist in the program.
+once = function (T: Type, value: linear T) -> T { value };
+l = function (token: Token) -> Token { once(Token, token) }; //~ ERROR LUS2019 //~ ERROR LUS4001
+
+// A `free type` with a field used once.
+Wrong = free type { (token: Token) }; //~ ERROR LUS2018
+
+// A value used once at the top level.
+external loose: Token; //~ ERROR LUS2031
+external make: function (word: Word) -> Resource;
+external word: Word;
+kept: Resource = make(word); //~ ERROR LUS2031

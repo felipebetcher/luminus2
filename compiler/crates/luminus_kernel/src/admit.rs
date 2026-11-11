@@ -11,16 +11,22 @@
 //! admitted before. Space: the region of the check, which the next
 //! admission uses again, and one entry for each block admitted.
 //!
-//! Classes, the count of uses, levels, indices, positivity and termination
-//! are not checked yet.
+//! After each member the log of its classes and of its count of uses is
+//! replayed (`count.rs`), and the member stands only where nothing is
+//! refused: the kernel counts by the rule an elaborator counted by, and
+//! takes no count on trust.
+//!
+//! Levels, indices, positivity and termination are not checked yet.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Block, Declaration, Import, Member, Never, Read, Term};
+use luminus_terms::{Block, Class, Declaration, Form, Import, Member, Never, Read, Target, Term};
 
 use crate::check::Check;
+use crate::class::Answer;
+use crate::count::FaultKind;
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::value::{Environment, Global, Region, Value};
 
@@ -39,14 +45,103 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .root()
             .declaration(member)
             .ok_or(Wrong::Undeclared)?;
-        self.infer_sort(declaration.type_(), Environment::EMPTY)?;
+        let type_ = declaration.type_();
+        self.enter_erased();
+        // The kind of the type of a constructor says nothing: building a
+        // value is no call, and the class of its type is not known until
+        // every constructor is declared.
+        let typed = match (declaration, self.run.root().form(type_)) {
+            (Declaration::Constructor { .. }, Form::FunctionType { kind, .. }) => self
+                .infer_function_type(type_, Environment::EMPTY, Some(kind))
+                .and_then(|sort| self.is_sort(sort)),
+            _ => self.infer_sort(type_, Environment::EMPTY),
+        };
+        self.leave();
+        typed?;
         match declaration {
             Declaration::Former { type_ } => self.former(type_),
             Declaration::Constructor { type_, former, .. } => self.constructor(type_, former),
-            Declaration::Declared { .. }
-            | Declaration::Definition { .. }
-            | Declaration::External { .. } => Ok(()),
+            Declaration::External { type_ } => {
+                let type_ = self.evaluate(type_, Environment::EMPTY)?;
+                self.declared_class(type_, true)
+            }
+            Declaration::Definition { type_, .. } => {
+                let type_ = self.evaluate(type_, Environment::EMPTY)?;
+                self.declared_class(type_, false)
+            }
+            Declaration::Declared { .. } => Ok(()),
         }
+    }
+
+    /// What the class of its type asks of a declared member or of a
+    /// definition (`language/syntax.md`, Definitions): a declared type
+    /// writes its class, and no value used once stands at the top level,
+    /// where nothing could use it once.
+    ///
+    /// # Errors
+    ///
+    /// `BareType`, `DeclaredValueNothingGives`, and what `class_of`
+    /// refuses.
+    pub fn declared_class(
+        &mut self,
+        type_: Value<R::Unknown>,
+        external: bool,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        let mut result = self.weak_head(type_)?;
+        let function = matches!(result, Value::FunctionType(_));
+        if function {
+            let mut telescope = self.telescope(result)?;
+            while telescope.given() < telescope.count() {
+                self.bind(&mut telescope)?;
+            }
+            let under = self.result(&telescope)?;
+            result = self.weak_head(under)?;
+        }
+        if let Value::Sort(class) = result {
+            return match class {
+                None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
+                _ => Ok(()),
+            };
+        }
+        if !function && self.class_of(type_)?.used_once != Answer::No {
+            return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
+        }
+        Ok(())
+    }
+
+    /// Checks that a `type` that states a class may have it: one written
+    /// `free` has no field used once
+    /// (`language/syntax.md`, Inductive types). It is asked once every
+    /// constructor of the type is declared.
+    ///
+    /// # Errors
+    ///
+    /// `MarkDoesNotFit`, and what `class_of` refuses.
+    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal<R::Unknown>> {
+        let Some(Declaration::Former { type_ }) = self.run.root().declaration(former) else {
+            return Ok(());
+        };
+        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let mut telescope = None;
+        let mut result = self.weak_head(type_)?;
+        if let Value::FunctionType(_) = result {
+            let mut binders = self.telescope(result)?;
+            while binders.given() < binders.count() {
+                self.bind(&mut binders)?;
+            }
+            let under = self.result(&binders)?;
+            result = self.weak_head(under)?;
+            telescope = Some(binders);
+        }
+        if result != Value::Sort(Some(Class::Free)) {
+            return Ok(());
+        }
+        let root = self.state.root;
+        let global = self.state.resolve(&self.run, root, Target::Own(former));
+        if self.fields_used_once(global, telescope.as_ref())? {
+            return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
+        }
+        Ok(())
     }
 
     /// Checks the body of a member of the block in work against its
@@ -65,7 +160,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(());
         };
         let expected = self.evaluate(type_, Environment::EMPTY)?;
-        self.check(body, Environment::EMPTY, expected)
+        self.definition(expected, |check| {
+            check.check(body, Environment::EMPTY, expected)
+        })
     }
 
     fn former(&mut self, type_: Term) -> Result<(), Refusal<R::Unknown>> {
@@ -88,9 +185,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn constructor(&mut self, type_: Term, former: Member) -> Result<(), Refusal<R::Unknown>> {
         let root = self.state.root;
-        let former = self
-            .state
-            .resolve(&self.run, root, luminus_terms::Target::Own(former));
+        let former = self.state.resolve(&self.run, root, Target::Own(former));
         let former_type = self.state.declared_type(&self.run, former, root, None)?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
@@ -163,6 +258,7 @@ struct Admission<'s> {
 
 impl<'s> Run<'s> for Admission<'s> {
     type Unknown = Never;
+    type Place = ();
     type Root = Block;
 
     fn root(&self) -> &Block {
@@ -276,12 +372,34 @@ impl Kernel {
                 }
             }
         };
+        let settle = |check: &mut Check<'s, Admission<'s>>, member| {
+            let faults = check.settle().map_err(|reason| Refused {
+                member: Some(member),
+                reason,
+            })?;
+            match faults.iter().find(|fault| !fault.kind.is_warning()) {
+                Some(fault) => Err(Refused {
+                    member: Some(member),
+                    reason: Wrong::Fault(fault.kind),
+                }),
+                None => Ok(()),
+            }
+        };
+        // What a declaration owes of a class is asked once every member
+        // is declared: a `type` has its class with its last constructor.
+        check.declaring(true);
         for member in block.members() {
             check.declare(member).map_err(refused(member))?;
             check.run_mut().declared += 1;
         }
+        check.declaring(false);
+        if let Some(last) = block.members().last() {
+            settle(check, last)?;
+        }
         for member in block.members() {
+            check.stated_class_fits(member).map_err(refused(member))?;
             check.define(member).map_err(refused(member))?;
+            settle(check, member)?;
         }
         Ok(())
     }

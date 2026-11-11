@@ -26,6 +26,11 @@ language. Where a rule does not serve it, the rule changes in
   as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
   it.
+- `usage`: what the classes and the count of uses refuse of a statement,
+  as diagnostics. The rules log the count while the walk goes; the walk
+  says where each part stands in the source, and the log is replayed when
+  the statement is whole, since the class of a type may wait on an
+  unknown until then.
 
 An unknown belongs to the scope it was made in and is applied to nothing.
 Making one, reading one and checking a variable against its scope do not
@@ -38,7 +43,9 @@ the dot, `_`, `match` on a constructor at each branch, `self` and `Self`,
 the names of the file, blocks of statements (a binding with or without
 its type, a statement whose value is dropped, a pattern on a tuple or on
 a record, patterns inside it and `as`), tuple types, tuples with and
-without a type to take, a field of a value, and a `match` on a record.
+without a type to take, a field of a value, a `match` on a record, a mark
+at the head of the type of a binder or of a statement, and `ghost
+function` and `tracked function`.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: the class of a callee, which says whether its entries go by
 name or by position (both are read: `name =` by name, the rest by
@@ -47,12 +54,14 @@ binding with exits and a pattern in a binding on a type of several
 constructors or with an index; a write; or-patterns; a pattern inside a
 pattern of a `match` and a branch that binds the scrutinee; the
 refinement of a `match`; the equality a tuple with no type states where
-two fields hold one local that a later type names; modules. A term in a
-message is not written: a mismatch says no more than its code and its
+two fields hold one local that a later type names; a mark on a
+declaration; a field read of a call of a declared function; modules. A
+term in a message is not written: a mismatch says no more than its code and its
 place.
 
 A test of what the compiler says of a program is a program of
-`tests/elaboration/`. `tests/elaborator.rs` holds what no program shows:
+`tests/elaboration/`, and of `tests/usage/` for the classes, the marks
+and the count of uses. `tests/elaborator.rs` holds what no program shows:
 the grouping, the reads, the site of a value written back, a sequence
 written back, and a body of thousands of statements under the default
 bound of depth.

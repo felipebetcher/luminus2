@@ -1,0 +1,56 @@
+// A record is counted field by field, a `match` with no branch never
+// returns, and a call that gives a value used once gives a new value.
+
+external Word: free Type;
+external Token: tracked Type;
+external give: function (token: Token) -> Token;
+external join: function (first: Token, second: Token) -> Token;
+
+Empty = type { };
+Choice = free type { Left, Right };
+Pair = type { (first: Token, second: Token) };
+
+// Each field is used by its path, in any order.
+swap = function (pair: Pair) -> Pair {
+    .(first = pair.second, second = pair.first)
+};
+// A field of a field.
+Nest = type { (pair: Pair, word: Word) };
+deep = function (nest: Nest) -> (token: Token, word: Word) {
+    (token = join(nest.pair.first, nest.pair.second), word = nest.word)
+};
+// A field that is copied is read any number of times.
+words = function (nest: Nest) -> (first: Word, second: Word, pair: Pair) {
+    (first = nest.word, second = nest.word, pair = nest.pair)
+};
+
+// A path that never returns owes nothing of what it holds.
+never = function (empty: Empty, token: Token) -> Word {
+    match empty { }
+};
+one_returns = function (choice: Choice, empty: ghost Empty, token: Token) -> Token {
+    match choice {
+        .Left { token }
+        .Right { match empty { } }
+    }
+};
+
+// Two calls of one function that gives a token give two tokens: neither
+// name is the call.
+external make: function (word: Word) -> Token;
+two = function (word: Word) -> Token {
+    first = make(word);
+    second = make(word);
+    join(first, second)
+};
+
+// A tracked function takes and gives tokens, and holds a copyable binder
+// as erased.
+trade = tracked function (token: Token, word: Word) -> Token { token };
+
+// A pattern opens a record, and a field it leaves out stays in the
+// record, reached by its path.
+partly = function (pair: Pair) -> Token {
+    .(first) = pair;
+    join(first, pair.second)
+};

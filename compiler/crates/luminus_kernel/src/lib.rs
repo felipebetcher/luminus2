@@ -2,7 +2,9 @@
 
 mod admit;
 mod check;
+mod class;
 mod convert;
+mod count;
 mod evaluate;
 mod run;
 mod shape;
@@ -11,6 +13,8 @@ mod value;
 
 pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
+pub use class::{Answer, Held, TypeClass};
+pub use count::{Fault, FaultKind, Faults, Subject};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, Mentioned,

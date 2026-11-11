@@ -1,0 +1,1400 @@
+//! The count of uses (`language/theory.md`, Classes; `language/syntax.md`,
+//! `match`, Usage): a value of a type used once is used exactly once on
+//! every path, and an erased value is used nowhere a value must exist.
+//!
+//! **A state that a use changes.** Each local held `linear` or `tracked`
+//! has one slot: not used, or used at a place; a record used by its
+//! fields has a slot for each field a path names. A use fills the slot,
+//! and a second use is refused where it stands, with the place of the
+//! first. Nothing is summed and no set of uses is kept for a term, so a
+//! use costs O(1) whatever the number of locals in scope. This is the
+//! input and output context of linear logic programming (Cervesato, Hodas
+//! and Pfenning, "Efficient resource management for linear logic proof
+//! search", 2000) and the move paths of rustc's borrow checker, not the
+//! list of uses that Idris 2 counts at each binder (`Core/LinearCheck.idr`,
+//! `count`: a scan of the list for each binder).
+//!
+//! **A log, then one replay.** The rules of typing do not count. Each
+//! writes what it knows as an event: the position it gives a part before
+//! it asks its driver for the part, a local it binds, a use, the start and
+//! the end of a branch. `Check::settle` replays the log of a member when
+//! the member is whole. The class of a type may wait on an unknown while
+//! an elaborator walks (`id(_, x)` walks `x` before its binder has a
+//! type), so no count is right before then; the kernel's run and an
+//! elaborator's write the same log and replay it by the same code. A
+//! position known to be erased when it is written logs nothing inside it:
+//! an erased term is typed and never counted.
+//!
+//! **Positions.** A use counts by where it stands: nowhere where it is
+//! erased, once where it runs or is tracked, and as a copy where it flows
+//! into a binder held `free`. The result of a function is a use that
+//! counts once, and so is each field of a tuple written there. A part a
+//! rule looks at, the function of a call, the scrutinee of a `match`, a
+//! value opened by a pattern or read by a field, is a subject: its driver
+//! asks for a `Subject` before it walks the part, and the rule says what
+//! the subject is once it knows.
+//!
+//! **Records.** A field read of a local is a use of that field alone,
+//! and the slot of the local splits. A pattern that opens a local uses
+//! nothing of it: each name it binds is that field of the local's slot,
+//! and a field it leaves out stays in the local, so the scope of the
+//! local answers for every field. A `match` on a value of several
+//! constructors is one use of the value, and its fields are new slots.
+//! Two branches that use one record, one whole and one field by field,
+//! do not agree: nothing here reads the two as one use.
+//!
+//! **Where paths meet.** A branch runs on a trail of the slots it filled.
+//! At its end each is stamped with the number of its `match` and counted,
+//! and emptied again; a slot that not every branch filled is the error
+//! "used by one branch and not another", and the others are filled once
+//! more for what follows. The cost is the uses the branches write,
+//! whatever the number of branches and of locals in scope; a bit set for
+//! each branch, as rustc's dataflow keeps, costs the locals times the
+//! branches. A `match` with no branch never returns: what the path leaves
+//! unused there is excused, and nothing else is.
+//!
+//! Time: O(1) for each event, beside the class of a type (`class.rs`) and,
+//! for a record used by its fields, its fields once where its scope ends.
+//! Space: one event for each part written in a counted position, one slot
+//! for each local bound there, and one for each field a path names.
+
+use std::collections::HashMap;
+
+use luminus_structures::WordBuildHasher;
+use luminus_terms::{Class, Kind};
+
+use crate::check::Check;
+use crate::class::Held;
+use crate::run::{Refusal, Run, Wrong};
+use crate::value::{Local, Value};
+
+/// Why the classes or the count refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FaultKind {
+    /// A value used once is used again; `other` is the first use.
+    UsedTwice,
+    /// A value used once is not used on the path that ends at `other`.
+    NeverUsed,
+    /// A value used once is used by a branch and not by the one that ends
+    /// at `other`.
+    BranchesDisagree,
+    /// A value used once flows into a binder held `free`.
+    Copied,
+    /// A field is read of a value that has no name, whose other fields
+    /// are used once and are left with it.
+    PartLeft,
+    /// An erased value is used where a value must exist.
+    ErasedUsed,
+    /// A token is given where a value must exist in the program.
+    TokenWhereValueRuns,
+    /// A lambda that runs mentions a variable of the program around it.
+    Captured,
+    /// An erased function is mentioned where it would run.
+    ErasedFunctionRuns,
+    /// A `match` that runs looks at a value that is not in the program,
+    /// whose type has several constructors.
+    MatchOnErased,
+    /// A call that takes or gives a value used once stands in an erased
+    /// position.
+    UsedOnceWhereNothingIsCounted,
+    /// A mark the type cannot have.
+    MarkDoesNotFit,
+    /// `tracked` on a type known to be `free`, which means `ghost`.
+    TrackedOnFree,
+    /// A binder of a `ghost function` of a type known to be used once
+    /// that writes no mark: the call does not take it.
+    CountedInGhostFunction,
+    /// A type does not belong to the marked sort asked of it.
+    ClassDoesNotBelong,
+    /// A declared type writes bare `Type`.
+    BareType,
+    /// A value at the top level of a class used once.
+    DeclaredValueNothingGives,
+    /// The kind found for a function type while a `type` was declared is
+    /// not its kind once the `type` is whole.
+    KindWaitsOnType,
+    /// A class waits on an unknown.
+    Waits,
+}
+
+impl FaultKind {
+    /// Whether the fault is told and the program stands.
+    #[must_use]
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::TrackedOnFree | Self::CountedInGhostFunction)
+    }
+}
+
+/// One refusal of the classes or of the count.
+#[derive(Clone, Debug)]
+pub struct Fault<U, P> {
+    pub kind: FaultKind,
+    /// The local it is about, where it is about one.
+    pub local: Option<Local<U>>,
+    /// The fields from the local to the part it is about.
+    pub path: Vec<u32>,
+    pub place: P,
+    /// The first use, or where the path ends.
+    pub other: Option<P>,
+}
+
+/// A part a rule is given after its driver walked it. The driver asks for
+/// one before it walks the part.
+#[derive(Debug)]
+#[must_use]
+pub struct Subject(Option<u32>);
+
+/// What a subject is, once its rule knows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SubjectKind<U> {
+    /// The function of a call.
+    Callee,
+    /// A value a field is read of: its type, and the number, the type
+    /// and the mark of the field.
+    Project {
+        whole: Value<U>,
+        field: u32,
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+    /// A value taken apart by a `match`, of a type of so many
+    /// constructors.
+    Taken { type_: Value<U>, constructors: u32 },
+    /// A record a pattern opens.
+    Opened { type_: Value<U> },
+    /// A value given to a binder of a type found from the value.
+    Held {
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+}
+
+/// What a rule owes of a class, asked again at the replay where it waits.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Obligation<U> {
+    Fits {
+        mark: Class,
+        type_: Value<U>,
+    },
+    Belongs {
+        type_: Value<U>,
+        sort: Class,
+    },
+    /// A binder written `linear` holds a value that is in the program.
+    InProgram {
+        type_: Value<U>,
+    },
+    /// A binder of a `ghost function` that writes no mark is of no type
+    /// known to be used once.
+    NotCounted {
+        type_: Value<U>,
+    },
+    /// The function type whose parts are kept at that number has that
+    /// kind.
+    Kind {
+        parts: u32,
+        kind: Kind,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Event<U, P> {
+    /// A subject no rule took.
+    Nothing,
+    /// The position of a part given to a binder of this type and mark. A
+    /// field of a tuple counts once where the tuple is a result.
+    EnterHeld {
+        type_: Value<U>,
+        mark: Option<Class>,
+        field: bool,
+    },
+    /// The position of the body of a function, of this result type.
+    EnterResult {
+        type_: Value<U>,
+    },
+    EnterSubject {
+        kind: SubjectKind<U>,
+        /// How a value taken apart is held, once the replay knows.
+        held: Option<Held>,
+        /// The slot of a record that is opened, where it is a local or a
+        /// field of one: its fields stay in it.
+        opened: Option<u32>,
+        place: P,
+    },
+    Leave,
+    Bind {
+        local: Local<U>,
+        mark: Option<Class>,
+        /// The subject the local is a field of, and the number of the
+        /// field.
+        inside: Option<u32>,
+        field: u32,
+        place: P,
+    },
+    Use {
+        local: Local<U>,
+        place: P,
+    },
+    /// A mention of an erased function.
+    ErasedMention {
+        place: P,
+    },
+    Call {
+        erased: bool,
+        used_once: bool,
+        place: P,
+    },
+    Function {
+        kind: Kind,
+    },
+    EndFunction {
+        place: P,
+    },
+    Branches,
+    Branch,
+    EndBranch {
+        place: P,
+    },
+    EndBranches,
+    Oblige(Obligation<U>, P),
+}
+
+/// The log of the count of one member, as the rules write it.
+pub(crate) struct Count<U, P> {
+    events: Vec<Event<U, P>>,
+    /// How many positions known to be erased stand around what is typed
+    /// now. Nothing is logged inside one.
+    pub(crate) erased: u32,
+    /// The place the rules blame.
+    pub(crate) place: P,
+    faults: Vec<Fault<U, P>>,
+    /// Whether a call that is no term was typed since the flag was
+    /// lowered.
+    pub(crate) new_value: bool,
+    /// Whether declarations are in work that are not whole: the class of
+    /// a `type` is not known before its last constructor, so what is owed
+    /// of a class is asked at the replay.
+    declaring: bool,
+    /// The binders and the result of the function types whose kind is
+    /// owed.
+    kinds: Vec<KindParts<U>>,
+}
+
+/// The mark and the type of each binder of a function type, and its
+/// result.
+type KindParts<U> = (Vec<(Option<Class>, Value<U>)>, Value<U>);
+
+impl<U, P: Default> Count<U, P> {
+    pub(crate) fn new() -> Self {
+        Self {
+            events: Vec::new(),
+            erased: 0,
+            place: P::default(),
+            faults: Vec::new(),
+            new_value: false,
+            declaring: false,
+            kinds: Vec::new(),
+        }
+    }
+
+    pub(crate) fn written(&self) -> usize {
+        self.events.len()
+    }
+
+    pub(crate) fn truncate(&mut self, written: usize) {
+        self.events.truncate(written);
+    }
+}
+
+/// Where a use stands, at the replay.
+#[derive(Clone, Copy, Debug)]
+enum At<U> {
+    Erased,
+    /// It runs, or is tracked: a token stands only where it is tracked.
+    Once {
+        tracked: bool,
+    },
+    /// It flows into a binder held `free`.
+    Copied,
+    /// It is the result of a function.
+    Result,
+    Callee,
+    Project {
+        whole: Value<U>,
+        field: u32,
+        type_: Value<U>,
+        mark: Option<Class>,
+        /// Whether what the field is read of is a local, or a field of
+        /// one.
+        named: bool,
+    },
+    /// The subject of that event is taken apart.
+    Taken {
+        event: u32,
+    },
+    /// The subject of that event is opened by a pattern.
+    Opened {
+        event: u32,
+    },
+}
+
+/// The slot of a local, or of a field of one.
+struct Node<P> {
+    used: Option<P>,
+    field: u32,
+    parent: Option<u32>,
+    first_child: Option<u32>,
+    next: Option<u32>,
+    /// The slot of the local it is a part of.
+    slot: u32,
+    /// The `match` whose branches were last counted here, how many of
+    /// them used it, and where one did.
+    stamp: u32,
+    agree: u32,
+    joined: Option<P>,
+}
+
+struct Slot<U, P> {
+    local: Local<U>,
+    held: Held,
+    /// How many functions stood around its binder.
+    depth: u32,
+    node: u32,
+    place: P,
+}
+
+struct FunctionFrame {
+    tracked: bool,
+    bound: usize,
+    never_returns: bool,
+}
+
+struct Join<P> {
+    number: u32,
+    trail: usize,
+    /// The slots made before it: a slot made inside is of one branch.
+    slots: usize,
+    bound: usize,
+    /// The branches that return, so far.
+    returning: u32,
+    touched: Vec<u32>,
+    never_returns: bool,
+    /// Where the first branch that returns ends.
+    first_end: Option<P>,
+}
+
+struct Replay<U, P> {
+    slots: Vec<Slot<U, P>>,
+    of_local: HashMap<Local<U>, u32, WordBuildHasher>,
+    nodes: Vec<Node<P>>,
+    positions: Vec<At<U>>,
+    functions: Vec<FunctionFrame>,
+    joins: Vec<Join<P>>,
+    join_number: u32,
+    /// The slots filled since the innermost `match` started.
+    trail: Vec<u32>,
+    /// The slots of the locals in scope that are checked where their
+    /// scope ends.
+    bound: Vec<u32>,
+    /// Whether control never gets past this point of the path.
+    never_returns: bool,
+}
+
+impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
+    fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            of_local: HashMap::default(),
+            nodes: Vec::new(),
+            positions: Vec::new(),
+            functions: Vec::new(),
+            joins: Vec::new(),
+            join_number: 0,
+            trail: Vec::new(),
+            bound: Vec::new(),
+            never_returns: false,
+        }
+    }
+
+    /// The position a value flows to: the innermost that is no reading of
+    /// a field.
+    fn flow(&self) -> At<U> {
+        self.positions
+            .iter()
+            .rev()
+            .find(|at| !matches!(at, At::Project { .. }))
+            .copied()
+            .unwrap_or(At::Once { tracked: false })
+    }
+
+    fn erased(&self) -> bool {
+        matches!(self.flow(), At::Erased)
+    }
+
+    fn tracked(&self) -> bool {
+        self.functions.last().is_some_and(|frame| frame.tracked)
+    }
+
+    fn node(&mut self, slot: u32, parent: Option<u32>, field: u32) -> u32 {
+        self.nodes.push(Node {
+            used: None,
+            field,
+            parent,
+            first_child: None,
+            next: None,
+            slot,
+            stamp: 0,
+            agree: 0,
+            joined: None,
+        });
+        self.nodes.len() as u32 - 1
+    }
+
+    fn child(&self, node: u32, field: u32) -> Option<u32> {
+        let mut at = self.nodes[node as usize].first_child;
+        while let Some(child) = at {
+            if self.nodes[child as usize].field == field {
+                return Some(child);
+            }
+            at = self.nodes[child as usize].next;
+        }
+        None
+    }
+
+    /// The first use found in the parts of a node.
+    fn used_below(&self, node: u32) -> Option<P> {
+        let mut at = self.nodes[node as usize].first_child;
+        while let Some(child) = at {
+            let found = self.nodes[child as usize]
+                .used
+                .or_else(|| self.used_below(child));
+            if found.is_some() {
+                return found;
+            }
+            at = self.nodes[child as usize].next;
+        }
+        None
+    }
+
+    /// The slot of a field of a slot, made where no path named it yet.
+    fn part(&mut self, node: u32, field: u32) -> u32 {
+        if let Some(child) = self.child(node, field) {
+            return child;
+        }
+        let slot = self.nodes[node as usize].slot;
+        let child = self.node(slot, Some(node), field);
+        self.nodes[child as usize].next = self.nodes[node as usize].first_child;
+        self.nodes[node as usize].first_child = Some(child);
+        child
+    }
+
+    /// The slot a path reaches from the slot of a local.
+    fn locate(&mut self, slot: u32, path: &[u32]) -> u32 {
+        let mut node = self.slots[slot as usize].node;
+        for &field in path {
+            node = self.part(node, field);
+        }
+        node
+    }
+
+    /// Fills the slot of a local at a path. The answer is the earlier use
+    /// that forbids it: of the slot, or of a whole it is a part of.
+    fn consume(&mut self, slot: u32, path: &[u32], place: P) -> Option<P> {
+        let node = self.locate(slot, path);
+        let mut whole = Some(node);
+        while let Some(at) = whole {
+            if let Some(first) = self.nodes[at as usize].used {
+                return Some(first);
+            }
+            whole = self.nodes[at as usize].parent;
+        }
+        // A whole used after a part of it is refused, and is used all the
+        // same: no path is then said to lack the parts left.
+        let part = self.used_below(node);
+        self.nodes[node as usize].used = Some(place);
+        if !self.joins.is_empty() {
+            self.trail.push(node);
+        }
+        part
+    }
+
+    /// The fields from a local to a node.
+    fn path_of(&self, mut node: u32) -> Vec<u32> {
+        let mut path = Vec::new();
+        while let Some(parent) = self.nodes[node as usize].parent {
+            path.push(self.nodes[node as usize].field);
+            node = parent;
+        }
+        path.reverse();
+        path
+    }
+}
+
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// What a replay refuses, for whoever runs the rules.
+pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>>;
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Says where what the driver walks next stands in the source: the
+    /// place a use, a binder or the end of a path is blamed at.
+    pub fn at(&mut self, place: R::Place) {
+        self.count.place = place;
+    }
+
+    /// Announces a part that a rule will be given once it is walked: the
+    /// function of a call, the scrutinee of a `match`, a value a pattern
+    /// opens or a field is read of. A subject no rule takes is nothing.
+    pub fn subject(&mut self) -> Subject {
+        if self.count.erased > 0 {
+            return Subject(None);
+        }
+        self.count.events.push(Event::Nothing);
+        Subject(Some(self.count.events.len() as u32 - 1))
+    }
+
+    fn log(&mut self, event: Event<R::Unknown, R::Place>) {
+        if self.count.erased == 0 {
+            self.count.events.push(event);
+        }
+    }
+
+    fn fault(
+        &mut self,
+        kind: FaultKind,
+        local: Option<Local<R::Unknown>>,
+        other: Option<R::Place>,
+    ) {
+        let place = self.count.place;
+        self.count.faults.push(Fault {
+            kind,
+            local,
+            path: Vec::new(),
+            place,
+            other,
+        });
+    }
+
+    /// What the subject was, said by the rule that was given it.
+    pub(crate) fn take_subject(
+        &mut self,
+        subject: &Subject,
+        kind: SubjectKind<R::Unknown>,
+    ) -> Option<u32> {
+        let event = subject.0?;
+        if self.count.erased > 0 {
+            return None;
+        }
+        self.count.events[event as usize] = Event::EnterSubject {
+            kind,
+            held: None,
+            opened: None,
+            place: self.count.place,
+        };
+        self.count.events.push(Event::Leave);
+        Some(event)
+    }
+
+    /// The rule of the value of a definition: it stands where a name of
+    /// its type holds it, so the value of a `ghost` type is erased.
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` and `value` refuse.
+    pub fn definition<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        type_: Value<R::Unknown>,
+        value: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.enter_held(type_, None, false)
+            .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
+        let value = value(self);
+        self.leave();
+        value
+    }
+
+    /// The same rule where the type was found from the value: the driver
+    /// walked the value as `subject`.
+    pub fn defined(&mut self, subject: &Subject, type_: Value<R::Unknown>) {
+        self.take_subject(subject, SubjectKind::Held { type_, mark: None });
+    }
+
+    /// Enters a position where nothing is counted.
+    pub(crate) fn enter_erased(&mut self) {
+        self.count.erased += 1;
+    }
+
+    /// Enters the position of a part given to a binder.
+    pub(crate) fn enter_held(
+        &mut self,
+        type_: Value<R::Unknown>,
+        mark: Option<Class>,
+        field: bool,
+    ) -> Result<(), Wrong> {
+        if self.count.erased == 0 {
+            match self.held(mark, type_, Held::Linear) {
+                Ok(Held::Ghost) => {}
+                Ok(_) | Err(Refusal::Stuck(_)) => {
+                    self.count
+                        .events
+                        .push(Event::EnterHeld { type_, mark, field });
+                    return Ok(());
+                }
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            }
+        }
+        self.count.erased += 1;
+        Ok(())
+    }
+
+    /// Enters the position of the body of a function.
+    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) -> Result<(), Wrong> {
+        if self.count.erased == 0 {
+            match self.held(None, type_, Held::Linear) {
+                Ok(Held::Ghost) => {}
+                Ok(_) | Err(Refusal::Stuck(_)) => {
+                    self.count.events.push(Event::EnterResult { type_ });
+                    return Ok(());
+                }
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            }
+        }
+        self.count.erased += 1;
+        Ok(())
+    }
+
+    /// Leaves the position entered last.
+    pub(crate) fn leave(&mut self) {
+        if self.count.erased > 0 {
+            self.count.erased -= 1;
+        } else {
+            self.count.events.push(Event::Leave);
+        }
+    }
+
+    /// A local a rule bound, with the mark of its binder; `inside` is the
+    /// subject it is a field of, and `field` the number of the field.
+    pub(crate) fn bound(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        inside: Option<u32>,
+        field: u32,
+    ) {
+        if let Value::Local(local) = local {
+            let place = self.count.place;
+            self.log(Event::Bind {
+                local,
+                mark,
+                inside,
+                field,
+                place,
+            });
+        }
+    }
+
+    /// The rule of a variable: it has the type of its binder, and it is
+    /// used where it stands.
+    pub fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
+        let place = self.count.place;
+        self.log(Event::Use { local, place });
+        self.state.region.locals[local.0].type_
+    }
+
+    pub(crate) fn erased_mention(&mut self) {
+        let place = self.count.place;
+        self.log(Event::ErasedMention { place });
+    }
+
+    /// A call of a function, erased or not, that takes or gives a value
+    /// used once or not.
+    pub(crate) fn called(&mut self, erased: bool, used_once: bool) {
+        if used_once {
+            self.count.new_value = true;
+            if self.count.erased > 0 {
+                self.fault(FaultKind::UsedOnceWhereNothingIsCounted, None, None);
+            }
+        }
+        if erased || used_once {
+            let place = self.count.place;
+            self.log(Event::Call {
+                erased,
+                used_once,
+                place,
+            });
+        }
+    }
+
+    pub(crate) fn function_begins(&mut self, kind: Kind) {
+        self.log(Event::Function { kind });
+    }
+
+    pub(crate) fn function_ends(&mut self) {
+        let place = self.count.place;
+        self.log(Event::EndFunction { place });
+    }
+
+    pub(crate) fn branches_begin(&mut self) {
+        self.log(Event::Branches);
+    }
+
+    pub(crate) fn branch_begins(&mut self) {
+        self.log(Event::Branch);
+    }
+
+    pub(crate) fn branch_ends(&mut self) {
+        let place = self.count.place;
+        self.log(Event::EndBranch { place });
+    }
+
+    pub(crate) fn branches_end(&mut self) {
+        self.log(Event::EndBranches);
+    }
+
+    /// Asks what a rule owes of a class: now where the class is known, and
+    /// at the replay where it waits on an unknown.
+    pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
+        if self.count.declaring {
+            let place = self.count.place;
+            self.count.events.push(Event::Oblige(obligation, place));
+            return Ok(());
+        }
+        match self.judge(obligation) {
+            Ok(None) => Ok(()),
+            Ok(Some(kind)) => {
+                self.fault(kind, None, None);
+                Ok(())
+            }
+            Err(Refusal::Stuck(_)) => {
+                let place = self.count.place;
+                self.count.events.push(Event::Oblige(obligation, place));
+                Ok(())
+            }
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
+    fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
+        Ok(match obligation {
+            Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
+            Obligation::Belongs { type_, sort } => {
+                (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
+            }
+            Obligation::Kind { parts, kind } => {
+                let (binders, result) = self.count.kinds[parts as usize].clone();
+                (self.kind_found(&binders, result)? != kind).then_some(FaultKind::KindWaitsOnType)
+            }
+            Obligation::NotCounted { type_ } => self
+                .class_of(type_)?
+                .known_used_once()
+                .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
+                == crate::class::Answer::No)
+                .then_some(FaultKind::ClassDoesNotBelong),
+        })
+    }
+
+    /// Says that declarations are in work that are not whole, or that
+    /// they are whole: while they are not, what a rule owes of a class is
+    /// asked at the replay, since a `type` has its class once its last
+    /// constructor is declared.
+    pub fn declaring(&mut self, declaring: bool) {
+        self.count.declaring = declaring;
+    }
+
+    /// The kind of a function type that states none, of these binders
+    /// and this result. While declarations are not whole it is the kind
+    /// found so far, one that runs where nothing is found yet, and it is
+    /// asked again at the replay.
+    pub(crate) fn kind_of(
+        &mut self,
+        binders: Vec<(Option<Class>, Value<R::Unknown>)>,
+        result: Value<R::Unknown>,
+    ) -> Rule<'s, Kind, R> {
+        if !self.count.declaring {
+            return self.kind_found(&binders, result);
+        }
+        let kind = match self.kind_found(&binders, result) {
+            Ok(kind) => kind,
+            Err(Refusal::Wrong(Wrong::Undeclared)) => Kind::Runs,
+            Err(refusal) => return Err(refusal),
+        };
+        self.count.kinds.push((binders, result));
+        let parts = self.count.kinds.len() as u32 - 1;
+        let place = self.count.place;
+        self.count
+            .events
+            .push(Event::Oblige(Obligation::Kind { parts, kind }, place));
+        Ok(kind)
+    }
+
+    /// Forgets the log of a member that is given up.
+    pub fn discard_count(&mut self) {
+        self.count.kinds.clear();
+        self.count.declaring = false;
+        self.count.events.clear();
+        self.count.faults.clear();
+        self.count.erased = 0;
+        self.count.new_value = false;
+    }
+
+    /// Replays the log of the member in work: what the classes and the
+    /// count of uses refuse of it, in the order of the log. The log is
+    /// empty after.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a type no typed term has.
+    pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
+        let mut events = std::mem::take(&mut self.count.events);
+        self.count.erased = 0;
+        self.count.new_value = false;
+        let mut replay = Replay::new();
+        let mut outcome = Ok(());
+        for index in 0..events.len() {
+            match self.replay(&mut replay, &mut events, index) {
+                Ok(()) => {}
+                Err(Refusal::Stuck(_)) => {
+                    self.fault(FaultKind::Waits, None, None);
+                    break;
+                }
+                Err(Refusal::Wrong(wrong)) => {
+                    outcome = Err(wrong);
+                    break;
+                }
+            }
+        }
+        events.clear();
+        self.count.events = events;
+        self.count.kinds.clear();
+        let faults = std::mem::take(&mut self.count.faults);
+        outcome.map(|()| faults)
+    }
+
+    fn replay(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        index: usize,
+    ) -> Rule<'s, (), R> {
+        match events[index] {
+            Event::Nothing => {}
+            Event::EnterHeld { type_, mark, field } => {
+                let at = self.held_position(replay, type_, mark, field)?;
+                replay.positions.push(at);
+            }
+            Event::EnterResult { type_ } => {
+                let at = if replay.erased() || self.held(None, type_, Held::Linear)? == Held::Ghost
+                {
+                    At::Erased
+                } else {
+                    At::Result
+                };
+                replay.positions.push(at);
+            }
+            Event::EnterSubject { kind, place, .. } => {
+                self.count.place = place;
+                let at = match kind {
+                    // Nothing is counted of a subject in an erased
+                    // position.
+                    _ if replay.erased() => At::Erased,
+                    SubjectKind::Held { type_, mark } => {
+                        self.held_position(replay, type_, mark, false)?
+                    }
+                    SubjectKind::Callee => At::Callee,
+                    SubjectKind::Project {
+                        whole,
+                        field,
+                        type_,
+                        mark,
+                    } => At::Project {
+                        whole,
+                        field,
+                        type_,
+                        mark,
+                        named: false,
+                    },
+                    SubjectKind::Taken { .. } => At::Taken {
+                        event: index as u32,
+                    },
+                    SubjectKind::Opened { .. } => At::Opened {
+                        event: index as u32,
+                    },
+                };
+                replay.positions.push(at);
+            }
+            Event::Leave => match replay.positions.pop() {
+                Some(At::Taken { event } | At::Opened { event }) => {
+                    self.taken(replay, events, event)?;
+                }
+                Some(At::Project {
+                    whole,
+                    field,
+                    named: false,
+                    ..
+                }) if !replay.erased() && self.leaves_a_part(whole, field)? => {
+                    // A field read of a value with no name leaves the
+                    // other fields with nothing to reach them.
+                    self.fault(FaultKind::PartLeft, None, None);
+                }
+                _ => {}
+            },
+            Event::Bind {
+                local,
+                mark,
+                inside,
+                field,
+                place,
+            } => {
+                let (mut inside, opened) = match inside.map(|event| events[event as usize]) {
+                    Some(Event::EnterSubject {
+                        held: Some(held),
+                        opened,
+                        ..
+                    }) => (held, opened),
+                    _ => (Held::Linear, None),
+                };
+                if replay.tracked() && inside != Held::Ghost {
+                    inside = Held::Tracked;
+                }
+                let held = if replay.erased() {
+                    Held::Ghost
+                } else {
+                    let type_ = self.state.region.locals[local.0].type_;
+                    self.held(mark, type_, inside)?
+                };
+                let slot = replay.slots.len() as u32;
+                // A field of a record that has a slot is that part of the
+                // slot: the record keeps the fields no name takes, and
+                // its scope answers for them all.
+                let node = match opened {
+                    Some(whole) => replay.part(whole, field),
+                    None => {
+                        replay.bound.push(slot);
+                        replay.node(slot, None, 0)
+                    }
+                };
+                replay.slots.push(Slot {
+                    local,
+                    held,
+                    depth: replay.functions.len() as u32,
+                    node,
+                    place,
+                });
+                replay.of_local.insert(local, slot);
+            }
+            Event::Use { local, place } => {
+                self.count.place = place;
+                self.used(replay, events, local, place)?;
+            }
+            Event::ErasedMention { place } => {
+                self.count.place = place;
+                if let Some(At::Once { .. } | At::Copied | At::Result) = replay.positions.last() {
+                    self.fault(FaultKind::ErasedFunctionRuns, None, None);
+                }
+            }
+            Event::Call {
+                erased,
+                used_once,
+                place,
+            } => {
+                self.count.place = place;
+                match replay.flow() {
+                    At::Erased if used_once => {
+                        self.fault(FaultKind::UsedOnceWhereNothingIsCounted, None, None);
+                    }
+                    At::Once { .. } | At::Copied | At::Result if erased => {
+                        self.fault(FaultKind::ErasedFunctionRuns, None, None);
+                    }
+                    _ => {}
+                }
+            }
+            Event::Function { kind } => {
+                let erased = kind == Kind::Erased || replay.erased();
+                replay.functions.push(FunctionFrame {
+                    tracked: kind == Kind::Tracked,
+                    bound: replay.bound.len(),
+                    never_returns: replay.never_returns,
+                });
+                replay.never_returns = false;
+                replay
+                    .positions
+                    .push(if erased { At::Erased } else { At::Result });
+            }
+            Event::EndFunction { place } => {
+                let frame = replay.functions.pop().ok_or(Wrong::Malformed)?;
+                self.close(replay, frame.bound, place)?;
+                replay.never_returns = frame.never_returns;
+                replay.positions.pop();
+            }
+            Event::Branches => {
+                replay.join_number += 1;
+                replay.joins.push(Join {
+                    number: replay.join_number,
+                    trail: replay.trail.len(),
+                    slots: replay.slots.len(),
+                    bound: replay.bound.len(),
+                    returning: 0,
+                    touched: Vec::new(),
+                    never_returns: replay.never_returns,
+                    first_end: None,
+                });
+            }
+            Event::Branch => {
+                let join = replay.joins.last().ok_or(Wrong::Malformed)?;
+                replay.never_returns = join.never_returns;
+            }
+            Event::EndBranch { place } => self.branch_ended(replay, place)?,
+            Event::EndBranches => {
+                let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
+                if join.returning == 0 {
+                    replay.never_returns = true;
+                } else {
+                    replay.never_returns = join.never_returns;
+                    for node in join.touched {
+                        replay.nodes[node as usize].used = replay.nodes[node as usize].joined;
+                        if !replay.joins.is_empty() {
+                            replay.trail.push(node);
+                        }
+                    }
+                }
+            }
+            Event::Oblige(obligation, place) => {
+                self.count.place = place;
+                if let Some(kind) = self.judge(obligation)? {
+                    self.fault(kind, None, None);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Where a part given to a binder of a type and a mark stands.
+    fn held_position(
+        &mut self,
+        replay: &Replay<R::Unknown, R::Place>,
+        type_: Value<R::Unknown>,
+        mark: Option<Class>,
+        field: bool,
+    ) -> Rule<'s, At<R::Unknown>, R> {
+        let flow = replay.flow();
+        if let At::Erased = flow {
+            return Ok(At::Erased);
+        }
+        Ok(match self.held(mark, type_, Held::Linear)? {
+            Held::Ghost => At::Erased,
+            Held::Free if field && matches!(flow, At::Result) => At::Once { tracked: false },
+            Held::Free => At::Copied,
+            Held::Linear => At::Once { tracked: false },
+            Held::Tracked => At::Once { tracked: true },
+        })
+    }
+
+    /// A use of a local where the replay stands.
+    fn used(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        local: Local<R::Unknown>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        // The fields read of it, the first read first.
+        let mut parts = Vec::new();
+        let mut below = replay.positions.len();
+        while let Some(At::Project {
+            field,
+            type_,
+            mark,
+            named,
+            ..
+        }) = below
+            .checked_sub(1)
+            .and_then(|top| replay.positions.get_mut(top))
+        {
+            *named = true;
+            parts.push((*field, *type_, *mark));
+            below -= 1;
+        }
+        let base = match below.checked_sub(1) {
+            Some(top) => replay.positions[top],
+            None => At::Once { tracked: false },
+        };
+        if let At::Erased = base {
+            return Ok(());
+        }
+        let Some(&slot) = replay.of_local.get(&local) else {
+            return Ok(());
+        };
+        let (whole, depth) = {
+            let slot = &replay.slots[slot as usize];
+            (slot.held, slot.depth)
+        };
+        let mut held = whole;
+        for &(_, type_, mark) in &parts {
+            held = self.held(mark, type_, held)?;
+        }
+        let path: Vec<u32> = parts.iter().map(|part| part.0).collect();
+        let fault = |check: &mut Self, kind, other| {
+            check.count.faults.push(Fault {
+                kind,
+                local: Some(local),
+                path: path.clone(),
+                place,
+                other,
+            });
+        };
+        if depth < replay.functions.len() as u32 && whole != Held::Ghost {
+            fault(self, FaultKind::Captured, None);
+            return Ok(());
+        }
+        let refused = match (base, held) {
+            (At::Opened { event }, _) => {
+                // Opening a record uses nothing of it: each field is used
+                // through the name the pattern gives it, or by its path.
+                let node = replay.locate(slot, &path);
+                if let Event::EnterSubject {
+                    held: taken,
+                    opened,
+                    ..
+                } = &mut events[event as usize]
+                {
+                    *taken = Some(held);
+                    *opened = Some(node);
+                }
+                return Ok(());
+            }
+            (At::Taken { event }, _) => {
+                if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
+                    *taken = Some(held);
+                }
+                None
+            }
+            (At::Callee, _) | (_, Held::Free) => None,
+            (_, Held::Ghost) => Some(FaultKind::ErasedUsed),
+            (At::Copied, Held::Linear) => Some(FaultKind::Copied),
+            (At::Copied | At::Once { tracked: false }, Held::Tracked) => {
+                Some(FaultKind::TokenWhereValueRuns)
+            }
+            _ => None,
+        };
+        if let Some(kind) = refused {
+            fault(self, kind, None);
+            // The use is refused once: it still fills the slot, so that
+            // no path is then said to lack it.
+            if held.once() {
+                replay.consume(slot, &path, place);
+            }
+        } else if held.once()
+            && let Some(first) = replay.consume(slot, &path, place)
+        {
+            fault(self, FaultKind::UsedTwice, Some(first));
+        }
+        Ok(())
+    }
+
+    /// Whether a record has a field used once other than one field.
+    fn leaves_a_part(&mut self, whole: Value<R::Unknown>, read: u32) -> Rule<'s, bool, R> {
+        let Some(mut record) = self.record(whole)? else {
+            return Ok(false);
+        };
+        for field in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                break;
+            };
+            let mark = self.next_binder(telescope)?.mark;
+            let type_ = self.parameter(telescope)?;
+            let variable = self.state.region.local(type_);
+            self.give(telescope, variable)?;
+            if field != read && self.held(mark, type_, Held::Linear)?.once() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The end of a subject taken apart: how it is held, for its fields,
+    /// and whether a `match` that runs may look at it.
+    fn taken(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        event: u32,
+    ) -> Rule<'s, (), R> {
+        let Event::EnterSubject {
+            kind, held, place, ..
+        } = events[event as usize]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let (type_, constructors) = match kind {
+            SubjectKind::Taken {
+                type_,
+                constructors,
+            } => (type_, constructors),
+            SubjectKind::Opened { type_ } => (type_, 1),
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        let erased = replay.erased();
+        let held = match held {
+            _ if erased => Held::Ghost,
+            Some(held) => held,
+            None => self.held(None, type_, Held::Linear)?,
+        };
+        if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
+            *taken = Some(held);
+        }
+        let in_program = matches!(held, Held::Free | Held::Linear);
+        if constructors > 1 && !in_program && !erased && !replay.tracked() {
+            self.count.place = place;
+            self.fault(FaultKind::MatchOnErased, None, None);
+        }
+        Ok(())
+    }
+
+    /// The end of a branch: the locals it bound are checked, and the
+    /// slots it filled are counted for its `match` and emptied.
+    fn branch_ended(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        let (bound, trail, slots, number) = {
+            let join = replay.joins.last().ok_or(Wrong::Malformed)?;
+            (join.bound, join.trail, join.slots, join.number)
+        };
+        self.close(replay, bound, place)?;
+        let filled = replay.trail.split_off(trail);
+        let returns = !replay.never_returns;
+        let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+        if returns {
+            join.returning += 1;
+        }
+        let returning = join.returning;
+        let mut agreed = 0;
+        let mut lacking = Vec::new();
+        for node in filled {
+            let entry = &mut replay.nodes[node as usize];
+            if entry.slot as usize >= slots {
+                continue;
+            }
+            let used = entry.used.take();
+            if !returns {
+                continue;
+            }
+            if entry.stamp == number {
+                entry.agree += 1;
+                agreed += 1;
+            } else {
+                entry.stamp = number;
+                entry.agree = returning;
+                entry.joined = used;
+                join.touched.push(node);
+                agreed += 1;
+                if returning > 1 {
+                    lacking.push((node, join.first_end));
+                }
+            }
+        }
+        if returns {
+            if agreed != join.touched.len() {
+                for &node in &join.touched {
+                    let entry = &mut replay.nodes[node as usize];
+                    if entry.agree != returning {
+                        entry.agree = returning;
+                        lacking.push((node, Some(place)));
+                    }
+                }
+            }
+            join.first_end.get_or_insert(place);
+        }
+        for (node, other) in lacking {
+            let entry = &replay.nodes[node as usize];
+            let Some(used) = entry.joined else { continue };
+            self.count.faults.push(Fault {
+                kind: FaultKind::BranchesDisagree,
+                local: Some(replay.slots[entry.slot as usize].local),
+                path: replay.path_of(node),
+                place: used,
+                other,
+            });
+        }
+        Ok(())
+    }
+
+    /// The end of a scope: each local bound since `bound` that is used
+    /// once was used, unless control never reaches the end.
+    fn close(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        bound: usize,
+        end: R::Place,
+    ) -> Rule<'s, (), R> {
+        for slot in replay.bound.split_off(bound) {
+            let (local, held, node, place) = {
+                let slot = &replay.slots[slot as usize];
+                (slot.local, slot.held, slot.node, slot.place)
+            };
+            if replay.never_returns || !held.once() {
+                continue;
+            }
+            let type_ = self.state.region.locals[local.0].type_;
+            if let Some(path) = self.unused(replay, node, type_, Value::Local(local), held)? {
+                self.count.faults.push(Fault {
+                    kind: FaultKind::NeverUsed,
+                    local: Some(local),
+                    path,
+                    place,
+                    other: Some(end),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The first part of a value held once that no use filled; none where
+    /// it is used whole or by every field that is used once. O(1) for a
+    /// value used whole, and the fields of a record used by its fields.
+    fn unused(
+        &mut self,
+        replay: &Replay<R::Unknown, R::Place>,
+        node: u32,
+        type_: Value<R::Unknown>,
+        value: Value<R::Unknown>,
+        held: Held,
+    ) -> Rule<'s, Option<Vec<u32>>, R> {
+        let entry = &replay.nodes[node as usize];
+        if entry.used.is_some() {
+            return Ok(None);
+        }
+        if entry.first_child.is_none() {
+            return Ok(Some(Vec::new()));
+        }
+        let Some(mut record) = self.record(type_)? else {
+            return Ok(Some(Vec::new()));
+        };
+        for field in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                break;
+            };
+            let mark = self.next_binder(telescope)?.mark;
+            let field_type = self.parameter(telescope)?;
+            let projected = self.state.project(&self.run, value, field)?;
+            self.give(telescope, projected)?;
+            let field_held = self.held(mark, field_type, held)?;
+            if !field_held.once() {
+                continue;
+            }
+            let part = match replay.child(node, field) {
+                None => Some(Vec::new()),
+                Some(child) => self.nested(|check| {
+                    check.unused(replay, child, field_type, projected, field_held)
+                })?,
+            };
+            if let Some(mut path) = part {
+                path.insert(0, field);
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+}

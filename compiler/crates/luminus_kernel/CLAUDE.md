@@ -27,6 +27,23 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
+- `class.rs` finds the class of a type, on its value and so after
+  substitution: two answers, in the program and used once, each yes, no
+  or not known. It says how a binder holds its value under its mark, the
+  kind of a function type that states none, and whether a function type
+  takes or gives a value used once.
+- `count.rs` is the count of uses. A rule of typing says where each part
+  stands before it asks its driver for the part, and logs what it binds
+  and what is used; `Check::settle` replays the log of a member once the
+  member is whole, and answers what it refuses. Both runs write the same
+  log and replay it by the same code, so the kernel takes no count on
+  trust. A use fills the slot of its local in O(1), and the branches of a
+  `match` are joined on a trail of the slots they filled.
+- A driver tells a rule three things beyond the types of the parts:
+  where the part is in the source (`Check::at`), that a part it walks
+  before the rule is a subject (`Check::subject`), and that declarations
+  are not whole yet (`Check::declaring`), since a `type` has its class
+  with its last constructor.
 - A sequence is one frame of the environment, filled statement by
   statement in a loop, by evaluation and by its rule alike. Its rule gives
   each name a binding: a local that has a value, equal to itself in O(1)
@@ -56,7 +73,13 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 Sorts, function types, functions, calls, definitions and their unfolding,
 types with parameters and their constructors, `match`, sequences of
 statements, tuple types, tuples, projections, and eta of functions, of
-records and of types of one value. A sort is compared by its class alone.
-Not there yet: classes and the count of uses, which decide whether a
-binding has its value; levels, indices, positivity, termination,
+records and of types of one value. The class of a type, the marks, the
+three kinds of function, the count of uses of every local, the erased
+fragment, and a statement that binds a new value where its value is a
+call that takes or gives a value used once. A sort is compared by its
+class alone, and a type belongs to a marked sort by its class.
+Not there yet: a definition that is an action by what its body mentions,
+a call through a function value that is not known, and a call that is no
+term bound in front of its statement (rule 6 of Rules); what a
+proposition holds; levels, indices, positivity, termination,
 propositions, tokens, arithmetic, the rules of computation.

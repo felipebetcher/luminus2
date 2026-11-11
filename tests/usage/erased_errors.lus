@@ -1,0 +1,58 @@
+// What the erased fragment refuses.
+
+external Word: free Type;
+external Token: tracked Type;
+external same: function (word: Word) -> Word;
+external give: function (token: Token) -> Token;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Option = type (T: Type) { None, Some(value: T) };
+Choice = free type { Left, Right };
+
+// An erased value where a value must exist.
+a = function (word: ghost Word, token: Token) -> (word: Word, token: Token) {
+    (word = same(word), token = token) //~ ERROR LUS4001
+};
+
+// A token where a value must exist in the program.
+resource = function (T: linear Type, value: T) -> T { value };
+external Resource: linear Type;
+external hold: function (resource: Resource, word: Word) -> Resource;
+
+// An erased function where it would run.
+spec = ghost function (word: Word) -> Word { word };
+b = function (word: Word) -> Word { spec(word) }; //~ ERROR LUS4002
+c = function (word: Word, token: Token) -> (word: Word, token: Token) {
+    (word = spec(word), token = token) //~ ERROR LUS4002
+};
+
+// A `match` that runs on an erased value of several constructors.
+d = function (n: Natural, token: Token, word: Word) -> (word: Word, token: Token) {
+    match n { //~ ERROR LUS4003
+        .Zero { (word = word, token = token) }
+        .Successor(m) { (word = word, token = token) }
+    }
+};
+e = function (option: ghost Choice, token: Token) -> Token {
+    match option { //~ ERROR LUS4003
+        .Left { token }
+        .Right { token }
+    }
+};
+
+// A call that takes a token in an erased position.
+take = function (token: Token, n: Natural) -> Token { token };
+external size: function (token: Token) -> Natural;
+f = function (token: Token, other: Token) -> Token { //~ ERROR LUS4001
+    take(token, size(other)) //~ ERROR LUS4021
+};
+g = function (token: Token) -> Token {
+    kept: ghost Token = give(token); //~ ERROR LUS4021
+    token
+};
+
+// A lambda that runs mentions a variable of the program around it.
+apply = function (step: function (word: Word) -> Word, word: Word) -> Word { step(word) };
+h = function (word: Word, other: Word) -> Word {
+    apply(function (inner) { other }, word) //~ ERROR LUS4004
+};

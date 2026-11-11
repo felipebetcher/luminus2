@@ -62,6 +62,8 @@
 use luminus_structures::{Id, Memo, Table};
 use luminus_terms::{Class, Member, Site, Term};
 
+use crate::class::TypeClass;
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Value<U> {
     Sort(Option<Class>),
@@ -318,6 +320,8 @@ pub struct Region<U> {
     pub(crate) types: Memo<(Term, Environment), Value<U>>,
     /// The type found for a neutral (`convert`).
     pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
+    /// The class found for a type (`class.rs`).
+    pub(crate) classes: Memo<Value<U>, TypeClass>,
     trail: Vec<Cell<U>>,
     checkpoints: u32,
 }
@@ -325,8 +329,10 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 13],
+    lengths: [usize; 14],
     trail: usize,
+    /// How much of the log of the count was written (`count.rs`).
+    pub(crate) count: usize,
 }
 
 impl<U: Copy + Eq + std::hash::Hash> Region<U> {
@@ -346,6 +352,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             equal: Memo::new(),
             types: Memo::new(),
             neutral_types: Memo::new(),
+            classes: Memo::new(),
             trail: Vec::new(),
             checkpoints: 0,
         }
@@ -353,12 +360,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 13]);
+        self.release(&[0; 14]);
         self.trail.clear();
         self.checkpoints = 0;
     }
 
-    fn lengths(&self) -> [usize; 13] {
+    fn lengths(&self) -> [usize; 14] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -373,10 +380,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.flexibles.len(),
             self.tuples.len(),
             self.neutral_types.len(),
+            self.classes.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 13]) {
+    fn release(&mut self, lengths: &[usize; 14]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -390,6 +398,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.flexibles.truncate(lengths[10]);
         self.tuples.truncate(lengths[11]);
         self.neutral_types.truncate(lengths[12]);
+        self.classes.truncate(lengths[13]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -399,6 +408,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Checkpoint {
             lengths: self.lengths(),
             trail: self.trail.len(),
+            count: 0,
         }
     }
 

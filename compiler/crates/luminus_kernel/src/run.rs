@@ -8,6 +8,7 @@ use std::sync::Arc;
 use luminus_terms::{Block, Declaration, Import, Member, Read, Term};
 
 use crate::check::Check;
+use crate::count::FaultKind;
 use crate::value::Value;
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -17,6 +18,10 @@ use crate::value::Value;
 pub trait Run<'s>: Sized {
     /// What an unknown is. The kernel's has no value.
     type Unknown: Copy + Eq + Ord + Hash + Debug;
+
+    /// Where a use stands, for whoever writes an error: the kernel's has
+    /// one value.
+    type Place: Copy + Debug + Default;
 
     /// Where the terms of the block in work are read.
     type Root: Read<Unknown = Self::Unknown>;
@@ -137,6 +142,8 @@ pub enum Wrong {
     /// The type of a constructor does not end in its former at the
     /// constructor's own leading binders.
     ConstructorResult,
+    /// The classes or the count of uses refuse (`count.rs`).
+    Fault(FaultKind),
 }
 
 /// Why a rule gives no answer.
