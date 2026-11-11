@@ -8,8 +8,8 @@ crate depends on one below it.
 | `luminus_structures` | the structures every crate uses | nothing |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
 | `luminus_kernel` | the rules of the language, once, and the check of a finished definition | terms, structures |
-| `luminus_syntax` | tokens and the tree of the source | structures |
-| `luminus_diagnostics` | errors as data | structures |
+| `luminus_diagnostics` | errors as data, and how one is written | structures |
+| `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, structures |
 | `luminus_elaborator` | the source into terms | syntax, terms, kernel, decide, diagnostics, structures |
 | `luminus_cache` | what a run keeps for the next | terms, structures |
@@ -64,6 +64,38 @@ printed; an edit replaces a range of bytes of the text, and loses nothing
 it does not touch, since comments and white space are the bytes between
 tokens and never in the tree.
 
-A `SyntaxError` is data: a kind, with what a message needs, and its bytes.
-`SyntaxErrorKind::code` gives its number in `language/errors.md`. The
-crate holds no text of a message.
+## An error
+
+An error or a warning is a `Diagnostic<Place>` of `luminus_diagnostics`:
+a `Code`, a place, a message, notes and the edits of its fix. The codes
+are an enum of that crate and are written nowhere else; a code says
+whether it is an error or a warning, what it names and the sections of
+`language/` that state its rule. A message is a template and the values
+it names, so making a diagnostic formats nothing and a program reads
+every value by its name.
+
+The place is what the holder of the diagnostic can keep. The parser makes
+a `SyntaxError`, a kind and its bytes, and `SyntaxError::diagnostic` gives
+the diagnostic over bytes. The elaborator keeps a token or a node of a
+statement. `Diagnostic::map_places` turns either into a `Location`, a file
+of the run and bytes in it, and that form is the one sorted into a report,
+written as text or as JSON, and fixed: a `FixRound` chooses the fixes
+that go together and gives each new text. A term in a message is written
+by the elaborator, which knows what each name resolves to where the error
+stands; a diagnostic holds its text.
+
+## A run
+
+`luminus_cli` is a library and the program over it. `Sources` holds the
+files of a run, each with its tree and its lines, read and parsed on
+every thread. `check` takes the sources and gives a `Report`, the
+diagnostics in the order a run reports them. The stages to come enter
+inside `check`, and what builds a program takes a report with no error.
+The command line is one function, `run`, from the arguments to what is
+written and the exit status.
+
+The runner of the tests (`luminus_cli/tests/programs.rs`) calls `check`
+in its own process for every program of `tests/`, on every thread, and
+compares the report with the marks of the program. No process is started
+and no output is read back, so what is checked once, as the library will
+be, can be shared by every program.

@@ -16,7 +16,7 @@ repeating their code.
 | [concurrency.md](concurrency.md) | What the checker and the backend do with invariants and atomics. |
 | [library.md](library.md) | The library, the target, `main`, the trace of an `Effects`, `alloca`. |
 | [compilation.md](compilation.md) | What runs, and what a program observes of it. |
-| [errors.md](errors.md) | The codes, and what a run reports. |
+| [errors.md](errors.md) | What a run reports, and how an error is written. |
 
 A code block marked `lus` is a whole file that checks, except that a line
 whose comment says `error:` gets the code given there. Any other code block is

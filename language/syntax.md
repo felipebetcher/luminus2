@@ -143,7 +143,8 @@ bits ([Operators](values.md#operators)), `!`, `&&` or `||` (a test is a
 unwinding, or instance search.
 
 **Tokens.** A source file is UTF-8, and ASCII outside comments and strings.
-White space only separates tokens.
+A byte that is no UTF-8 is a character that starts no token. White space only
+separates tokens.
 
 - The punctuation is `(` `)` `{` `}` `[` `]` `,` `:` `;` `.` `...` `=` `==`
   `->` `=>` `*` `/` `%` `+` `-` `<` `<=` `>` `>=` `!=` `|` `#`, the longest

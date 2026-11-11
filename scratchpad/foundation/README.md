@@ -84,17 +84,16 @@ built yet, and what is open.
    with `Blocking`, `May` and `Forever` gone; in `model/`, the machine
    with signals and obligations, that it has no fair run without end, and
    that the signals are erased.
-3. The codes of `language/errors.md` become data of `luminus_diagnostics`,
-   and the file goes when that crate holds them.
-4. `language/` against the earlier compiler: write each rule that code
+3. `language/` against the earlier compiler: write each rule that code
    has and the document lacks.
-5. The tests: the earlier repository has 4,141 programs, 126 of them with
+4. The tests: the earlier repository has 4,141 programs, 126 of them with
    `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
-   what the earlier compiler answers for each.
-6. The interfaces: every crate with its public types and signatures, no
+   what the earlier compiler answers for each: a mark on the line of each
+   error and warning, and no file of expected text.
+5. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-7. The bodies.
-8. The model, from its review (Board file `f_otspzcv465`): a build in
+6. The bodies.
+7. The model, from its review (Board file `f_otspzcv465`): a build in
    continuous integration that fails on a warning and on a name Rocq
    made, with the output of the assumption files held against a reference;
    the test that holds the tables of `model/README.md` against the library
