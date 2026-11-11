@@ -289,7 +289,9 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
                 stand_under(check, from);
                 compared?;
             }
-            Waits::Walk(_) => take_up(check, kept, false)?,
+            // A walk taken up may solve what wakes the next, which is
+            // then taken up inside it.
+            Waits::Walk(_) => check.nested(|check| take_up(check, kept, false))?,
         }
     }
     Ok(())

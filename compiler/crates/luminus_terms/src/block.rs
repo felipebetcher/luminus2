@@ -723,29 +723,42 @@ impl Freezer<'_> {
     }
 
     /// The word of the copy of a site, where zero stands for none. A path
-    /// brings the site it stands under.
+    /// brings the site it stands under: the sites on the way up that have
+    /// no copy yet are copied in a loop, the one asked first, so a long
+    /// path nests nothing.
     fn site(&mut self, word: u32) -> u32 {
         if word == 0 {
             return 0;
         }
-        let copy = self.sites[word as usize - 1];
-        if copy != 0 {
-            return copy;
+        let asked = self.sites[word as usize - 1];
+        if asked != 0 {
+            return asked;
         }
-        self.to.sites += 1;
-        let copy = self.to.sites;
-        self.sites[word as usize - 1] = copy;
-        if let Some(&slot) = self.from.mentioned.get(word as usize - 1)
-            && slot != 0
-        {
-            let import = self.import(slot as usize - 1);
-            self.to.mention_at(copy, import);
+        // Each site that is copied now, with the word of what it stands
+        // under and the site read there.
+        let mut copied: Vec<(u32, Option<(u32, u32)>)> = Vec::new();
+        let mut at = word;
+        while at != 0 && self.sites[at as usize - 1] == 0 {
+            self.to.sites += 1;
+            let copy = self.to.sites;
+            self.sites[at as usize - 1] = copy;
+            if let Some(&slot) = self.from.mentioned.get(at as usize - 1)
+                && slot != 0
+            {
+                let import = self.import(slot as usize - 1);
+                self.to.mention_at(copy, import);
+            }
+            let path = self.paths.get(&at).copied();
+            copied.push((copy, path));
+            at = path.map_or(0, |(parent, _)| parent);
         }
-        if let Some(&(parent, inner)) = self.paths.get(&word) {
-            let parent = self.site(parent);
-            self.to.paths.push((copy, parent, inner));
+        for (copy, path) in copied {
+            if let Some((parent, inner)) = path {
+                let parent = self.sites[parent as usize - 1];
+                self.to.paths.push((copy, parent, inner));
+            }
         }
-        copy
+        self.sites[word as usize - 1]
     }
 
     /// A known name with the members it names copied.

@@ -288,7 +288,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(value);
             };
             let stepped = match self.cast_step(neutral)? {
-                None => self.match_step(neutral)?,
+                // It reads the weak head of a type, which may come back
+                // here.
+                None => self.nested(|check| check.match_step(neutral))?,
                 stepped => stepped,
             };
             match stepped {

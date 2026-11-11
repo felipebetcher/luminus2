@@ -545,7 +545,10 @@ impl Quote {
             return site;
         }
         let (parent, parent_site) = check.under_mention(at)?;
-        let path = Self::site(check, parent, parent_site)?;
+        // One level for each mention the reading stands under.
+        let path = check
+            .nested(|check| Ok::<_, luminus_kernel::Wrong>(Self::site(check, parent, parent_site)))
+            .ok()??;
         Some(match site {
             Some(site) => check.run_mut().builder.path(path, site),
             None => path,

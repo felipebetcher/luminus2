@@ -639,17 +639,21 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
         None
     }
 
-    /// The first use found in the parts of a node.
+    /// The first use found in the parts of a node, in the order of the
+    /// parts and each before its own: a walk with a stack of its own, so
+    /// a path of many fields nests nothing. O(the nodes under it).
     fn used_below(&self, node: u32) -> Option<P> {
-        let mut at = self.nodes[node as usize].first_child;
-        while let Some(child) = at {
-            let found = self.nodes[child as usize]
-                .used
-                .or_else(|| self.used_below(child));
+        let mut pending = vec![self.nodes[node as usize].first_child];
+        while let Some(at) = pending.pop() {
+            let Some(child) = at else {
+                continue;
+            };
+            let found = self.nodes[child as usize].used;
             if found.is_some() {
                 return found;
             }
-            at = self.nodes[child as usize].next;
+            pending.push(self.nodes[child as usize].next);
+            pending.push(self.nodes[child as usize].first_child);
         }
         None
     }

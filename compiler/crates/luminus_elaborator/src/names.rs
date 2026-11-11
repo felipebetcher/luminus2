@@ -286,6 +286,33 @@ pub struct Module {
     pub(crate) names: Names,
 }
 
+impl Drop for Module {
+    /// A module holds the modules its names stand for and those that
+    /// are bare in it, so a chain of modules that were each dropped by
+    /// the one before would nest once for each link. The modules this
+    /// one was the last to hold are taken apart in a loop. O(its names).
+    fn drop(&mut self) {
+        let held = |names: &mut Names| -> Vec<Arc<Module>> {
+            let mut held = std::mem::take(&mut names.header.bare);
+            for named in names.entries.values_mut() {
+                if matches!(named.stands, Stands::Module(_))
+                    && let Stands::Module(module) =
+                        std::mem::replace(&mut named.stands, Stands::Failed)
+                {
+                    held.push(module);
+                }
+            }
+            held
+        };
+        let mut last = held(&mut self.names);
+        while let Some(module) = last.pop() {
+            if let Some(mut module) = Arc::into_inner(module) {
+                last.extend(held(&mut module.names));
+            }
+        }
+    }
+}
+
 impl Module {
     /// The name errors print the module by.
     #[must_use]

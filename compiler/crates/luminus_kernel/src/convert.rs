@@ -761,7 +761,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Some(opened));
         }
         match self.cast_step(neutral)? {
-            None => self.match_step(neutral),
+            None => self.nested(|check| check.match_step(neutral)),
             opened => Ok(opened),
         }
     }

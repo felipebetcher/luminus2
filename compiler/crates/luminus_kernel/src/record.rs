@@ -55,6 +55,7 @@ use crate::level::{
 };
 use crate::run::{Limits, Wrong};
 use crate::value::Region;
+use luminus_structures::{GrowingStack, deeper};
 
 /// A level, or a mention on the way to one, by its path.
 type Node = u32;
@@ -114,6 +115,9 @@ pub(crate) struct Solver<'s> {
     pub(crate) blamed: Option<Site>,
     /// How many raises a check may still make.
     budget: u64,
+    /// The stack the walks of the solver that nest run on: a tie that
+    /// asks a fact which ties again, and a sort defined through another.
+    stack: GrowingStack,
 }
 
 /// The path of a level; none for the lowest level.
@@ -140,6 +144,7 @@ impl<'s> Solver<'s> {
             trail: Vec::new(),
             blamed: None,
             budget: limits.steps,
+            stack: GrowingStack::new(limits.stack),
         }
     }
 
@@ -439,11 +444,21 @@ impl<'s> Solver<'s> {
         sites.extend(below);
         let twin = self.node(&sites);
         let (lower, upper) = if left { (level, twin) } else { (twin, level) };
-        if !self.keep(Some(lower), 0, Some(upper))? {
+        // A fact kept ties its ends, which may come back here: one level
+        // for each level tied through another.
+        let keep = |solver: &mut Self, lower, upper| {
+            deeper(
+                solver,
+                |solver| &mut solver.stack,
+                |solver| solver.keep(Some(lower), 0, Some(upper)),
+            )
+            .unwrap_or(Err(Wrong::Bound))
+        };
+        if !keep(self, lower, upper)? {
             return Ok(false);
         }
         if related == Relation::Equal {
-            return self.keep(Some(upper), 0, Some(lower));
+            return keep(self, upper, lower);
         }
         Ok(true)
     }
@@ -531,17 +546,26 @@ impl<'s> Solver<'s> {
 
     /// The `max` the sort of a `type` is defined as: what is below it,
     /// through the sorts of the block that are below it.
-    fn defined(&self, sort: Node, inside: &mut Vec<Node>) -> Vec<(Option<Node>, u32)> {
+    fn defined(
+        &mut self,
+        sort: Node,
+        inside: &mut Vec<Node>,
+    ) -> Result<Vec<(Option<Node>, u32)>, Wrong> {
         let mut parts: HashMap<Option<Node>, u32> = HashMap::new();
         inside.push(sort);
-        for &(lower, steps) in self.below.get(&sort).map_or(&[][..], Vec::as_slice) {
+        for (lower, steps) in self.below.get(&sort).cloned().unwrap_or_default() {
             let under = match lower {
                 Some(lower) if self.nodes[lower as usize].definable => {
                     // Sorts that are each at least the other are one level.
                     if inside.contains(&lower) {
                         continue;
                     }
-                    self.defined(lower, inside)
+                    deeper(
+                        self,
+                        |solver| &mut solver.stack,
+                        |solver| solver.defined(lower, inside),
+                    )
+                    .unwrap_or(Err(Wrong::Bound))?
                 }
                 other => vec![(other, 0)],
             };
@@ -556,7 +580,7 @@ impl<'s> Solver<'s> {
         }
         let mut parts: Vec<_> = parts.into_iter().collect();
         parts.sort_unstable();
-        parts
+        Ok(parts)
     }
 
     /// What the block states: the facts, the levels raised above what
@@ -567,10 +591,12 @@ impl<'s> Solver<'s> {
         let sorts: Vec<Node> = (0..self.nodes.len() as Node)
             .filter(|node| self.nodes[*node as usize].definable)
             .collect();
-        let maxes: HashMap<Node, Vec<(Option<Node>, u32)>> = sorts
-            .iter()
-            .map(|sort| (*sort, self.defined(*sort, &mut Vec::new())))
-            .collect();
+        let mut maxes: HashMap<Node, Vec<(Option<Node>, u32)>> = HashMap::new();
+        for sort in &sorts {
+            let blame = Some(self.nodes[*sort as usize].site);
+            let defined = self.defined(*sort, &mut Vec::new());
+            maxes.insert(*sort, defined.map_err(|wrong| (wrong, blame))?);
+        }
         for (sort, steps, upper) in std::mem::take(&mut self.above) {
             let blame = Some(self.nodes[sort as usize].site);
             for &(part, up) in &maxes[&sort] {

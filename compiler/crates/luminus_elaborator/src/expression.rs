@@ -1155,28 +1155,35 @@ fn of_signature(check: &Ck<'_>, binders: &[Node]) -> Vec<Item> {
 }
 
 /// The `_` that stand in the place of an argument in a type: an entry of
-/// a call, at any depth of calls.
+/// a call, at any depth of calls, in the order they are written. A walk
+/// with a stack of its own, so calls nested in their arguments nest
+/// nothing.
 fn argument_holes(statement: luminus_syntax::Statement<'_>, node: Node, holes: &mut Vec<Node>) {
-    match statement.expression(node) {
-        Expression::Marked { operand, .. } => argument_holes(statement, operand, holes),
-        Expression::Operand { primary, postfixes } => {
-            argument_holes(statement, primary, holes);
-            for postfix in postfixes {
-                let (Postfix::Call(entries) | Postfix::UnnamedConstructor(entries)) =
-                    statement.postfix(postfix)
-                else {
-                    continue;
-                };
-                for entry in entries {
-                    let value = statement.entry(entry).value;
-                    match statement.expression(value) {
-                        Expression::Hole => holes.push(value),
-                        _ => argument_holes(statement, value, holes),
-                    }
+    // Each node with whether it is an entry of a call.
+    let mut pending = vec![(node, false)];
+    while let Some((node, entry)) = pending.pop() {
+        match statement.expression(node) {
+            Expression::Hole if entry => holes.push(node),
+            Expression::Marked { operand, .. } => pending.push((operand, false)),
+            Expression::Operand { primary, postfixes } => {
+                // What is pushed last is read first.
+                let first = pending.len();
+                pending.push((primary, false));
+                for postfix in postfixes {
+                    let (Postfix::Call(entries) | Postfix::UnnamedConstructor(entries)) =
+                        statement.postfix(postfix)
+                    else {
+                        continue;
+                    };
+                    let values = entries
+                        .into_iter()
+                        .map(|entry| statement.entry(entry).value);
+                    pending.extend(values.map(|value| (value, true)));
                 }
+                pending[first..].reverse();
             }
+            _ => {}
         }
-        _ => {}
     }
 }
 

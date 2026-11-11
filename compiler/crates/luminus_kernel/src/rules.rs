@@ -266,30 +266,61 @@ impl Node {
             .map(|(_, _, node)| node)
     }
 
+    /// The tree with one more left side: the nodes on the way of its
+    /// keys are copied, the last holding the rule, and every other node
+    /// is shared. A loop down the keys and one back up, so a long left
+    /// side nests nothing. O(the keys, and the edges of each node on the
+    /// way).
     fn with(node: Option<&Arc<Node>>, keys: &[Key], rule: &Arc<Rule>) -> Arc<Node> {
-        let mut copy = node.map_or_else(Node::default, |node| (**node).clone());
-        match keys.split_first() {
-            None => copy.rules.push(Arc::clone(rule)),
-            Some((Key::Parameter(_), rest)) => {
-                copy.parameter = Some(Self::with(copy.parameter.as_ref(), rest, rule));
-            }
-            Some((Key::Applied { symbol, arity, .. }, rest)) => {
-                let place = copy
-                    .applied
-                    .iter()
-                    .position(|(held, held_arity, _)| held == symbol && held_arity == arity);
-                match place {
-                    Some(place) => {
-                        copy.applied[place].2 =
-                            Self::with(Some(&copy.applied[place].2), rest, rule);
-                    }
-                    None => copy
+        let copy_of =
+            |node: Option<&Arc<Node>>| node.map_or_else(Node::default, |node| (**node).clone());
+        let mut copies = Vec::with_capacity(keys.len());
+        let mut at = copy_of(node);
+        for key in keys {
+            let next = match key {
+                Key::Parameter(_) => copy_of(at.parameter.as_ref()),
+                Key::Applied { symbol, arity, .. } => copy_of(at.child(*symbol, *arity)),
+            };
+            copies.push(std::mem::replace(&mut at, next));
+        }
+        at.rules.push(Arc::clone(rule));
+        let mut below = Arc::new(at);
+        for (key, mut copy) in keys.iter().zip(copies).rev() {
+            match key {
+                Key::Parameter(_) => copy.parameter = Some(below),
+                Key::Applied { symbol, arity, .. } => {
+                    let place = copy
                         .applied
-                        .push((*symbol, *arity, Self::with(None, rest, rule))),
+                        .iter()
+                        .position(|(held, held_arity, _)| held == symbol && held_arity == arity);
+                    match place {
+                        Some(place) => copy.applied[place].2 = below,
+                        None => copy.applied.push((*symbol, *arity, below)),
+                    }
                 }
             }
+            below = Arc::new(copy);
         }
-        Arc::new(copy)
+        below
+    }
+}
+
+impl Drop for Node {
+    /// A node holds the nodes under it, so a tree as deep as a long
+    /// left side is taken apart in a loop: the nodes this one was the
+    /// last to hold, and those they were.
+    fn drop(&mut self) {
+        let held = |node: &mut Node| -> Vec<Arc<Node>> {
+            let applied = std::mem::take(&mut node.applied);
+            let applied = applied.into_iter().map(|(_, _, node)| node);
+            node.parameter.take().into_iter().chain(applied).collect()
+        };
+        let mut last = held(self);
+        while let Some(node) = last.pop() {
+            if let Some(mut node) = Arc::into_inner(node) {
+                last.extend(held(&mut node));
+            }
+        }
     }
 }
 
