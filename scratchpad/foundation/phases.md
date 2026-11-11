@@ -702,7 +702,7 @@ What phase 12a leaves to those after it:
     rule and joins the definitions. `theory.md`: Rules of computation;
     `values.md`.
 
-12a. Depth that does not follow length. Evaluation as a machine with
+12a. Done. Depth that does not follow length. Evaluation as a machine with
     its stack in the heap; every other walk on a stack that grows, with
     a bound in bytes in place of a bound of depth.
 
@@ -719,7 +719,9 @@ What phase 12a leaves to those after it:
     declared ahead read as possibly used once before its constructors,
     and a wrong proof of a `Computes` by a `match` on `self(m)` reported
     as LUS2024 on the inner `.Reflexivity` where the same proof of an
-    `Equal` gives LUS2001 (phase 11a's follow-up).
+    `Equal` gives LUS2001 (phase 11a's follow-up), and a path of levels
+    deeper than 64 sites refused as malformed, a fixed depth that refuses
+    a valid program (phase 12a's follow-up).
 
 12c. The structure block 2 left to rethink. Not a pass of tuning: for
     each point, the question is which architecture and which algorithm
@@ -743,6 +745,19 @@ What phase 12a leaves to those after it:
       only what a change touches is dropped.
     - **The space of one check**, which grows with the steps of
       evaluation and not with what is still reachable (phase 1).
+    - **Conversion of two values that both wait**, opened one step at a
+      time, so each level of a spine runs again at each step of the head:
+      the square of the depth (phase 12a). Conversion as a work list
+      would also make a value nested through a field that is not the
+      last cost bytes a level.
+    - **Nesting that costs its square.** A function type nested n deep
+      and a block nested n deep in blocks cost n squared in time and in
+      space (4,000 function types: 13 s and 1 GB), read by phase 12a as
+      coming from levels and the lookup of variables, not profiled.
+    - **What phase 12a measured**, as the figures to explain and not as
+      targets: a chain of a million definitions, each computing on the
+      last, 3.7 GB; a function calling itself 2^20 times in a proof,
+      2.5 GB, about 2 KB of region a call.
     - Any other place where the count of what is done shows the same
       thing done many times.
 
