@@ -15,5 +15,9 @@ uses it. Nothing here knows a term or a rule.
   and a column. `find_byte` finds a byte eight bytes at a time.
 - `hash_words` and `WordHasher`: the hash of the tables of a run. A key
   that outlives a run is not this hash.
+- `GrowingStack` and `deeper`: a recursion that goes on to a new stack
+  where the one in use is near its end, so its depth is bounded by the
+  bytes allowed and not by the stack of a thread. The one module of the
+  workspace with `unsafe` (`stack.rs` says what it stands on).
 
 It depends on nothing.
