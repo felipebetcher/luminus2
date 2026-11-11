@@ -650,6 +650,70 @@ What phase 12a leaves to those after it:
   cost the square of n, by what levels and variables do there, not by
   depth.
 
+What phase 12b leaves to those after it:
+
+- A block of a file is a strongly connected part of what its statements
+  mention (`luminus_elaborator`, `blocks.rs`), and a block stands where
+  it and all it mentions are written. A statement between a declaration
+  and its definition that the cycle does not mention back is a block of
+  its own after the cycle. Whatever reads "the blocks before" reads that
+  order: the rules of computation in force, a record of a block.
+- The class of a `type` of the block in work that lacks constructors is
+  not final (`Run::former_whole`). A rule that reads a class asks
+  nothing more: a class so found is not kept, what a rule owes of it is
+  asked when the block ends (`Check::settle_owed`), and the kind of a
+  function type found from it is asked again then (`kinds_owed`). A
+  block is written again under what it found for two reasons, each a
+  variant of `Again` (`definition.rs`): a new one is a third.
+- A function with no `->` is written with the prelude's `Unit` for
+  result and the kind that runs, stated; the kernel reads the kind a
+  term holds as stated. A block with no value is the value of the type
+  expected with every entry left out (`expression.rs`, `block_value`,
+  `Which::Only`). A form that gives nothing gives a `Unit`.
+- The default branch of a `match` is given the scrutinee back
+  (`count.rs`, `GivenBack`), and rule 5 asks each constructor it stood
+  for at the replay (`matching.rs`, `fitting`). A sequence that opens a
+  proof with a field of data owes that it gives a proof, where its type
+  is not known yet (`Check::gives_a_proof`). A part walked before the
+  rule that says where it stands is walked inside `Check::apart` and
+  placed by `Check::stands`.
+- A declared member states the mark its declaration writes
+  (`Declaration::External`). `Check::defaults_no_call_finds` is where
+  LUS2053 asks whether a stage answers for a type: phases 14, 15 and 24
+  add a key, a trait the table fills and what the search finds.
+- The hypotheses of the scope are kept by the head of their type
+  (`unify.rs`, `Hypotheses`). Phases 17 and 19 give a decided proof
+  where `hypothesis` looks; a name the rules come to know whose type
+  converts with a type of another head is kept where every question
+  looks, as `Equal` is (`head_of`).
+- Phase 12c: a kind derived where it is read and kept by the value of
+  the function type, in place of a field of the term, which is what a
+  kind left to be found in a block asks and what would write a block
+  once; a rule of computation read at one choice of levels and a rule
+  only the kernel's driver reads, which go with where sites live and
+  with the three typings; a value used after the rollback of its
+  checkpoint; the variables a quote gives a sort for a type.
+- Phase 16: a function that is code of the function around it and never
+  a value, the body of a `loop` and of a row of a `match` that several
+  leaves take, with what it asks of the count and of the elaborator
+  (`scratchpad/foundation/README.md`, Open); the statement reserved in
+  front that it needs, which a part that waited and then gives a new
+  value and a `type` in a block need too; an or-pattern in a binding
+  with `else`.
+- Phase 19: the hypotheses of the default branch, one for each
+  constructor that has a branch of its own, and the fact of a row
+  written from them.
+- Phases 21 and 25: a former of the library that reads a property of a
+  type is positive in no argument where the rules know it
+  (`positive.rs`, as `Objective` is).
+- Phase 23: a path refined as it stands. A statement that opens a
+  variable defines it as its constructor over the names, which are then
+  variables (`README.md`, Open).
+- Phase 33: a term written in a message, with `luminus dump core`.
+- Still open, with no phase: a `type` that holds itself at other value
+  arguments; the cast on a constructor of a `type` with an index; a
+  parameter with a default that the result of a constructor leaves out.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

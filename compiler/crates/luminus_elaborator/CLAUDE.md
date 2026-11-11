@@ -182,8 +182,10 @@ at the head of the type of a binder or of a statement, `ghost
 function` and `tracked function`, a call that is no term as an argument,
 as a callee, as the value a field is read of, a pattern opens or a
 `match` looks at, a function written as a field of a record at the
-top level, and a function that calls itself or others of its cycle,
-`self` inside a lambda included.
+top level, a function that calls itself or others of its cycle,
+`self` inside a lambda included, an or-pattern in a binding, a pattern
+as a binder of a lambda, a mark before the type of a declaration, and a
+some-type whose former leaves out a parameter with a default.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision or an instance fills; the value unification

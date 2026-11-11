@@ -128,6 +128,10 @@ read what a branch knows as they read any local.
 
 A `match` holds a branch for each constructor that has one and may hold
 one for all the others, so it costs its branches whatever the type has.
+The branch for the others does not take the value apart: the one use a
+`match` makes of a scrutinee used once is that branch's to make, and
+where rule 5 asks how many constructors fit, those it stands for are
+each asked when the count is replayed.
 A binding by a pattern is a statement of its sequence that takes the
 value apart, the other constructors going to branches of their own, so a
 block of such statements is one frame.
@@ -140,7 +144,9 @@ is refined where it stands; for a scrutinee that is no variable, each
 value of that type that converts with the scrutinee is written as the
 motive's binder. An unknown made before a branch is not solved inside it
 with what only the branch knows, and work left under a branch is taken
-up under it.
+up under it. A binding whose pattern has sides is the `match` of its
+sides, each giving the tuple of the names it bound, and a statement that
+opens the tuple, so the rest of the block is read once.
 
 Some value of a type is a tuple type, and positivity is one read of the
 value of each field of the types of a block.
@@ -260,6 +266,13 @@ value of it is in the program and whether it is used once, each yes, no
 or not known (`luminus_kernel`, `class.rs`). A binder holds its value as
 its mark and that class say. The backend erases by the same answer.
 
+A `type` of the block in work has its class with its last constructor.
+A class found before that is not final: it is not kept, what a rule owes
+of it is asked when the block ends, and a function type whose kind was
+found from it is asked again then. Where a kind differs the elaborator
+writes the block again under the kinds found, which only rise, so the
+kinds are the least that agree with the classes.
+
 The count of uses is a log and its replay (`count.rs`). A rule of typing
 says where each part it asks for stands, erased, given to a binder, the
 result of a function, and logs each local bound and each use; neither
@@ -304,6 +317,11 @@ value that was opened is the call of a member found to be an action.
 A function written whole as a field of a record, in the value of a
 top-level definition, is written as a member of its own, and the field
 holds its name: the record is no action whatever the function runs.
+
+A function with no `->` gives the `Unit` the rules know and states that
+it runs, so with a binder used once it is the type written `-> Unit`,
+and a block with no value is the value of the type expected with every
+entry left out.
 
 ## Termination
 

@@ -116,16 +116,25 @@ built yet, and what is open.
   the places.
 - A `cast` on a constructor of a `type` with an index waits unless the
   type the constructor gives converts with the type cast to, and a
-  `match` on a cast that waits waits with it: a type that could
-  compute and does not. A closed program loses nothing. The route that regains it in an open context, for phase
-  12b to weigh: the observational calculus with inductive families
-  (TOPLAS 2025, sections 4.2 and 7.4) keeps, with each constructor, the
-  equations of its indices as proofs it carries; a cast on a constructor
-  then moves those proofs and never looks at an index, and a `match`
-  gives its branch the equations as hypotheses and casts the result, in
-  place of refining. Here a value holds no index, and a branch is typed
-  with the index defined in place, so the same value at an index it only
-  equals would be read at types its fields do not have.
+  `match` on a cast that waits waits with it (`language/theory.md`,
+  Indexed types). A closed program loses nothing, and in an open context
+  a `match` on the proof gets what the cast would. A route nobody took,
+  weighed in phase 12b from Pujet, Leray and Tabareau, "Observational
+  Equality Meets CIC", TOPLAS 2025, sections 2.2, 4.2 and 7.4, read by
+  session #873. There a constructor carries the equations of its indices
+  as proofs, a cast on it casts those proofs, and what comes out is a
+  normal form of its own, which they call unavoidable; a `match` on it
+  computes only because their `match` refines nothing: its motive is
+  over the index and the value, and the branch is cast along the
+  equation. Here a branch is typed with the index defined in place, so
+  taking it at an index that is only equal would ask the term to state
+  each local the branch reads whose type names the index, each cast back
+  along the equation, and the result cast forward; two casts on one
+  constructor would need a rule that joins them, and a recursion would
+  have to see through a cast constructor. That is a cost on every
+  `match` on a `type` with an index, for a conversion that only an open
+  context with an equation of indices asks. Their proofs of
+  normalization cover the natural numbers.
 - Nothing proves that the comparison of two equalities of types ends
   with the right answer where a `type` holds itself. The row of
   `Equal(List(A), List(B))` holds that equality again under the head, and
@@ -294,10 +303,13 @@ built yet, and what is open.
   so no statement can be bound in front of it, and a statement that ended
   bound its name as the value of the call (`luminus_elaborator`,
   `walk.rs`, `front.rs`; `tests/elaboration/order.lus`). It is a valid
-  program the compiler refuses. A walk that waits could bind its
-  placeholder in front when it is kept, as a call of a member not decided
-  yet is bound (`actions.rs`), and forget the value when the call turns
-  out no term.
+  program the compiler refuses. What it asks is a statement reserved in
+  front when the walk is kept, whose kind is decided when the walk is
+  taken up: nothing can have opened the value of an unknown that has
+  none. It is the reservation a row checked once asks (below), and a
+  `type` in a block asks it too, as a member written over the locals it
+  mentions; the three are phase 16's, with the function written in a
+  body.
 - A block is elaborated a second time where a rule read the value of a
   call of a member that the block's answer makes an action
   (`luminus_elaborator`, `actions.rs`). A value that waits on the answer,
@@ -368,6 +380,14 @@ built yet, and what is open.
   members, and the names it looked up in other modules. Not
   there: blocks of one file elaborated at the same time, and a record
   taken in place of an elaboration.
+- A value made after a checkpoint of the region is not used after its
+  rollback, and no type says so: a value is an index, and one kept past
+  a rollback names whatever is made next. It goes with the space of a
+  check (phase 12c).
+- A term is not written in a message: the value unification would give
+  in LUS2021, the two sides of a mismatch, a definition behind its
+  module (`language/errors.md`, Terms). One printer serves them and
+  `luminus dump core` (phase 33).
 - Outside libraries beyond BLAKE3 and SQLite.
 - The carried type of a loop's token opens parts by first-order
   generalization over heads, so the `Effects` stays a named exception: its
