@@ -274,7 +274,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut value = self.state.weak_head(&self.run, from)?;
             // A call opened on the way that a rule reads
             // (`computation.rs`).
-            if self.run.rules().is_some()
+            if self.run.any_rules()
                 && self.is_stuck(value)
                 && let Some(read) = self.nested(|check| check.read_on_the_way(from, value))?
             {

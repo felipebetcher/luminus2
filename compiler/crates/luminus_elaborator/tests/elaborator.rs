@@ -2,7 +2,7 @@
 //! what a block read of the blocks before it, and the site a value keeps
 //! when it is written back.
 
-use luminus_elaborator::{BlockSource, Elaborated, Names, blocks, elaborate};
+use luminus_elaborator::{BlockSource, Elaborated, Header, Names, Program, blocks, elaborate};
 use luminus_kernel::{Kernel, Limits, Part, Region};
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Read, SequenceStatement};
@@ -41,12 +41,20 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
-    let mut names = Names::new();
+    // A file that is its own prelude: it declares the names the rules
+    // know.
+    let mut names = Names::new(Header {
+        name: "test".to_owned(),
+        position: 0,
+        knows: true,
+        bare: Vec::new(),
+    });
+    let program = Program::new();
     let mut region = Region::new();
     let mut kernel = Kernel::new(limits);
     let mut all = Vec::new();
     for block in blocks(&statements) {
-        let (found, used) = elaborate(&statements, &block, &names, region, limits);
+        let (found, used) = elaborate(&statements, &block, &names, &program, region, limits);
         region = used;
         assert!(found.diagnostics.is_empty() && found.whole);
         kernel.admit(found.block.clone().unwrap()).unwrap();
@@ -263,7 +271,7 @@ long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
     .unwrap();
     let all = elaborated(&text);
     let block = all[2].block.as_ref().unwrap();
-    let member = all[2].exports[0].member.unwrap();
+    let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("`long` is a definition");
     };
@@ -289,7 +297,7 @@ held = Holds(function (n) { m = Natural.Successor(n); .(low, high) = pair(m); hi
 ";
     let all = elaborated(text);
     let block = all[4].block.as_ref().unwrap();
-    let member = all[4].exports[0].member.unwrap();
+    let member = all[4].exports[0].member().unwrap();
     let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
         panic!("`held` is a definition");
     };
@@ -365,7 +373,7 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
     let all = elaborated(&text);
     let last = all.last().unwrap();
     let block = last.block.as_ref().unwrap();
-    let member = last.exports[0].member.unwrap();
+    let member = last.exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("a definition");
     };
@@ -408,7 +416,7 @@ long = function (option: Option(Color)) -> Color {
     writeln!(text, "    x{statements}\n}};").unwrap();
     let all = elaborated(&text);
     let block = all[2].block.as_ref().unwrap();
-    let member = all[2].exports[0].member.unwrap();
+    let member = all[2].exports[0].member().unwrap();
     let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
         panic!("`long` is a definition");
     };
@@ -878,7 +886,7 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
             .iter()
             .find_map(|found| {
                 let export = found.exports.iter().find(|export| export.name == name)?;
-                Some((found.block.clone()?, export.member?))
+                Some((found.block.clone()?, export.member()?))
             })
             .unwrap()
     };

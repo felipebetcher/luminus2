@@ -1,14 +1,6 @@
 // What `Equal` stands for at a sort, for two types of one shape: the
 // equalities of their parts, each under the parts before it.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

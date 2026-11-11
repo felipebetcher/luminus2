@@ -77,21 +77,25 @@ pub enum RuleRefused {
 }
 
 /// Where a definition stands in the order of the program: the place of
-/// its block among the blocks, then of its body in the block.
-pub type Rank = (u32, u32);
+/// its module among the modules, of its block among the blocks of the
+/// module, then of its body in the block.
+pub type Rank = (u32, u32, u32);
 
 /// Checks that a lemma which states a rule of computation is one, with
-/// the rules in force where it is declared, and gives the rule.
-/// `precedence` is asked the rank of each definition and declared member
-/// the two sides name.
+/// the rules in force where it is declared, and gives the rule. `scope`
+/// is the rules of the lemmas of its file that stand before it, and
+/// `beyond` answers the rules on a head of another module, none for a
+/// head of the file. `precedence` is asked the rank of each definition
+/// and declared member the two sides name.
 ///
 /// # Errors
 ///
 /// Why it is none.
-pub fn rule_stands(
+pub fn rule_stands<'a>(
     block: &Arc<Block>,
     member: Member,
     scope: &Rules,
+    beyond: &'a dyn Fn(Symbol) -> Option<&'a Rules>,
     precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
     limits: Limits,
 ) -> Result<Arc<Rule>, RuleRefused> {
@@ -110,6 +114,7 @@ pub fn rule_stands(
         imported: Vec::new(),
         mentions: HashMap::new(),
         rules: &with,
+        beyond: &|head| beyond(head),
     };
     let mut check = Check::new(run, Region::new(), limits);
     let outcome = check
@@ -132,7 +137,10 @@ struct Proposal<'s> {
     builder: TermBuilder,
     imported: Vec<(&'s Arc<Block>, Member)>,
     mentions: HashMap<Symbol, Term>,
+    /// The rules of the file, the one asked about among them.
     rules: &'s Rules,
+    /// The rules on a head of another module.
+    beyond: &'s dyn Fn(Symbol) -> Option<&'s Rules>,
 }
 
 impl<'s> Run<'s> for Proposal<'s> {
@@ -156,8 +164,12 @@ impl<'s> Run<'s> for Proposal<'s> {
         true
     }
 
-    fn rules(&self) -> Option<&'s Rules> {
-        Some(self.rules)
+    fn rules(&self, head: Symbol) -> Option<&'s Rules> {
+        (self.beyond)(head).or(Some(self.rules))
+    }
+
+    fn any_rules(&self) -> bool {
+        true
     }
 
     fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
@@ -577,7 +589,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut pairs: Vec<(&'s Arc<Rule>, usize, &'s Arc<Rule>)> = Vec::new();
         // The rule as the term read: each rule on its head at its root,
         // and each rule on the head of a call it holds, there.
-        let on = |symbol| rules.head(symbol).map_or(&[][..], |head| &head.rules[..]);
+        let run = &self.run;
+        let on = |symbol| {
+            run.rules(symbol)
+                .and_then(|rules| rules.head(symbol))
+                .map_or(&[][..], |head| &head.rules[..])
+        };
         for other in on(candidate.head()) {
             if !Arc::ptr_eq(other, candidate) {
                 pairs.push((candidate, 0, other));

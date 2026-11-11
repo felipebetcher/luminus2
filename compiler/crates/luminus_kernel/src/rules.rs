@@ -43,6 +43,13 @@ pub struct Symbol {
 }
 
 impl Symbol {
+    /// The address of the block of the member; zero for the block still
+    /// being written.
+    #[must_use]
+    pub fn block(&self) -> usize {
+        self.block
+    }
+
     pub(crate) fn of(block: &Arc<Block>, member: Member) -> Self {
         Self {
             block: Arc::as_ptr(block) as usize,
@@ -202,7 +209,8 @@ impl Rule {
     }
 
     /// The head of the left side.
-    pub(crate) fn head(&self) -> Symbol {
+    #[must_use]
+    pub fn head(&self) -> Symbol {
         match self.keys[0] {
             Key::Applied { symbol, .. } => symbol,
             Key::Parameter(_) => unreachable!("a left side is a call"),

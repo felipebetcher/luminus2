@@ -1,13 +1,5 @@
 // A proposition a call leaves out is answered by a hypothesis in scope.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

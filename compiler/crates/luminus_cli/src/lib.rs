@@ -4,6 +4,7 @@
 mod arguments;
 mod check;
 mod command;
+mod order;
 mod parallel;
 mod sources;
 

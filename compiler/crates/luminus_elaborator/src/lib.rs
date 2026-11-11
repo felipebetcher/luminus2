@@ -10,6 +10,7 @@ mod expression;
 mod front;
 mod names;
 mod quote;
+mod resolve;
 mod rows;
 mod some;
 mod termination;
@@ -17,6 +18,9 @@ mod unify;
 mod usage;
 mod walk;
 
-pub use blocks::{BlockSource, blocks};
+pub use blocks::{BlockSource, PathWritten, blocks, reaches};
 pub use definition::elaborate;
-pub use names::{At, Constructor, Elaborated, Export, Names, NotChecked, Place, ReadOf};
+pub use names::{
+    At, Constructor, Elaborated, Export, Found, Gives, Header, Module, NameRead, Names, NotChecked,
+    Place, Program, Reached, ReadOf, Stands,
+};

@@ -1,11 +1,6 @@
 // What is refused of a `type` with an index and of a `match` on one.
 
 // A branch states what its unification left as an `Equal`.
-Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
 
 Natural = type { Zero, Successor(predecessor: Self) };
 

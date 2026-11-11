@@ -41,7 +41,10 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             PASSED
         }
         Command::Check(arguments) => {
-            let sources = match Sources::read(&arguments.paths, available_threads()) {
+            let texts = std::collections::HashMap::new();
+            let threads = available_threads();
+            let loaded = Sources::load(&arguments.roots, &arguments.paths, &texts, threads);
+            let sources = match loaded {
                 Ok(sources) => sources,
                 Err(error) => {
                     let _ = writeln!(errors, "luminus: {error}");
@@ -66,16 +69,17 @@ pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write)
             for left in report.not_checked() {
                 match arguments.format {
                     Format::Text => {
+                        let verb = if left.imports { "imports" } else { "mentions" };
                         written.push_str(&format!(
-                            "not checked: {} (mentions {})\n",
-                            left.name, left.mentions
+                            "not checked: {} ({verb} {})\n",
+                            left.name, left.because
                         ));
                     }
                     Format::Json => {
                         written.push_str("{\"not_checked\": ");
                         write_json_string(&left.name, &mut written);
                         written.push_str(", \"because\": ");
-                        write_json_string(&left.mentions, &mut written);
+                        write_json_string(&left.because, &mut written);
                         written.push_str("}\n");
                     }
                 }

@@ -39,9 +39,9 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
     Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refinement, Refusal, Rule,
-    Rules, Run, Value, Wrong,
+    Rules, Run, Symbol, Value, Wrong,
 };
-use luminus_structures::WordBuildHasher;
+use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
     Binder, Block, Branch, Class, Import, Member, Read, Site, Target, Term, TermBuilder, Unknown,
@@ -49,7 +49,9 @@ use luminus_terms::{
 };
 
 use crate::front::Front;
-use crate::names::{At, Constructor, Names, NotChecked, Place};
+use crate::names::{
+    At, Constructor, Found, Module, NameRead, Names, NotChecked, Place, Program, Stands,
+};
 use crate::walk::Walk;
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
@@ -221,6 +223,18 @@ pub(crate) struct Elaboration<'s> {
     /// Where the walk last said it stands.
     pub(crate) standing_at: At,
     pub(crate) names: &'s Names,
+    /// The modules of the run.
+    pub(crate) program: &'s Program,
+    /// The names bound in the blocks around the walk to a module or to a
+    /// field of one, each with how many binders stood outside it: such a
+    /// name is no local and has no term. A version is kept for each
+    /// state, so a walk that waits comes back to the one it stood under.
+    alias_versions: Vec<PersistentMap<&'s str, (&'s Stands, u32)>>,
+    /// The version in force.
+    pub(crate) aliases: u32,
+    /// The names looked up in other modules, each once.
+    names_read: Vec<NameRead>,
+    names_seen: HashSet<(usize, &'s str)>,
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
     pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
@@ -320,8 +334,13 @@ struct Reads<'s> {
 }
 
 impl<'s> Elaboration<'s> {
-    pub(crate) fn new(statement: Statement<'s>, names: &'s Names) -> Self {
+    pub(crate) fn new(statement: Statement<'s>, names: &'s Names, program: &'s Program) -> Self {
         Self {
+            program,
+            alias_versions: vec![PersistentMap::new()],
+            aliases: 0,
+            names_read: Vec::new(),
+            names_seen: HashSet::new(),
             builder: TermBuilder::new(),
             statement,
             statement_index: 0,
@@ -402,6 +421,8 @@ impl<'s> Elaboration<'s> {
         // The binders a failed statement left open are given up.
         drop(self.builder.detach(0));
         self.leave(0);
+        self.alias_versions.truncate(1);
+        self.aliases = 0;
         self.environment = Environment::EMPTY;
         self.unsettled.clear();
         self.unsettled_walks.clear();
@@ -715,9 +736,96 @@ impl<'s> Elaboration<'s> {
     ) -> Option<&[Constructor]> {
         match block {
             None => self.own_types.get(&member),
-            Some(block) => self.names.types.get(&(Arc::as_ptr(block) as usize, member)),
+            Some(block) => {
+                let address = Arc::as_ptr(block) as usize;
+                let names = match self.program.home(address) {
+                    Some(module) => &module.names,
+                    None => self.names,
+                };
+                names.types.get(&(address, member))
+            }
         }
         .map(Vec::as_slice)
+    }
+
+    /// The module of a block, where it is of another file.
+    pub(crate) fn home(&self, block: Option<&Arc<Block>>) -> Option<&'s Arc<Module>> {
+        let program: &'s Program = self.program;
+        program.home(Arc::as_ptr(block?) as usize)
+    }
+
+    /// Refuses a constructor of a `type` of another module that its
+    /// module does not export (LUS1005). Every way the source writes a
+    /// constructor comes here: a value built by `.name`, `.(...)`,
+    /// `Type.name` and `Type.(...)`, a branch of a `match`, and a pattern
+    /// of a binding or of a parameter. `block` is the address of the block
+    /// of the type, none for the block in work. O(1).
+    pub(crate) fn may_write(
+        &mut self,
+        block: Option<usize>,
+        constructor: &Constructor,
+        at: At,
+    ) -> Elab<()> {
+        let program: &'s Program = self.program;
+        let home = block.and_then(|block| program.home(block));
+        let Some(module) = home.filter(|_| !constructor.public) else {
+            return Ok(());
+        };
+        let message = match &constructor.name {
+            Some(name) => Message::new("`{module}` does not export the constructor `.{name}`")
+                .with("name", luminus_diagnostics::Value::Text(name.clone())),
+            None => Message::new("`{module}` does not export the constructor of this type"),
+        };
+        Err(self.error(
+            Code::NameNotPublic,
+            at,
+            message.with(
+                "module",
+                luminus_diagnostics::Value::Text(module.name().to_owned()),
+            ),
+        ))
+    }
+
+    /// What a name stands for in another module, kept as a lookup the
+    /// check of the block depended on.
+    pub(crate) fn field(
+        &mut self,
+        module: &'s Arc<Module>,
+        name: &'s str,
+    ) -> (Found, Option<&'s Stands>) {
+        let (found, stands) = module.field(name);
+        if self.names_seen.insert((Arc::as_ptr(module) as usize, name)) {
+            self.names_read.push(NameRead {
+                module: Arc::clone(module),
+                name: name.to_owned(),
+                found,
+            });
+        }
+        (found, stands)
+    }
+
+    pub(crate) fn names_read(&mut self) -> Vec<NameRead> {
+        std::mem::take(&mut self.names_read)
+    }
+
+    /// What a name bound to a module, or to a field of one, in a block
+    /// around the walk stands for, where no binder inside that block
+    /// hides it.
+    pub(crate) fn alias(&self, name: &'s str) -> Option<&'s Stands> {
+        let (stands, outside) = self.alias_versions[self.aliases as usize].get(&name)?;
+        match self.innermost.get(name) {
+            Some(binder) if *binder as u32 >= *outside => None,
+            _ => Some(stands),
+        }
+    }
+
+    /// Binds a name of the block in work to what a path through a module
+    /// ends in, from here to the end of the block.
+    pub(crate) fn bind_alias(&mut self, name: &'s str, stands: &'s Stands) {
+        let outside = self.scope.len() as u32;
+        let version = self.alias_versions[self.aliases as usize].with(name, (stands, outside));
+        self.alias_versions.push(version);
+        self.aliases = self.alias_versions.len() as u32 - 1;
     }
 
     pub(crate) fn reads(&self) -> Vec<(&'s Arc<Block>, Member, Part)> {
@@ -760,9 +868,21 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.cycles.whole(member)
     }
 
-    fn rules(&self) -> Option<&'s Rules> {
+    fn rules(&self, head: Symbol) -> Option<&'s Rules> {
         let names: &'s Names = self.names;
-        (!names.rules.is_empty()).then_some(&names.rules)
+        let program: &'s Program = self.program;
+        // A head of the block in work or of the file is read by the
+        // rules of the lemmas before this block; any other by those of
+        // its module, which are all the rules on it.
+        if head.block() == 0 || names.holds(head.block()) {
+            (!names.rules.is_empty()).then_some(&names.rules)
+        } else {
+            program.rules(head)
+        }
+    }
+
+    fn any_rules(&self) -> bool {
+        !self.names.rules.is_empty() || self.program.any_rules()
     }
 
     fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {

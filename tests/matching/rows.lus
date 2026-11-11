@@ -2,11 +2,6 @@
 // that takes any value, and a `match` with no row.
 
 // A branch states what its unification left as an `Equal`.
-Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
 
 Color = free type { Red, Green, Blue };
 Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };

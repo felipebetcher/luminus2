@@ -93,8 +93,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether the rules in force hold a left side on a member. O(1)
     /// where no rule is in force.
     fn has_rules(&self, global: Global) -> Option<&'s Node> {
-        let rules = self.run.rules()?;
-        rules.head(self.symbol(global))?.tree.as_deref()
+        if !self.run.any_rules() {
+            return None;
+        }
+        let symbol = self.symbol(global);
+        self.run.rules(symbol)?.head(symbol)?.tree.as_deref()
     }
 
     /// Whether a value that does not open is a call that waits: a local,

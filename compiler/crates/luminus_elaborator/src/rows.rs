@@ -115,7 +115,8 @@ enum Kind {
     /// pattern goes through to the value, the last of so many fields.
     Through(usize),
     Record,
-    Variant(Vec<Constructor>),
+    /// The constructors, and the address of the block of the type.
+    Variant(Vec<Constructor>, Option<usize>),
 }
 
 /// The term of a `match`: its rows over its scrutinee, each row a
@@ -239,18 +240,22 @@ impl Rows {
             return Ok(Kind::Record);
         }
         let weak = check.weak_head(type_)?;
+        let mut of = None;
         let constructors = match check.shape(weak)? {
-            (Shape::Rigid(mentioned, _), _) => check
-                .run()
-                .constructors(mentioned.block, mentioned.member)
-                .map(<[Constructor]>::to_vec),
+            (Shape::Rigid(mentioned, _), _) => {
+                of = crate::expression::address(mentioned.block);
+                check
+                    .run()
+                    .constructors(mentioned.block, mentioned.member)
+                    .map(<[Constructor]>::to_vec)
+            }
             (Shape::Unknown { unknown, .. }, _) => {
                 return Err(Stop::Refusal(luminus_kernel::Refusal::Stuck(unknown)));
             }
             _ => None,
         };
         match constructors.filter(|_| check.has_constructors(type_).unwrap_or(false)) {
-            Some(constructors) => Ok(Kind::Variant(constructors)),
+            Some(constructors) => Ok(Kind::Variant(constructors, of)),
             None => {
                 let blamed = self.blamed(place, pattern);
                 Err(check.run_mut().error(
@@ -599,8 +604,9 @@ impl Rows {
                 };
                 Ok(writing.finish(check, depth, environment, body))
             }
-            Kind::Variant(constructors) => {
-                let (numbers, own, default) = Self::arms(check, &rows, place, None, &constructors)?;
+            Kind::Variant(constructors, of) => {
+                let (numbers, own, default) =
+                    Self::arms(check, &rows, place, None, of, &constructors)?;
                 let Place { type_, value, .. } = self.places[place];
                 let (term, subject) = self.mention(check, place);
                 let variable = check.run_mut().builder.bind();
@@ -726,6 +732,7 @@ impl Rows {
         rows: &[Row],
         place: usize,
         but: Option<u32>,
+        of: Option<usize>,
         constructors: &[Constructor],
     ) -> Elab<(Vec<Option<u32>>, Vec<u32>, bool)> {
         let statement = check.run().statement;
@@ -757,6 +764,9 @@ impl Rows {
             let Some(&number) = by_name.get(&name) else {
                 return Err(unknown_constructor(check, pattern, name, constructors));
             };
+            check
+                .run_mut()
+                .may_write(of, &constructors[number as usize], at_node(pattern))?;
             numbers.push(Some(number));
             if Some(number) != but {
                 own.push(number);
@@ -909,14 +919,14 @@ impl Rows {
                 Kind::Record => {
                     rows = self.open(check, writing, &rows, place, pattern, expected)?;
                 }
-                Kind::Variant(constructors) => {
-                    let (all, _, _) = Self::arms(check, &rows, place, None, &constructors)?;
+                Kind::Variant(constructors, of) => {
+                    let (all, _, _) = Self::arms(check, &rows, place, None, of, &constructors)?;
                     let Some(taken) = all[0] else {
                         return Err(Wrong::Malformed.into());
                     };
                     let others = &rows[1..];
                     let (numbers, own, default) =
-                        Self::arms(check, others, place, Some(taken), &constructors)?;
+                        Self::arms(check, others, place, Some(taken), of, &constructors)?;
                     let Place { type_, value, .. } = self.places[place];
                     let (term, subject) = self.mention(check, place);
                     let run = check.run();
@@ -1134,19 +1144,22 @@ fn opens(check: &mut Ck<'_>, type_: Value<Unknown>, pattern: Node, of_tuple: boo
         _ => None,
     };
     let weak = check.weak_head(type_)?;
-    let known = match check.shape(weak)? {
-        (Shape::Rigid(mentioned, _), _) if !of_tuple => check
-            .run()
-            .constructors(mentioned.block, mentioned.member)
-            .map(<[Constructor]>::to_vec)
-            .unwrap_or_default(),
-        _ => Vec::new(),
+    let (of, known) = match check.shape(weak)? {
+        (Shape::Rigid(mentioned, _), _) if !of_tuple => (
+            crate::expression::address(mentioned.block),
+            check
+                .run()
+                .constructors(mentioned.block, mentioned.member)
+                .map(<[Constructor]>::to_vec)
+                .unwrap_or_default(),
+        ),
+        _ => (None, Vec::new()),
     };
-    if known
+    if let Some(constructor) = known
         .iter()
-        .any(|constructor| constructor.name.as_deref() == written)
+        .find(|constructor| constructor.name.as_deref() == written)
     {
-        return Ok(());
+        return check.run_mut().may_write(of, constructor, at_node(pattern));
     }
     Err(unknown_constructor(check, pattern, written, &known))
 }

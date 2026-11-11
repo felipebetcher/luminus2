@@ -1,27 +1,6 @@
 // A quotient: two classes are equal where their values are equivalent,
 // and a class is read only by a `match`.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
-external Objective: function (P: Type) -> ghost Type;
-
-Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
-    Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
-    Same(x: T = _): Self(Related, x, x),
-    Back(x: T = _, y: T = _, forth: Self(Related, y, x)): Self(Related, x, y),
-    Through(x: T = _, y: T = _, z: T = _, first: Self(Related, x, y), then: Self(Related, y, z)): Self(Related, x, z),
-};
-
-Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
-    Class(value: T),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

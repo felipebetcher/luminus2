@@ -23,6 +23,12 @@
 //! mentions: by the last statement of each, since a statement between that
 //! does not join a cycle is whole before the cycle ends.
 //!
+//! The same walk reads the paths of a file that start at a root
+//! (`reaches`): the modules a file reaches are known from its syntax
+//! alone, before anything is elaborated, since a name a statement of the
+//! top level writes hides a root from the statement after it whatever
+//! the statement turns out to be.
+//!
 //! Time: O(the nodes of the file), each statement walked once for each
 //! cycle it stands inside and once more for each declaration passed over
 //! before it, with a stack of its own and none of the thread. Space: the names of one cycle and the depth of one statement.
@@ -76,9 +82,9 @@ enum Work<'s> {
     Leave(usize),
 }
 
-/// The names of a cycle that are hidden where the walk stands.
+/// The names followed that are hidden where the walk stands.
 struct Hidden<'a, 's> {
-    names: &'a HashSet<&'s str>,
+    names: &'a HashSet<&'a str>,
     /// The names of the cycle bound by a local, innermost last.
     bound: Vec<&'s str>,
     /// How many locals hide each.
@@ -108,7 +114,19 @@ impl<'s> Hidden<'_, 's> {
 
 /// Whether a statement mentions one of the names, where no local of the
 /// statement hides it.
-fn mentions<'s>(statement: Statement<'s>, names: &HashSet<&'s str>) -> bool {
+fn mentions(statement: Statement<'_>, names: &HashSet<&str>) -> bool {
+    walk(statement, names, &mut |_, _| true)
+}
+
+/// Walks a statement and tells `found` each mention of one of the names
+/// that no local of the statement hides, with what follows the name
+/// where it is the head of an operand. It stops, and answers so, when
+/// `found` does. O(the nodes of the statement), with a stack of its own.
+pub(crate) fn walk<'s>(
+    statement: Statement<'s>,
+    names: &HashSet<&str>,
+    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+) -> bool {
     let mut hidden = Hidden {
         names,
         bound: Vec::new(),
@@ -209,7 +227,7 @@ fn mentions<'s>(statement: Statement<'s>, names: &HashSet<&'s str>) -> bool {
                     work.push(Work::Expression(value));
                 }
                 StatementForm::Write { name, steps, value } => {
-                    if hidden.mentions(statement.token_text(name)) {
+                    if hidden.mentions(statement.token_text(name)) && found(name, None) {
                         return true;
                     }
                     work.push(Work::Expression(value));
@@ -227,12 +245,25 @@ fn mentions<'s>(statement: Statement<'s>, names: &HashSet<&'s str>) -> bool {
             Work::Expression(node) => {
                 match statement.expression(node) {
                     Expression::Name(name) => {
-                        if hidden.mentions(statement.token_text(name)) {
+                        if hidden.mentions(statement.token_text(name)) && found(name, None) {
                             return true;
                         }
                     }
                     Expression::Marked { operand, .. } => work.push(Work::Expression(operand)),
                     Expression::Operand { primary, postfixes } => {
+                        let head = match statement.expression(primary) {
+                            Expression::Name(name)
+                                if hidden.mentions(statement.token_text(name)) =>
+                            {
+                                Some(name)
+                            }
+                            _ => None,
+                        };
+                        if let Some(name) = head
+                            && found(name, Some(postfixes))
+                        {
+                            return true;
+                        }
                         for postfix in postfixes {
                             match statement.postfix(postfix) {
                                 Postfix::Call(entries) | Postfix::UnnamedConstructor(entries) => {
@@ -248,7 +279,9 @@ fn mentions<'s>(statement: Statement<'s>, names: &HashSet<&'s str>) -> bool {
                                 | Postfix::Error => {}
                             }
                         }
-                        work.push(Work::Expression(primary));
+                        if head.is_none() {
+                            work.push(Work::Expression(primary));
+                        }
                     }
                     Expression::UnnamedConstructor { entries } | Expression::Tuple { entries } => {
                         work.extend(
@@ -440,4 +473,86 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
     }
     found.sort_by_key(|block| block.statements.last().copied());
     found
+}
+
+/// A path written in a file whose head is the name of a root: the
+/// statement it stands in, the name, and the names of the steps that
+/// follow it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathWritten {
+    pub statement: u32,
+    pub head: Token,
+    pub steps: Vec<Token>,
+}
+
+/// The paths of a file that start at a root (`language/syntax.md`,
+/// Modules and visibility): a name of `roots` at the head of an operand,
+/// or alone, that no local of its statement and no statement of the top
+/// level before its own hides. O(the nodes of the file).
+#[must_use]
+pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathWritten> {
+    let mut visible = roots.clone();
+    let mut paths = Vec::new();
+    for (index, statement) in statements.iter().enumerate() {
+        if visible.is_empty() {
+            break;
+        }
+        walk(*statement, &visible, &mut |head, postfixes| {
+            let steps = postfixes
+                .into_iter()
+                .flatten()
+                .map_while(|postfix| match statement.postfix(postfix) {
+                    Postfix::Field(name) => Some(name),
+                    _ => None,
+                })
+                .collect();
+            paths.push(PathWritten {
+                statement: index as u32,
+                head,
+                steps,
+            });
+            false
+        });
+        for name in written(*statement) {
+            visible.remove(statement.token_text(name));
+        }
+    }
+    paths
+}
+
+/// The names a statement of the top level writes: the name of a
+/// definition or of a declaration, and each name of a pattern on a
+/// module. Each is in scope from the statement after, and hides a root
+/// from there on.
+pub(crate) fn written(statement: Statement<'_>) -> Vec<Token> {
+    match statement.statement(statement.root()) {
+        StatementForm::Definition { name, .. }
+        | StatementForm::Declaration { name, .. }
+        | StatementForm::External { name, .. } => vec![name],
+        StatementForm::Binding { pattern, .. } => {
+            let mut names = Vec::new();
+            let mut patterns = vec![pattern];
+            while let Some(pattern) = patterns.pop() {
+                match statement.pattern(pattern) {
+                    Pattern::Name(name) => names.push(name),
+                    Pattern::Constructor {
+                        fields: Some(fields),
+                        ..
+                    }
+                    | Pattern::UnnamedConstructor { fields }
+                    | Pattern::Tuple { fields } => {
+                        patterns.extend(fields.map(|field| statement.entry(field).value));
+                    }
+                    Pattern::Alternatives(alternatives) => patterns.extend(alternatives),
+                    Pattern::As { pattern, name } => {
+                        names.push(name);
+                        patterns.push(pattern);
+                    }
+                    Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
+                }
+            }
+            names
+        }
+        _ => Vec::new(),
+    }
 }

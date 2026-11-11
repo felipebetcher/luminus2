@@ -1,14 +1,6 @@
 // A value of a type that stands where another is expected, the two one
 // former at arguments a proof in scope shows equal, is cast.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

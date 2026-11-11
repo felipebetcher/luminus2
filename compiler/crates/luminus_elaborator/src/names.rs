@@ -1,11 +1,24 @@
-//! What a block gives the blocks after it, and the names of a file.
+//! What a block gives the blocks after it, the names of a file, the
+//! module a file is once it is checked, and the modules of a run.
+//!
+//! A module is never a term (`language/syntax.md`, Modules and
+//! visibility): a path through one is resolved where it is written, to
+//! the member it ends in, and the kernel is shown a mention of that
+//! member. So a module is a table of names, frozen when its file is
+//! checked and shared by `Arc`: a file that reaches it copies nothing of
+//! it, and reading a field is one lookup, O(1) expected, whatever the
+//! module holds.
+//!
+//! Visibility is checked here and nowhere else: a name of another module
+//! is found through `Module::field`, and a constructor through
+//! `Elaboration::may_write`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::{Part, Rule, Rules};
+use luminus_kernel::{Part, Rule, Rules, Symbol};
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Member};
@@ -42,20 +55,54 @@ impl Place {
 pub struct Constructor {
     pub name: Option<String>,
     pub member: Member,
+    /// Whether another module may write it.
+    pub public: bool,
+}
+
+/// What a name of a file stands for.
+#[derive(Clone)]
+pub enum Stands {
+    /// A member of a block, of this file or of another: a definition, or
+    /// a name bound to a field of a module, which is that field.
+    Member(Arc<Block>, Member),
+    /// A module.
+    Module(Arc<Module>),
+    /// A definition that failed and left no type.
+    Failed,
+}
+
+/// What a statement of the top level gives a name.
+#[derive(Clone)]
+pub enum Gives {
+    /// A member of the block of the statement; none where its definition
+    /// failed and left no type.
+    Own(Option<Member>),
+    /// What a path through a module ends in: no member is made.
+    Alias(Stands),
 }
 
 /// A name a block gives the file.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Export {
     pub name: String,
     /// The statement that brings the name into scope: it is seen from the
     /// statement after.
     pub statement: u32,
-    /// The member the name stands for; none where its definition failed
-    /// and left no type.
-    pub member: Option<Member>,
-    /// The constructors, where the name is a `type`.
+    pub public: bool,
+    pub gives: Gives,
+    /// The constructors, where the name is a `type` of the block.
     pub constructors: Vec<Constructor>,
+}
+
+impl Export {
+    /// The member of the block the name stands for, where it is one.
+    #[must_use]
+    pub fn member(&self) -> Option<Member> {
+        match self.gives {
+            Gives::Own(member) => member,
+            Gives::Alias(_) => None,
+        }
+    }
 }
 
 /// A definition that could not be checked, and the first name it
@@ -75,6 +122,23 @@ pub struct ReadOf {
     pub part: Part,
 }
 
+/// What a lookup of a name in a module found.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Found {
+    Public,
+    Private,
+    Absent,
+}
+
+/// A name looked up in another module, and what was found: a check of
+/// the file holds for as long as each lookup answers the same.
+#[derive(Clone)]
+pub struct NameRead {
+    pub module: Arc<Module>,
+    pub name: String,
+    pub found: Found,
+}
+
 /// What elaborating a block gives.
 pub struct Elaborated {
     /// The block proposed; none where no member has a type.
@@ -92,6 +156,10 @@ pub struct Elaborated {
     /// What the rules read of other blocks, each part once, in the order
     /// first read.
     pub reads: Vec<ReadOf>,
+    /// The names looked up in other modules, each once, in the order
+    /// first looked up. With `reads`, this is all the block depended on
+    /// outside its file: a name at a module, and a part of a member.
+    pub names_read: Vec<NameRead>,
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<Arc<Rule>>,
@@ -99,14 +167,31 @@ pub struct Elaborated {
 
 pub(crate) struct Named {
     pub(crate) statement: u32,
-    /// None where the definition failed and left no type.
-    pub(crate) member: Option<(Arc<Block>, Member)>,
+    pub(crate) public: bool,
+    pub(crate) stands: Stands,
+}
+
+/// What a file is in its run, said by whoever orders the run.
+#[derive(Clone)]
+pub struct Header {
+    /// The name errors print the module by: its path from a root, or the
+    /// path of a file under no root.
+    pub name: String,
+    /// Its place among the modules of the run, in the order of the run:
+    /// a module stands after those it reaches.
+    pub position: u32,
+    /// Whether its declarations are the names the rules know: it is
+    /// `std.prelude`.
+    pub knows: bool,
+    /// The modules whose `public` names are bare in the file, below its
+    /// own, in the order they are looked in.
+    pub bare: Vec<Arc<Module>>,
 }
 
 /// The names of a file that the blocks elaborated so far give. A lookup
 /// and an addition are O(1) expected.
-#[derive(Default)]
 pub struct Names {
+    pub(crate) header: Header,
     pub(crate) entries: HashMap<String, Named>,
     /// The constructors of each `type`, by the address of its block and
     /// its member.
@@ -116,18 +201,39 @@ pub struct Names {
     /// `blocks` gives the blocks of the file. So the rules a block is
     /// elaborated under are a fact of the file, whatever order a run
     /// takes its blocks in: whoever elaborates a block gives it the
-    /// names of exactly the blocks before it.
+    /// names of exactly the blocks before it. A rule is stated in the
+    /// file of the head of its left side, so these are every rule on a
+    /// head of the file, and no rule on any other.
     pub(crate) rules: Rules,
     /// The place of each block added among them, by its address: a
     /// definition is above those of the blocks before its own in the
     /// order of the rules.
     pub(crate) order: HashMap<usize, u32, WordBuildHasher>,
+    /// The blocks added, which keeps each address one block's.
+    blocks: Vec<Arc<Block>>,
+}
+
+impl Stands {
+    /// The module, where it stands for one.
+    pub(crate) fn module(&self) -> &Arc<Module> {
+        match self {
+            Self::Module(module) => module,
+            _ => unreachable!("asked of what stands for a module"),
+        }
+    }
 }
 
 impl Names {
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(header: Header) -> Self {
+        Self {
+            header,
+            entries: HashMap::new(),
+            types: HashMap::default(),
+            rules: Rules::new(),
+            order: HashMap::default(),
+            blocks: Vec::new(),
+        }
     }
 
     /// Adds the names a block gives. A name the file has already keeps
@@ -136,24 +242,174 @@ impl Names {
         if let Some(block) = &elaborated.block {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
+            self.blocks.push(Arc::clone(block));
         }
         for rule in &elaborated.rules {
             self.rules = self.rules.with(Arc::clone(rule));
         }
         for export in &elaborated.exports {
-            let member = elaborated.block.as_ref().zip(export.member);
-            if let Some((block, member)) = member {
-                self.types.insert(
-                    (Arc::as_ptr(block) as usize, member),
-                    export.constructors.clone(),
-                );
-            }
+            let stands = match (&export.gives, &elaborated.block) {
+                (Gives::Own(Some(member)), Some(block)) => {
+                    self.types.insert(
+                        (Arc::as_ptr(block) as usize, *member),
+                        export.constructors.clone(),
+                    );
+                    Stands::Member(Arc::clone(block), *member)
+                }
+                (Gives::Own(_), _) => Stands::Failed,
+                (Gives::Alias(stands), _) => stands.clone(),
+            };
             self.entries
                 .entry(export.name.clone())
                 .or_insert_with(|| Named {
                     statement: export.statement,
-                    member: member.map(|(block, member)| (Arc::clone(block), member)),
+                    public: export.public,
+                    stands,
                 });
         }
+    }
+
+    /// The module the file is, once every block is added.
+    #[must_use]
+    pub fn finish(self) -> Arc<Module> {
+        Arc::new(Module { names: self })
+    }
+
+    /// Whether a block is of this file.
+    pub(crate) fn holds(&self, block: usize) -> bool {
+        self.order.contains_key(&block)
+    }
+}
+
+/// A file that is checked: its names, frozen.
+pub struct Module {
+    pub(crate) names: Names,
+}
+
+impl Module {
+    /// The name errors print the module by.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.names.header.name
+    }
+
+    /// Whether its declarations are the names the rules know.
+    pub(crate) fn knows(&self) -> bool {
+        self.names.header.knows
+    }
+
+    /// Its place in the order of the run.
+    #[must_use]
+    pub fn position(&self) -> u32 {
+        self.names.header.position
+    }
+
+    /// What a name stands for to another module, and whether it may be
+    /// read there. O(1) expected.
+    pub(crate) fn field(&self, name: &str) -> (Found, Option<&Stands>) {
+        match self.names.entries.get(name) {
+            Some(named) if named.public => (Found::Public, Some(&named.stands)),
+            Some(_) => (Found::Private, None),
+            None => (Found::Absent, None),
+        }
+    }
+
+    /// The `public` names, for the names close to one that is none.
+    pub(crate) fn fields(&self) -> impl Iterator<Item = &str> {
+        self.names
+            .entries
+            .iter()
+            .filter(|(_, named)| named.public)
+            .map(|(name, _)| name.as_str())
+    }
+
+    /// The blocks of the module.
+    fn blocks(&self) -> &[Arc<Block>] {
+        &self.names.blocks
+    }
+}
+
+/// What a path from a root reaches.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reached {
+    Folder,
+    /// A file, by its number in the run.
+    File(u32),
+}
+
+/// The modules of a run, as the files being checked see them: the scope
+/// outside every file. Whoever orders the run fills it: the roots and
+/// what each path written reaches before any file is checked, and each
+/// module when its file is. A file is checked after the modules it
+/// reaches, so it reads this and never waits.
+///
+/// A path is found by its text, one lookup for each step, and a module
+/// by the address of a block of it, O(1) expected: nothing here costs
+/// the modules or the names of the run.
+#[derive(Default)]
+pub struct Program {
+    roots: HashSet<String>,
+    paths: HashMap<String, Reached>,
+    /// Each module as a path that ends in its file holds it.
+    modules: HashMap<u32, Stands, WordBuildHasher>,
+    /// The module of each block, by the address of the block.
+    homes: HashMap<usize, Arc<Module>, WordBuildHasher>,
+    /// Whether a module states a rule of computation.
+    any_rules: bool,
+}
+
+impl Program {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A root, by its name.
+    pub fn root(&mut self, name: &str) {
+        self.roots.insert(name.to_owned());
+    }
+
+    /// What a path from a root reaches, the root first and a dot between
+    /// the steps.
+    pub fn reach(&mut self, path: String, reached: Reached) {
+        self.paths.insert(path, reached);
+    }
+
+    /// The module a file of the run is.
+    pub fn add(&mut self, file: u32, module: Arc<Module>) {
+        for block in module.blocks() {
+            self.homes
+                .insert(Arc::as_ptr(block) as usize, Arc::clone(&module));
+        }
+        self.any_rules |= !module.names.rules.is_empty();
+        self.modules.insert(file, Stands::Module(module));
+    }
+
+    pub(crate) fn is_root(&self, name: &str) -> bool {
+        self.roots.contains(name)
+    }
+
+    pub(crate) fn reached(&self, path: &str) -> Option<Reached> {
+        self.paths.get(path).copied()
+    }
+
+    pub(crate) fn module(&self, file: u32) -> Option<&Stands> {
+        self.modules.get(&file)
+    }
+
+    /// The module of a block of another file.
+    pub(crate) fn home(&self, block: usize) -> Option<&Arc<Module>> {
+        self.homes.get(&block)
+    }
+
+    pub(crate) fn any_rules(&self) -> bool {
+        self.any_rules
+    }
+
+    /// The rules on a head of another module.
+    pub(crate) fn rules(&self, head: Symbol) -> Option<&Rules> {
+        self.home(head.block())
+            .map(|module| &module.names.rules)
+            .filter(|rules| !rules.is_empty())
     }
 }

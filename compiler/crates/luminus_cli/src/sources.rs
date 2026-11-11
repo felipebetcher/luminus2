@@ -1,28 +1,97 @@
-//! The files of a run: each with the path it is named by, its tree, which
-//! owns its text, and its lines.
+//! The files of a run and the graph of its modules: each file with the
+//! path it is named by, its tree, which owns its text, its lines, the
+//! name of its module and the modules it reaches.
 //!
-//! A file's number is its place among the files in the order of their
-//! paths, so the order of the numbers is the same on every run. Reading
-//! and parsing is O(the bytes of the files) over the threads, and what is
-//! held is the trees.
+//! A run is given roots, each a name and a directory, and paths. The
+//! files of the paths are read first. Each file is scanned for the paths
+//! it writes from a root (`luminus_elaborator`, `reaches`), which needs
+//! its tree alone, and a file such a path ends in is read in turn: a
+//! module is loaded when first reached, a wave of files at a time, each
+//! wave read, parsed and scanned on every thread. So the whole graph is
+//! known before anything is checked, and nothing is read that no path
+//! reaches (`language/syntax.md`, Modules and visibility).
+//!
+//! A step of a path is two questions of the file system, whether
+//! `name.lus` is a file and whether `name` is a folder, each asked once
+//! for a directory and a name. So a path costs its steps, whatever the
+//! directories hold.
+//!
+//! A file's number is the order it was loaded in, which is the same on
+//! every run: the files of the paths in the order of their paths, then
+//! each wave in the order its paths were written.
+//!
+//! Time: O(the bytes of the files loaded) over the threads, and O(1)
+//! expected for each step of each path written. Space: the trees.
 
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use luminus_diagnostics::{File, Source};
+use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
+use luminus_elaborator::{Reached, reaches};
 use luminus_structures::Lines;
 use luminus_syntax::{SyntaxTree, parse};
 
 use crate::in_parallel;
 
+/// The root whose `prelude` and `fixed_integers` are in scope in every
+/// file.
+const LIBRARY: &str = "std";
+/// The modules of that root whose `public` names are bare in every file,
+/// in the order they are looked in. Each has those before it in scope,
+/// and not itself.
+const BARE: [&str; 2] = ["prelude", "fixed_integers"];
+
+/// The name the roots of a run are shown under, where an error is about
+/// them.
+const COMMAND: &str = "<roots>";
+
+/// A module a file reaches.
+pub(crate) struct Edge {
+    /// The file reached; none where the path reaches none.
+    pub(crate) to: Option<File>,
+    /// Where the path is written; none for the modules always in scope.
+    pub(crate) place: Option<Range<u32>>,
+    /// The path as written, for what is said of a file not checked.
+    pub(crate) path: String,
+}
+
 struct SourceFile {
     path: String,
     tree: SyntaxTree,
     lines: Lines,
+    /// The name of its module: its path from the deepest root that holds
+    /// it, or the path it was named by.
+    module: String,
+    /// Whether a path of the run names it.
+    named: bool,
+    edges: Vec<Edge>,
+}
+
+/// A root: a name and a directory.
+struct Root {
+    name: String,
+    /// As given, for the paths shown.
+    shown: PathBuf,
+    /// As the file system names it.
+    directory: PathBuf,
 }
 
 /// The files of a run.
 pub struct Sources {
     files: Vec<SourceFile>,
+    roots: Vec<Root>,
+    /// The roots as written, one on each line, where a run has roots: an
+    /// error about a root stands on its line.
+    command: Option<(String, Lines)>,
+    /// What each path from a root reaches.
+    reached: Vec<(String, Reached)>,
+    /// The modules bare in every file, in the order they are looked in.
+    bare: Vec<File>,
+    /// The module whose declarations are the names the rules know.
+    knows: Option<File>,
+    /// The errors of the roots and of the paths.
+    diagnostics: Vec<Diagnostic<Location>>,
 }
 
 /// Why the files of a run could not be read.
@@ -48,42 +117,160 @@ impl std::fmt::Display for ReadError {
     }
 }
 
+/// A file to load: the path it is shown by, and the one the file system
+/// names it by.
+#[derive(Clone)]
+struct Wanted {
+    shown: PathBuf,
+    real: PathBuf,
+}
+
+/// A path a file writes from a root: the names, the root first, and
+/// where it stands.
+struct Written {
+    names: Vec<String>,
+    place: Range<u32>,
+}
+
+/// What a name is in a directory.
+#[derive(Clone, Copy)]
+struct Entry {
+    file: bool,
+    folder: bool,
+}
+
+/// The loading of the files of a run.
+struct Loader<'run> {
+    roots: &'run [Root],
+    texts: &'run HashMap<PathBuf, String>,
+    threads: usize,
+    files: Vec<SourceFile>,
+    /// The number of each file loaded or about to be, by its real path.
+    numbers: HashMap<PathBuf, File>,
+    /// The files of the next wave.
+    wave: Vec<Wanted>,
+    entries: HashMap<(PathBuf, String), Entry>,
+    reached: HashMap<String, Reached>,
+    diagnostics: Vec<Diagnostic<Location>>,
+}
+
 impl Sources {
-    /// The files the paths name: a path that is a directory names every
-    /// `.lus` file under it. Each file is there once, in the order of the
-    /// paths.
+    /// The files the paths name, and every file they reach through the
+    /// roots: a path that is a directory names every `.lus` file under
+    /// it. A root is a name and a directory. `texts` holds the text of a
+    /// file, by its path as the file system names it, where it is not
+    /// the one on disk.
     ///
     /// # Errors
     ///
     /// When a path or a file cannot be read.
-    pub fn read(paths: &[PathBuf], threads: usize) -> Result<Self, ReadError> {
-        let mut files = Vec::new();
+    pub fn load(
+        roots: &[(String, PathBuf)],
+        paths: &[PathBuf],
+        texts: &HashMap<PathBuf, String>,
+        threads: usize,
+    ) -> Result<Self, ReadError> {
+        let Given {
+            roots,
+            command,
+            clashes,
+        } = read_roots(roots);
+        let mut named = Vec::new();
         for path in paths {
-            collect(path, true, &mut files)?;
+            collect(path, true, &mut named)?;
         }
-        files.sort();
-        files.dedup();
-        let read = in_parallel(&files, threads, |path| {
-            let shown = path.to_string_lossy().into_owned();
-            let bytes = std::fs::read(path).map_err(|error| ReadError::Unreadable {
-                path: shown.clone(),
+        named.sort();
+        let mut loader = Loader {
+            roots: &roots,
+            texts,
+            threads,
+            files: Vec::new(),
+            numbers: HashMap::new(),
+            wave: Vec::new(),
+            entries: HashMap::new(),
+            reached: HashMap::new(),
+            diagnostics: Vec::new(),
+        };
+        for shown in named {
+            let real = std::fs::canonicalize(&shown).map_err(|error| ReadError::Unreadable {
+                path: shown.to_string_lossy().into_owned(),
                 error,
             })?;
-            // A byte that is no UTF-8 becomes U+FFFD, which starts no
-            // token, so the lexer reports it where it stands.
-            let text = match String::from_utf8(bytes) {
-                Ok(text) => text,
-                Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
-            };
-            SourceFile::new(shown, text)
-        });
+            loader.want(Wanted { shown, real });
+        }
+        let named = loader.wave.len();
+        // The modules always in scope are loaded whoever reaches them.
+        let mut bare = Vec::new();
+        let mut knows = None;
+        if let Some(library) = roots.iter().find(|root| root.name == LIBRARY) {
+            for name in BARE {
+                if loader.entry(&library.directory, name).file {
+                    let file = format!("{name}.lus");
+                    let number = loader.want(Wanted {
+                        shown: library.shown.join(&file),
+                        real: library.directory.join(&file),
+                    });
+                    bare.push(number);
+                    if name == BARE[0] {
+                        knows = Some(number);
+                    }
+                }
+            }
+        }
+        while !loader.wave.is_empty() {
+            loader.load_wave()?;
+        }
+        let Loader {
+            mut files,
+            reached,
+            mut diagnostics,
+            ..
+        } = loader;
+        let names: Vec<String> = bare
+            .iter()
+            .map(|file| files[file.index()].module.clone())
+            .collect();
+        for (index, file) in files.iter_mut().enumerate() {
+            file.named = index < named;
+            // A bare module has those before it in scope, and any other
+            // file all of them.
+            let own = bare.iter().position(|bare| bare.index() == index);
+            let seen = own.unwrap_or(bare.len());
+            let implicit = bare[..seen].iter().zip(&names).map(|(to, name)| Edge {
+                to: Some(*to),
+                place: None,
+                path: name.clone(),
+            });
+            file.edges.splice(0..0, implicit);
+        }
+        // An error about a root stands in the file after the last.
+        let command_file = File::from_index(files.len());
+        diagnostics.extend(clashes.into_iter().map(|(place, message)| {
+            Diagnostic::new(
+                Code::RootsClash,
+                Location {
+                    file: command_file,
+                    start: place.start,
+                    end: place.end,
+                },
+                message,
+            )
+        }));
+        let mut reached: Vec<_> = reached.into_iter().collect();
+        reached.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(Self {
-            files: read.into_iter().collect::<Result<_, _>>()?,
+            files,
+            roots,
+            command,
+            reached,
+            bare,
+            knows,
+            diagnostics,
         })
     }
 
     /// The files of the given paths and texts, in the order given, with
-    /// nothing read from disk.
+    /// nothing read from disk and no root.
     ///
     /// # Errors
     ///
@@ -91,9 +278,21 @@ impl Sources {
     pub fn from_texts(texts: Vec<(String, String)>) -> Result<Self, ReadError> {
         let files = texts
             .into_iter()
-            .map(|(path, text)| SourceFile::new(path, text))
+            .map(|(path, text)| {
+                let mut file = SourceFile::new(path.clone(), path, text)?;
+                file.named = true;
+                Ok(file)
+            })
             .collect::<Result<_, _>>()?;
-        Ok(Self { files })
+        Ok(Self {
+            files,
+            roots: Vec::new(),
+            command: None,
+            reached: Vec::new(),
+            bare: Vec::new(),
+            knows: None,
+            diagnostics: Vec::new(),
+        })
     }
 
     /// The files, in the order of their numbers.
@@ -106,26 +305,353 @@ impl Sources {
     pub fn tree(&self, file: File) -> &SyntaxTree {
         &self.files[file.index()].tree
     }
+
+    /// The path a file is shown by.
+    #[must_use]
+    pub fn path(&self, file: File) -> &str {
+        &self.files[file.index()].path
+    }
+
+    /// The name of the module a file is.
+    #[must_use]
+    pub fn module(&self, file: File) -> &str {
+        &self.files[file.index()].module
+    }
+
+    /// Whether a path of the run names the file.
+    #[must_use]
+    pub fn named(&self, file: File) -> bool {
+        self.files.get(file.index()).is_none_or(|file| file.named)
+    }
+
+    pub(crate) fn edges(&self, file: File) -> &[Edge] {
+        &self.files[file.index()].edges
+    }
+
+    /// The names of the roots.
+    pub(crate) fn roots(&self) -> impl Iterator<Item = &str> {
+        self.roots.iter().map(|root| root.name.as_str())
+    }
+
+    /// What each path from a root reaches.
+    pub(crate) fn reached(&self) -> &[(String, Reached)] {
+        &self.reached
+    }
+
+    /// The modules bare in a file, in the order they are looked in.
+    pub(crate) fn bare(&self, file: File) -> &[File] {
+        let own = self.bare.iter().position(|bare| *bare == file);
+        &self.bare[..own.unwrap_or(self.bare.len())]
+    }
+
+    /// Whether a file is the module whose declarations the rules know.
+    pub(crate) fn knows(&self, file: File) -> bool {
+        self.knows == Some(file)
+    }
+
+    /// The errors of the roots and of the paths written.
+    pub(crate) fn diagnostics(&self) -> &[Diagnostic<Location>] {
+        &self.diagnostics
+    }
 }
 
 impl luminus_diagnostics::Sources for Sources {
     fn source(&self, file: File) -> Source<'_> {
-        let file = &self.files[file.index()];
-        Source {
-            path: &file.path,
-            text: file.tree.text(),
-            lines: &file.lines,
+        match (self.files.get(file.index()), &self.command) {
+            (Some(file), _) => Source {
+                path: &file.path,
+                text: file.tree.text(),
+                lines: &file.lines,
+            },
+            (None, Some((text, lines))) => Source {
+                path: COMMAND,
+                text,
+                lines,
+            },
+            (None, None) => unreachable!("a run with no root has no error about one"),
         }
     }
 }
 
 impl SourceFile {
-    fn new(path: String, text: String) -> Result<Self, ReadError> {
+    fn new(path: String, module: String, text: String) -> Result<Self, ReadError> {
         let lines = Lines::new(&text);
         match parse(text) {
-            Ok(tree) => Ok(Self { path, tree, lines }),
+            Ok(tree) => Ok(Self {
+                path,
+                tree,
+                lines,
+                module,
+                named: false,
+                edges: Vec::new(),
+            }),
             Err(_) => Err(ReadError::TooLong { path }),
         }
+    }
+}
+
+/// The roots a run was given, read.
+struct Given {
+    /// The roots, the first of two that clash kept.
+    roots: Vec<Root>,
+    /// The text they are shown as, one on each line; none with no root.
+    command: Option<(String, Lines)>,
+    /// What is wrong with them (LUS1013), each with where its root
+    /// stands in that text.
+    clashes: Vec<(Range<u32>, Message)>,
+}
+
+/// Reads the roots of a run: a root that is not a directory, two roots
+/// with one name and one directory under two names are clashes.
+fn read_roots(given: &[(String, PathBuf)]) -> Given {
+    if given.is_empty() {
+        return Given {
+            roots: Vec::new(),
+            command: None,
+            clashes: Vec::new(),
+        };
+    }
+    let mut text = String::new();
+    let mut roots: Vec<Root> = Vec::new();
+    let mut clashes = Vec::new();
+    for (name, shown) in given {
+        let start = text.len() as u32;
+        text.push_str(&format!("--root {name}={}", shown.display()));
+        let end = text.len() as u32;
+        text.push('\n');
+        let named = |text: &str| Value::Text(text.to_owned());
+        let message = match std::fs::canonicalize(shown) {
+            Ok(directory) if directory.is_dir() => {
+                if roots.iter().any(|root| root.name == *name) {
+                    Some(Message::new("two roots are named `{name}`").with("name", named(name)))
+                } else if let Some(other) = roots.iter().find(|root| root.directory == directory) {
+                    Some(
+                        Message::new("the directory of `{name}` is the directory of `{other}`")
+                            .with("name", named(name))
+                            .with("other", named(&other.name)),
+                    )
+                } else {
+                    roots.push(Root {
+                        name: name.clone(),
+                        shown: shown.clone(),
+                        directory,
+                    });
+                    None
+                }
+            }
+            _ => Some(
+                Message::new("the root `{name}` is no directory: {directory}")
+                    .with("name", named(name))
+                    .with("directory", named(&shown.to_string_lossy())),
+            ),
+        };
+        clashes.extend(message.map(|message| (start..end, message)));
+    }
+    let lines = Lines::new(&text);
+    Given {
+        roots,
+        command: Some((text, lines)),
+        clashes,
+    }
+}
+
+impl Loader<'_> {
+    /// The number of a file, which is loaded with the next wave where it
+    /// is new.
+    fn want(&mut self, wanted: Wanted) -> File {
+        if let Some(file) = self.numbers.get(&wanted.real) {
+            return *file;
+        }
+        let file = File::from_index(self.files.len() + self.wave.len());
+        self.numbers.insert(wanted.real.clone(), file);
+        self.wave.push(wanted);
+        file
+    }
+
+    /// What a name is in a directory, asked of the file system once.
+    fn entry(&mut self, directory: &Path, name: &str) -> Entry {
+        let key = (directory.to_owned(), name.to_owned());
+        *self.entries.entry(key).or_insert_with(|| Entry {
+            file: directory.join(format!("{name}.lus")).is_file(),
+            folder: directory.join(name).is_dir(),
+        })
+    }
+
+    /// The name of the module a file is: its path from the deepest root
+    /// whose directory holds it, or the path it is shown by.
+    fn module(&self, wanted: &Wanted) -> String {
+        let deepest = self
+            .roots
+            .iter()
+            .filter(|root| wanted.real.starts_with(&root.directory))
+            .max_by_key(|root| root.directory.components().count());
+        let under = deepest.and_then(|root| {
+            let inside = wanted.real.strip_prefix(&root.directory).ok()?;
+            let inside = inside.with_extension("");
+            let mut name = root.name.clone();
+            for step in inside.components() {
+                name.push('.');
+                name.push_str(&step.as_os_str().to_string_lossy());
+            }
+            Some(name)
+        });
+        under.unwrap_or_else(|| wanted.shown.to_string_lossy().into_owned())
+    }
+
+    /// Reads, parses and scans the files of the wave on every thread,
+    /// then follows the paths each writes, which fills the next wave.
+    fn load_wave(&mut self) -> Result<(), ReadError> {
+        let wave = std::mem::take(&mut self.wave);
+        let names: HashSet<&str> = self.roots.iter().map(|root| root.name.as_str()).collect();
+        let modules: Vec<String> = wave.iter().map(|wanted| self.module(wanted)).collect();
+        let texts = self.texts;
+        let items: Vec<(&Wanted, &String)> = wave.iter().zip(&modules).collect();
+        let read = in_parallel(&items, self.threads, |(wanted, module)| {
+            let shown = wanted.shown.to_string_lossy().into_owned();
+            let text = match texts.get(&wanted.real) {
+                Some(text) => text.clone(),
+                None => {
+                    let bytes =
+                        std::fs::read(&wanted.real).map_err(|error| ReadError::Unreadable {
+                            path: shown.clone(),
+                            error,
+                        })?;
+                    // A byte that is no UTF-8 becomes U+FFFD, which
+                    // starts no token, so the lexer reports it where it
+                    // stands.
+                    match String::from_utf8(bytes) {
+                        Ok(text) => text,
+                        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+                    }
+                }
+            };
+            let file = SourceFile::new(shown, (*module).clone(), text)?;
+            // A file with a syntax error is not checked, and reaches
+            // nothing.
+            let mut written = Vec::new();
+            if file.tree.errors().is_empty() && !names.is_empty() {
+                let statements: Vec<_> = file.tree.statements().collect();
+                for path in reaches(&statements, &names) {
+                    let statement = statements[path.statement as usize];
+                    let last = path.steps.last().copied().unwrap_or(path.head);
+                    let place =
+                        statement.token_bytes(path.head).start..statement.token_bytes(last).end;
+                    let names = std::iter::once(path.head)
+                        .chain(path.steps)
+                        .map(|token| statement.token_text(token).to_owned())
+                        .collect();
+                    written.push(Written { names, place });
+                }
+            }
+            Ok((file, written))
+        });
+        // Every file of the wave has its number before a path is
+        // followed, since a file a path reaches is numbered after them.
+        let first = self.files.len();
+        let mut paths = Vec::with_capacity(read.len());
+        for outcome in read {
+            let (file, written) = outcome?;
+            self.files.push(file);
+            paths.push(written);
+        }
+        for (index, written) in paths.into_iter().enumerate() {
+            let number = File::from_index(first + index);
+            for path in written {
+                if let Some(edge) = self.follow(number, path) {
+                    self.files[number.index()].edges.push(edge);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Follows a path from its root, a folder at a time, to the file it
+    /// ends in. A path that ends in a folder or names a missing file is
+    /// LUS1002, and a name that is both a file and a folder LUS1013. A
+    /// root alone is no path: the check says what it is.
+    fn follow(&mut self, from: File, written: Written) -> Option<Edge> {
+        let roots = self.roots;
+        let root = roots.iter().find(|root| root.name == written.names[0])?;
+        let steps = &written.names[1..];
+        if steps.is_empty() {
+            return None;
+        }
+        let mut path = root.name.clone();
+        let mut directory = root.directory.clone();
+        let mut shown = root.shown.clone();
+        let place = Location {
+            file: from,
+            start: written.place.start,
+            end: written.place.end,
+        };
+        let named = |text: &str| Value::Text(text.to_owned());
+        let broken = |path: String, place: Range<u32>| Edge {
+            to: None,
+            place: Some(place),
+            path,
+        };
+        for step in steps {
+            let entry = self.entry(&directory, step);
+            path.push('.');
+            path.push_str(step);
+            match (entry.file, entry.folder) {
+                (true, true) => {
+                    self.diagnostics.push(Diagnostic::new(
+                        Code::RootsClash,
+                        place,
+                        Message::new(
+                            "`{path}` is both the file `{name}.lus` and the folder `{name}` of \
+                             {directory}",
+                        )
+                        .with("path", named(&path))
+                        .with("name", named(step))
+                        .with("directory", named(&shown.to_string_lossy())),
+                    ));
+                    return Some(broken(path, written.place));
+                }
+                (true, false) => {
+                    let file = format!("{step}.lus");
+                    let to = self.want(Wanted {
+                        shown: shown.join(&file),
+                        real: directory.join(&file),
+                    });
+                    self.reached
+                        .insert(path.clone(), Reached::File(to.index() as u32));
+                    return Some(Edge {
+                        to: Some(to),
+                        place: Some(written.place),
+                        path,
+                    });
+                }
+                (false, true) => {
+                    self.reached.insert(path.clone(), Reached::Folder);
+                    directory.push(step);
+                    shown.push(step);
+                }
+                (false, false) => {
+                    self.diagnostics.push(Diagnostic::new(
+                        Code::PathReachesNoFile,
+                        place,
+                        Message::new(
+                            "`{path}` names no file: {directory} has no `{name}.lus` and no \
+                             folder `{name}`",
+                        )
+                        .with("path", named(&path))
+                        .with("name", named(step))
+                        .with("directory", named(&shown.to_string_lossy())),
+                    ));
+                    return Some(broken(path, written.place));
+                }
+            }
+        }
+        self.diagnostics.push(Diagnostic::new(
+            Code::PathReachesNoFile,
+            place,
+            Message::new("`{path}` ends in the folder {directory}: a path ends in a file")
+                .with("path", named(&path))
+                .with("directory", named(&shown.to_string_lossy())),
+        ));
+        Some(broken(path, written.place))
     }
 }
 

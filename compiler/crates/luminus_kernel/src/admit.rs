@@ -484,7 +484,11 @@ impl<'s> Run<'s> for Admission<'s> {
         match unknown {}
     }
 
-    fn rules(&self) -> Option<&'s Rules> {
+    fn any_rules(&self) -> bool {
+        self.stated.is_some_and(|stated| !stated.rules.is_empty())
+    }
+
+    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
         self.stated
             .map(|stated| &stated.rules)
             .filter(|rules| !rules.is_empty())

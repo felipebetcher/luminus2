@@ -5,8 +5,6 @@ Natural = type {
     Successor(predecessor: Self),
 };
 
-external Objective: function (P: Type) -> ghost Type;
-
 // A field that is no proposition, that no index fixes and that has no
 // `Objective`.
 Holds = proposition type { //~ ERROR LUS2047

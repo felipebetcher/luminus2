@@ -90,6 +90,8 @@ pub(crate) struct Walk<'s> {
     type_: Value<Unknown>,
     /// The innermost binder of the scope it stood in.
     scope: Option<u32>,
+    /// The names bound to modules where it stood.
+    aliases: u32,
     environment: Environment,
     self_value: Option<Member>,
     self_type: Option<Member>,
@@ -127,6 +129,7 @@ pub(crate) fn postpone<'s>(
         placeholder,
         type_,
         scope: run.here(),
+        aliases: run.aliases,
         environment,
         self_value: run.self_value,
         self_type: run.self_type,
@@ -162,6 +165,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
 
     // Where the walk is taken up from, to come back to.
     let from = (run.here(), run.environment, run.self_value, run.self_type);
+    let aliases = std::mem::replace(&mut run.aliases, walk.aliases);
     let result_parameters = run.result_parameters.take();
     let depth = run.builder.unknown_depth(walk.placeholder);
     run.move_to(walk.scope);
@@ -183,6 +187,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.builder.abandon(depth);
     run.builder.attach(detached);
     run.move_to(from.0);
+    run.aliases = aliases;
     (run.environment, run.self_value, run.self_type) = (from.1, from.2, from.3);
     run.result_parameters = result_parameters;
 

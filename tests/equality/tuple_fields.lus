@@ -2,14 +2,6 @@
 // later type names: the type names the first of them, and states after
 // the last that the other equals it.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

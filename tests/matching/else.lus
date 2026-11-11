@@ -2,11 +2,6 @@
 // other constructors after `else` or ruled out by the type.
 
 // A branch states what its unification left as an `Equal`.
-Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
 
 Natural = type { Zero, Successor(predecessor: Self) };
 Color = free type { Red, Green, Blue };

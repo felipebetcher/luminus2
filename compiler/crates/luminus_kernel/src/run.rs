@@ -10,7 +10,7 @@ use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Term};
 use crate::check::Check;
 use crate::count::FaultKind;
 use crate::level::Level;
-use crate::rules::{Rule, Rules};
+use crate::rules::{Rule, Rules, Symbol};
 use crate::value::{Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -67,10 +67,19 @@ pub trait Run<'s>: Sized {
     /// read of the others keeps it from this.
     fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
 
-    /// The rules of computation in force for the block in work; none
-    /// where there is none.
-    fn rules(&self) -> Option<&'s Rules> {
+    /// The rules of computation in force for the block in work that
+    /// hold those on a head; none where no rule is in force on it. The
+    /// rules on a head are all stated in the file of the head
+    /// (`language/theory.md`, Rules of computation), so whoever runs the
+    /// rules for a file finds them by the head and merges nothing.
+    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
         None
+    }
+
+    /// Whether any rule of computation may be in force: where none is,
+    /// no stuck call is looked at.
+    fn any_rules(&self) -> bool {
+        false
     }
 
     /// The address every check names the block in work by, once it is

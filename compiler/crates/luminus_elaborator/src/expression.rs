@@ -71,8 +71,9 @@ use luminus_terms::{
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
-use crate::names::Constructor;
+use crate::names::{Constructor, Stands};
 use crate::quote::{Escape, Target as QuoteTarget, quote, quote_naming};
+use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::unify::{Since, fits, settle_statement};
 use crate::walk::{Step, postpone};
 
@@ -476,68 +477,79 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<(Term, Value<Unkno
     Ok((term, check.mention_type(target, None)?))
 }
 
-/// A name: a binder in scope, a name of the block in work, or a name of
-/// the file that an earlier statement brought.
+/// A name that stands alone: a binder in scope, a name of the block in
+/// work, a name of the file that an earlier statement brought, or a
+/// `public` name of the prelude (`resolve.rs`).
 fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<(Term, Value<Unknown>)> {
     let run = check.run_mut();
     let written = run.statement.token_text(name);
-    if let Some(entry) = run.find(written) {
-        let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
-        let term = run.builder.at(level);
-        let Value::Local(local) = local else {
-            return Err(luminus_kernel::Wrong::Malformed.into());
-        };
-        return Ok((term, check.mention_local(local)));
-    }
-    let now = run.statement_index;
-    let untyped = |run: &mut crate::elaboration::Elaboration<'s>| {
-        run.mentions_untyped.get_or_insert(written);
-        Stop::Reported
+    let stands = match resolve(run, written, false) {
+        Resolved::Local(local, level) => {
+            let term = run.builder.at(level);
+            let Value::Local(local) = local else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            return Ok((term, check.mention_local(local)));
+        }
+        Resolved::Own(Some(member)) => return own(check, member),
+        Resolved::Own(None) => return Err(untyped(run, written)),
+        Resolved::Stands(stands) => Some(stands),
+        Resolved::Root | Resolved::Outside => bare(run, written),
     };
-    if let Some(found) = run
-        .own
-        .get(written)
-        .copied()
-        .filter(|own| own.statement < now)
-    {
-        return match found.member {
-            Some(member) => own(check, member),
-            None => Err(untyped(run)),
-        };
-    }
-    let names = run.names;
-    match names
-        .entries
-        .get(written)
-        .filter(|named| named.statement < now)
-    {
-        Some(named) => match &named.member {
-            Some((block, member)) => {
-                let target = run.import(block, *member);
-                // A mention of a block with no level reads none, and
-                // writes no site.
-                let site = block.has_levels().then(|| run.site());
-                let term = run.builder.mention(target, site);
-                Ok((term, check.mention_type(target, site)?))
-            }
-            None => Err(untyped(run)),
-        },
-        None => Err(run.error(
-            Code::UnknownName,
+    match stands {
+        Some(Stands::Member(block, member)) => crate::resolve::member(check, block, *member),
+        Some(Stands::Failed) => Err(untyped(run, written)),
+        Some(Stands::Module(_)) => Err(run.error(
+            Code::ModuleWhereValueIsAsked,
             at_token(name),
-            Message::new("no `{name}` is in scope here").with("name", text(written)),
+            Message::new("a module has no type: bind it, or reach a field"),
         )),
+        None if run.program.is_root(written) => Err(run.error(
+            Code::ModuleWhereValueIsAsked,
+            at_token(name),
+            Message::new("a root is only the head of a path"),
+        )),
+        None => {
+            let close = close_in_scope(run, written);
+            let message = if close.is_empty() {
+                Message::new("no `{name}` is in scope here")
+            } else {
+                Message::new("no `{name}` is in scope here; close to it: {close}").with(
+                    "close",
+                    Named::List(close.into_iter().map(Named::Text).collect()),
+                )
+            };
+            Err(run.error(
+                Code::UnknownName,
+                at_token(name),
+                message.with("name", text(written)),
+            ))
+        }
     }
 }
 
-/// A name of the file that a statement before this one declared, or of
-/// the block in work, as the checker mentions it for a term it writes
-/// itself; none where no such name is declared.
-pub(crate) fn named_in_file(
+/// A name the rules know, as the checker mentions it for a term it
+/// writes itself: the declaration of the file where the file is the
+/// prelude, and the prelude's whatever the file binds the name to
+/// otherwise. None where the run has no such name.
+pub(crate) fn known_name(
     check: &mut Ck<'_>,
-    written: &str,
+    written: &'static str,
 ) -> Elab<Option<(Term, Value<Unknown>)>> {
     let run = check.run_mut();
+    let names = run.names;
+    if !names.header.knows {
+        let prelude = names.header.bare.iter().find(|module| module.knows());
+        let Some(prelude) = prelude else {
+            return Ok(None);
+        };
+        return match run.field(prelude, written) {
+            (_, Some(Stands::Member(block, member))) => {
+                crate::resolve::member(check, block, *member).map(Some)
+            }
+            _ => Ok(None),
+        };
+    }
     let now = run.statement_index;
     if let Some(found) = run
         .own
@@ -550,19 +562,17 @@ pub(crate) fn named_in_file(
             None => Ok(None),
         };
     }
-    let names = run.names;
-    let Some((block, member)) = names
+    match names
         .entries
         .get(written)
         .filter(|named| named.statement < now)
-        .and_then(|named| named.member.as_ref())
-    else {
-        return Ok(None);
-    };
-    let target = run.import(block, *member);
-    let site = block.has_levels().then(|| run.site());
-    let term = run.builder.mention(target, site);
-    Ok(Some((term, check.mention_type(target, site)?)))
+        .map(|named| &named.stands)
+    {
+        Some(Stands::Member(block, member)) => {
+            crate::resolve::member(check, block, *member).map(Some)
+        }
+        _ => Ok(None),
+    }
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
@@ -581,13 +591,40 @@ fn operand<'s>(
             Message::new(""),
         ));
     }
-    let postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
+    let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
+    // A name that is a root or a module is the head of a path: the
+    // fields after it are steps of the path, down to a member.
+    let mut reached = None;
+    if let Expression::Name(head) = statement.expression(primary) {
+        let fields: Vec<Token> = postfixes
+            .iter()
+            .map_while(|postfix| match postfix {
+                Postfix::Field(name) => Some(*name),
+                _ => None,
+            })
+            .collect();
+        if let Some((stands, taken)) = crate::resolve::path(check, head, &fields)? {
+            postfixes.drain(..taken);
+            reached = Some(match stands {
+                Stands::Member(block, member) => (block, *member),
+                Stands::Module(_) => return Err(crate::resolve::no_value(check, node)),
+                Stands::Failed => {
+                    let run = check.run_mut();
+                    let written = run.statement.token_text(head);
+                    return Err(untyped(run, written));
+                }
+            });
+        }
+    }
     // What stands before each postfix is the subject of its rule: the
     // outermost is announced first, so that each holds those inside it.
     let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
     let mut postfixes = postfixes.into_iter().peekable();
     let raised = check.raised();
-    let (mut term, mut type_) = infer(check, primary)?;
+    let (mut term, mut type_) = match reached {
+        Some((block, member)) => crate::resolve::member(check, block, member)?,
+        None => infer(check, primary)?,
+    };
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
         // What stands before a postfix has a name where it gives a new
@@ -744,8 +781,46 @@ pub(crate) fn project<'s>(
     let environment = check.run().environment;
     let value = check.argument(term, environment)?;
     let (field_type, _) = check.projection(type_, value, &subject, position as u32)?;
+    taken_out(check, type_, field_type, name)?;
     let projected = check.run_mut().builder.projection(term, position as u32);
     Ok((projected, field_type))
+}
+
+/// Refuses a field path that takes a value used once out of a value
+/// whose constructor its module does not export (LUS4022): the module
+/// alone opens its resources. A field that is copied is read through
+/// any constructor. A field whose class is not known, as one of a type
+/// parameter, is refused with those used once.
+fn taken_out(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    field_type: Value<Unknown>,
+    name: Token,
+) -> Elab<()> {
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+        return Ok(());
+    };
+    let run = check.run();
+    let hidden = run
+        .constructors(mentioned.block, mentioned.member)
+        .is_some_and(|constructors| constructors.iter().any(|constructor| !constructor.public));
+    let Some(module) = run.home(mentioned.block).filter(|_| hidden) else {
+        return Ok(());
+    };
+    match check.class_of(field_type) {
+        Ok(class) if class.used_once != luminus_kernel::Answer::No => {}
+        _ => return Ok(()),
+    }
+    Err(check.run_mut().error(
+        Code::TokensOpenedOutsideModule,
+        at_token(name),
+        Message::new(
+            "this field is used once, and `{module}` does not export the constructor that \
+             holds it: call a function of the module",
+        )
+        .with("module", text(module.name())),
+    ))
 }
 
 /// The rule of a call, over the entries of the source. Where the type of
@@ -908,6 +983,11 @@ fn construct<'s>(
     Ok(run.builder.application(head, &terms))
 }
 
+/// The address of a block, as `Elaboration::sees` is told it.
+pub(crate) fn address(block: Option<&std::sync::Arc<luminus_terms::Block>>) -> Option<usize> {
+    block.map(|block| std::sync::Arc::as_ptr(block) as usize)
+}
+
 /// The constructor a value is written with, found in the type expected.
 struct Constructing {
     /// The mention of the constructor.
@@ -960,6 +1040,9 @@ fn constructing(
         return Err(unknown_constructor(check, node, written, &constructors));
     };
     let constructor = &constructors[number];
+    check
+        .run_mut()
+        .may_write(address(mentioned.block), constructor, at_node(node))?;
     // The parameters of the type come from the type expected; its
     // indices are what the constructor gives.
     let count = check
@@ -1583,7 +1666,7 @@ pub(crate) fn equal_in_file(
     node: Node,
     sides: [Value<Unknown>; 3],
 ) -> Elab<Value<Unknown>> {
-    let equal = match named_in_file(check, "Equal")? {
+    let equal = match known_name(check, "Equal")? {
         Some((former, _)) => {
             let former = check.evaluate(former, luminus_kernel::Environment::EMPTY)?;
             check.equal(former, sides)?
@@ -1855,6 +1938,9 @@ fn block<'s>(
     }
     let run = check.run();
     let (depth, environment) = (run.scope.len(), run.environment);
+    // A name the block binds to a module is bound to the end of the
+    // block.
+    let aliases = run.aliases;
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let writing = Writing::new(check, items.len());
@@ -1877,6 +1963,7 @@ fn block<'s>(
     let since = Since::begin(check);
     let (term, type_) = block_value(check, node, value, expected)?;
     crate::unify::settle_hypotheses(check, since)?;
+    check.run_mut().aliases = aliases;
     let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1957,6 +2044,9 @@ fn nothing(check: &mut Ck<'_>) -> Elab<(Term, Value<Unknown>)> {
 /// One statement of a block.
 fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
     let source = check.run().statement;
+    if module_bound(check, item)? {
+        return Ok(());
+    }
     match source.statement(item) {
         StatementForm::Definition {
             name,
@@ -2016,6 +2106,65 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
         StatementForm::Write { .. } => Err(not_read(check, item, "a write")),
         _ => Err(not_read(check, item, "this statement in a block")),
     }
+}
+
+/// A statement of a block that binds a module, a field of one, or names
+/// by a pattern on a module: each name is bound, to the end of the
+/// block, to what the path ends in, and the sequence gets no statement,
+/// since a module has no term. Answers whether the statement was one.
+fn module_bound<'s>(check: &mut Ck<'s>, item: Node) -> Elab<bool> {
+    let source = check.run().statement;
+    let (pattern, value) = match source.statement(item) {
+        StatementForm::Definition {
+            name,
+            declared_type: None,
+            value,
+            ..
+        } => (Err(name), value),
+        StatementForm::Binding {
+            pattern,
+            value,
+            exits: None,
+        } => match source.pattern(pattern) {
+            Pattern::Name(name) => (Err(name), value),
+            Pattern::Tuple { fields } => (Ok(fields), value),
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    };
+    let Some(stands) = crate::resolve::stands_for(check, value)? else {
+        return Ok(false);
+    };
+    let run = check.run_mut();
+    match (pattern, stands) {
+        (Err(name), stands) => run.bind_alias(source.token_text(name), stands),
+        (Ok(fields), Stands::Module(module)) => {
+            for entry in fields {
+                let entry = source.entry(entry);
+                let Pattern::Name(bound) = source.pattern(entry.value) else {
+                    return Err(run.error(
+                        Code::StatementNotAllowedHere,
+                        at_node(entry.value),
+                        Message::new(
+                            "an entry of a pattern on a module is `name` or `name = other`",
+                        ),
+                    ));
+                };
+                let field = entry.name.unwrap_or(bound);
+                match run.field(module, source.token_text(field)) {
+                    (crate::names::Found::Public, Some(stands)) => {
+                        run.bind_alias(source.token_text(bound), stands);
+                    }
+                    (found, _) => {
+                        return Err(crate::resolve::no_field(run, module, field, found));
+                    }
+                }
+            }
+        }
+        // A pattern on a value takes the value apart.
+        (Ok(_), _) => return Ok(false),
+    }
+    Ok(true)
 }
 
 /// The rule of a statement that binds one name: its declared type and its

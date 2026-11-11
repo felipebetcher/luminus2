@@ -2,16 +2,6 @@
 // Diaconescu's argument, with the two extensionalities as proofs
 // (`language/proofs.md`, The classical module).
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
-external Objective: function (P: Type) -> ghost Type;
-
 Or = proposition type (A: proposition Type, B: proposition Type) {
     Left(left: A),
     Right(right: B),

@@ -1,0 +1,35 @@
+// The prelude of the programs of `tests/`: the declarations of
+// `library/prelude.lus` that the compiler reads today, as they are
+// written there, an operator written as the call it stands for. The
+// runner gives this folder as the root `std`. A phase adds here what it
+// makes readable; when the compiler reads the library, the root is
+// `library/` and this folder goes.
+
+public Unit = proposition type { public () };
+
+public Empty = proposition type { };
+
+public Equal = proposition type (T: Type = _, left: T, right: T) {
+    public Reflexivity: Self(left, left),
+};
+
+public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+public external Objective: function (P: Type) -> ghost Type;
+
+public Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
+    public Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
+    public Same(x: T = _): Self(Related, x, x),
+    public Back(x: T = _, y: T = _, forth: Self(Related, y, x)): Self(Related, x, y),
+    public Through(x: T = _, y: T = _, z: T = _, first: Self(Related, x, y), then: Self(Related, y, z)): Self(Related, x, z),
+};
+
+public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
+    public Class(value: T),
+};
+
+public Accessible = ghost type (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) {
+    public (below: function (y: T = _, smaller: less(y, x)) -> Self(less, y)),
+};

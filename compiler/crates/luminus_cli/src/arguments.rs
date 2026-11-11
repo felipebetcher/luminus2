@@ -5,11 +5,13 @@ use std::path::PathBuf;
 /// How the command is used. A command to come, as `build` or `run`, is one
 /// more line here and one more variant of `Command`.
 pub const USAGE: &str = "\
-usage: luminus check [--format text|json] [--deny-warnings] PATH...
+usage: luminus check [--root NAME=DIRECTORY]... [--format text|json]
+                     [--deny-warnings] PATH...
        luminus codes
 
 check   reports the errors and the warnings of the files; a PATH that is a
-        directory names every .lus file under it
+        directory names every .lus file under it, and a root names a
+        directory whose files a path NAME.folder.file reaches
 codes   lists every code with what it names and the sections of its rule
 
 exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
@@ -25,6 +27,8 @@ pub enum Command {
 pub struct Check {
     pub format: Format,
     pub deny_warnings: bool,
+    /// The roots, each a name and a directory, in the order given.
+    pub roots: Vec<(String, PathBuf)>,
     pub paths: Vec<PathBuf>,
 }
 
@@ -52,12 +56,24 @@ pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
             let mut check = Check {
                 format: Format::Text,
                 deny_warnings: false,
+                roots: Vec::new(),
                 paths: Vec::new(),
             };
             let mut rest = rest.iter();
             while let Some(argument) = rest.next() {
                 match argument.as_str() {
                     "--deny-warnings" => check.deny_warnings = true,
+                    "--root" => {
+                        let root = rest.next().and_then(|root| root.split_once('='));
+                        match root {
+                            Some((name, directory)) if !name.is_empty() => {
+                                check
+                                    .roots
+                                    .push((name.to_owned(), PathBuf::from(directory)));
+                            }
+                            _ => return wrong("`--root` takes `NAME=DIRECTORY`".to_owned()),
+                        }
+                    }
                     "--format" => {
                         check.format = match rest.next().map(String::as_str) {
                             Some("text") => Format::Text,

@@ -5,8 +5,6 @@ Natural = type {
     Successor(predecessor: Self),
 };
 
-external Objective: function (P: Type) -> ghost Type;
-
 // Fields that are propositions.
 And = proposition type (P: proposition Type, Q: proposition Type) {
     Both(p: P, q: Q),

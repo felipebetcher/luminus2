@@ -1,14 +1,6 @@
 // The hypotheses of a branch: what the unification of a branch left is
 // in scope as an erased proof with no name.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

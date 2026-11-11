@@ -42,27 +42,40 @@ use crate::elaboration::{
 use crate::expression::{
     as_written, binders_to, check_against, class_of, function, infer, not_read, own, write_back,
 };
-use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, Place, ReadOf};
+use crate::names::{
+    At, Constructor, Elaborated, Export, Found, Gives, Names, NotChecked, Place, Program, ReadOf,
+    Stands,
+};
+use crate::resolve::{no_field, stands_for};
 use crate::unify::finish;
 
-/// Elaborates one block of a file, given the statements of the file and
-/// the names the blocks before it gave. It answers with the region of its
+/// Elaborates one block of a file, given the statements of the file, the
+/// names the blocks before it gave and the modules of the run, which
+/// hold every module the file reaches. It answers with the region of its
 /// check, for the next block.
 #[must_use]
 pub fn elaborate<'s>(
     statements: &[Statement<'s>],
     source: &BlockSource,
     names: &'s Names,
+    program: &'s Program,
     region: Region<Unknown>,
     limits: Limits,
 ) -> (Elaborated, Region<Unknown>) {
-    match elaborate_once(statements, source, names, region, limits, None) {
+    match elaborate_once(statements, source, names, program, region, limits, None) {
         (Ok(elaborated), region) => (elaborated, region),
         // A rule leaned on a member that the block's answer makes an
         // action: the block is written again under that answer.
         (Err(acts), region) => {
-            let (elaborated, region) =
-                elaborate_once(statements, source, names, region, limits, Some(acts));
+            let (elaborated, region) = elaborate_once(
+                statements,
+                source,
+                names,
+                program,
+                region,
+                limits,
+                Some(acts),
+            );
             match elaborated {
                 Ok(elaborated) => (elaborated, region),
                 Err(_) => unreachable!("a block written under its answer is not written again"),
@@ -78,12 +91,13 @@ fn elaborate_once<'s>(
     statements: &[Statement<'s>],
     source: &BlockSource,
     names: &'s Names,
+    program: &'s Program,
     region: Region<Unknown>,
     limits: Limits,
     proposal: Option<Vec<bool>>,
 ) -> (Result<Elaborated, Vec<bool>>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
-    let mut check = Check::new(Elaboration::new(first, names), region, limits);
+    let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
     check.run_mut().proposal = proposal;
     let mut exports = Vec::new();
     let mut whole = true;
@@ -154,7 +168,8 @@ fn elaborate_once<'s>(
     }
     whole &= check.run().diagnostics.len() == errors;
 
-    let (run, region) = check.finish();
+    let (mut run, region) = check.finish();
+    let names_read = run.names_read();
     let reads = run
         .reads()
         .into_iter()
@@ -202,20 +217,53 @@ fn elaborate_once<'s>(
                             continue;
                         }
                         let own = names.order.len() as u32;
+                        // A definition stands above those of the modules
+                        // before its own in the order of the run, then
+                        // above those of the blocks before its own.
                         let precedence = |of: &Arc<Block>, member: Member| {
-                            let place = if Arc::ptr_eq(of, &block) {
-                                own
+                            let address = Arc::as_ptr(of) as usize;
+                            let (module, place) = if Arc::ptr_eq(of, &block) {
+                                (names.header.position, own)
+                            } else if let Some(place) = names.order.get(&address) {
+                                (names.header.position, *place)
                             } else {
-                                let address = Arc::as_ptr(of) as usize;
-                                names.order.get(&address).copied().unwrap_or(0)
+                                let home = program.home(address);
+                                (
+                                    home.map_or(0, |module| module.position()),
+                                    home.and_then(|module| module.names.order.get(&address))
+                                        .copied()
+                                        .unwrap_or(0),
+                                )
                             };
                             (
+                                module,
                                 place,
                                 of.written(member).map_or(0, |written| written.defined),
                             )
                         };
-                        match rule_stands(&block, member, &names.rules, &precedence, limits) {
-                            Ok(rule) => rules.push(rule),
+                        let beyond = |head| program.rules(head);
+                        let stood =
+                            rule_stands(&block, member, &names.rules, &beyond, &precedence, limits);
+                        // A rule is stated in the file of the head of its
+                        // left side.
+                        let at_home = |rule: &Arc<Rule>| {
+                            let head = rule.head().block();
+                            head == Arc::as_ptr(&block) as usize || names.holds(head)
+                        };
+                        match stood {
+                            Ok(rule) if at_home(&rule) => rules.push(rule),
+                            Ok(_) => {
+                                whole = false;
+                                diagnostics.push(Diagnostic::new(
+                                    Code::LemmaIsNoRuleOfComputation,
+                                    run.places[member.index()],
+                                    Message::new(
+                                        "its left side is a call of a definition of another \
+                                         module: a rule is stated in the file of that \
+                                         definition, and a lemma about it states `Equal`",
+                                    ),
+                                ));
+                            }
                             Err(refused) => {
                                 whole = false;
                                 let place = run.places[member.index()];
@@ -245,6 +293,7 @@ fn elaborate_once<'s>(
         diagnostics,
         not_checked: run.not_checked,
         reads,
+        names_read,
         rules,
     };
     (Ok(elaborated), region)
@@ -262,10 +311,7 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
             .to_owned(),
         RuleRefused::Overlaps(block, member) => {
             let other = names.entries.iter().find(|(_, named)| {
-                named
-                    .member
-                    .as_ref()
-                    .is_some_and(|(of, at)| Arc::ptr_eq(of, block) && at == member)
+                matches!(&named.stands, Stands::Member(of, at) if Arc::ptr_eq(of, block) && at == member)
             });
             let name = other.map_or("itself", |(name, _)| name.as_str());
             format!(
@@ -413,17 +459,43 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
     let run = check.run();
     let (statement, index) = (run.statement, run.statement_index);
     let first = run.unknowns.len();
-    let export = |name: &str, member: Option<Member>, constructors: Vec<Constructor>| Export {
-        name: name.to_owned(),
-        statement: index,
-        member,
-        constructors,
-    };
+    let export =
+        |name: &str, public: bool, member: Option<Member>, constructors: Vec<Constructor>| Export {
+            name: name.to_owned(),
+            statement: index,
+            public,
+            gives: Gives::Own(member),
+            constructors,
+        };
     match statement.statement(statement.root()) {
+        StatementForm::Binding { pattern, value, .. } => {
+            module_pattern(check, exports, pattern, value)
+        }
+        StatementForm::Definition {
+            name,
+            public,
+            declared_type: None,
+            value,
+            ..
+        } if !check.run().own.contains_key(statement.token_text(name))
+            && let Some(stands) = stands_for(check, value)? =>
+        {
+            // The name is the module, or the field of a module, that the
+            // path ends in.
+            let written = new_name(check, name)?;
+            exports.push(Export {
+                name: written.to_owned(),
+                statement: index,
+                public,
+                gives: Gives::Alias(stands.clone()),
+                constructors: Vec::new(),
+            });
+            Ok(())
+        }
         StatementForm::Declaration {
             name,
+            public,
             declared_type,
-            ..
         } => {
             let written = new_name(check, name)?;
             let declared = declared(check, declared_type, first);
@@ -441,11 +513,12 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     defined: member.is_none(),
                 },
             );
-            exports.push(export(written, member, Vec::new()));
+            exports.push(export(written, public, member, Vec::new()));
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::External {
             name,
+            public,
             declared_type,
             ..
         } => {
@@ -460,11 +533,12 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 member
             });
             state_known(check, written, member);
-            exports.push(export(written, member, Vec::new()));
+            exports.push(export(written, public, member, Vec::new()));
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::Definition {
             name,
+            public,
             declared_type,
             value,
             ..
@@ -488,10 +562,14 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
             if let Some(ahead) = ahead {
-                // The export is that of the declaration.
+                // The export is that of the declaration, and the name is
+                // `public` where either says so.
                 let member = ahead
                     .member
                     .expect("a declaration with a type waits for its body");
+                if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
+                    export.public |= public;
+                }
                 check
                     .run_mut()
                     .own
@@ -520,10 +598,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 if let (Err(_), Some(type_)) = (&outcome, declared) {
                     check.run_mut().builder.external(member, type_);
                 }
-                if let Some(export) = exports
-                    .iter_mut()
-                    .find(|export| export.member == Some(member))
-                {
+                if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
                     export.constructors = constructors;
                 }
                 return untyped(check, written, outcome);
@@ -552,7 +627,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                         defined: true,
                     },
                 );
-                exports.push(export(written, member, constructors));
+                exports.push(export(written, public, member, constructors));
                 return untyped(check, written, outcome);
             }
             let mut member = None;
@@ -575,7 +650,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     defined: true,
                 },
             );
-            exports.push(export(written, member, Vec::new()));
+            exports.push(export(written, public, member, Vec::new()));
             untyped(check, written, outcome)
         }
         _ => Err(not_read(
@@ -584,6 +659,83 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             "this statement at the top of a file",
         )),
     }
+}
+
+/// A pattern on a module at the top level: each entry binds a name of
+/// the file to the field of that name, `name = other` binding `other`,
+/// and `public` before an entry exports the name the file binds
+/// (`language/syntax.md`, Modules and visibility). An entry that names
+/// no `public` field binds its name to nothing, so that what mentions it
+/// is not checked.
+fn module_pattern<'s>(
+    check: &mut Ck<'s>,
+    exports: &mut Vec<Export>,
+    pattern: Node,
+    value: Node,
+) -> Elab<()> {
+    let run = check.run();
+    let (statement, index) = (run.statement, run.statement_index);
+    let no_module = |check: &mut Ck<'s>| {
+        check.run_mut().error(
+            Code::StatementNotAllowedHere,
+            at_node(value),
+            Message::new("bind a module, or take the value apart inside a body"),
+        )
+    };
+    let luminus_syntax::Pattern::Tuple { fields } = statement.pattern(pattern) else {
+        return Err(no_module(check));
+    };
+    let Some(Stands::Module(module)) = stands_for(check, value)? else {
+        return Err(no_module(check));
+    };
+    let mut outcome = Ok(());
+    for entry in fields {
+        let entry = statement.entry(entry);
+        let luminus_syntax::Pattern::Name(bound) = statement.pattern(entry.value) else {
+            outcome = Err(check.run_mut().error(
+                Code::StatementNotAllowedHere,
+                at_node(entry.value),
+                Message::new("an entry of a pattern on a module is `name` or `name = other`"),
+            ));
+            continue;
+        };
+        let field = entry.name.unwrap_or(bound);
+        let twice = exports
+            .iter()
+            .any(|export| export.statement == index && export.name == statement.token_text(bound));
+        let written = match new_name(check, bound) {
+            Ok(_) if twice => {
+                outcome = Err(check.run_mut().error(
+                    Code::NameDefinedTwice,
+                    at_token(bound),
+                    Message::new("`{name}` is bound twice by this pattern")
+                        .with("name", Named::Text(statement.token_text(bound).to_owned())),
+                ));
+                continue;
+            }
+            Ok(written) => written,
+            Err(stop) => {
+                outcome = Err(stop);
+                continue;
+            }
+        };
+        let run = check.run_mut();
+        let stands = match run.field(module, statement.token_text(field)) {
+            (Found::Public, Some(stands)) => stands.clone(),
+            (found, _) => {
+                outcome = Err(no_field(run, module, field, found));
+                Stands::Failed
+            }
+        };
+        exports.push(Export {
+            name: written.to_owned(),
+            statement: index,
+            public: entry.public,
+            gives: Gives::Alias(stands),
+            constructors: Vec::new(),
+        });
+    }
+    outcome
 }
 
 /// States, of each member a statement declared, whether it gives a proof
@@ -610,18 +762,20 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
     }
 }
 
-/// States that a member is a name the rules know, where it has the name
-/// and the shape of one (`luminus_kernel`, `known.rs`). Until a file
-/// imports the prelude, any file that declares the name is read so; a
-/// member of another shape is a type as any other.
+/// States that a member is a name the rules know, where the file is
+/// the prelude and the member has the name and the shape of one
+/// (`luminus_kernel`, `known.rs`). A member of another shape, and the
+/// same name in any other file, is a type as any other.
 fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
-    let Some(member) = member else {
+    let Some(member) = member.filter(|_| check.run().names.header.knows) else {
         return;
     };
     let mut companion = |name: &str| {
         let run = check.run_mut();
         let names = run.names;
-        let (block, member) = names.entries.get(name)?.member.as_ref()?;
+        let Stands::Member(block, member) = &names.entries.get(name)?.stands else {
+            return None;
+        };
         Some(run.import(block, *member))
     };
     let known = match name {
@@ -911,6 +1065,7 @@ fn type_definition(
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
             member,
+            public: form.public,
         };
         run.own_types
             .get_mut(&former)

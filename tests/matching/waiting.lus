@@ -6,8 +6,6 @@ Natural = type {
     Successor(predecessor: Self),
 };
 
-Empty = proposition type { };
-
 external Any: function (T: Type, value: T) -> ghost Type;
 
 pick = function (n: Natural, a: Natural, unused: Natural) -> Natural {

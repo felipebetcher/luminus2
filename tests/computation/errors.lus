@@ -3,18 +3,6 @@
 // reads with another rule is read one way, and it agrees with the
 // definitions.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
-Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
-    Equal(from, to)
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

@@ -1,14 +1,6 @@
 // A `match` on a proof of `Equal` is a `cast`, which computes on the two
 // types it is between.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

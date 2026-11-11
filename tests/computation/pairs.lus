@@ -1,18 +1,6 @@
 // Two rules may read one term where the two readings convert, and a left
 // side may hold a call of a head that has a rule, its own included.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
-Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
-    Equal(from, to)
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),

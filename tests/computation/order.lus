@@ -1,18 +1,6 @@
 // A rule computes in the blocks after the block of its lemma, and in no
 // other.
 
-Unit = proposition type { () };
-
-Empty = proposition type { };
-
-Equal = proposition type (T: Type = _, left: T, right: T) {
-    Reflexivity: Self(left, left),
-};
-
-Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
-    Equal(from, to)
-};
-
 Natural = type {
     Zero,
     Successor(predecessor: Self),
