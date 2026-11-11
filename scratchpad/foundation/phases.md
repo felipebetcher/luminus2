@@ -124,15 +124,45 @@ What phase 1 leaves to those after it:
   statements and a long chain are valid programs: where `Let` and blocks of
   statements come, a sequence goes by a loop and not by nesting, and the
   thread that runs a check gets a stack and a bound sized for what is left.
-- Phase 4 writes quote (a value back to a term), the table of site paths
-  of a block, and hands the kernel no function in head position, since a
-  function is checked against a type and never inferred. A value made
-  after a checkpoint is not used after its rollback, and nothing checks
-  that yet.
+- A value made after a checkpoint is not used after its rollback, and
+  nothing checks that yet.
 - Block 2: two `match`es that wait are compared more coarsely than
   `theory.md` says; a constructor with indices is refused; the declared
   type of a member mentions only the members before it; `Run` has no door
   for a fact about levels yet, and a sort holds no level.
+
+What phase 4 leaves to those after it:
+
+- A new rule of typing is a method of `Check<R>` that is given the type of
+  each part by its driver (`luminus_kernel`, `typing.rs`), with the
+  kernel's walk over terms as its first driver. The default of a binder is
+  still checked by the kernel's driver alone: it moves into the rule when
+  the elaborator reads defaults.
+- A call of a function written in place has no term the kernel can type,
+  and is LUS9003 until a binding is a term.
+- Block 2: the entries of a call and of a pattern go by name or by
+  position by the class of the callee; until then both are read. The
+  motive of a `match` is the type expected, whatever the scrutinee. A
+  sort written back gets a new site, since a value holds no level. The
+  variables a quote makes for the fields of a branch have a sort for a
+  type, which no rule reads. A constructor with an index reaches the
+  kernel and is LUS7001 (`tests/elaboration/kernel.lus`), which block 2
+  turns into an accepted program.
+- Block 3: an unknown read outside the environment of its scope waits
+  (`luminus_elaborator`, `unify.rs`), and the rule of a call with implicit
+  binders leans on solving it there. A rule that waits, other than a
+  comparison, is "cannot infer" where it stands: postponing the walk of a
+  node is one more kind of what waits on an unknown, and needs the scope
+  kept as a chain, since the binders around the node may have closed. A
+  sequence of statements is to be one form of many bindings, walked by a
+  loop in the elaborator, the kernel, quote and freeze. The grouping into
+  blocks reads tokens, so a local that hides a name of a cycle joins the
+  cycle; the exact walk needs every binding form. A term in a message is
+  not written yet.
+- Block 7: `check` elaborates the blocks of a file in order and the files
+  at the same time. A queue of the blocks whose mentions are ready, and a
+  record taken in place of `elaborate`, enter at that call;
+  `Elaborated::reads` is what a record would hold.
 
 ### Block 2: the whole theory
 

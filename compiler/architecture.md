@@ -45,6 +45,26 @@ it is writing, answers for its unknowns, and is called where a comparison
 meets an unsolved one. Both go through the same evaluation, conversion and
 telescope, over terms of the builder and of frozen blocks alike.
 
+Typing is shared in full. A rule of typing owns its steps and its checks
+and is given the type of each part by its driver. The kernel's driver
+walks a finished term; the elaborator's walks the source and writes the
+term as each part is typed. So the elaborator never types a term, and a
+rule has one text.
+
+An unknown belongs to the scope it was made in and is applied to nothing.
+Its term says how many binders were opened since, its value holds the
+environment it is read in, and its solution is a term of its scope,
+written by quoting the other side of a comparison at that depth. Freezing
+writes each solution in place of its unknown, so a block holds none. A
+comparison that waits on an unknown is asked again when the unknown is
+solved, and one that is tried and given up is rolled back, the region of
+values and the solutions together.
+
+The elaborator reads a member of another block as it was proposed, and
+every such read goes through one function of the rules, which tells
+`Run::read` the part read: the kind of the member, its type, its body or
+its constructors.
+
 ## The source
 
 `luminus_syntax` turns the text of a file into a `SyntaxTree`: its tokens,
@@ -89,13 +109,22 @@ stands; a diagnostic holds its text.
 `luminus_cli` is a library and the program over it. `Sources` holds the
 files of a run, each with its tree and its lines, read and parsed on
 every thread. `check` takes the sources and gives a `Report`, the
-diagnostics in the order a run reports them. The stages to come enter
+diagnostics in the order a run reports them, and is where the work of a
+run is ordered. A file is grouped into its blocks; each block is
+elaborated after those it mentions, frozen, and handed to the kernel,
+which admits blocks on a thread of its own while elaboration goes on. A
+frozen block is final in every part and a cycle of forward declarations is
+one block, so nothing that may still change is handed over. A refusal of
+the kernel is LUS7001 at the member refused. The kernel and each
+elaboration run on threads whose stack is sized for how deep they nest,
+with a bound of depth that the stack holds. The stages to come enter
 inside `check`, and what builds a program takes a report with no error.
 The command line is one function, `run`, from the arguments to what is
 written and the exit status.
 
 The runner of the tests (`luminus_cli/tests/programs.rs`) calls `check`
-in its own process for every program of `tests/`, on every thread, and
+in its own process for every program of `tests/`, and `check_syntax` for
+those of `tests/syntax/`, on every thread, and
 compares the report with the marks of the program. No process is started
 and no output is read back, so what is checked once, as the library will
 be, can be shared by every program.

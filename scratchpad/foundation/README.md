@@ -9,15 +9,6 @@ built yet, and what is open.
 - No crate of the earlier compiler is kept. What is kept is `language/`,
   the library, the examples, the tests, and what that compiler answers for
   each program.
-- The unifier stays in the elaborator: it is what the rules call where a
-  comparison meets an unsolved unknown (`Run::flexible`).
-- The kernel pass stays, on its own thread, as the one trusted point. The
-  thread that runs it gives it its stack: the bound on how deep a check
-  nests is a number of that thread (`Limits`).
-- A value is written back as a term by the elaborator, which copies the
-  site the value stands at. A site read under a mention is a path, and the
-  block then holds a table from such a site to its parent and its inner
-  site; a site stays a number, so no form changes.
 - Only a rule gives a fact about levels.
 - Levels: a mention writes one site; a level of the block mentioned is a
   path under the site, made only where a rule reads it. A site a declared
@@ -111,13 +102,19 @@ built yet, and what is open.
   logic of the model. The model proves each `external` and that the logic
   is sound for the machine; the rules of the checker, the pairing of an
   `external` with its lemma and the lowering to the machine are trusted.
-- Typing shared in full between kernel and elaborator. Rocq and Matita
-  share conversion and reduction; only Lean 2 shared the typer, and Lean 3
-  left that design. What is shared now: evaluation, conversion, the
-  telescope that takes the binders of a function type one at a time, the
-  rules of a declaration, and typing over a finished term, each generic
-  over who runs it. Whether an elaborator's walk over the source needs a
-  rule beyond those is shown when it is written.
+- Typing is shared in full between kernel and elaborator for the rules of
+  block 1 (`compiler/architecture.md`, Who runs the rules). Whether it
+  holds for the rules to come is shown by each: implicit binders and
+  defaults at a call, the refinement of a `match`, and the count of uses
+  are the ones that ask most of an elaborator.
+- An unknown read in an environment other than that of its scope waits on
+  itself (`luminus_elaborator`, `unify.rs`). Solving it there is inverting
+  the frames that differ; the rule of a call with implicit binders leans on
+  it.
+- A definition declared ahead does not unfold for the elaborator until
+  its body is written, and unfolds for the kernel, which reads a whole
+  block. The elaborator so refuses a comparison the kernel would accept,
+  never the reverse. `language/` does not say which is the rule.
 - Which shortcuts of evaluation enter the rules, where each is trusted.
   In the rules: the skip on one object, the pairs found equal, two calls of
   one definition tried as written, the higher definition opened first, and
@@ -126,12 +123,16 @@ built yet, and what is open.
   mentions. The rest is to be argued one by one.
 - A check nests on the stack of its thread, and refuses at a bound of
   depth where a deeper stack would go on. Evaluation and the comparison of
-  last arguments loop; typing a term nested deeper than the bound, and
-  comparing one, do not.
+  last arguments loop; typing a term nested deeper than the bound,
+  comparing one, and elaborating or quoting one, do not. The threads of a
+  run have a stack of 256 megabytes and a bound of 32,768 levels.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
-  skeleton, the orchestrator, the kernel in parallel. What the user asked
-  and what was measured is in [cache.md](cache.md); the design is to be
-  made from it.
+  skeleton, the orchestrator. What the user asked and what was measured is
+  in [cache.md](cache.md); the design is to be made from it. What exists:
+  the kernel admits on its own thread beside elaboration, `check` orders
+  the work by block, and each block gives what it read of the others. Not
+  there: blocks of one file elaborated at the same time, and a record
+  taken in place of an elaboration.
 - Outside libraries beyond BLAKE3 and SQLite.
 - The carried type of a loop's token opens parts by first-order
   generalization over heads, so the `Effects` stays a named exception: its
@@ -153,6 +154,19 @@ built yet, and what is open.
 
 - How other provers split kernel and elaborator (Rocq, Lean 2 to 4, HOL
   Light, Isabelle, Matita, Andromeda): Board file `f_2omoytux5l`.
+- Unknowns and unification. Read at the source: smalltt, `README.md`
+  (metas as closed functions over the scope, "linear in the size of the
+  local scope"; the three states of unification; a solution quoted with no
+  definition unfolded); Lean 4, `src/Lean/MetavarContext.lean`, the module
+  comment and `MetavarDecl` (an unknown with its local context, `?m := ?n
+  xs` where a binder is abstracted); the earlier compiler's
+  `lus_core/src/meta.rs` (an unknown that refers to a shared scope).
+  Recalled, not read: Nanevski, Pfenning and Pientka, "Contextual modal
+  type theory", 2008; Abel and Pientka, "Higher-order dynamic pattern
+  unification", TLCA 2011; Gundry and McBride, "A tutorial implementation
+  of dynamic pattern unification"; Agda's constraints and blockers; Rocq's
+  `evar_map`; Mokhov, Mitchell and Peyton Jones, "Build systems à la
+  carte"; salsa and rustc's queries.
 - Universe levels: Bezem and Coquand, "Loop-checking and the uniform word
   problem for join-semilattices with an inflationary endomorphism", TCS
   2022; Rocq `kernel/loop_checking.ml` and PR #22721.
