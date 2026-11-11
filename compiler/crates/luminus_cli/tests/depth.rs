@@ -8,7 +8,9 @@
 //!   computation of more than a hundred thousand calls;
 //! - a list written as nested constructors and compared with another;
 //! - a call nested in its own argument;
-//! - a value nested through its first field, compared with another.
+//! - a value nested through its first field, compared with another;
+//! - a level read under a chain of mentions as long as a chain of
+//!   definitions.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on.
@@ -130,4 +132,28 @@ fn a_value_nested_through_its_first_field_is_compared_with_another() {
     }
     text.push_str("same: Equal(left, right) = .Reflexivity;\n");
     assert_eq!(diagnostics("first-field", &text), 0);
+}
+
+#[test]
+fn a_level_is_read_under_as_many_mentions_as_a_chain_has() {
+    // Each definition mentions the one before, so a sort of the first is
+    // read, from the last, at a path of as many sites as the chain.
+    const LENGTH: usize = 200;
+    let mut text = String::from("Carrier = type { (carrier: Type) };\nC0 = Carrier;\n");
+    for link in 1..LENGTH {
+        writeln!(text, "C{link} = C{};", link - 1).unwrap();
+    }
+    let last = LENGTH - 1;
+    writeln!(text, "small: C{last} = .(carrier = Carrier);").unwrap();
+    text.push_str("F0 = function (T: Type) -> Type { T };\n");
+    for link in 1..LENGTH {
+        writeln!(
+            text,
+            "F{link} = function (T: Type) -> Type {{ F{}(T) }};",
+            link - 1
+        )
+        .unwrap();
+    }
+    writeln!(text, "through: F{last}(F{last}(Type)) = Carrier;").unwrap();
+    assert_eq!(diagnostics("levels", &text), 0);
 }

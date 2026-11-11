@@ -98,9 +98,6 @@ impl<U> Value<U> {
 /// it.
 pub(crate) type Parts = Vec<(Option<Level>, u32)>;
 
-/// The deepest path a table may write.
-const DEPTH: usize = 64;
-
 impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// The parts of a found level: a level, or the lowest one, and how
     /// far above it. The lowest level has none.
@@ -580,19 +577,20 @@ fn defined_at<'b>(
 ///
 /// # Errors
 ///
-/// `Malformed` where a site on the way is of no mention, or a `max` is
-/// read deeper than a table may write.
+/// `Malformed` where a site on the way is of no mention, and `Bound`
+/// where the `max`es read pass `budget`: a `type` that holds a `type`
+/// that holds a `type` is read as deep as the chain is, and nothing but
+/// the steps of the check bounds a chain.
 pub fn read_whole(
     block: &Block,
     sites: &[Site],
     steps: u32,
+    budget: &mut u64,
     part: &mut impl FnMut(Option<Vec<Site>>, u32),
 ) -> Result<(), Wrong> {
-    let mut work = vec![(sites.to_vec(), steps, 0)];
-    while let Some((sites, steps, depth)) = work.pop() {
-        if depth > DEPTH {
-            return Err(Wrong::Malformed);
-        }
+    let mut work = vec![(sites.to_vec(), steps)];
+    while let Some((sites, steps)) = work.pop() {
+        *budget = budget.checked_sub(1).ok_or(Wrong::Bound)?;
         let Some((read, atoms)) = defined_at(block, &sites)? else {
             part(Some(sites), steps);
             continue;
@@ -603,7 +601,7 @@ pub fn read_whole(
                 Some(site) => {
                     let mut below = sites[..sites.len() - 1].to_vec();
                     below.extend(sites_of(read, site)?);
-                    work.push((below, steps + atom.steps, depth + 1));
+                    work.push((below, steps + atom.steps));
                 }
             }
         }
@@ -626,13 +624,15 @@ pub fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wron
 ///
 /// # Errors
 ///
-/// `Malformed` for a path deeper than a table may write.
+/// `Malformed` for a path that stands under itself: one longer than the
+/// sites the block has.
 pub fn sites_of(block: &Block, mut site: Site) -> Result<Vec<Site>, Wrong> {
     let mut sites = Vec::new();
+    let most = block.levels().places().len();
     while let Some((parent, inner)) = block.path(site) {
         sites.push(inner);
         site = parent;
-        if sites.len() > DEPTH {
+        if sites.len() > most {
             return Err(Wrong::Malformed);
         }
     }

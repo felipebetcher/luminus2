@@ -610,10 +610,13 @@ impl<'s> Solver<'s> {
                         Some((block, below)) => {
                             let first = self.sites(part)[0];
                             let mut read = Vec::new();
-                            read_whole(block, &below, up, &mut |level, steps| {
-                                read.push((level, steps));
-                            })
-                            .map_err(|wrong| (wrong, blame))?;
+                            let mut budget = self.budget;
+                            let whole =
+                                read_whole(block, &below, up, &mut budget, &mut |level, steps| {
+                                    read.push((level, steps));
+                                });
+                            self.budget = budget;
+                            whole.map_err(|wrong| (wrong, blame))?;
                             for (level, steps) in read {
                                 let level = level.map(|below| {
                                     let sites: Vec<Site> =
