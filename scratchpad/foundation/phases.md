@@ -633,8 +633,11 @@ What phase 11a leaves to those after it:
     pattern, LUS2037 and LUS2053, a part that waited and then gives a new
     value, the kind of a function type in a field of a `type` being
     declared, a non-regular recursive `type`, two interleaved cycles that
-    come out as two blocks in the wrong order, and an unmarked `type`
-    declared ahead read as possibly used once before its constructors.
+    come out as two blocks in the wrong order, an unmarked `type`
+    declared ahead read as possibly used once before its constructors,
+    and a wrong proof of a `Computes` by a `match` on `self(m)` reported
+    as LUS2024 on the inner `.Reflexivity` where the same proof of an
+    `Equal` gives LUS2001 (phase 11a's follow-up).
 
 12c. The structure block 2 left to rethink. Not a pass of tuning: for
     each point, the question is which architecture and which algorithm
