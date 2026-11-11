@@ -459,7 +459,7 @@ fn type_definition(
     let former_type = if parameters.is_empty() {
         sort(check)?.0
     } else {
-        binders_to(check, None, &parameters, sort)?.0
+        binders_to(check, None, false, &parameters, sort)?.0
     };
     finish(check, first)?;
     let former = reserve(check, at_token(name));
@@ -491,7 +491,7 @@ fn type_definition(
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), &binders, result)?.0
+            binders_to(check, Some(Kind::Runs), true, &binders, result)?.0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
@@ -533,9 +533,9 @@ fn at_parameters(
         former_type,
         &subject,
         count,
-        |check, position, _| {
+        |check, parameter| {
             let run = check.run_mut();
-            let entry = &run.scope[depth + position];
+            let entry = &run.scope[depth + parameter.position];
             let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
             let term = run.builder.at(level);
             run.written_terms.push(term);

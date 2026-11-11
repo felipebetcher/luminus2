@@ -31,11 +31,11 @@
 //! not come out equal is given up, with every unknown it solved. What
 //! waits after that is "cannot infer" for the oldest unknown left.
 
-use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Conversion, Refusal, Shape, Value, Wrong};
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_kernel::{Conversion, Held, Refusal, Shape, Value, Wrong};
 use luminus_terms::Unknown;
 
-use crate::elaboration::{Ck, Elab, Stop, Waiting, attempt, blame, give_up, keep};
+use crate::elaboration::{Ck, Elab, Role, Stop, Waiting, attempt, blame, give_up, keep};
 use crate::names::{At, Place};
 use crate::quote::{Escape, Target, quote};
 
@@ -47,7 +47,12 @@ pub(crate) fn flexible(
     flexible: Value<Unknown>,
     other: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
-    let home = check.run().unknowns[unknown.index()].home;
+    let entry = &check.run().unknowns[unknown.index()];
+    if let Role::Token { .. } = entry.role {
+        // A token is found by the search alone.
+        return Ok(Conversion::Stuck(unknown));
+    }
+    let home = entry.home;
     let (Shape::Unknown { environment, .. }, flexible) = check.shape(flexible)? else {
         // What eliminates the unknown computes once it is solved.
         return Ok(Conversion::Stuck(unknown));
@@ -172,11 +177,97 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
     Ok(())
 }
 
+/// Ends a statement: what woke is asked again, and then each unknown the
+/// statement made that is still open is filled, in the order they were
+/// made, by the first stage that answers for it
+/// (`language/syntax.md`, What is left out, Defaults):
+///
+/// 1. the value of its type, where the type has one;
+/// 2. the search, for a token: not built, so a token left out is refused
+///    here;
+/// 3. the decisions of proofs, the table of instances and a hypothesis in
+///    scope: not built, so such an unknown stays open;
+/// 4. its default.
+///
+/// A later statement never changes what a default gave, and an unknown
+/// that no stage fills stays open for a later statement to fix, until the
+/// definition ends. Each unknown is looked at once, by the innermost
+/// statement around it: O(the unknowns the statement made), beside what
+/// each solution wakes.
+pub(crate) fn settle_statement(check: &mut Ck<'_>) -> Elab<()> {
+    drain(check)?;
+    while check.run().settled < check.run().unknowns.len() {
+        let index = check.run().settled;
+        check.run_mut().settled += 1;
+        settle(check, index, false)?;
+    }
+    Ok(())
+}
+
+/// Fills one unknown that is still open, where a stage answers for it.
+/// `at_last` says the definition ends: only the type is asked again, since
+/// the other stages answered at the end of its statement.
+fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
+    let entry = &check.run().unknowns[index];
+    if entry.dead || check.run().builder.solution(entry.unknown).is_some() {
+        return Ok(());
+    }
+    let (unknown, type_, at, role) = (entry.unknown, entry.type_, entry.place.at, entry.role.clone());
+    match check.one_value(type_) {
+        Ok(Some(only)) => {
+            if solve(check, unknown, only)?.is_ok() {
+                return drain(check);
+            }
+        }
+        Ok(None) | Err(Refusal::Stuck(_)) => {}
+        Err(Refusal::Wrong(wrong)) => return Err(blame(check, wrong.into(), at)),
+    }
+    if at_last {
+        return Ok(());
+    }
+    let (owed, code) = match role {
+        Role::Token { name } => {
+            return Err(check.run_mut().error(
+                Code::CompilerFault,
+                at,
+                Message::new("the compiler does not search for the token `{name}` yet")
+                    .with("name", Named::Text(name.unwrap_or_default())),
+            ));
+        }
+        Role::Binder {
+            default: Some(default),
+            ..
+        } => {
+            return match solve(check, unknown, default)? {
+                Ok(()) => drain(check),
+                Err(_) => Err(check.run_mut().error(
+                    Code::DefaultDoesNotFit,
+                    at,
+                    Message::new("the default of a binder left out does not stand at this call"),
+                )),
+            };
+        }
+        Role::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
+        Role::Hole { owed } => (owed, Code::HoleInRuntimePosition),
+        Role::Made => return Ok(()),
+    };
+    if let Some((mark, type_)) = owed
+        && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
+    {
+        return Err(check.run_mut().error(
+            code,
+            at,
+            Message::new("a value of the program is asked here: write it"),
+        ));
+    }
+    Ok(())
+}
+
 /// Ends a definition: the comparisons that still wait are asked at last,
 /// and an unknown made since `first` that has no solution cannot be
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
-    drain(check)?;
+    settle_statement(check)?;
     for kept in 0..check.run().waiting.len() {
         let waiting = &check.run().waiting[kept];
         if waiting.done {
@@ -201,20 +292,28 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             }
         }
     }
+    // A type that an unknown fixed since may have one value.
+    for index in first..check.run().unknowns.len() {
+        settle(check, index, true)?;
+    }
     let run = check.run_mut();
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns[*index];
         !entry.dead && run.builder.solution(entry.unknown).is_none()
     });
-    match unsolved {
-        Some(index) => {
-            let at = run.unknowns[index].place.at;
-            Err(run.error(
-                Code::CannotInfer,
-                at,
-                Message::new("nothing fixes what stands here"),
-            ))
+    let Some(index) = unsolved else {
+        return Ok(());
+    };
+    let at = run.unknowns[index].place.at;
+    let message = match &run.unknowns[index].role {
+        Role::Binder {
+            name: Some(name), ..
         }
-        None => Ok(()),
-    }
+        | Role::Token { name: Some(name) } => {
+            Message::new("cannot infer `{name}`; write `{name} = ...`")
+                .with("name", Named::Text(name.clone()))
+        }
+        _ => Message::new("nothing fixes what stands here"),
+    };
+    Err(run.error(Code::CannotInfer, at, message))
 }

@@ -22,7 +22,7 @@ no_fields = function (n: Natural) -> Natural {
     n.x //~ ERROR LUS2011
 };
 no_tuple_field = function (t: (a: Natural, b: Natural)) -> Natural {
-    (c) = t; //~ ERROR LUS2011
+    (c = c) = t; //~ ERROR LUS2009
     c
 };
 
@@ -60,7 +60,7 @@ wrong_constructor = function (p: Point) -> Natural {
 // A tuple stands where a tuple type is expected, with all its fields of
 // their types.
 not_a_tuple: Natural = (a = two, b = two); //~ ERROR LUS2001
-too_few: (a: Natural, b: Natural) = (a = two); //~ ERROR LUS2008
+too_few: (a: Natural, b: Natural) = (a = two); //~ ERROR LUS2002
 wrong_field: (a: Natural, b: Flag) = (a = two, b = two); //~ ERROR LUS2001
 
 // The value of a binding has its declared type.

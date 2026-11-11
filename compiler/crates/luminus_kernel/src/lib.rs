@@ -17,10 +17,10 @@ pub use class::{Answer, Held, TypeClass};
 pub use count::{Fault, FaultKind, Faults, Standing, Subject};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
-    BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, Mentioned,
-    NeutralShape, SequenceReader, Shape, Shaped, StatementShape,
+    Asked, BinderShape, Body, BodyShape, DefaultShape, EliminationShape, HeadShape, Mentioned,
+    NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
-pub use typing::{Fields, Sequence, Telescope};
+pub use typing::{Fields, Parameter, Sequence, Telescope};
 pub use value::{
     Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Region, Rigid,
     Suspended, Tuple, Value,

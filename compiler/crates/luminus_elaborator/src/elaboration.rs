@@ -31,7 +31,7 @@ use luminus_kernel::{
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
-    Binder, Block, Branch, Import, Member, Target, Term, TermBuilder, Unknown, Variable,
+    Binder, Block, Branch, Class, Import, Member, Target, Term, TermBuilder, Unknown, Variable,
 };
 
 use crate::names::{At, Constructor, Names, NotChecked, Place};
@@ -78,12 +78,41 @@ pub(crate) struct BinderRecord<'s> {
     pub(crate) name: Option<&'s str>,
     /// How many binders stood outside it.
     pub(crate) level: u32,
+    /// The mark its binder writes, where it is a binder of a function.
+    pub(crate) mark: Option<Class>,
     pub(crate) opened: u64,
     pub(crate) closed: Option<u64>,
 }
 
+/// What an unknown stands for: which stage of the end of its statement
+/// fills it, and what is said where nothing does.
+#[derive(Clone, Debug)]
+pub(crate) enum Role {
+    /// A `_` of the source. `owed` is the mark and the type of the binder
+    /// it is given to, where how that binder holds a value waited on an
+    /// unknown: it must not run.
+    Hole {
+        owed: Option<(Option<Class>, Value<Unknown>)>,
+    },
+    /// A binder a call leaves out, with its default as a value at that
+    /// call. `owed` is as for a hole.
+    Binder {
+        name: Option<String>,
+        default: Option<Value<Unknown>>,
+        owed: Option<(Option<Class>, Value<Unknown>)>,
+    },
+    /// A token a call leaves out, or a `_` given to one: no comparison
+    /// solves it, and the search fills it.
+    Token { name: Option<String> },
+    /// One the checker made on the way: the type of a `_`, an unknown of
+    /// a shallower scope that another was solved to, a type or a part
+    /// that is written later.
+    Made,
+}
+
 pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
+    pub(crate) role: Role,
     pub(crate) type_: Value<Unknown>,
     /// The environment of the scope it was made in.
     pub(crate) home: Environment,
@@ -146,6 +175,11 @@ pub(crate) struct Elaboration<'s> {
     clock: u64,
 
     pub(crate) unknowns: Vec<UnknownEntry>,
+    /// How many unknowns the end of a statement has looked at.
+    pub(crate) settled: usize,
+    /// Where the binders of the function type whose result is written
+    /// next start in the scope: a bare name of that result names one.
+    pub(crate) result_parameters: Option<usize>,
     pub(crate) waiting: Vec<Waiting>,
     pub(crate) ready: Vec<u32>,
     trail: Vec<Undo>,
@@ -194,6 +228,8 @@ impl<'s> Elaboration<'s> {
             environment: Environment::EMPTY,
             clock: 0,
             unknowns: Vec::new(),
+            settled: 0,
+            result_parameters: None,
             waiting: Vec::new(),
             ready: Vec::new(),
             trail: Vec::new(),
@@ -232,6 +268,8 @@ impl<'s> Elaboration<'s> {
         drop(self.builder.detach(0));
         self.leave(0);
         self.environment = Environment::EMPTY;
+        self.settled = self.unknowns.len();
+        self.result_parameters = None;
         self.waiting.clear();
         self.ready.clear();
         self.trail.clear();
@@ -247,11 +285,22 @@ impl<'s> Elaboration<'s> {
 
     /// Brings a binder into scope, the innermost. O(1).
     pub(crate) fn enter(&mut self, name: Option<&'s str>, local: Value<Unknown>) {
+        self.enter_marked(name, local, None);
+    }
+
+    /// Brings a binder of a function into scope, with the mark it writes.
+    pub(crate) fn enter_marked(
+        &mut self,
+        name: Option<&'s str>,
+        local: Value<Unknown>,
+        mark: Option<Class>,
+    ) {
         let opened = self.tick();
         let binder = self.binders.len() as u32;
         self.binders.push(BinderRecord {
             name,
             level: self.scope.len() as u32,
+            mark,
             opened,
             closed: None,
         });
@@ -288,13 +337,24 @@ impl<'s> Elaboration<'s> {
         self.innermost.get(name).map(|index| &self.scope[*index])
     }
 
+    /// How many binders stand outside the innermost binder of a name.
+    pub(crate) fn find_depth(&self, name: &str) -> Option<usize> {
+        self.innermost.get(name).copied()
+    }
+
     /// A new unknown of the scope as it is now, read in the environment
     /// as it is now. O(1).
-    pub(crate) fn unknown(&mut self, type_: Value<Unknown>, place: Place) -> (Unknown, Term) {
+    pub(crate) fn unknown(
+        &mut self,
+        type_: Value<Unknown>,
+        place: Place,
+        role: Role,
+    ) -> (Unknown, Term) {
         let made = self.tick();
         let (unknown, term) = self.builder.unknown();
         self.unknowns.push(UnknownEntry {
             unknown,
+            role,
             type_,
             home: self.environment,
             made,
@@ -316,6 +376,7 @@ impl<'s> Elaboration<'s> {
         self.builder.attach(detached);
         self.unknowns.push(UnknownEntry {
             unknown,
+            role: Role::Made,
             type_,
             home,
             made,

@@ -1,0 +1,278 @@
+//! The entries of a call, read against the binders of its callee
+//! (`language/syntax.md`, Application). A call, a constructor, a tuple, a
+//! lambda and a pattern read their entries here, so the rule has one text.
+//!
+//! **Which binder an entry fills.** `name = e` fills the binder of that
+//! name. A bare name fills the written binder of its name where the callee
+//! is counted, and where it is the one entry of a constructor or of a
+//! tuple. Every other entry goes by position: it fills the written binders
+//! that are still open, in the order of the declaration. So entries
+//! written the other way are read as if written so, and the class of the
+//! callee decides only what a bare name means. A binder is written where
+//! it has no default, and implicit where it has one; a bare name never
+//! fills an implicit binder.
+//!
+//! **A binder with no entry** at a call is found: it becomes an unknown
+//! that carries its name and its default, which the end of its statement
+//! reads (`unify.rs`). A written binder that runs is never found, and
+//! leaving it out is refused here. A token is an unknown that no
+//! comparison solves: the search fills it.
+//!
+//! Time: O(the entries and the binders). A name is found among the
+//! binders by a scan, and by a map where the binders are many. Space: one
+//! slot for each binder.
+
+use std::collections::HashMap;
+
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_kernel::{Asked, DefaultShape, Held, Parameter, Refusal, Sign, Standing, Value};
+use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
+use luminus_terms::{Class, Term, Unknown};
+
+use crate::elaboration::{Ck, Elab, Role, node as at_node, token as at_token};
+use crate::expression::check_against;
+
+/// What the entries are applied to, for what a bare name means.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Callee {
+    /// A function that runs or is tracked, or a constructor or a tuple of
+    /// a type that is not of class `ghost`: a bare name is the binder of
+    /// that name.
+    Counted,
+    /// An erased function, a type former, or a constructor or a tuple of
+    /// a type of class `ghost`: a bare name goes by position.
+    Erased,
+}
+
+/// What the entries of a list are: values, or patterns.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Entries {
+    Values,
+    Patterns,
+}
+
+/// The name an entry is, where it is a bare name.
+fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Token> {
+    match entries {
+        Entries::Values => match statement.expression(value) {
+            Expression::Name(name) => Some(name),
+            _ => None,
+        },
+        Entries::Patterns => match statement.pattern(value) {
+            Pattern::Name(name) => Some(name),
+            _ => None,
+        },
+    }
+}
+
+/// How many binders a scan for a name is taken over a map for.
+const SCANNED: usize = 8;
+
+/// The node of the entry of each binder, in the order of the binders;
+/// none for a binder the list leaves out. `one_names` says a single bare
+/// name is the binder of that name whatever the callee, as it is for a
+/// constructor and a tuple.
+pub(crate) fn read_entries(
+    check: &mut Ck<'_>,
+    node: Node,
+    entries: impl Iterator<Item = Node>,
+    signs: &[Sign],
+    callee: Callee,
+    kind: Entries,
+    one_names: bool,
+) -> Elab<Vec<Option<Node>>> {
+    let statement = check.run().statement;
+    let entries: Vec<Node> = entries.collect();
+    let by_name: Option<HashMap<&str, usize>> = (signs.len() > SCANNED).then(|| {
+        let mut map = HashMap::with_capacity(signs.len());
+        for (position, sign) in signs.iter().enumerate().rev() {
+            if let Some(name) = &sign.name {
+                map.insert(name.as_str(), position);
+            }
+        }
+        map
+    });
+    let find = |written: &str| match &by_name {
+        Some(map) => map.get(written).copied(),
+        None => signs
+            .iter()
+            .position(|sign| sign.name.as_deref() == Some(written)),
+    };
+    let names_bare = callee == Callee::Counted || (one_names && entries.len() == 1);
+    let mut filled: Vec<Option<Node>> = vec![None; signs.len()];
+    let mut by_position = Vec::new();
+    for &entry in &entries {
+        let form = statement.entry(entry);
+        if let Some(name) = form.name {
+            let written = statement.token_text(name);
+            match find(written) {
+                None => {
+                    return Err(check.run_mut().error(
+                        Code::NoBinderOfThatName,
+                        at_token(name),
+                        Message::new("no binder is named `{name}`")
+                            .with("name", Named::Text(written.to_owned())),
+                    ));
+                }
+                Some(position) if filled[position].is_some() => {
+                    return Err(check.run_mut().error(
+                        Code::EntryMissingOrGivenTwice,
+                        at_token(name),
+                        Message::new("`{name}` is given twice")
+                            .with("name", Named::Text(written.to_owned())),
+                    ));
+                }
+                Some(position) => filled[position] = Some(form.value),
+            }
+            continue;
+        }
+        let named = bare(statement, kind, form.value)
+            .filter(|_| names_bare)
+            .and_then(|name| find(statement.token_text(name)))
+            .filter(|&position| {
+                signs[position].asked == Asked::Written && filled[position].is_none()
+            });
+        match named {
+            Some(position) => filled[position] = Some(form.value),
+            None => by_position.push(form.value),
+        }
+    }
+    let mut by_position = by_position.into_iter();
+    for (slot, sign) in filled.iter_mut().zip(signs) {
+        if slot.is_none() && sign.asked == Asked::Written {
+            *slot = by_position.next();
+        }
+    }
+    if by_position.next().is_some() {
+        let written = signs
+            .iter()
+            .filter(|sign| sign.asked == Asked::Written)
+            .count();
+        return Err(check.run_mut().error(
+            Code::WrongNumberOfArguments,
+            at_node(node),
+            Message::new("more entries by position than written binders: {count} are asked")
+                .with("count", Named::Count(written as u64)),
+        ));
+    }
+    Ok(filled)
+}
+
+/// The argument of a binder of a call, a constructor or a tuple: its
+/// entry against the type of the binder, or what stands for a binder left
+/// out. The term is kept for the application, and the answer is its
+/// value.
+pub(crate) fn argument(
+    check: &mut Ck<'_>,
+    call: Node,
+    entry: Option<Node>,
+    parameter: Parameter<Unknown>,
+    sign: &Sign,
+) -> Elab<Value<Unknown>> {
+    let term = match entry {
+        Some(entry) => check_against(check, entry, parameter.type_)?,
+        None => left_out(check, call, parameter, sign)?,
+    };
+    let run = check.run_mut();
+    run.written_terms.push(term);
+    let environment = run.environment;
+    Ok(check.argument(term, environment)?)
+}
+
+/// What stands for a binder a call leaves out: an unknown of its type,
+/// which carries what the end of the statement needs to fill it. A written
+/// binder that runs is refused.
+fn left_out(
+    check: &mut Ck<'_>,
+    call: Node,
+    parameter: Parameter<Unknown>,
+    sign: &Sign,
+) -> Elab<Term> {
+    let held = if parameter.erased {
+        Ok(Held::Ghost)
+    } else {
+        check.held(parameter.mark, parameter.type_, Held::Linear)
+    };
+    let name = sign.name.clone();
+    let default = match parameter.default {
+        DefaultShape::Given(default) => Some(default),
+        DefaultShape::Written | DefaultShape::Found => None,
+    };
+    let role = match held {
+        Ok(Held::Tracked) => Role::Token { name },
+        Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
+            return Err(check.run_mut().error(
+                Code::WrongNumberOfArguments,
+                at_node(call),
+                Message::new("`{name}` runs, and no entry gives it")
+                    .with("name", Named::Text(name.unwrap_or_default())),
+            ));
+        }
+        // A default on a binder that runs is refused where it is
+        // declared.
+        Ok(_) => Role::Binder {
+            name,
+            default,
+            owed: None,
+        },
+        Err(Refusal::Stuck(_)) => Role::Binder {
+            name,
+            default,
+            owed: (sign.asked == Asked::Written).then_some((parameter.mark, parameter.type_)),
+        },
+        Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    };
+    let run = check.run_mut();
+    let place = run.place(at_node(call));
+    Ok(run.unknown(parameter.type_, place, role).1)
+}
+
+/// A `_` in the place of an expression: an unknown, where it stands in an
+/// erased position or is given to a binder that does not run; a place the
+/// search fills, where it is given to a token; refused where a value of
+/// the program is asked (`language/syntax.md`, Holes). `expected` is its
+/// type, where one is known.
+pub(crate) fn hole(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Option<Value<Unknown>>,
+) -> Elab<(Term, Value<Unknown>)> {
+    let held = match check.standing() {
+        Standing::Erased => Ok(Held::Ghost),
+        Standing::Held { type_, mark } => check.held(mark, type_, Held::Linear),
+        Standing::Result { type_ } => check.held(None, type_, Held::Linear),
+        // The type found for the value says how it is held: where it
+        // runs, nothing but a written value fixes it.
+        Standing::Untyped => Ok(Held::Ghost),
+    };
+    let owed = |check: &Ck<'_>| match check.standing() {
+        Standing::Held { type_, mark } => Some((mark, type_)),
+        Standing::Result { type_ } => Some((None::<Class>, type_)),
+        Standing::Erased | Standing::Untyped => None,
+    };
+    let role = match held {
+        Ok(Held::Ghost) => Role::Hole { owed: None },
+        Ok(Held::Tracked) => Role::Token { name: None },
+        Ok(Held::Free | Held::Linear) => {
+            return Err(check.run_mut().error(
+                Code::HoleInRuntimePosition,
+                at_node(node),
+                Message::new("a value of the program is asked here: write it"),
+            ));
+        }
+        Err(Refusal::Stuck(_)) => Role::Hole { owed: owed(check) },
+        Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    };
+    let run = check.run_mut();
+    let place = run.place(at_node(node));
+    let environment = run.environment;
+    let type_ = match expected {
+        Some(expected) => expected,
+        None => {
+            let (_, term) = run.unknown(Value::Sort(None), place, Role::Made);
+            check.evaluate(term, environment)?
+        }
+    };
+    let (_, term) = check.run_mut().unknown(type_, place, role);
+    Ok((term, type_))
+}

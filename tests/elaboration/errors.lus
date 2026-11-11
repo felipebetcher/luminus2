@@ -15,7 +15,7 @@ two: Natural = .Zero; //~ ERROR LUS1007
 ahead: Natural; //~ ERROR LUS1006
 mismatch: Flag = two; //~ ERROR LUS2001
 too_many: Natural = next(two, two); //~ ERROR LUS2008
-too_few: Natural = next(); //~ ERROR LUS2008
+too_few: Natural = next(); //~ ERROR LUS2002
 no_binder: Natural = next(m = two); //~ ERROR LUS2009
 twice: Natural = .Successor(predecessor = two, predecessor = two); //~ ERROR LUS2055
 not_a_function: Natural = two(two); //~ ERROR LUS2010

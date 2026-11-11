@@ -553,6 +553,43 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(inside.holds(Held::of(mark, class)))
     }
 
+    /// Whether a type is of class `ghost` at its declaration: a tuple type
+    /// as it stands, and a `type` with each parameter a variable, so that
+    /// `Option` is counted at every `Option(T)`. The entries of a
+    /// constructor or of a tuple of such a type go by position, as those
+    /// of an erased function do (`language/syntax.md`, Application). A
+    /// `type` that is still being declared is not known to be `ghost`.
+    /// O(the parameters), beside the class.
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` refuses.
+    pub fn declared_erased(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let mut type_ = self.weak_head(type_)?;
+        if let Value::Rigid(rigid) = type_ {
+            let former = self.state.region.rigids[rigid.0];
+            let declared =
+                self.state
+                    .declared_type(&self.run, former.global, former.at, former.site)?;
+            if let Value::FunctionType(closure) = self.weak_head(declared)? {
+                let mut telescope = self.telescope_of(closure)?;
+                while telescope.given() < telescope.count() {
+                    self.bind(&mut telescope)?;
+                }
+                let arguments = Some(self.given(&telescope));
+                type_ = self.state.region.rigid(RigidNode {
+                    arguments,
+                    ..former
+                });
+            }
+        }
+        match self.class_of(type_) {
+            Ok(class) => Ok(class.in_program == Answer::No && class.used_once == Answer::No),
+            Err(Refusal::Wrong(Wrong::Undeclared)) => Ok(false),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
     /// Whether a type is the tuple type of no field: the result of a
     /// function with no value, and the type of a block with none
     /// (`language/syntax.md`, Functions).

@@ -52,7 +52,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // every constructor is declared.
         let typed = match (declaration, self.run.root().form(type_)) {
             (Declaration::Constructor { .. }, Form::FunctionType { kind, .. }) => self
-                .infer_function_type(type_, Environment::EMPTY, Some(kind))
+                .infer_function_type(type_, Environment::EMPTY, Some(kind), true)
                 .and_then(|sort| self.is_sort(sort)),
             _ => self.infer_sort(type_, Environment::EMPTY),
         };

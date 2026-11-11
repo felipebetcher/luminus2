@@ -113,6 +113,8 @@ pub enum FaultKind {
     /// The kind found for a function type while a `type` was declared is
     /// not its kind once the `type` is whole.
     KindWaitsOnType,
+    /// A default on a binder that runs, or a default given for a token.
+    DefaultWhereItRuns,
     /// A class waits on an unknown.
     Waits,
 }
@@ -189,6 +191,13 @@ pub(crate) enum Obligation<U> {
     NotCounted {
         type_: Value<U>,
     },
+    /// A binder that writes a default does not run, and where it gives
+    /// one is no token.
+    Defaulted {
+        mark: Option<Class>,
+        type_: Value<U>,
+        given: bool,
+    },
     /// The function type whose parts are kept at that number has that
     /// kind.
     Kind {
@@ -225,8 +234,9 @@ pub enum Standing<U> {
     },
     /// The result of a function, of this type.
     Result { type_: Value<U> },
-    /// Where a value of the program is asked and no type says how.
-    Runs,
+    /// Given to a name whose type is found from the value, so that
+    /// nothing says yet how it is held.
+    Untyped,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -707,7 +717,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.erased > 0 {
             return Standing::Erased;
         }
-        self.count.flows.last().copied().unwrap_or(Standing::Runs)
+        self.count.flows.last().copied().unwrap_or(Standing::Untyped)
+    }
+
+    /// Enters the value of a name whose type is found from the value,
+    /// and leaves it: the answer of the first is given to the second.
+    pub(crate) fn enter_untyped(&mut self) -> bool {
+        let counted = self.count.erased == 0;
+        if counted {
+            self.count.flows.push(Standing::Untyped);
+        }
+        counted
+    }
+
+    pub(crate) fn leave_untyped(&mut self, counted: bool) {
+        if counted {
+            self.count.flows.pop();
+        }
     }
 
     /// Leaves the position entered last.
@@ -836,6 +862,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .class_of(type_)?
                 .known_used_once()
                 .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::Defaulted { mark, type_, given } => {
+                match self.held(mark, type_, Held::Linear)? {
+                    Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
+                    Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
+                    Held::Tracked | Held::Ghost => None,
+                }
+            }
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
                 == crate::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),

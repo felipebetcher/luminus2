@@ -143,6 +143,25 @@ pub struct BinderShape<U> {
     pub default: DefaultShape<U>,
 }
 
+/// What a binder writes beside its type.
+#[derive(Clone, Debug)]
+pub struct Sign {
+    pub name: Option<String>,
+    pub mark: Option<Class>,
+    pub asked: Asked,
+}
+
+/// What a binder asks of a call: an entry, or nothing where it writes a
+/// default, which makes it implicit (`language/syntax.md`, Application).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asked {
+    Written,
+    /// `= _`.
+    Found,
+    /// `= e`.
+    Given,
+}
+
 /// What a call that leaves a binder out gets for it, a given default as
 /// its value under the binders before it.
 #[derive(Clone, Copy, Debug)]
@@ -358,18 +377,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The names of the binders of a function type, in order.
+    /// What each binder of a telescope, given or not, writes beside its
+    /// type, in order: what whoever reads the entries of a call arranges
+    /// them by. O(the binders).
     ///
     /// # Errors
     ///
-    /// `NotAFunction` where the type is no function type, and the unknown
-    /// it waits on.
-    pub fn binder_names(
-        &mut self,
-        function_type: Value<R::Unknown>,
-    ) -> Result<Vec<Option<String>>, Refusal<R::Unknown>> {
-        let telescope = self.telescope(function_type)?;
-        Ok(self.telescope_names(&telescope)?)
+    /// `Malformed` for a telescope of no function type.
+    pub fn signature(&self, telescope: &Telescope) -> Result<Vec<Sign>, Wrong> {
+        let closure = self.closure_of(telescope);
+        (0..telescope.count() as usize)
+            .map(|position| {
+                let binder = self.state.binder(&self.run, closure, position)?;
+                Ok(Sign {
+                    name: binder
+                        .name
+                        .map(|name| self.state.text(&self.run, closure, name).to_owned()),
+                    mark: binder.mark,
+                    asked: match binder.default {
+                        Default::Written => Asked::Written,
+                        Default::Found => Asked::Found,
+                        Default::Given(_) => Asked::Given,
+                    },
+                })
+            })
+            .collect()
     }
 
     /// The names of the binders of a telescope, given or not, in order.

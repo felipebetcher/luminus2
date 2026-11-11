@@ -64,6 +64,7 @@ use luminus_terms::{
 use crate::check::Check;
 use crate::count::{Given, Obligation, Subject, SubjectKind};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
 /// The binders of a function type, or of a function, some given.
@@ -149,6 +150,24 @@ impl Record {
         self.telescope
             .map_or(0, |telescope| telescope.count - self.parameters)
     }
+}
+
+/// A binder of a call, of a constructor or of a tuple, as its rule hands
+/// it to the driver that answers its argument.
+#[derive(Clone, Copy, Debug)]
+pub struct Parameter<U> {
+    /// Its number among the binders the rule asks for.
+    pub position: usize,
+    /// Its type, under the arguments before it.
+    pub type_: Value<U>,
+    pub mark: Option<Class>,
+    /// Whether the callee is erased, so that every binder is held
+    /// `ghost`.
+    pub erased: bool,
+    /// What a call that leaves it out gets, a given default as its value
+    /// under the arguments before it. A driver that is shown every
+    /// argument does not read it.
+    pub default: DefaultShape<U>,
 }
 
 /// The type of a field, and the field as a value.
@@ -458,8 +477,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `count` binders, each argument has the type of its binder under the
     /// arguments before it, and the call has the result type under them
     /// all. `function` is the function, which the driver walked as
-    /// `subject`. `argument` is given a position and the type expected
-    /// there, and answers the value of the argument once it has that type.
+    /// `subject`. `argument` is given each binder as a `Parameter` and
+    /// answers the value of the argument once it has the type of the
+    /// binder. Every argument is answered: a driver that reads a source
+    /// which leaves a binder out answers what it found for it, or the
+    /// default the parameter carries.
     ///
     /// Each argument stands where its binder holds it: erased for a
     /// binder held `ghost` and for every binder of an erased function,
@@ -478,7 +500,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
         subject: &Subject,
         count: usize,
-        mut argument: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         let mut telescope = self.telescope(function_type)?;
         self.take_subject(subject, SubjectKind::Callee);
@@ -518,17 +540,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         telescope: &mut Telescope,
         erased: bool,
         to: Given,
-        argument: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<(), E> {
         for position in 0..(telescope.count - telescope.given) as usize {
             let mark = self.next_binder(telescope).map_err(refusal)?.mark;
             let expected = self.parameter(telescope).map_err(refusal)?;
+            let default = self.binder_shape(telescope).map_err(refusal)?.default;
             if erased {
                 self.enter_erased();
             } else {
                 self.enter_held(expected, mark, to).map_err(refusal)?;
             }
-            let value = argument(self, position, expected)?;
+            let value = argument(
+                self,
+                Parameter {
+                    position,
+                    type_: expected,
+                    mark,
+                    erased,
+                    default,
+                },
+            )?;
             self.leave();
             if mark == Some(Class::Linear) {
                 self.oblige(Obligation::InProgram { type_: expected })
@@ -553,7 +585,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         expected: Value<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
@@ -607,6 +639,79 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         );
         Ok((type_, self.state.project(&self.run, value, field)?))
+    }
+
+    /// The value of a type that has one value: a tuple type or a `type`
+    /// of one constructor, each field of which has one value. None for
+    /// any other type, a function type into such a type included. O(the
+    /// fields, at every depth).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type or the type of a field waits on.
+    pub fn one_value(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        self.one_value_inside(type_, &mut Vec::new())
+    }
+
+    fn one_value_inside(
+        &mut self,
+        type_: Value<R::Unknown>,
+        inside: &mut Vec<Global>,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let type_ = self.weak_head(type_)?;
+        if let Some(unknown) = self.state.flexible(type_) {
+            return Err(Refusal::Stuck(unknown));
+        }
+        let Some(mut record) = self.record(type_)? else {
+            return Ok(None);
+        };
+        // A record met again inside its own fields has no value built
+        // this way.
+        if let Some(constructor) = record.constructor {
+            if inside
+                .iter()
+                .any(|other| self.state.same_global(*other, constructor))
+            {
+                return Ok(None);
+            }
+            inside.push(constructor);
+        }
+        let mut whole = true;
+        for _ in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                return Err(Wrong::Malformed.into());
+            };
+            let field = self.parameter(telescope)?;
+            let Some(value) = self.nested(|check| check.one_value_inside(field, inside))? else {
+                whole = false;
+                break;
+            };
+            let Some(telescope) = &mut record.telescope else {
+                return Err(Wrong::Malformed.into());
+            };
+            self.give(telescope, value)?;
+        }
+        if record.constructor.is_some() {
+            inside.pop();
+        }
+        if !whole {
+            return Ok(None);
+        }
+        let given = record.telescope.map(|telescope| self.given(&telescope));
+        Ok(Some(match (record.constructor, type_) {
+            (Some(constructor), Value::Rigid(rigid)) => {
+                let former = self.state.region.rigids[rigid.0];
+                self.state.region.rigid(RigidNode {
+                    global: constructor,
+                    arguments: given.filter(|given| given.count > 0),
+                    ..former
+                })
+            }
+            _ => self.state.region.tuple(given.unwrap_or(Arguments::NONE)),
+        }))
     }
 
     /// Opens the frame of a sequence that binds `slots` names, inside an
@@ -701,7 +806,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => {
                 // The value stands where its type says, once it is found.
                 let subject = self.subject();
-                let (value, type_) = value(self, inside, None)?;
+                let counted = self.enter_untyped();
+                let value = value(self, inside, None);
+                self.leave_untyped(counted);
+                let (value, type_) = value?;
                 self.take_subject(&subject, SubjectKind::Held { type_, mark });
                 (value, type_)
             }
@@ -785,8 +893,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// variables for the binders before it, and so is the result under
     /// them all. `binder` is given a position and the environment of the
     /// binders before it, and answers the type of the binder's type and
-    /// the binder's type; `bound` is told the variable made for a binder;
-    /// `result` answers the type of the result, and the result.
+    /// the binder's type; `default` is given the same and the binder's
+    /// type, and answers what the binder writes for a call that leaves it
+    /// out, once a default it gives has that type; `bound` is told the
+    /// variable made for a binder; `result` answers the type of the
+    /// result, and the result.
+    ///
+    /// A default stands on a binder that does not run, or on any binder
+    /// of an erased function, and a token takes `= _` alone
+    /// (`language/syntax.md`, Defaults). `builds` says the binders are
+    /// the fields of a constructor, whose type says nothing of a call.
     ///
     /// The answer is the type of the function type, a sort, and its kind:
     /// the one `stated`, or, where none is, erased where the result is a
@@ -802,15 +918,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         count: usize,
         stated: Option<Kind>,
+        builds: bool,
         mut binder: impl FnMut(
             &mut Self,
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
+        mut default: impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+            Value<R::Unknown>,
+        ) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         result: impl FnOnce(&mut Self, Environment) -> Result<SortAndType<R::Unknown>, E>,
     ) -> Result<(Value<R::Unknown>, Kind), E> {
         let mut binders = Vec::with_capacity(count);
+        let mut defaults = Vec::new();
         self.enter_erased();
         let ghost = stated == Some(Kind::Erased);
         let typed = self
@@ -819,8 +943,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 count,
                 ghost,
                 &mut binder,
+                &mut default,
                 &mut bound,
                 &mut binders,
+                &mut defaults,
             )
             .and_then(|inside| result(self, inside));
         self.leave();
@@ -830,12 +956,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(kind) => kind,
             None => self.kind_of(binders, result)?,
         };
+        if kind != Kind::Erased && !builds {
+            for (mark, type_, given) in defaults {
+                self.oblige(Obligation::Defaulted { mark, type_, given })
+                    .map_err(refusal)?;
+            }
+        }
         Ok((Value::Sort(None), kind))
     }
 
     /// The rule of a tuple type: each field's type is a type, under
-    /// variables for the fields before it. `binder` and `bound` are those
-    /// of `function_type`.
+    /// variables for the fields before it. `binder`, `default` and `bound`
+    /// are those of `function_type`.
     ///
     /// # Errors
     ///
@@ -849,6 +981,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
+        mut default: impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+            Value<R::Unknown>,
+        ) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
     ) -> Result<Value<R::Unknown>, E> {
         self.enter_erased();
@@ -857,7 +995,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count,
             false,
             &mut binder,
+            &mut default,
             &mut bound,
+            &mut Vec::new(),
             &mut Vec::new(),
         );
         self.leave();
@@ -866,11 +1006,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The binders of a function type or of a tuple type: each one's type
-    /// is a type under variables for those before it, and its mark is one
-    /// the type can have. The answer is the environment of them all, and
+    /// is a type under variables for those before it, its mark is one
+    /// the type can have, and its default, where it gives one, has its
+    /// type. `defaults` holds the mark and the type of each binder that
+    /// writes a default, and whether it gives one. The answer is the environment of them all, and
     /// `typed` holds the mark and the type of each. Where they are the
     /// binders of a function stated erased, one that writes no mark is
     /// told where its type is known to be used once.
+    #[expect(clippy::too_many_arguments, reason = "the parts of a list of binders")]
     fn binders<E: From<Refusal<R::Unknown>>>(
         &mut self,
         environment: Environment,
@@ -881,8 +1024,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
+        default: &mut impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+            Value<R::Unknown>,
+        ) -> Result<Default, E>,
         bound: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>),
         typed: &mut Vec<(Option<Class>, Value<R::Unknown>)>,
+        defaults: &mut Vec<(Option<Class>, Value<R::Unknown>, bool)>,
     ) -> Result<Environment, E> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
@@ -897,6 +1047,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             .map_err(refusal)?;
             typed.push((mark, type_));
+            match default(self, position, inside(position), type_)? {
+                Default::Written => {}
+                Default::Found => defaults.push((mark, type_, false)),
+                Default::Given(_) => defaults.push((mark, type_, true)),
+            }
             let local = self.state.region.local(type_);
             self.state.region.give(start + position as u32, local);
             bound(self, position, local);
@@ -1220,6 +1375,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let binder = binders[position];
                         Ok::<_, Refusal<R::Unknown>>((binder.mark, check.binder(binder, inside)?))
                     },
+                    |check, position, inside, type_| {
+                        check.default(binders[position], inside, type_)
+                    },
                     |_, _, _| {},
                 )
             }
@@ -1237,7 +1395,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // A kind that is written is stated; one that runs is the
                 // kind the rule finds.
                 let stated = (kind != Kind::Runs).then_some(kind);
-                self.infer_function_type(term, environment, stated)
+                self.infer_function_type(term, environment, stated, false)
             }
             Form::Application {
                 function,
@@ -1254,9 +1412,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     function_type,
                     &subject,
                     arguments.len(),
-                    |check, position, expected| {
-                        let argument = arguments[position];
-                        check.check(argument, environment, expected)?;
+                    |check, parameter| {
+                        let argument = arguments[parameter.position];
+                        check.check(argument, environment, parameter.type_)?;
                         Ok(check
                             .state
                             .argument(&check.run, root, argument, environment)?)
@@ -1305,12 +1463,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a function type over a finished term. `stated` is the
     /// kind taken as written; with none the term holds the kind the rule
-    /// finds.
+    /// finds. `builds` says the term is the type of a constructor.
     pub(crate) fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
         stated: Option<Kind>,
+        builds: bool,
     ) -> Rule<'s, Value<R::Unknown>, R> {
         let Form::FunctionType {
             kind,
@@ -1325,10 +1484,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             environment,
             binders.len(),
             stated,
+            builds,
             |check, position, inside| {
                 let binder = binders[position];
                 Ok::<_, Refusal<R::Unknown>>((binder.mark, check.binder(binder, inside)?))
             },
+            |check, position, inside, type_| check.default(binders[position], inside, type_),
             |_, _, _| {},
             |check, inside| {
                 let sort = check.infer(result, inside)?;
@@ -1430,19 +1591,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// One binder of a function or of a function type of a finished term,
     /// in the environment of the binders before it: the type of its type,
-    /// and its type. Its default has its type.
+    /// and its type.
     fn binder(
         &mut self,
         binder: Binder,
         inside: Environment,
     ) -> Rule<'s, SortAndType<R::Unknown>, R> {
         let sort = self.infer(binder.type_, inside)?;
-        let type_ = self.evaluate(binder.type_, inside)?;
+        Ok((sort, self.evaluate(binder.type_, inside)?))
+    }
+
+    /// The default of a binder of a finished term, which has the type of
+    /// the binder where it is given.
+    fn default(
+        &mut self,
+        binder: Binder,
+        inside: Environment,
+        type_: Value<R::Unknown>,
+    ) -> Rule<'s, Default, R> {
         if let Default::Given(default) = binder.default {
-            self.is_sort(sort)?;
             self.check(default, inside, type_)?;
         }
-        Ok((sort, type_))
+        Ok(binder.default)
     }
 
     /// Refuses unless a term has a type, in an environment whose values
@@ -1474,6 +1644,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let binder = binders[position];
                         let (sort, type_) = check.binder(binder, inside)?;
                         check.is_sort(sort)?;
+                        check.default(binder, inside, type_)?;
                         Ok((binder.mark, type_))
                     },
                     |check, inside, result| check.check(body, inside, result),
@@ -1485,9 +1656,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let root = self.state.root;
                 let fields: Vec<Term> = fields.iter().collect();
                 return self.nested(|check| {
-                    check.tuple(expected, fields.len(), |check, position, expected| {
-                        let field = fields[position];
-                        check.check(field, environment, expected)?;
+                    check.tuple(expected, fields.len(), |check, parameter| {
+                        let field = fields[parameter.position];
+                        check.check(field, environment, parameter.type_)?;
                         Ok::<_, Refusal<R::Unknown>>(check.state.argument(
                             &check.run,
                             root,

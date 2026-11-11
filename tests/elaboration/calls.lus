@@ -1,0 +1,66 @@
+// The entries of a call: by name and by position by the class of the
+// callee, implicit binders and their defaults, the binders left out, and
+// `_` (`language/syntax.md`, Application).
+
+external Word: free Type;
+external Resource: linear Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Option = type (T: Type) { None, Some(value: T) };
+Sized = type (size: Natural) { Make };
+Unit = type { () };
+
+zero: Natural = .Zero;
+one: Natural = .Successor(zero);
+
+// An implicit binder is found from the argument, and from the type
+// expected of the call.
+identity = function (T: Type = _, value: T) -> T { value };
+found: Natural = identity(one);
+by_name: Natural = identity(one, T = Natural);
+first: Natural = identity(T = Natural, value = one);
+none = function (T: Type = _) -> Option(T) { .None };
+from_expected: Option(Natural) = none();
+
+// An erased callee takes its entries by position, whatever their names,
+// and a written binder that does not run may be left out.
+size_of = function (size: Natural, sized: Sized(size)) -> Natural { size };
+positional = function (sized: Sized(one), size: Natural) -> Natural { size_of(one, sized) };
+left_out = function (sized: Sized(one)) -> Natural { size_of(sized = sized) };
+asked = function (sized: Sized(one)) -> Natural { size_of(_, sized) };
+
+// A counted callee takes a bare name as the binder of that name, in any
+// order, and any other entry by position.
+pair = function (left: Word, right: Word) -> (left: Word, right: Word) {
+    (left = left, right = right)
+};
+bare = function (left: Word, right: Word) -> (left: Word, right: Word) { pair(right, left) };
+crossed = function (a: Word, b: Word) -> (left: Word, right: Word) { pair(b, a) };
+mixed = function (left: Word, b: Word) -> (left: Word, right: Word) { pair(b, left) };
+
+// A default is taken where nothing in the statement fixes the binder, and
+// a later statement does not change it.
+Is = type (n: Natural) { Proof };
+make = function (n: Natural = zero) -> Is(n) { .Proof };
+taken = function () -> Is(zero) {
+    made = make();
+    made
+};
+fixed: Is(one) = make();
+written: Is(one) = make(n = one);
+
+// The default of a binder is read at the arguments of the call.
+after = function (n: Natural, next: Natural = .Successor(n)) -> Is(next) { .Proof };
+second: Is(.Successor(one)) = after(one);
+
+// A binder of a type of one value is left out: the checker builds it.
+with_unit = function (word: Word, unit: Unit) -> Word { word };
+without = function (word: Word) -> Word { with_unit(word) };
+hole_of_unit: Unit = _;
+
+// A constructor and a tuple read their entries the same way.
+Point = type { (x: Word, y: Word) };
+point = function (x: Word, y: Word) -> Point { .(y, x) };
+only = function (value: Word) -> Option(Word) { .Some(value) };
+Tagged = type (T: Type) { Tag(n: Natural = zero, value: T) };
+tagged: Tagged(Natural) = .Tag(value = one);

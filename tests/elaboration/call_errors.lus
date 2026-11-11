@@ -1,0 +1,42 @@
+// What the rule of a call refuses.
+
+external Word: free Type;
+external Token: tracked Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Sized = type (size: Natural) { Make };
+
+zero: Natural = .Zero;
+
+pair = function (left: Word, right: Word) -> (left: Word, right: Word) {
+    (left = left, right = right)
+};
+identity = function (T: Type = _, value: T) -> T { value };
+ignore = function (n: Natural, word: Word) -> Word { word };
+
+// A written binder that runs is never left out, and never found.
+missing = function (left: Word) -> (left: Word, right: Word) { pair(left) }; //~ ERROR LUS2008
+asked = function (left: Word) -> (left: Word, right: Word) { pair(left, _) }; //~ ERROR LUS2021
+
+// More entries by position than written binders.
+too_many = function (word: Word) -> Word { identity(Word, word) }; //~ ERROR LUS2008
+
+// An entry by name names a binder, once.
+no_binder = function (word: Word) -> Word { identity(word, U = Word) }; //~ ERROR LUS2009
+twice = function (word: Word) -> Word { identity(value = word, value = word) }; //~ ERROR LUS2055
+
+// What nothing fixes is named.
+unfixed = function (word: Word) -> Word { ignore(word = word) }; //~ ERROR LUS2002
+
+// A default stands on a binder that does not run.
+hidden: Type = function (word: Word = _) -> Word; //~ ERROR LUS2022
+given: Type = function (token: Token = _, n: Natural = zero) -> Token;
+token_given: Type = function (token: Token, other: Token = token) -> Token; //~ ERROR LUS2022
+
+// A default has the type of its binder.
+wrong_default: Type = function (n: Natural = Sized.Make) -> Natural; //~ ERROR LUS2001
+
+// A token left out is found by the search, which the compiler does not
+// have yet.
+take = function (token: Token = _) -> Token { token };
+searched = function (token: Token) -> Token { take() }; //~ ERROR LUS9003

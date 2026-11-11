@@ -38,6 +38,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::ClassDoesNotBelong => Code::ClassArgumentDoesNotFit,
         FaultKind::BareType => Code::BareType,
         FaultKind::DeclaredValueNothingGives => Code::DeclaredValueNothingGives,
+        FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
         FaultKind::KindWaitsOnType | FaultKind::Waits => Code::CannotInfer,
     }
 }
@@ -84,6 +85,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::KindWaitsOnType => {
             "whether this function runs waits on the class of the type being defined: write `ghost function`, or bring the fields used once before it"
+        }
+        FaultKind::DefaultWhereItRuns => {
+            "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"
         }
         FaultKind::Waits => "nothing fixes the class of a type here",
     }
