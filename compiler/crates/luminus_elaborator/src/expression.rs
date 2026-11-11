@@ -1814,7 +1814,21 @@ impl<'s> Writing<'s> {
         type_: Value<Unknown>,
         name: Option<Token>,
     ) -> Elab<u32> {
-        let binding = self.bound_term(check, term, type_, None)?;
+        let binding = self.bound_term(check, term, type_, None, None)?;
+        self.name(check, name, binding)
+    }
+
+    /// The same of a term that is a local: the statement uses the local
+    /// where its value stands, as the walk of the term would say.
+    pub(crate) fn bind_local(
+        &mut self,
+        check: &mut Ck<'s>,
+        term: Term,
+        type_: Value<Unknown>,
+        name: Option<Token>,
+        local: Option<luminus_kernel::Local<Unknown>>,
+    ) -> Elab<u32> {
+        let binding = self.bound_term(check, term, type_, None, local)?;
         self.name(check, name, binding)
     }
 
@@ -1830,7 +1844,7 @@ impl<'s> Writing<'s> {
         written: &'s str,
         mark: Option<Class>,
     ) -> Elab<()> {
-        let binding = self.bound_term(check, term, type_, mark)?;
+        let binding = self.bound_term(check, term, type_, mark, None)?;
         let run = check.run_mut();
         let variable = run.builder.bind();
         let name = run.builder.name(written);
@@ -1849,6 +1863,7 @@ impl<'s> Writing<'s> {
         term: Term,
         type_: Value<Unknown>,
         mark: Option<Class>,
+        local: Option<luminus_kernel::Local<Unknown>>,
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
         let type_term = write_back(check, type_)?;
@@ -1856,7 +1871,12 @@ impl<'s> Writing<'s> {
             &mut self.sequence,
             mark,
             |_, _| Ok::<_, Stop>(Some((Value::sort(None), type_))),
-            |check, inside, _| Ok((check.argument(term, inside)?, type_)),
+            |check, inside, _| {
+                if let Some(local) = local {
+                    check.mention_local(local);
+                }
+                Ok((check.argument(term, inside)?, type_))
+            },
         )?;
         self.statements.push(Bound::Bind {
             type_: type_term,

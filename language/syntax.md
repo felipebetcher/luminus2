@@ -901,7 +901,8 @@ of its pattern to the rest of the block.
 constructors; each field it binds is held at the class of
 [Inductive types](#inductive-types). A scrutinee that is a call that is no term
 is bound first ([Blocks](#blocks)). A catch-all branch does not take the value
-apart: its name is the scrutinee. Usage is counted per branch, and the branches
+apart: its name is the scrutinee, and where the scrutinee is used once the
+one use is the branch's to make, through that name. Usage is counted per branch, and the branches
 agree.
 
 A `match` with no branches agrees with any usage and any tokens: control

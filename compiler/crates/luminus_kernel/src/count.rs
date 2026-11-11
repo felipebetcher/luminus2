@@ -218,8 +218,15 @@ pub(crate) enum SubjectKind<U> {
         mark: Option<Class>,
     },
     /// A value taken apart by a `match`, of a type of so many
-    /// constructors.
-    Taken { type_: Value<U>, constructors: u32 },
+    /// constructors that fit. Where a default branch stood for
+    /// constructors that were not asked whether they fit, `others` is
+    /// the environment of the `match`: they are asked at the replay,
+    /// where rule 5 asks how many fit.
+    Taken {
+        type_: Value<U>,
+        constructors: u32,
+        others: Option<crate::value::Environment>,
+    },
     /// A record a pattern opens.
     Opened { type_: Value<U> },
     /// A value given to a binder of a type found from the value.
@@ -375,6 +382,13 @@ enum Event<U, P> {
     },
     Branches,
     Branch,
+    /// The branch in work is the default branch of the `match` on the
+    /// subject of that event: it does not take the value apart, so the
+    /// use the `match` made of it is the branch's to make
+    /// (`language/syntax.md`, Usage).
+    GivenBack {
+        subject: u32,
+    },
     /// A variable a branch learns the value of: it is defined from here
     /// to the end of the branch (`value.rs`, Refinements).
     Refine {
@@ -562,6 +576,9 @@ struct Join<U, P> {
     never_returns: bool,
     /// Where the first branch that returns ends.
     first_end: Option<P>,
+    /// The slot of the scrutinee that the default branch in work was
+    /// given back, with where the `match` had used it.
+    given_back: Option<(u32, P)>,
     /// The refinement in force where the branch in work began.
     refined: Option<crate::value::Refinement<U>>,
 }
@@ -583,6 +600,8 @@ struct Replay<U, P> {
     never_returns: bool,
     /// The members whose functions stand around this point.
     members: Vec<Member>,
+    /// The slot each subject that was taken apart filled, by its event.
+    taken: HashMap<u32, u32, WordBuildHasher>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
@@ -599,6 +618,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             bound: Vec::new(),
             never_returns: false,
             members: Vec::new(),
+            taken: HashMap::default(),
         }
     }
 
@@ -1210,6 +1230,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// Says that the constructors with no branch of their own of the
+    /// subject taken apart were not asked whether they fit, and that the
+    /// branch in work is the one that stands for them.
+    pub(crate) fn default_begins(
+        &mut self,
+        subject: Option<u32>,
+        environment: crate::value::Environment,
+    ) {
+        let Some(event) = subject else {
+            return;
+        };
+        if let Some(Event::EnterSubject {
+            kind: SubjectKind::Taken { others, .. },
+            ..
+        }) = self.count.events.get_mut(event as usize)
+        {
+            *others = Some(environment);
+        }
+        self.log(Event::GivenBack { subject: event });
+    }
+
     pub(crate) fn branch_ends(&mut self) {
         let place = self.count.place;
         self.log(Event::EndBranch { place });
@@ -1678,6 +1719,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     touched: Vec::new(),
                     never_returns: replay.never_returns,
                     first_end: None,
+                    given_back: None,
                     refined: None,
                 });
             }
@@ -1690,7 +1732,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::Refine { local, value } => {
                 self.state.region.refine(local, value);
             }
+            Event::GivenBack { subject } => {
+                if let Some(&node) = replay.taken.get(&subject)
+                    && let Some(used) = replay.nodes[node as usize].used.take()
+                {
+                    let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+                    join.given_back = Some((node, used));
+                }
+            }
             Event::EndBranch { place } => {
+                self.given_back_ends(replay, place)?;
                 let refined = replay.joins.last().ok_or(Wrong::Malformed)?.refined;
                 let ended = self.branch_ended(replay, place);
                 self.state.region.restore(refined);
@@ -1825,6 +1876,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
                     *taken = Some(held);
                 }
+                if held.once() {
+                    let node = replay.locate(slot, &path);
+                    replay.taken.insert(event, node);
+                }
                 None
             }
             (At::Callee, _) | (_, Held::Free) => None,
@@ -1884,12 +1939,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let (type_, constructors) = match kind {
+        let (type_, mut constructors, others) = match kind {
             SubjectKind::Taken {
                 type_,
                 constructors,
-            } => (type_, constructors),
-            SubjectKind::Opened { type_ } => (type_, 1),
+                others,
+            } => (type_, constructors, others),
+            SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),
         };
         let erased = replay.counts_nothing();
@@ -1902,9 +1958,54 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             *taken = Some(held);
         }
         let in_program = matches!(held, Held::Free | Held::Linear);
-        if constructors > 1 && !in_program && !erased && !replay.tracked() {
+        let asked = !in_program && !erased && !replay.tracked();
+        if let (true, true, Some(environment)) = (asked, constructors > 1, others) {
+            // The constructors the default branch stood for counted as
+            // fitting: here, where the answer matters, each is asked.
+            constructors = self.fitting(type_, environment)?;
+        }
+        if constructors > 1 && asked {
             self.count.place = place;
             self.fault(FaultKind::MatchOnErased, None, None);
+        }
+        Ok(())
+    }
+
+    /// The end of a default branch that was given the scrutinee back:
+    /// the branch used it, as the other branches did by taking it apart,
+    /// or it is a path that ends without using it. Either way the slot
+    /// is filled after, as the `match` left it, and is no slot the
+    /// branch filled on its own.
+    fn given_back_ends(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+        let Some((node, first)) = join.given_back.take() else {
+            return Ok(());
+        };
+        let trail = join.trail;
+        let entry = &mut replay.nodes[node as usize];
+        if entry.used.is_some() {
+            if let Some(at) = replay.trail[trail..]
+                .iter()
+                .rposition(|filled| *filled == node)
+            {
+                replay.trail.remove(trail + at);
+            }
+            return Ok(());
+        }
+        entry.used = Some(first);
+        if !replay.never_returns && replay.used_below(node).is_none() {
+            let slot = &replay.slots[replay.nodes[node as usize].slot as usize];
+            self.count.faults.push(Fault {
+                kind: FaultKind::NeverUsed,
+                local: Some(slot.local),
+                path: replay.path_of(node),
+                place: slot.place,
+                other: Some(place),
+            });
         }
         Ok(())
     }

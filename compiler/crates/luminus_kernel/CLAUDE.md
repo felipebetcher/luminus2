@@ -141,7 +141,11 @@ could stand here.
   no branch; the branch of one that fits is checked with the variables
   the unification defined in force. A `match` holds its branches by the
   number of their constructor, with a default branch for the
-  constructors that have none. A branch binds its fields, then one
+  constructors that have none. The default branch does not take the
+  value apart: the use the `match` made of a scrutinee used once is the
+  branch's to make (`count.rs`, `GivenBack`), and where rule 5 asks how
+  many constructors fit, those the default stood for are each asked at
+  the replay (`fitting`). A branch binds its fields, then one
   erased variable for each equation its unification left, of the type
   the term states for it, which the rule checks to be the known `Equal`
   of that equation; a branch for a constructor that does not fit binds
@@ -310,9 +314,7 @@ a level "only in a proof" is told where the term is in a type of a
 `type` or of an `external`, in the body of a member that gives a proof,
 in what such a member is called on, and in the proof of a `cast` and in
 an `ap`. Of a `match`: a closed `Natural` is no constructor
-to it; with a default branch the constructors that have no branch count
-as fitting, so rule 5 may refuse a `match` on an erased value whose
-default takes only constructors that cannot be. Of positivity: a
+to it. Of positivity: a
 declared former is positive in each argument of a sort, and nothing
 states one that is not. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a

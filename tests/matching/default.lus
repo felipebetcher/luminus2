@@ -1,0 +1,68 @@
+// The branch of every other constructor: it does not take the value
+// apart, so the one use a `match` makes of a scrutinee used once is the
+// branch's to make, through the name it gives the scrutinee.
+
+external Resource: linear Type;
+Option = type (T: Type) { None, Some(value: T) };
+Color = free type { Red, Green, Blue };
+Natural = type { Zero, Successor(predecessor: Self) };
+external eat: function (option: Option(Resource));
+
+// A row that is a name is the scrutinee, used once under that name.
+only = function (option: Option(Resource)) {
+    match option {
+        other { eat(option = other); }
+    }
+};
+keep = function (option: Option(Resource)) -> Option(Resource) {
+    match option {
+        .None { .None }
+        other { other }
+    }
+};
+
+// `_` leaves a scrutinee used once with nothing to use it.
+dropped = function (option: Option(Resource)) -> Color { //~ ERROR LUS4001
+    match option {
+        .None { .Red }
+        _ { .Blue }
+    }
+};
+
+// The name is the one use: a second is refused, and so is the scrutinee
+// under its own name beside it.
+twice = function (option: Option(Resource)) -> Option(Resource) {
+    match option {
+        .None { .None }
+        other {
+            eat(option = other);
+            eat(option = other); //~ ERROR LUS4001
+            .None
+        }
+    }
+};
+
+// Rule 5 with a branch for every other constructor: each of them is
+// asked whether it fits where the value is not in the program.
+Is = type (n: Natural) {
+    IsZero: Self(.Zero),
+    IsOne: Self(.Successor(.Zero)),
+    IsTwo: Self(.Successor(.Successor(.Zero))),
+};
+one_fits = function (is: ghost Is(.Successor(.Zero))) -> Color {
+    match is {
+        .IsOne { .Red }
+        _ { .Blue }
+    }
+};
+Two = type (n: Natural) {
+    First: Self(.Zero),
+    Second: Self(.Zero),
+    Third: Self(.Successor(.Zero)),
+};
+two_fit = function (two: ghost Two(.Zero)) -> Color {
+    match two { //~ ERROR LUS4003
+        .Third { .Red }
+        _ { .Blue }
+    }
+};

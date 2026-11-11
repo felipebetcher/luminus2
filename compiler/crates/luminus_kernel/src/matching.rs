@@ -261,6 +261,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Taken {
                 type_: scrutinee_type,
                 constructors: constructors.len() as u32,
+                others: None,
             },
         );
         self.enter_erased();
@@ -320,6 +321,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 environment,
                 expected,
                 constructors.len() - own.len(),
+                taken,
                 &mut branch,
             )?;
         }
@@ -439,14 +441,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The branch of every constructor that has none of its own, where
-    /// `others` have none. It binds nothing and refines nothing. Which of
-    /// those constructors fit is not asked: each counts as one that does,
-    /// and the answer is how many. With none left the branch is no code.
+    /// `others` have none. It binds nothing and refines nothing, and it
+    /// does not take the value apart: the use the `match` made of the
+    /// scrutinee is the branch's to make (`default_begins`). Which of
+    /// those constructors fit is not asked here: each counts as one that
+    /// does, the answer is how many, and the replay asks each where rule
+    /// 5 needs the number (`fitting`). With none left the branch is no
+    /// code.
     fn default_branch<E: From<Refusal<R::Unknown>>>(
         &mut self,
         environment: Environment,
         expected: Value<R::Unknown>,
         others: usize,
+        taken: Option<u32>,
         branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
     ) -> Result<usize, E> {
         let offer = |dead| Offer {
@@ -459,6 +466,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         if others > 0 {
             self.branch_begins();
+            self.default_begins(taken, environment);
             branch(self, offer(false))?;
             self.branch_ends();
         } else {
@@ -704,6 +712,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(refusal(Wrong::RecordMatched));
         }
         Ok((former, constructors))
+    }
+
+    /// How many constructors of a type fit it, by the unification of its
+    /// indices alone: what rule 5 asks of a `match` whose default branch
+    /// stood for constructors that were not asked. Nothing stays
+    /// defined. O(the constructors), each one unification.
+    pub(crate) fn fitting(
+        &mut self,
+        type_: Value<R::Unknown>,
+        environment: Environment,
+    ) -> Result<u32, Refusal<R::Unknown>> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Err(Wrong::NotAnInductive.into());
+        };
+        let former = self.state.region.rigids[rigid.0];
+        let mut fitting = 0;
+        for member in self.state.constructors(&self.run, former.global) {
+            let constructor = Global {
+                source: former.global.source,
+                member,
+            };
+            let before = self.state.region.refined();
+            let scrutinee = self.state.region.local(type_);
+            let fits =
+                self.fit::<Refusal<R::Unknown>>(former, constructor, type_, scrutinee, environment);
+            self.state.region.restore(before);
+            fitting += u32::from(fits?.is_some());
+        }
+        Ok(fitting)
     }
 
     /// Whether a constructor fits the type of a scrutinee. None where it
@@ -1078,6 +1115,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Taken {
                 type_: value_type,
                 constructors: constructors.len() as u32,
+                others: None,
             },
         );
         self.branches_begin();
@@ -1129,6 +1167,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 environment,
                 expected,
                 constructors.len() - own.len() - 1,
+                taken,
                 &mut branch,
             )?;
         }

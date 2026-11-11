@@ -213,6 +213,24 @@ impl Rows {
         }
     }
 
+    /// The term of a place and the local it is, where it is one, for a
+    /// statement that binds a name to it: the statement says the use.
+    fn named(
+        &self,
+        check: &mut Ck<'_>,
+        place: usize,
+    ) -> (Term, Option<luminus_kernel::Local<Unknown>>) {
+        let local = match self.places[place].value {
+            Value::Local(local) => Some(local),
+            _ => None,
+        };
+        let term = match self.places[place].at {
+            Stands::Root(term, depth) => check.run_mut().raised(term, depth),
+            Stands::Level(level) => check.run_mut().builder.at(level),
+        };
+        (term, local)
+    }
+
     /// Where a split of a place is blamed: the scrutinee as written, or
     /// the pattern that takes a field apart.
     fn blamed(&self, place: usize, pattern: Node) -> Node {
@@ -834,11 +852,12 @@ impl Rows {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
             let type_ = self.places[0].type_;
-            let (term, _) = self.mention(check, 0);
+            self.subject = None;
+            let (term, local) = self.named(check, 0);
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound = writing.bind_term(check, term, type_, None);
+            let bound = writing.bind_local(check, term, type_, None, local);
             front::put(check, writing);
             bound?;
         }
@@ -863,11 +882,11 @@ impl Rows {
             }
             let type_ = self.places[place].type_;
             stand_at(check, at_token(name));
-            let (term, _) = self.mention(check, place);
+            let (term, local) = self.named(check, place);
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound = writing.bind_term(check, term, type_, Some(name));
+            let bound = writing.bind_local(check, term, type_, Some(name), local);
             front::put(check, writing);
             bound?;
         }
@@ -907,8 +926,8 @@ impl Rows {
                     }
                     let type_ = self.places[place].type_;
                     stand_at(check, at_token(name));
-                    let (term, _) = self.mention(check, place);
-                    writing.bind_term(check, term, type_, Some(name))?;
+                    let (term, local) = self.named(check, place);
+                    writing.bind_local(check, term, type_, Some(name), local)?;
                 }
                 return Ok(());
             };

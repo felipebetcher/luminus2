@@ -250,12 +250,6 @@ built yet, and what is open.
   (`Captured`), so a shared body would take every local it reads as a
   parameter. The cost is the body once for each leaf that takes it,
   exponential for or-patterns over many places.
-- A `match` whose default branch takes only constructors that cannot be
-  counts them as fitting, so rule 5 may refuse it on an erased value: the
-  rule asks no constructor that has no branch of its own whether it fits,
-  which is what keeps a few rows over thousands of constructors cheap.
-- A catch-all row that names the scrutinee binds the name to it, which
-  is a second use of a scrutinee used once.
 - The kernel checks that each constructor repeats the parameters its
   `type` states, and not that the `type` could state more. Stating fewer
   makes an index of a parameter, which is sound and changes the level
