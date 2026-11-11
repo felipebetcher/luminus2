@@ -576,6 +576,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.match_branches(&self.run, self.match_of(closure))
     }
 
+    /// Whether the `match` of an elimination holds the proof a `match`
+    /// on a class of a quotient owes: an arm under three names.
+    #[must_use]
+    pub fn holds_respects(&self, closure: Closure) -> bool {
+        let node = self.match_of(closure);
+        matches!(
+            self.state.form(&self.run, node.instance, node.term),
+            luminus_terms::Form::Match {
+                respects: Some(_),
+                ..
+            }
+        )
+    }
+
     /// The body of a function, once every binder has a value, not
     /// evaluated.
     ///
@@ -595,6 +609,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             term,
             environment: Self::inside(telescope),
         }))
+    }
+
+    /// The value of a branch of the block in work at values for its
+    /// fields: what a driver answers where a rule asks a branch at a
+    /// value.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the branch binds another number of fields, and
+    /// at the bound of the check.
+    pub fn branch_at(
+        &mut self,
+        branch: luminus_terms::Branch,
+        environment: Environment,
+        fields: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        self.state.branch_at(&self.run, branch, environment, fields)
     }
 
     /// An arm of the `match` of an elimination at values for the fields
@@ -664,7 +695,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let branch = match arm {
             Arm::Constructor(number) => others.get(number),
             Arm::Default => default,
-            Arm::Motive => None,
+            Arm::Motive | Arm::Respects => None,
         };
         let form = self.state.branch_form(
             &self.run,

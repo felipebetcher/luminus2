@@ -83,7 +83,7 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::DataOutOfProof => "which proof a proposition has is no data",
         FaultKind::QuotientRead => {
-            "the compiler does not read yet a `match` on a quotient whose type is no proposition"
+            "a class of a quotient is read into data by a `match`, whose branch shows it gives one value for related values"
         }
         FaultKind::TrackedOnFree => {
             "`tracked` on a type known to be `free` means `ghost`: write `ghost`"

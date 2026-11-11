@@ -96,6 +96,29 @@ pub struct Offer<'a, U> {
     pub dead: bool,
 }
 
+/// What the rule of a `match` on a class of a quotient asks its driver,
+/// where the type of the `match` is no proposition
+/// (`language/syntax.md`, A `match` on a quotient).
+#[derive(Debug)]
+pub enum Respects<'a, U> {
+    /// The value of the branch of the class at a value for its field,
+    /// in the environment of the `match`.
+    Branch {
+        field: Value<U>,
+        environment: Environment,
+    },
+    /// The type of the proof that the branch gives one value for related
+    /// values. It stands under three names, two values and the proof that
+    /// they are related, and it is to be the `Equal` of `equation`: the
+    /// branch at the first, cast to the type of the `match` at the class
+    /// of the second, and the branch at the second.
+    Proof {
+        inside: Environment,
+        names: [Value<U>; 3],
+        equation: &'a Equation<U>,
+    },
+}
+
 /// The environment of a branch with its hypotheses, and the hypotheses.
 type WithHypotheses<U> = (Environment, Vec<Value<U>>);
 
@@ -180,7 +203,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// motive at a value; `hypothesis` answers the type a branch states
     /// for one of its hypotheses; `branch` checks a branch offered;
     /// `missing` answers the error for a constructor that fits and has no
-    /// branch.
+    /// branch; `respects` answers what a `match` on a class of a quotient
+    /// is asked where its type is no proposition.
     ///
     /// The scrutinee is what the driver walked as `subject`. A `match` on
     /// a value in the program is one use of it; one that runs looks at a
@@ -215,6 +239,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) -> Result<Value<R::Unknown>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
+        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         let (former, constructors) = self.taken_apart(scrutinee_type)?;
         if !own.is_sorted_by(|one, other| one < other)
@@ -244,7 +269,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.is_sort(sort?)?;
         // What may be read out of a proof, and of a class of a quotient.
         let at_variable = motive(self, variable)?;
-        self.match_reads(former, scrutinee_type, at_variable)?;
+        let owes = self.match_reads(former, scrutinee_type, at_variable)?;
 
         self.branches_begin();
         let mut fitting = 0;
@@ -300,6 +325,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.branches_end();
         self.subject_fits(taken, fitting as u32);
+        if owes {
+            let class = Global {
+                source: former.global.source,
+                member: *constructors
+                    .first()
+                    .ok_or(Wrong::Malformed)
+                    .map_err(refusal)?,
+            };
+            self.respects(former, class, environment, &mut motive, respects)?;
+        }
         motive(self, scrutinee)
     }
 
@@ -433,6 +468,101 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             checked?;
         }
         Ok(others)
+    }
+
+    /// What a `match` on a class of a quotient owes where its type is no
+    /// proposition: for two values `a` and `b` and a proof that they are
+    /// related, the branch at `a`, seen at the type of the `match` at the
+    /// class of `b`, equals the branch at `b`. The driver answers the
+    /// branch at each value and the type of the proof, which is the
+    /// `Equal` of the two. Every part stands where nothing is counted,
+    /// and no value reads the proof: a `match` on a class takes its
+    /// branch as on any constructor (Lean, `quot.cpp`, `quot_reduce_rec`).
+    ///
+    /// Where the type of the `match` does not depend on the class, the
+    /// cast is between two types that convert and is its value, which
+    /// gives the plain form of the rule.
+    fn respects<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        former: RigidNode,
+        class: Global,
+        environment: Environment,
+        motive: &mut impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        mut respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<(), E> {
+        let given = former.arguments.unwrap_or(Arguments::NONE);
+        let argument = |check: &Self, position| {
+            check
+                .state
+                .region
+                .value(given.start + position)
+                .ok_or(Wrong::Malformed)
+        };
+        let of = argument(self, 0).map_err(refusal)?;
+        let related = argument(self, 1).map_err(refusal)?;
+        let parameters: Vec<_> = (0..given.count)
+            .map(|position| argument(self, position))
+            .collect::<Result<_, _>>()
+            .map_err(refusal)?;
+        let (one, other) = (self.state.region.local(of), self.state.region.local(of));
+        let pair = self.values(&[one, other]);
+        let related = self
+            .state
+            .applied(&self.run, related, pair)
+            .map_err(refusal)?;
+        let proof = self.state.region.local(related);
+        let names = [one, other, proof];
+        let frame = self.state.region.frame(environment, 3);
+        let start = self.state.region.frames[frame.0].start;
+        for (position, name) in names.iter().enumerate() {
+            self.state.region.give(start + position as u32, *name);
+        }
+        let inside = Environment::of(environment, frame, 3);
+        self.enter_erased();
+        let stated = (|| {
+            for name in names {
+                self.bound(name, Some(Class::Ghost), None, 0);
+            }
+            let mut sides = [(one, one, one); 2];
+            for (side, value) in sides.iter_mut().zip([one, other]) {
+                let mut arguments = parameters.clone();
+                arguments.push(value);
+                let arguments = self.values(&arguments);
+                let at_class = self.state.region.rigid(RigidNode {
+                    global: class,
+                    arguments: Some(arguments),
+                    ..former
+                });
+                let type_ = motive(self, at_class)?;
+                let branch = respects(
+                    self,
+                    Respects::Branch {
+                        field: value,
+                        environment,
+                    },
+                )?;
+                *side = (value, type_, branch);
+            }
+            let [(_, from, left), (_, to, right)] = sides;
+            let equation = Equation {
+                left: self.cast_value(from, to, left),
+                right,
+                left_type: to,
+                right_type: to,
+            };
+            let stated = respects(
+                self,
+                Respects::Proof {
+                    inside,
+                    names,
+                    equation: &equation,
+                },
+            )?;
+            self.states_equation(stated, &equation)?;
+            Ok(())
+        })();
+        self.leave();
+        stated
     }
 
     /// The equations that are hypotheses: those whose two sides have one
@@ -937,6 +1067,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(refusal(Wrong::BranchCount));
         }
         let environment = sequence.inside();
+        // The rest of a block is no branch that could show it gives one
+        // value for related values: a class is read by a `match`.
+        if self.match_reads(former, value_type, expected)? {
+            return Err(refusal(Wrong::Fault(crate::count::FaultKind::QuotientRead)));
+        }
         self.names_its_value(subject).map_err(refusal)?;
         let taken = self.take_subject(
             subject,

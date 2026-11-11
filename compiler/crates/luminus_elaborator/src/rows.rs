@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Arm, Hypothesis, Offer, Shape, Subject, Value, Wrong};
+use luminus_kernel::{Arm, Equation, Hypothesis, Offer, Respects, Shape, Subject, Value, Wrong};
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::{Bound, Branch, Term, Unknown};
 
@@ -629,8 +629,9 @@ impl Rows {
                     false => None,
                 };
                 let checks = std::cell::Cell::new(abstracted.is_some());
-                let mut written: Vec<(u32, Branch)> = Vec::new();
+                let written: std::cell::RefCell<Vec<(u32, Branch)>> = Default::default();
                 let mut otherwise = None;
+                let mut respecting = None;
                 let node = self.node;
                 let places = self.places.len();
                 stand_at(check, at_node(self.blamed(place, pattern)));
@@ -665,20 +666,49 @@ impl Rows {
                         run.leave(depth);
                         run.environment = environment;
                         match offer.arm {
-                            Arm::Constructor(number) => written.push((number, branch?)),
-                            Arm::Default | Arm::Motive => otherwise = Some(branch?),
+                            Arm::Constructor(number) => {
+                                written.borrow_mut().push((number, branch?));
+                            }
+                            Arm::Default | Arm::Motive | Arm::Respects => {
+                                otherwise = Some(branch?);
+                            }
                         }
                         Ok(())
                     },
                     |check, number| no_branch(check, node, &constructors, number),
+                    |check, respects| match respects {
+                        Respects::Branch { field, environment } => {
+                            let Some(&(_, branch)) = written.borrow().first() else {
+                                return Err(Wrong::MissingBranch.into());
+                            };
+                            Ok(check.branch_at(branch, environment, &[field])?)
+                        }
+                        Respects::Proof {
+                            inside,
+                            names,
+                            equation,
+                        } => {
+                            check.run_mut().environment = inside;
+                            let proved = respected(check, node, names, equation);
+                            let run = check.run_mut();
+                            run.leave(depth);
+                            run.environment = environment;
+                            let (goal, branch) = proved?;
+                            respecting = Some(branch);
+                            Ok(goal)
+                        }
+                    },
                 )?;
+                let written = written.into_inner();
                 sync_refinement(check);
                 let motive = match abstracted {
                     Some((_, motive)) if checks.get() => motive,
                     _ => constant,
                 };
                 let run = check.run_mut();
-                Ok(run.builder.match_(term, motive, &written, otherwise))
+                Ok(run
+                    .builder
+                    .match_respecting(term, motive, &written, otherwise, respecting))
             }
         }
     }
@@ -765,7 +795,7 @@ impl Rows {
             Arm::Constructor(number) => {
                 self.enter_fields(check, &held, place, number, offer.fields)?
             }
-            Arm::Default | Arm::Motive => (held, Vec::new()),
+            Arm::Default | Arm::Motive | Arm::Respects => (held, Vec::new()),
         };
         let mut types = Vec::with_capacity(offer.hypotheses.len());
         for hypothesis in offer.hypotheses {
@@ -925,7 +955,9 @@ impl Rows {
                             run.environment = environment;
                             match offer.arm {
                                 Arm::Constructor(number) => written.push((number, branch?)),
-                                Arm::Default | Arm::Motive => otherwise = Some(branch?),
+                                Arm::Default | Arm::Motive | Arm::Respects => {
+                                    otherwise = Some(branch?);
+                                }
                             }
                             Ok::<_, Stop>(())
                         },
@@ -975,17 +1007,9 @@ impl Rows {
     }
 }
 
-/// The type a branch states for a hypothesis the rule asks of: the
-/// `Equal` in scope at the type and the two sides of its equation
-/// (`language/syntax.md`, The hypothesis of a branch). It is made as a
-/// value: the names the branch binds are not open in the builder yet, and
-/// `hypothesis_type` writes it once they are.
-fn stated(
-    check: &mut Ck<'_>,
-    node: Node,
-    hypothesis: &Hypothesis<'_, Unknown>,
-) -> Elab<Value<Unknown>> {
-    let equation = hypothesis.equation;
+/// The `Equal` in scope at the type and the two sides of an equation;
+/// an error that names the declaration where none is in scope.
+fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Elab<Value<Unknown>> {
     let sides = [equation.left_type, equation.left, equation.right];
     let equal = match crate::expression::named_in_file(check, "Equal")? {
         Some((former, _)) => {
@@ -1003,6 +1027,97 @@ fn stated(
             ),
         )
     })
+}
+
+/// The proof a `match` on a class of a quotient owes, that its branch
+/// gives one value for related values (`language/syntax.md`, A `match`
+/// on a quotient): a local in scope of that type, or one that gives it
+/// at the two values and the proof that they are related, the innermost
+/// first. The answer is the type proved and the proof as a branch under
+/// the three names. O(the scope) comparisons.
+fn respected(
+    check: &mut Ck<'_>,
+    node: Node,
+    names: [Value<Unknown>; 3],
+    equation: &Equation<Unknown>,
+) -> Elab<(Value<Unknown>, Branch)> {
+    let goal = equal_of(check, node, equation)?;
+    let mut bound = Vec::with_capacity(3);
+    for name in names {
+        let run = check.run_mut();
+        bound.push((run.builder.bind(), None));
+        run.enter(None, name);
+    }
+    // The three names are the innermost of the scope and prove nothing
+    // of the branch themselves.
+    let outside = check.run().scope.len() - 3;
+    let mut proof = None;
+    for entry in (0..outside).rev() {
+        let candidate = check.run().scope[entry].local;
+        let Value::Local(local) = candidate else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        if check.converts_as_it_stands(type_, goal)? {
+            proof = Some(write_back(check, candidate)?);
+            break;
+        }
+        if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+            continue;
+        }
+        let mut telescope = check.telescope(type_)?;
+        if telescope.count() != 3 {
+            continue;
+        }
+        let mut fits = true;
+        for name in names {
+            let Value::Local(given) = name else {
+                return Err(Wrong::Malformed.into());
+            };
+            let (asked, has) = (check.parameter(&telescope)?, check.local_type(given));
+            if !check.converts_as_it_stands(asked, has)? {
+                fits = false;
+                break;
+            }
+            check.give(&mut telescope, name)?;
+        }
+        if !fits {
+            continue;
+        }
+        let result = check.result(&telescope)?;
+        if check.converts_as_it_stands(result, goal)? {
+            let function = write_back(check, candidate)?;
+            let mut arguments = Vec::with_capacity(3);
+            for name in names {
+                arguments.push(write_back(check, name)?);
+            }
+            proof = Some(check.run_mut().builder.application(function, &arguments));
+            break;
+        }
+    }
+    let Some(proof) = proof else {
+        return Err(check.run_mut().error(
+            Code::CannotInfer,
+            at_node(node),
+            Message::new(
+                "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each",
+            ),
+        ));
+    };
+    Ok((goal, check.run_mut().builder.branch(&bound, proof)))
+}
+
+/// The type a branch states for a hypothesis the rule asks of: the
+/// `Equal` in scope at the type and the two sides of its equation
+/// (`language/syntax.md`, The hypothesis of a branch). It is made as a
+/// value: the names the branch binds are not open in the builder yet, and
+/// `hypothesis_type` writes it once they are.
+fn stated(
+    check: &mut Ck<'_>,
+    node: Node,
+    hypothesis: &Hypothesis<'_, Unknown>,
+) -> Elab<Value<Unknown>> {
+    equal_of(check, node, hypothesis.equation)
 }
 
 /// The type of a hypothesis of a branch, written under the names bound

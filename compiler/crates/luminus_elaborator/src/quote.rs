@@ -741,10 +741,23 @@ impl Quote {
                     }
                     false => None,
                 };
+                let respects = match check.holds_respects(closure) {
+                    true => {
+                        let (locals, variables): (Vec<_>, Vec<_>) =
+                            (0..3).map(|_| self.variable(check)).unzip();
+                        let (proof, _) = check.branch_body(closure, Arm::Respects, &locals)?;
+                        let proof = self.body(check, proof)?;
+                        self.bound.truncate(bound);
+                        let names: Vec<_> =
+                            variables.into_iter().map(|bound| (bound, None)).collect();
+                        Some(check.run_mut().builder.branch(&names, proof))
+                    }
+                    false => None,
+                };
                 Ok(check
                     .run_mut()
                     .builder
-                    .match_(inner, motive, &branches, default))
+                    .match_respecting(inner, motive, &branches, default, respects))
             }
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.

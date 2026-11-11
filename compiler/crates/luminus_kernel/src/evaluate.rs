@@ -84,13 +84,15 @@ pub(crate) struct State<'s, U> {
     pub(crate) levels_aside: u32,
 }
 
-/// An arm of a `match`: its motive, the branch a constructor takes, or
-/// the default branch.
+/// An arm of a `match`: its motive, the branch a constructor takes, the
+/// default branch, or the proof a `match` on a quotient holds that its
+/// branch gives one value for related values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arm {
     Motive,
     Constructor(u32),
     Default,
+    Respects,
 }
 
 /// What an elimination comes to: a value, or a term to go on with.
@@ -249,6 +251,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             motive,
             branches,
             default,
+            respects,
             ..
         } = self.form(run, closure.instance, closure.term)
         else {
@@ -258,6 +261,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Arm::Motive => Some(motive),
             Arm::Constructor(number) => branches.get(number).or(default),
             Arm::Default => default,
+            Arm::Respects => respects,
         };
         Ok(self.branch_form(run, closure.instance, branch.ok_or(Wrong::Malformed)?))
     }
@@ -323,7 +327,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The branches of the `match` of a closure: the number of the
     /// constructor of each and how many fields it binds, its hypotheses
     /// aside, in the order of the numbers, and whether there is a default
-    /// one.
+    /// one. The proof a `match` on a quotient holds is no branch of
+    /// these: no value reads it.
     pub(crate) fn match_branches<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
@@ -444,6 +449,28 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.region.give(start + at, variable);
         }
         Ok(())
+    }
+
+    /// The value of a branch of the block in work at values for its
+    /// fields, with new variables for its hypotheses.
+    pub(crate) fn branch_at<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        branch: luminus_terms::Branch,
+        environment: Environment,
+        fields: &[Value<U>],
+    ) -> Result<Value<U>, Wrong> {
+        let instance = self.root;
+        let form = self.branch_form(run, instance, branch);
+        if form.fields() != fields.len() {
+            return Err(Wrong::Malformed);
+        }
+        let given = self.region.reserve(fields.len());
+        for (position, value) in fields.iter().enumerate() {
+            self.region.give(given.start + position as u32, *value);
+        }
+        let inside = self.under_names(run, instance, environment, given.start, form)?;
+        self.evaluate(run, instance, form.body, inside)
     }
 
     /// The free range of the term of a closure.

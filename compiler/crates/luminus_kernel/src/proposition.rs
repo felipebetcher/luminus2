@@ -16,9 +16,10 @@
 //!   2.3);
 //! - a field of a proof is read only where its type is a proposition.
 //!
-//! A `match` on a class of a quotient whose type is no proposition is
-//! refused: its branch owes a proof that related values give one value,
-//! which no term holds yet (`scratchpad/foundation/README.md`, Open).
+//! A `match` on a class of a quotient whose type is no proposition owes
+//! a proof that related values give one value (`matching.rs`,
+//! `respects`); a statement that takes a class apart has no branch to
+//! show it of, and is refused there.
 //!
 //! Time: O(the fields of the constructors) for each check.
 
@@ -195,26 +196,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What rule 4 asks of a `match`: `former` is the type of the
     /// scrutinee at its arguments, and `motive` the type of the `match`.
+    /// The answer is whether the `match` is on a class of a quotient and
+    /// owes the proof that related values give one value.
     ///
     /// # Errors
     ///
-    /// `DataOutOfProof`, `QuotientRead`, and what the classes refuse.
+    /// `DataOutOfProof`, and what the classes refuse.
     pub(crate) fn match_reads(
         &mut self,
         former: RigidNode,
         scrutinee_type: Value<R::Unknown>,
         motive: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<'s, bool, R> {
         if self.is_proposition(motive)? {
-            return Ok(());
+            return Ok(false);
         }
         if self.is_known(former.global, |known| {
             matches!(known, Known::Quotient { .. })
         }) {
-            return Err(Wrong::Fault(FaultKind::QuotientRead).into());
+            return Ok(true);
         }
         if !self.is_proposition(scrutinee_type)? {
-            return Ok(());
+            return Ok(false);
         }
         let parameters = self.state.parameters(&self.run, former.global)?;
         let constructors = self.state.constructors(&self.run, former.global);
@@ -230,7 +233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => false,
         };
         if stands {
-            Ok(())
+            Ok(false)
         } else {
             Err(Wrong::Fault(FaultKind::DataOutOfProof).into())
         }

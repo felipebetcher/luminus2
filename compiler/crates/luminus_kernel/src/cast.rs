@@ -230,8 +230,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(None);
             }
         }
+        // A constructor that takes nothing holds no arguments.
         Ok(Some(self.state.region.rigid(RigidNode {
-            arguments: Some(arguments),
+            arguments: (given.count > 0).then_some(arguments),
             ..written
         })))
     }

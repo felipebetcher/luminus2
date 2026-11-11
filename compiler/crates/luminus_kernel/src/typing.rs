@@ -84,7 +84,7 @@ use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::level::Found;
-use crate::matching::{Hypothesis, Offer, Taking};
+use crate::matching::{Hypothesis, Offer, Respects, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -1793,6 +1793,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
             |check, offer| check.branch(term, None, &offer),
             |_, _| Wrong::MissingBranch.into(),
+            |check, respects| check.stated_respects(term, &respects),
         )
     }
 
@@ -1892,7 +1893,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match arm {
             Arm::Constructor(number) => branches.get(number),
             Arm::Default => default,
-            Arm::Motive => None,
+            Arm::Motive | Arm::Respects => None,
         })
     }
 
@@ -1917,6 +1918,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let body = form.body;
         self.check(body, offer.inside, offer.expected)
+    }
+
+    /// What a `match` of a finished term on a class of a quotient holds
+    /// of what the rule asks: its branch at a value, or the type of its
+    /// proof that related values give one value.
+    fn stated_respects(
+        &mut self,
+        term: Term,
+        respects: &Respects<'_, R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        match *respects {
+            Respects::Branch { field, environment } => {
+                let branch = self.branch_of(term, None, Arm::Constructor(0))?;
+                Ok(self.branch_at(branch.ok_or(Wrong::MissingBranch)?, environment, &[field])?)
+            }
+            Respects::Proof { inside, .. } => {
+                let Form::Match {
+                    respects: Some(proof),
+                    ..
+                } = self.run.root().form(term)
+                else {
+                    return Err(Wrong::Fault(crate::count::FaultKind::QuotientRead).into());
+                };
+                let form = self.run.root().branch_form(proof);
+                if form.names.len() != 3 || !form.hypotheses.is_empty() {
+                    return Err(Wrong::BinderCount.into());
+                }
+                let body = form.body;
+                self.infer(body, inside)
+            }
+        }
     }
 
     /// The type a finished term states for a hypothesis a rule asks of:

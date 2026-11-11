@@ -55,3 +55,46 @@ holds = function (
         .Class(value) { each(value) }
     }
 };
+
+// A `match` on a class that gives data, with the proof in scope that
+// related values give one value.
+read = ghost function (
+    objective: Objective(Natural),
+    class: Quotient(Alike),
+    respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(a, b),
+) -> Natural {
+    match class {
+        .Class(value) { value }
+    }
+};
+
+// The proof is of the branch: here of its successor.
+next = ghost function (
+    objective: Objective(Natural),
+    class: Quotient(Alike),
+    respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(Natural.Successor(a), Natural.Successor(b)),
+) -> Natural {
+    match class {
+        .Class(value) { .Successor(value) }
+    }
+};
+
+// A branch that reads nothing of the value gives one value for any two:
+// the proof is `.Reflexivity`, at any two values.
+fixed = ghost function (
+    objective: Objective(Natural),
+    class: Quotient(Alike),
+    respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(Natural.Zero, Natural.Zero),
+) -> Natural {
+    match class {
+        .Class(value) { .Zero }
+    }
+};
+
+// A `match` on a class written out takes its branch.
+taken = ghost function (
+    objective: Objective(Natural),
+    respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(a, b),
+) -> Equal(read(objective, Quotient(Alike).Class(Natural.Zero), respects), Natural.Zero) {
+    .Reflexivity
+};

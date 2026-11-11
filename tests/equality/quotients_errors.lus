@@ -42,9 +42,26 @@ field = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -
 };
 
 // A `match` on a class whose type is no proposition owes a proof that
-// related values give one value, which the compiler does not read yet.
+// related values give one value: with none in scope it is refused.
 read = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
-    match class { //~ ERROR LUS9003
+    match class { //~ ERROR LUS2002
         .Class(value) { value }
     }
+};
+
+// A proof of another branch does not answer.
+other = ghost function (
+    objective: Objective(Natural),
+    class: Quotient(Alike),
+    respects: function (a: Natural, b: Natural, related: Alike(a, b)) -> Equal(Natural.Successor(a), Natural.Successor(b)),
+) -> Natural {
+    match class { //~ ERROR LUS2002
+        .Class(value) { value }
+    }
+};
+
+// A statement that takes a class apart has no branch to show it of.
+taken = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
+    .Class(value) = class; //~ ERROR LUS9003
+    value
 };
