@@ -1646,6 +1646,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// statements that took a value apart, which end with the sequence.
     /// One level of nesting whatever their number. `expected` is the type
     /// of the sequence where it is checked against one.
+    #[expect(clippy::type_complexity, reason = "what a sequence leaves its driver")]
     fn statements(
         &mut self,
         term: Term,

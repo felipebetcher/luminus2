@@ -47,6 +47,8 @@
 //! exponentially in `n`, as any decision tree does (Maranget 2008,
 //! section 9). Space: the rows of the splits on the way.
 
+use std::collections::HashMap;
+
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Arm, Shape, Subject, Value, Wrong};
 use luminus_syntax::{Children, Node, Pattern, Token};
@@ -377,27 +379,6 @@ impl Rows {
             .collect()
     }
 
-    /// The number of the constructor a pattern on a place names.
-    fn constructor(check: &mut Ck<'_>, pattern: Node, constructors: &[Constructor]) -> Elab<u32> {
-        let statement = check.run().statement;
-        let name = match statement.pattern(pattern) {
-            Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
-            Pattern::UnnamedConstructor { .. } => None,
-            _ => {
-                return Err(check.run_mut().error(
-                    Code::TypeMismatch,
-                    at_node(pattern),
-                    Message::new("a tuple pattern takes a tuple apart, and this value is none"),
-                ));
-            }
-        };
-        constructors
-            .iter()
-            .position(|constructor| constructor.name.as_deref() == name)
-            .map(|number| number as u32)
-            .ok_or_else(|| unknown_constructor(check, pattern, name, constructors))
-    }
-
     /// Opens a place that is a record, as a statement of a sequence: the
     /// rows, each testing the fields where it tested the place.
     fn open<'s>(
@@ -465,7 +446,6 @@ impl Rows {
         place: usize,
         number: u32,
         fields: &[Value<Unknown>],
-        constructors: &[Constructor],
     ) -> Elab<(
         Vec<Row>,
         Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
@@ -479,9 +459,7 @@ impl Rows {
             None => Vec::new(),
         };
         let first = self.places.len();
-        let split = self.split(check, rows, place, &signs, first, |check, pattern| {
-            Ok(Self::constructor(check, pattern, constructors)? == number)
-        })?;
+        let split = self.split(check, rows, place, &signs, first, |_, _| Ok(true))?;
         let names = Self::field_names(check, &split, first, fields.len());
         let statement = check.run().statement;
         let mut bound = Vec::with_capacity(fields.len());
@@ -543,7 +521,7 @@ impl Rows {
                 Ok(writing.finish(check, depth, environment, body))
             }
             Kind::Variant(constructors) => {
-                let (own, default) = self.arms(check, &rows, place, None, &constructors)?;
+                let (numbers, own, default) = Self::arms(check, &rows, place, None, &constructors)?;
                 let Place { type_, value, .. } = self.places[place];
                 let (term, subject) = self.mention(check, place);
                 let variable = check.run_mut().builder.bind();
@@ -607,10 +585,10 @@ impl Rows {
                         let branch = self.branch(
                             check,
                             &rows,
+                            &numbers,
                             place,
                             offer.arm,
                             offer.fields,
-                            &constructors,
                             offer.expected,
                         );
                         self.places.truncate(places);
@@ -636,33 +614,70 @@ impl Rows {
         }
     }
 
-    /// Which constructors of a place have rows of their own, in order,
-    /// and whether a row tests nothing there. `but` is a constructor
-    /// that is left out.
+    /// The constructor each row names at a place, none for a row that
+    /// tests nothing there; which constructors have rows of their own,
+    /// in order; and whether a row tests nothing there. `but` is a
+    /// constructor that is left out of those. O(the rows), beside one
+    /// table of the names of the constructors.
     fn arms(
-        &self,
         check: &mut Ck<'_>,
         rows: &[Row],
         place: usize,
         but: Option<u32>,
         constructors: &[Constructor],
-    ) -> Elab<(Vec<u32>, bool)> {
+    ) -> Elab<(Vec<Option<u32>>, Vec<u32>, bool)> {
+        let statement = check.run().statement;
+        let by_name: HashMap<Option<&str>, u32> = constructors
+            .iter()
+            .enumerate()
+            .map(|(number, constructor)| (constructor.name.as_deref(), number as u32))
+            .collect();
+        let mut numbers = Vec::with_capacity(rows.len());
         let mut own = Vec::new();
         let mut default = false;
         for row in rows {
-            match row.tests.iter().find(|(tested, _)| *tested == place) {
-                Some(&(_, pattern)) => {
-                    let number = Self::constructor(check, pattern, constructors)?;
-                    if Some(number) != but {
-                        own.push(number);
-                    }
+            let Some(&(_, pattern)) = row.tests.iter().find(|(tested, _)| *tested == place) else {
+                numbers.push(None);
+                default = true;
+                continue;
+            };
+            let name = match statement.pattern(pattern) {
+                Pattern::Constructor { name, .. } => Some(statement.token_text(name)),
+                Pattern::UnnamedConstructor { .. } => None,
+                _ => {
+                    return Err(check.run_mut().error(
+                        Code::TypeMismatch,
+                        at_node(pattern),
+                        Message::new("a tuple pattern takes a tuple apart, and this value is none"),
+                    ));
                 }
-                None => default = true,
+            };
+            let Some(&number) = by_name.get(&name) else {
+                return Err(unknown_constructor(check, pattern, name, constructors));
+            };
+            numbers.push(Some(number));
+            if Some(number) != but {
+                own.push(number);
             }
         }
         own.sort_unstable();
         own.dedup();
-        Ok((own, default))
+        Ok((numbers, own, default))
+    }
+
+    /// The rows an arm of a split holds: those that name its constructor
+    /// and those that test nothing at the place; for the default arm,
+    /// the last alone.
+    fn held(rows: &[Row], numbers: &[Option<u32>], arm: Arm) -> Vec<Row> {
+        rows.iter()
+            .zip(numbers)
+            .filter(|(_, number)| match (arm, number) {
+                (_, None) => true,
+                (Arm::Constructor(taken), Some(number)) => taken == *number,
+                _ => false,
+            })
+            .map(|(row, _)| row.clone())
+            .collect()
     }
 
     /// The branch of an arm of a split: the rows it holds, as a tree
@@ -672,24 +687,16 @@ impl Rows {
         &mut self,
         check: &mut Ck<'s>,
         rows: &[Row],
+        numbers: &[Option<u32>],
         place: usize,
         arm: Arm,
         fields: &[Value<Unknown>],
-        constructors: &[Constructor],
         expected: Value<Unknown>,
     ) -> Elab<Branch> {
+        let held = Self::held(rows, numbers, arm);
         let (inner, bound) = match arm {
-            Arm::Constructor(number) => {
-                self.enter_fields(check, rows, place, number, fields, constructors)?
-            }
-            Arm::Default | Arm::Motive => {
-                let inner = rows
-                    .iter()
-                    .filter(|row| row.tests.iter().all(|(tested, _)| *tested != place))
-                    .cloned()
-                    .collect();
-                (inner, Vec::new())
-            }
+            Arm::Constructor(number) => self.enter_fields(check, &held, place, number, fields)?,
+            Arm::Default | Arm::Motive => (held, Vec::new()),
         };
         let body = front::body(check, |check| {
             check.nested(|check| self.tree(check, inner, expected))
@@ -790,10 +797,13 @@ impl Rows {
                     rows = self.open(check, writing, &rows, place, pattern)?;
                 }
                 Kind::Variant(constructors) => {
-                    let taken = Self::constructor(check, pattern, &constructors)?;
+                    let (all, _, _) = Self::arms(check, &rows, place, None, &constructors)?;
+                    let Some(taken) = all[0] else {
+                        return Err(Wrong::Malformed.into());
+                    };
                     let others = &rows[1..];
-                    let (own, default) =
-                        self.arms(check, others, place, Some(taken), &constructors)?;
+                    let (numbers, own, default) =
+                        Self::arms(check, others, place, Some(taken), &constructors)?;
                     let Place { type_, value, .. } = self.places[place];
                     let (term, subject) = self.mention(check, place);
                     let run = check.run();
@@ -828,10 +838,10 @@ impl Rows {
                             let branch = self.branch(
                                 check,
                                 others,
+                                &numbers,
                                 place,
                                 offer.arm,
                                 offer.fields,
-                                &constructors,
                                 offer.expected,
                             );
                             self.places.truncate(places);
@@ -859,10 +869,8 @@ impl Rows {
                     });
                     // The fields are names of the sequence.
                     let first = self.places.len();
-                    let split =
-                        self.split(check, &rows, place, &signs, first, |check, pattern| {
-                            Ok(Self::constructor(check, pattern, &constructors)? == taken)
-                        })?;
+                    let held = Self::held(&rows, &all, Arm::Constructor(taken));
+                    let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
                     let names = Self::field_names(check, &split, first, bindings.len());
                     for (binding, name) in bindings.into_iter().zip(names) {
                         let level = writing.name(check, name, binding)?;

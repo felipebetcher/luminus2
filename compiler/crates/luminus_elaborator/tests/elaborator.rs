@@ -245,6 +245,119 @@ fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
     assert_eq!(all.len(), 4);
 }
 
+/// A `match` of a few rows over a type of thousands of constructors is
+/// written with a branch for each constructor a row names and a default
+/// branch for the rest: it costs its rows, whatever the type has.
+#[test]
+fn a_match_over_thousands_of_constructors_costs_its_rows() {
+    use std::fmt::Write;
+    let (constructors, functions) = (5_000, 300);
+    let mut text = String::from("Wide = free type {");
+    for constructor in 0..constructors {
+        write!(text, " C{constructor},").unwrap();
+    }
+    text.push_str(" };\n");
+    for function in 0..functions {
+        writeln!(
+            text,
+            "f{function} = function (wide: Wide) -> Wide {{
+    match wide {{ .C{function} {{ .C0 }} .C{} {{ .C1 }} other {{ other }} }}
+}};",
+            function + 1
+        )
+        .unwrap();
+    }
+    let all = elaborated(&text);
+    let last = all.last().unwrap();
+    let block = last.block.as_ref().unwrap();
+    let member = last.exports[0].member.unwrap();
+    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        panic!("a definition");
+    };
+    let Form::Function { body, .. } = block.form(body) else {
+        panic!("a function");
+    };
+    let Form::Match {
+        branches, default, ..
+    } = block.form(body)
+    else {
+        panic!("its body is the `match`");
+    };
+    assert_eq!(branches.len(), 2);
+    assert!(default.is_some());
+}
+
+/// A block of thousands of bindings by a pattern with `else` is one
+/// sequence: each takes its value apart as a statement, under the default
+/// bound of depth, and a nesting of one level for each would pass it.
+#[test]
+fn thousands_of_bindings_with_else_are_one_sequence() {
+    use std::fmt::Write;
+    let statements = 2_000;
+    let mut text = String::from(
+        "Color = free type { Red, Green };
+Option = free type (T: free Type) { None, Some(value: T) };
+long = function (option: Option(Color)) -> Color {
+    .Some(value = x0) = option else { .None { .Red } };
+",
+    );
+    for index in 1..=statements {
+        writeln!(
+            text,
+            "    .Some(value = x{index}) = Option.Some(value = x{}) else {{ _ {{ x{} }} }};",
+            index - 1,
+            index - 1
+        )
+        .unwrap();
+    }
+    writeln!(text, "    x{statements}\n}};").unwrap();
+    let all = elaborated(&text);
+    let block = all[2].block.as_ref().unwrap();
+    let member = all[2].exports[0].member.unwrap();
+    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        panic!("`long` is a definition");
+    };
+    let Form::Function { body, .. } = block.form(body) else {
+        panic!("its body is a function");
+    };
+    let Form::Sequence {
+        statements: written,
+        ..
+    } = block.form(body)
+    else {
+        panic!("the body of the function is one sequence");
+    };
+    let taken = written
+        .iter()
+        .filter(|statement| matches!(statement, SequenceStatement::Take { .. }))
+        .count();
+    assert_eq!(taken, statements + 1);
+}
+
+/// Patterns nested many deep are a `match` for each level, each on the
+/// field the level before bound.
+#[test]
+fn a_pattern_nested_many_deep_is_a_match_for_each_level() {
+    let depth = 60;
+    let mut type_ = String::from("Color");
+    let (mut pattern, mut value) = (String::from("found"), String::from("Color.Red"));
+    for _ in 0..depth {
+        type_ = format!("Option({type_})");
+        pattern = format!(".Some(value = {pattern})");
+        value = format!(".Some(value = {value})");
+    }
+    let text = format!(
+        "Color = free type {{ Red, Green }};
+Option = free type (T: free Type) {{ None, Some(value: T) }};
+deep = function (option: {type_}) -> Color {{
+    match option {{ {pattern} {{ found }} _ {{ .Green }} }}
+}};
+built: {type_} = {value};
+"
+    );
+    assert_eq!(elaborated(&text).len(), 4);
+}
+
 /// Thousands of calls, each of which leaves a binder out and holds a part
 /// that waits on it, under a scope that grows by a name for each: a call
 /// costs its binders and what it wakes, and a walk taken up costs the

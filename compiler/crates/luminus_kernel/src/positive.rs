@@ -168,6 +168,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A former at new variables for its parameters, and the variables.
+    #[expect(clippy::type_complexity, reason = "a former applied and its variables")]
     fn at_variables(
         &mut self,
         former: Global,
