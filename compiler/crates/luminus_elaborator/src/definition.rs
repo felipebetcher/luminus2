@@ -29,7 +29,8 @@ use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, blame, node as at_node, token as at_token,
 };
 use crate::expression::{
-    binders_to, check_against, class_of, function, infer, not_read, own, type_, write_back,
+    as_written, binders_to, check_against, class_of, function, infer, not_read, own, type_,
+    write_back,
 };
 use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, ReadOf};
 use crate::unify::finish;
@@ -459,7 +460,7 @@ fn type_definition(
     let former_type = if parameters.is_empty() {
         sort(check)?.0
     } else {
-        binders_to(check, None, false, &parameters, sort)?.0
+        binders_to(check, None, false, &as_written(&parameters), sort)?.0
     };
     finish(check, first)?;
     let former = reserve(check, at_token(name));
@@ -491,7 +492,7 @@ fn type_definition(
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), true, &binders, result)?.0
+            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?.0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);

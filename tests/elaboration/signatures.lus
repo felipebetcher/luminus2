@@ -1,0 +1,59 @@
+// What a signature writes beside its binders: `_` in the place of an
+// argument, a result tuple with bare names and defaults, and how a lambda
+// lists the binders of its type (`language/syntax.md`, Application,
+// Functions).
+
+external Word: free Type;
+external Token: tracked Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Sized = type (size: Natural) { Make };
+Unit = type { () };
+
+zero: Natural = .Zero;
+one: Natural = .Successor(zero);
+
+// `_` in the place of an argument is a binder with no name, found at each
+// call.
+any = function (sized: Sized(_)) -> Natural { zero };
+of_one = function (sized: Sized(one)) -> Natural { any(sized) };
+of_any = function (n: Natural, sized: Sized(n)) -> Natural { any(sized) };
+both = function (left: Sized(_), right: Sized(_)) -> Natural { zero };
+of_both = function (left: Sized(zero), right: Sized(one)) -> Natural { both(left, right) };
+any_type: function (n: Natural = _, sized: Sized(n)) -> Natural = any;
+
+// In a result tuple it is a field with no name, which the body leaves to
+// be found.
+some = function (sized: Sized(one)) -> (same: Sized(_)) { (same = sized) };
+opened = function (sized: Sized(one)) -> Natural {
+    (same) = some(sized);
+    any(same)
+};
+
+// A bare name in a result tuple is a field of the name, the type and the
+// mark of that parameter.
+back = function (token: Token, word: Word) -> (word, token) { (word, token) };
+kept = function (n: ghost Natural, word: Word) -> (word, n) { (word = word, n = n) };
+
+// A field of a result that writes a default is found where the body
+// ends.
+with_size = function (n: Natural = _, given: Sized(n)) -> (size: Natural = _, same: Sized(size)) {
+    (same = given)
+};
+with_unit = function (word: Word) -> (word, unit: Unit = _) { (word) };
+
+// A body that ends with no value leaves every field of its result out.
+nothing_written = function () -> (unit: Unit = _, n: Natural = zero) { };
+
+// A lambda lists the binders its type writes, by position, and binds an
+// implicit one by name.
+user: Type = function (n: Natural = _, sized: Sized(n)) -> Natural;
+listed: user = function (sized) { zero };
+named: user = function (sized, n = size) { size };
+renamed: user = function (given) { any(given) };
+
+// What a signature refuses.
+no_field = function (sized: Sized(one)) -> Sized(_) { sized }; //~ ERROR LUS2002
+no_parameter = function (word: Word) -> (other) { (other = word) }; //~ ERROR LUS2036
+not_listed: user = function () { zero }; //~ ERROR LUS2008
+too_many: user = function (first, second) { zero }; //~ ERROR LUS2008

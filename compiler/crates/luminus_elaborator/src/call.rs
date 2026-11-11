@@ -31,6 +31,7 @@ use luminus_terms::{Class, Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Role, node as at_node, token as at_token};
 use crate::expression::check_against;
+use crate::unify::fits;
 
 /// What the entries are applied to, for what a bare name means.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -237,6 +238,22 @@ pub(crate) fn hole(
     node: Node,
     expected: Option<Value<Unknown>>,
 ) -> Elab<(Term, Value<Unknown>)> {
+    // A `_` of a signature is the binder made for it.
+    let run = check.run_mut();
+    let of_signature = run
+        .signature_holes
+        .iter()
+        .rev()
+        .find(|(hole, _, _)| *hole == node)
+        .copied();
+    if let Some((_, level, local)) = of_signature {
+        let term = run.builder.at(level);
+        let type_ = check.mention_local(local);
+        if let Some(expected) = expected {
+            fits(check, type_, expected, at_node(node))?;
+        }
+        return Ok((term, type_));
+    }
     let held = match check.standing() {
         Standing::Erased => Ok(Held::Ghost),
         Standing::Held { type_, mark } => check.held(mark, type_, Held::Linear),

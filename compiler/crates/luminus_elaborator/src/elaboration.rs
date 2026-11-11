@@ -228,6 +228,9 @@ pub(crate) struct Elaboration<'s> {
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
+    /// Each `_` of the signatures in work that is a binder with no name:
+    /// its node, the level of its binder and its variable.
+    pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
     pub(crate) waiting: Vec<Waiting<'s>>,
     pub(crate) ready: Vec<u32>,
     trail: Vec<Undo>,
@@ -283,6 +286,7 @@ impl<'s> Elaboration<'s> {
             unsettled: Vec::new(),
             unsettled_walks: Vec::new(),
             result_parameters: None,
+            signature_holes: Vec::new(),
             waiting: Vec::new(),
             ready: Vec::new(),
             trail: Vec::new(),
@@ -325,6 +329,7 @@ impl<'s> Elaboration<'s> {
         self.unsettled_walks.clear();
         self.statements_open.clear();
         self.result_parameters = None;
+        self.signature_holes.clear();
         self.waiting.clear();
         self.ready.clear();
         self.trail.clear();
