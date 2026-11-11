@@ -1,0 +1,50 @@
+// The kind of a function type that reads a `type` of its own block is
+// found once the type has every constructor, whatever the order they
+// are written in.
+
+external Resource: linear Type;
+external Word: free Type;
+
+// The later constructor makes the type used once, so the function of
+// the earlier one runs.
+Holder = type {
+    First(run: function (word: Word) -> Self),
+    Second(resource: Resource),
+};
+through = function (holder: Holder, word: Word) -> Holder {
+    match holder {
+        .First(run = run) { run(word) }
+        .Second(resource = resource) { .Second(resource = resource) }
+    }
+};
+
+// The same with the constructors the other way.
+Other = type {
+    Second(resource: Resource),
+    First(run: function (word: Word) -> Self),
+};
+other_through = function (other: Other, word: Word) -> Other {
+    match other {
+        .First(run = run) { run(word) }
+        .Second(resource = resource) { .Second(resource = resource) }
+    }
+};
+
+// A type that only holds a function to itself is the least its fields
+// allow: erased, and the function with it.
+Alone = type { Only(again: function (word: Word) -> Self) };
+mentioned = function (alone: Alone, word: Word) -> Word { word };
+
+// A type declared ahead, read by a statement the type does not mention
+// back: the statement stands after the type, and reads its class whole.
+Tree: Type;
+twice = function (tree: Tree) -> (first: Tree, second: Tree) {
+    (first = tree, second = tree)
+};
+Tree = type { Leaf, Fork(left: Self, right: Self) };
+
+// A default on a field: on any field of a type that is erased, and on
+// no field that runs.
+external zero: Word;
+Erased = ghost type { Kept(word: Word = zero) };
+Runs = type { Kept(word: Word = zero) }; //~ ERROR LUS2022

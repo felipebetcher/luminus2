@@ -40,6 +40,11 @@ language. Where a rule does not serve it, the rule changes in
 - `front`: a part that gives a new value, written as a statement in
   front of the statement in work, and the sequences such a statement can
   be added to: a block, the body of a function, a branch.
+- `definition` writes a block again under what the block found, in two
+  cases and no other: a call whose value a rule read turns out a call
+  of an action (`actions`), and a function type written with a kind
+  found before a `type` of the block had its constructors that has
+  another kind with them. A kind only rises, so the second ends.
 - `actions`: which definitions of a block are actions, found in one walk
   of the reasons the rules logged, and whether the block is to be written
   a second time under that answer.

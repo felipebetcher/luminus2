@@ -302,6 +302,16 @@ pub(crate) struct Elaboration<'s> {
     /// What each member of the block is stated to be, where the block is
     /// elaborated again with its answer known (`actions.rs`).
     pub(crate) proposal: Option<Vec<bool>>,
+    /// The kind of each function type that was found, when the block was
+    /// written before, to have another kind once the types of the block
+    /// had their constructors (`luminus_kernel`, `count.rs`, `kind_of`).
+    pub(crate) kinds: HashMap<Place, luminus_terms::Kind, WordBuildHasher>,
+    /// The `type` whose constructors are being written.
+    pub(crate) forming: Option<Member>,
+    /// The types whose class was asked of a rule while another type of
+    /// the block lacked constructors, each with the statement and the
+    /// place of its name: they are asked again when the block ends.
+    pub(crate) formers_owed: Vec<(Member, u32, At)>,
     /// The members decided while the block is written: an action by its
     /// type, or an erased function, which is none.
     pub(crate) decided: HashMap<Member, bool, WordBuildHasher>,
@@ -382,6 +392,9 @@ impl<'s> Elaboration<'s> {
             reads: RefCell::default(),
             fronts: Vec::new(),
             proposal: None,
+            kinds: HashMap::default(),
+            forming: None,
+            formers_owed: Vec::new(),
             decided: HashMap::default(),
             reasons: Vec::new(),
             lifted: Vec::new(),
@@ -418,6 +431,7 @@ impl<'s> Elaboration<'s> {
     pub(crate) fn start(&mut self, statement: Statement<'s>, index: u32) {
         self.statement = statement;
         self.statement_index = index;
+        self.forming = None;
         // The binders a failed statement left open are given up.
         drop(self.builder.detach(0));
         self.leave(0);
@@ -866,6 +880,14 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn whole(&self, member: Member) -> bool {
         self.cycles.whole(member)
+    }
+
+    fn former_whole(&self, member: Member) -> bool {
+        self.forming != Some(member)
+    }
+
+    fn kind_proposed(&self, place: Option<Place>) -> Option<luminus_terms::Kind> {
+        self.kinds.get(&place?).copied()
     }
 
     fn rules(&self, head: Symbol) -> Option<&'s Rules> {

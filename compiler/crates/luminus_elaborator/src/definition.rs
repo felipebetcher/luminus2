@@ -62,26 +62,52 @@ pub fn elaborate<'s>(
     region: Region<Unknown>,
     limits: Limits,
 ) -> (Elaborated, Region<Unknown>) {
-    match elaborate_once(statements, source, names, program, region, limits, None) {
-        (Ok(elaborated), region) => (elaborated, region),
-        // A rule leaned on a member that the block's answer makes an
-        // action: the block is written again under that answer.
-        (Err(acts), region) => {
-            let (elaborated, region) = elaborate_once(
-                statements,
-                source,
-                names,
-                program,
-                region,
-                limits,
-                Some(acts),
-            );
-            match elaborated {
-                Ok(elaborated) => (elaborated, region),
-                Err(_) => unreachable!("a block written under its answer is not written again"),
+    let mut proposal = Proposal::default();
+    let mut region = region;
+    loop {
+        let again;
+        (again, region) = match elaborate_once(
+            statements,
+            source,
+            names,
+            program,
+            region,
+            limits,
+            proposal.clone(),
+        ) {
+            (Ok(elaborated), region) => return (elaborated, region),
+            (Err(again), region) => (again, region),
+        };
+        match again {
+            // A rule leaned on a member that the block's answer makes an
+            // action: the block is written again under that answer, once.
+            Again::Acts(acts) => {
+                assert!(
+                    proposal.acts.is_none(),
+                    "a block written under its answer is not written again"
+                );
+                proposal.acts = Some(acts);
             }
+            // A function type was written with a kind found while a type
+            // of the block lacked constructors, and has another: the
+            // block is written again with the kinds found. A kind only
+            // goes from erased to one that runs, so this ends.
+            Again::Kinds(kinds) => proposal.kinds.extend(kinds),
         }
     }
+}
+
+/// What a block is written under where it is written again.
+#[derive(Clone, Default)]
+struct Proposal {
+    acts: Option<Vec<bool>>,
+    kinds: std::collections::HashMap<Place, Kind, luminus_structures::WordBuildHasher>,
+}
+
+/// Why a block is written again.
+enum Again {
+    Acts(Vec<bool>),
+    Kinds(Vec<(Place, Kind)>),
 }
 
 /// Elaborates a block once: under what each member is stated to be, or
@@ -94,11 +120,12 @@ fn elaborate_once<'s>(
     program: &'s Program,
     region: Region<Unknown>,
     limits: Limits,
-    proposal: Option<Vec<bool>>,
-) -> (Result<Elaborated, Vec<bool>>, Region<Unknown>) {
+    proposal: Proposal,
+) -> (Result<Elaborated, Again>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
-    check.run_mut().proposal = proposal;
+    check.run_mut().proposal = proposal.acts;
+    check.run_mut().kinds = proposal.kinds;
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -158,13 +185,33 @@ fn elaborate_once<'s>(
         }
     }
     whole &= undefined(&mut check);
+    // Every `type` of the block has its constructors: what was found
+    // while one lacked them is asked again.
+    match check.kinds_owed() {
+        Ok(kinds) if kinds.is_empty() => {}
+        Ok(kinds) => {
+            let kinds = kinds
+                .into_iter()
+                .filter_map(|(place, kind)| Some((place?, kind)))
+                .collect();
+            return (Err(Again::Kinds(kinds)), check.finish().1);
+        }
+        Err(_) => whole = false,
+    }
+    for (former, index, name) in std::mem::take(&mut check.run_mut().formers_owed) {
+        let run = check.run_mut();
+        run.statement = statements[index as usize];
+        run.statement_index = index;
+        whole &= former_stands(&mut check, former, name).is_ok();
+    }
+    whole &= crate::usage::settle_owed(&mut check);
     let errors = check.run().diagnostics.len();
     crate::termination::block_ends(&mut check);
     whole &= check.run().diagnostics.len() == errors;
     whole &= positivity(&mut check);
     let errors = check.run().diagnostics.len();
     if let Answer::Again(acts) = crate::actions::settle(&mut check, whole) {
-        return (Err(acts), check.finish().1);
+        return (Err(Again::Acts(acts)), check.finish().1);
     }
     whole &= check.run().diagnostics.len() == errors;
 
@@ -1024,6 +1071,7 @@ fn type_definition(
     run.builder.former(former, former_type, stated as u32);
     run.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
+    run.forming = Some(former);
 
     for constructor in declared {
         let form = statement.constructor(constructor);
@@ -1082,12 +1130,31 @@ fn type_definition(
         );
         constructors.push(written);
     }
-    check
+    check.run_mut().forming = None;
+    if !former_stands(check, former, at_token(name))? {
+        let run = check.run_mut();
+        run.formers_owed
+            .push((former, run.statement_index, at_token(name)));
+    }
+    Ok(())
+}
+
+/// Asks of a `type` whose constructors are written what its class and a
+/// `proposition` it states ask of its fields. The answer is whether what
+/// was read is final: none of it was a `type` of the block that lacks
+/// constructors.
+fn former_stands(check: &mut Ck<'_>, former: Member, name: At) -> Elab<bool> {
+    let before = check.lower_unwhole();
+    let asked = check
         .stated_class_fits(former)
-        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))?;
-    check
-        .proposition_holds(former)
-        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))
+        .and_then(|()| check.proposition_holds(former));
+    let unwhole = check.raise_unwhole(before);
+    if unwhole {
+        return Ok(false);
+    }
+    asked
+        .map(|()| true)
+        .map_err(|refusal| blame(check, refusal.into(), name))
 }
 
 /// How many of the parameters of a `type` are parameters, and not

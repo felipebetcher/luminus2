@@ -286,11 +286,19 @@ built yet, and what is open.
   class is not decidable; a finite rule that accepts the chains programs
   write was not looked for. A mention at types of one known class adds
   nothing (`luminus_kernel`, `class.rs`).
-- The kind of a function type in a field of a `type` waits on the class
-  of that `type`, which its later constructors may raise. The elaborator
-  writes the kind the constructors so far give and refuses where the
-  whole `type` gives another; `language/` does not say which is the
-  rule.
+- A block is written again where a function type in it was written with
+  a kind found while a `type` of the block lacked constructors and has
+  another once they are all there: once more for each kind that rises
+  (`luminus_kernel`, `count.rs`, `kind_of`). A kind that is derived
+  where it is read, kept by the value of the function type, would write
+  the block once; the kind is a field of the term today, which the
+  kernel reads as stated.
+- The count of uses of a body that is of the block of a `type` and is
+  written before the type's constructors reads the class the
+  constructors so far give. A body the type does not mention back is a
+  block of its own after the type, so this asks a type that reaches the
+  body through its fields; none was written. The kernel counts with the
+  whole type and would refuse what the elaborator let through.
 - Termination is argued on paper only: that the order of pieces is well
   founded for every `type` the kernel admits, a piece applied included,
   and that a block typed with the definitions of an open cycle opaque

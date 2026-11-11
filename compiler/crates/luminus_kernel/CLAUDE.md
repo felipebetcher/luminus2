@@ -48,7 +48,15 @@ could stand here.
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the
   kind of a function type that states none, and whether a function type
-  takes or gives a value used once.
+  takes or gives a value used once. A `type` that mentions itself at
+  other arguments adds nothing where the arguments that differ are
+  types of one known class. A class found from a `type` of the block in
+  work that lacks constructors (`Run::former_whole`) is not final: it is
+  not kept, what a rule owes of it is asked when the block ends
+  (`settle_owed`), and a kind found from it is found from below and
+  asked again then (`kind_of`, `kinds_owed`). The kernel's own run has
+  every constructor from the start, and reads the kind a term holds as
+  stated.
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the

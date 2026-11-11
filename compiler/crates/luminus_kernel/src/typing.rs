@@ -1448,7 +1448,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A default stands on a binder that does not run, or on any binder
     /// of an erased function, and a token takes `= _` alone
     /// (`language/syntax.md`, Defaults). `builds` says the binders are
-    /// the fields of a constructor, whose type says nothing of a call.
+    /// the fields of a constructor: its type says nothing of a call, and
+    /// a default on a field is judged by the class of the type it
+    /// builds, an erased callee where that is `ghost`.
     ///
     /// The answer is the type of the function type, a sort, and its kind:
     /// the one `stated`, or, where none is, erased where the result is a
@@ -1532,11 +1534,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(kind) => kind,
             None => self.kind_of(binders, result)?,
         };
-        if kind != Kind::Erased && !builds {
-            for (mark, type_, given) in defaults {
-                self.oblige(Obligation::Defaulted { mark, type_, given })
-                    .map_err(refusal)?;
-            }
+        for (mark, type_, given) in defaults {
+            let owed = if builds {
+                Obligation::DefaultedField {
+                    result,
+                    mark,
+                    type_,
+                    given,
+                }
+            } else if kind != Kind::Erased {
+                Obligation::Defaulted { mark, type_, given }
+            } else {
+                continue;
+            };
+            self.oblige(owed).map_err(refusal)?;
         }
         // A function type stands at the `max` of the levels of its parts.
         let mut parts = levels.clone();

@@ -42,7 +42,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::BareType => Code::BareType,
         FaultKind::DeclaredValueNothingGives => Code::DeclaredValueNothingGives,
         FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
-        FaultKind::KindWaitsOnType | FaultKind::Waits => Code::CannotInfer,
+        FaultKind::Waits => Code::CannotInfer,
     }
 }
 
@@ -95,9 +95,6 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         FaultKind::BareType => "declare the class: write a mark before `Type`",
         FaultKind::DeclaredValueNothingGives => {
             "a value used once at the top level: a module hands one out through a function"
-        }
-        FaultKind::KindWaitsOnType => {
-            "whether this function runs waits on the class of the type being defined: write `ghost function`, or bring the fields used once before it"
         }
         FaultKind::DefaultWhereItRuns => {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"
@@ -163,6 +160,15 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
             return false;
         }
     };
+    let stands = report(check, faults, whole);
+    check.discard_count();
+    stands
+}
+
+/// Writes what the classes and the count of uses refused, and answers
+/// whether nothing but a warning was said. A fault with no place of its
+/// own is said at `whole`.
+fn report(check: &mut Ck<'_>, faults: Vec<Fault<Unknown, Option<Place>>>, whole: Place) -> bool {
     let mut stands = true;
     for fault in faults {
         stands &= fault.kind.is_warning();
@@ -192,6 +198,20 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> bool {
         }
         check.run_mut().diagnostics.push(diagnostic);
     }
-    check.discard_count();
     stands
+}
+
+/// Asks, when the block ends, what the rules owed of a class that read a
+/// `type` whose constructors were not all written, and writes what is
+/// refused. The answer is whether the block stands.
+pub(crate) fn settle_owed(check: &mut Ck<'_>) -> bool {
+    let root = check.run().statement.root();
+    let whole = check.run().place(at_node(root));
+    match check.settle_owed() {
+        Ok(faults) => report(check, faults, whole),
+        Err(wrong) => {
+            crate::elaboration::blame(check, wrong.into(), at_node(root));
+            false
+        }
+    }
 }

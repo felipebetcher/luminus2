@@ -57,6 +57,21 @@ pub trait Run<'s>: Sized {
     /// then does it unfold inside its block.
     fn whole(&self, member: Member) -> bool;
 
+    /// Whether a `type` of the block in work has every constructor it
+    /// will have. A run that writes the block answers no while the type
+    /// is declared ahead or its constructors are being written: its
+    /// class is then not final.
+    fn former_whole(&self, _member: Member) -> bool {
+        true
+    }
+
+    /// The kind proposed for the function type written at a place, where
+    /// the block is written again under the kinds it found
+    /// (`count.rs`, `kind_of`).
+    fn kind_proposed(&self, _place: Self::Place) -> Option<luminus_terms::Kind> {
+        None
+    }
+
     /// Told that what stands at a place is refused where a member not
     /// decided yet is an action: a call of it where nothing runs. Only
     /// who answers `acts` with none is told.

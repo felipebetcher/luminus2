@@ -598,6 +598,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// Whether a member is of the block in work.
+    pub(crate) fn own(&self, global: Global) -> bool {
+        self.sources[global.source.0 as usize].block.is_none()
+    }
+
     pub(crate) fn same_global(&self, left: Global, right: Global) -> bool {
         left.member == right.member && self.same_block(left.source, right.source)
     }

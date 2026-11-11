@@ -148,9 +148,6 @@ pub enum FaultKind {
     BareType,
     /// A value at the top level of a class used once.
     DeclaredValueNothingGives,
-    /// The kind found for a function type while a `type` was declared is
-    /// not its kind once the `type` is whole.
-    KindWaitsOnType,
     /// A default on a binder that runs, or a default given for a token.
     DefaultWhereItRuns,
     /// A class waits on an unknown.
@@ -259,11 +256,15 @@ pub(crate) enum Obligation<U> {
         type_: Value<U>,
         given: bool,
     },
-    /// The function type whose parts are kept at that number has that
-    /// kind.
-    Kind {
-        parts: u32,
-        kind: Kind,
+    /// The same of a field of a constructor that writes a default, where
+    /// the type the constructor gives is not `ghost`: the constructor of
+    /// a `ghost` type is an erased callee, any binder of which may write
+    /// one.
+    DefaultedField {
+        result: Value<U>,
+        mark: Option<Class>,
+        type_: Value<U>,
+        given: bool,
     },
 }
 
@@ -432,14 +433,25 @@ pub(crate) struct Count<U, P> {
     /// a `type` is not known before its last constructor, so what is owed
     /// of a class is asked at the replay.
     declaring: bool,
-    /// The binders and the result of the function types whose kind is
-    /// owed.
-    kinds: Vec<KindParts<U>>,
+    /// The function types whose kind was found while a `type` they read
+    /// lacked constructors, each with the kind it was written with. They
+    /// outlive the statement: the block asks them again when it ends.
+    owed_kinds: Vec<OwedKind<U, P>>,
+    /// What a rule owes of a class that read a `type` that lacked
+    /// constructors, asked again when the block ends.
+    owed: Vec<(Obligation<U>, P)>,
 }
 
-/// The mark and the type of each binder of a function type, and its
-/// result.
-type KindParts<U> = (Vec<(Option<Class>, Value<U>)>, Value<U>);
+/// A function type that states no kind, read while a `type` of the block
+/// was not whole: the mark and the type of each binder, the result, the
+/// kind it was written with and where it stands.
+#[derive(Clone, Debug)]
+pub(crate) struct OwedKind<U, P> {
+    binders: Vec<(Option<Class>, Value<U>)>,
+    result: Value<U>,
+    written: Kind,
+    place: P,
+}
 
 impl<U, P: Default> Count<U, P> {
     pub(crate) fn new() -> Self {
@@ -457,7 +469,8 @@ impl<U, P: Default> Count<U, P> {
             built_at: None,
             reasons: Vec::new(),
             declaring: false,
-            kinds: Vec::new(),
+            owed_kinds: Vec::new(),
+            owed: Vec::new(),
         }
     }
 
@@ -1206,22 +1219,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::EndBranches);
     }
 
-    /// Asks what a rule owes of a class: now where the class is known, and
-    /// at the replay where it waits on an unknown.
+    /// Asks what a rule owes of a class: now where the class is known, at
+    /// the replay where it waits on an unknown, and when the block ends
+    /// where it reads a `type` that lacks constructors.
     pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
+        let place = self.count.place;
         if self.count.declaring {
-            let place = self.count.place;
             self.count.events.push(Event::Oblige(obligation, place));
             return Ok(());
         }
-        match self.judge(obligation) {
-            Ok(None) => Ok(()),
-            Ok(Some(kind)) => {
+        match self.judge_whole(obligation) {
+            Ok(Some(None)) => Ok(()),
+            Ok(Some(Some(kind))) => {
                 self.fault(kind, None, None);
                 Ok(())
             }
+            Ok(None) => {
+                self.count.owed.push((obligation, place));
+                Ok(())
+            }
             Err(Refusal::Stuck(_)) => {
-                let place = self.count.place;
                 self.count.events.push(Event::Oblige(obligation, place));
                 Ok(())
             }
@@ -1229,15 +1246,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// What an obligation refuses; none where the answer read a `type`
+    /// that lacks constructors, and so is not final.
+    fn judge_whole(
+        &mut self,
+        obligation: Obligation<R::Unknown>,
+    ) -> Rule<'s, Option<Option<FaultKind>>, R> {
+        let before = std::mem::replace(&mut self.class_unwhole, false);
+        let judged = self.judge(obligation);
+        let unwhole = std::mem::replace(&mut self.class_unwhole, before);
+        Ok((!unwhole).then_some(judged?))
+    }
+
     fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
         Ok(match obligation {
             Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
             Obligation::Belongs { type_, sort } => {
                 (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
-            }
-            Obligation::Kind { parts, kind } => {
-                let (binders, result) = self.count.kinds[parts as usize].clone();
-                (self.kind_found(&binders, result)? != kind).then_some(FaultKind::KindWaitsOnType)
             }
             Obligation::NotCounted { type_ } => self
                 .class_of(type_)?
@@ -1248,6 +1273,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
                     Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
                     Held::Tracked | Held::Ghost => None,
+                }
+            }
+            Obligation::DefaultedField {
+                result,
+                mark,
+                type_,
+                given,
+            } => {
+                let class = self.class_of(result)?;
+                if class.in_program == crate::class::Answer::No
+                    && class.used_once == crate::class::Answer::No
+                {
+                    None
+                } else {
+                    self.judge(Obligation::Defaulted { mark, type_, given })?
                 }
             }
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
@@ -1265,34 +1305,90 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The kind of a function type that states none, of these binders
-    /// and this result. While declarations are not whole it is the kind
-    /// found so far, one that runs where nothing is found yet, and it is
-    /// asked again at the replay.
+    /// and this result (`class.rs`, `kind_found`).
+    ///
+    /// Where finding it reads a `type` of the block that lacks
+    /// constructors, the kind is not final: the class of such a type is
+    /// the least its fields allow, and a function type in a field may
+    /// give the type its class and take its kind from it. So the kind is
+    /// found with each such type at the least class, `ghost`, unless
+    /// whoever runs the rules proposes one for this place, and it is
+    /// kept to be asked again when the block ends (`kinds_owed`). The
+    /// kinds only rise from one answer to the next, erased to runs, so a
+    /// block written again under what it found ends at the least kinds
+    /// that agree with the classes: at most once more for each function
+    /// type that changes.
     pub(crate) fn kind_of(
         &mut self,
         binders: Vec<(Option<Class>, Value<R::Unknown>)>,
         result: Value<R::Unknown>,
     ) -> Rule<'s, Kind, R> {
-        if !self.count.declaring {
-            return self.kind_found(&binders, result);
+        let before = (self.class_unwhole, self.class_least);
+        (self.class_unwhole, self.class_least) = (false, true);
+        let found = self.kind_found(&binders, result);
+        let unwhole = self.class_unwhole;
+        (self.class_unwhole, self.class_least) = before;
+        if !unwhole {
+            return found;
         }
-        let kind = match self.kind_found(&binders, result) {
-            Ok(kind) => kind,
-            Err(Refusal::Wrong(Wrong::Undeclared)) => Kind::Runs,
-            Err(refusal) => return Err(refusal),
-        };
-        self.count.kinds.push((binders, result));
-        let parts = self.count.kinds.len() as u32 - 1;
         let place = self.count.place;
-        self.count
-            .events
-            .push(Event::Oblige(Obligation::Kind { parts, kind }, place));
-        Ok(kind)
+        let written = match self.run.kind_proposed(place) {
+            Some(kind) => kind,
+            None => found?,
+        };
+        self.count.owed_kinds.push(OwedKind {
+            binders,
+            result,
+            written,
+            place,
+        });
+        Ok(written)
+    }
+
+    /// The function types whose kind was found while a `type` lacked
+    /// constructors and is another now that the block is whole: each
+    /// with where it stands and the kind it has. Empty where the block
+    /// stands as it was written. The list of what is owed is empty after.
+    ///
+    /// # Errors
+    ///
+    /// What `kind_found` refuses.
+    pub fn kinds_owed(&mut self) -> Rule<'s, Vec<(R::Place, Kind)>, R> {
+        let owed = std::mem::take(&mut self.count.owed_kinds);
+        let mut changed = Vec::new();
+        for kind in owed {
+            let found = self.kind_found(&kind.binders, kind.result)?;
+            if found != kind.written {
+                changed.push((kind.place, found));
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Asks, now that the block is whole, what the rules owed of a class
+    /// that read a `type` that lacked constructors, and answers what is
+    /// refused.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a type no typed term has.
+    pub fn settle_owed(&mut self) -> Result<Faults<'s, R>, Wrong> {
+        let place = self.count.place;
+        for (obligation, at) in std::mem::take(&mut self.count.owed) {
+            self.count.place = at;
+            match self.judge(obligation) {
+                Ok(None) => {}
+                Ok(Some(kind)) => self.fault(kind, None, None),
+                Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            }
+        }
+        self.count.place = place;
+        Ok(std::mem::take(&mut self.count.faults))
     }
 
     /// Forgets the log of a member that is given up.
     pub fn discard_count(&mut self) {
-        self.count.kinds.clear();
         self.count.declaring = false;
         self.count.events.clear();
         self.count.faults.clear();
@@ -1388,7 +1484,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.restore(refined);
         events.clear();
         self.count.events = events;
-        self.count.kinds.clear();
         let faults = std::mem::take(&mut self.count.faults);
         outcome.map(|()| faults)
     }
@@ -1617,8 +1712,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::Oblige(obligation, place) => {
                 self.count.place = place;
-                if let Some(kind) = self.judge(obligation)? {
-                    self.fault(kind, None, None);
+                match self.judge_whole(obligation)? {
+                    Some(None) => {}
+                    Some(Some(kind)) => self.fault(kind, None, None),
+                    None => self.count.owed.push((obligation, place)),
                 }
             }
             // Read by the loop of the replay.

@@ -276,6 +276,18 @@ pub(crate) enum Inside {
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Lowers the mark that a class was found from a `type` that lacks
+    /// constructors, and gives what it was, for `raise_unwhole`.
+    pub fn lower_unwhole(&mut self) -> bool {
+        std::mem::replace(&mut self.class_unwhole, false)
+    }
+
+    /// Whether a class was found from a `type` that lacks constructors
+    /// since `lower_unwhole`; the mark is what it was before.
+    pub fn raise_unwhole(&mut self, before: bool) -> bool {
+        std::mem::replace(&mut self.class_unwhole, before)
+    }
+
     /// The class of a type.
     ///
     /// # Errors
@@ -291,8 +303,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(known);
         }
         let depth = self.classes_inside.len();
-        let class = self.nested(|check| check.class_of_head(type_))?;
-        if self.class_met_again >= depth {
+        let unwhole = std::mem::replace(&mut self.class_unwhole, false);
+        let class = self.nested(|check| check.class_of_head(type_));
+        let final_ = !std::mem::replace(&mut self.class_unwhole, unwhole);
+        self.class_unwhole |= !final_;
+        let class = class?;
+        if final_ && self.class_met_again >= depth {
             self.state.region.classes.insert_since(type_, class, floor);
         }
         Ok(class)
@@ -439,13 +455,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the fields of a `type` give it, at its arguments.
     fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
+        let own = self.state.own(node.global);
         let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.run, node.global, Part::Kind)
         else {
             // A declared type that writes bare `Type` is refused where it
-            // is declared; until then nothing is known of it.
-            return Ok(TypeClass::selected(None));
+            // is declared; until then nothing is known of it. A `type`
+            // declared ahead has its class with its constructors.
+            self.class_unwhole |= own;
+            return Ok(if own && self.class_least {
+                TypeClass::GHOST
+            } else {
+                TypeClass::selected(None)
+            });
         };
+        // The constructors so far give a class that the later ones may
+        // raise.
+        self.class_unwhole |= own && !self.run.former_whole(node.global.member);
         for at in 0..self.classes_inside.len() {
             let Inside::Former(global, arguments) = self.classes_inside[at] else {
                 continue;
