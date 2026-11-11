@@ -70,11 +70,11 @@ What is asked of the code:
   stands in for it, and no case is handled apart where a general rule
   covers it. A design is for every program that can be written; the
   library is evidence only.
-- Smart before fast. The aim is the architecture and the algorithm that
-  are plainly right for each subproblem, not tuning. A count that shows
-  most of something repeating (the same node, the same question, the same
-  walk) says it should be held or done once: design for that. Nothing is
-  compared with the earlier compiler.
+- `CLAUDE.md`, "How a design is judged", holds the principles a plan and
+  its code are read against. Say in the plan, for each part, what repeats
+  and where it is held or done once, what is derived and not stored, and
+  what a kept answer depends on. Nothing is compared with the earlier
+  compiler.
 - One implementation of each thing. Before writing a function, look for
   the one that already does it and widen it. Rename and reshape what
   exists whenever that leaves the whole simpler.

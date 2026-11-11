@@ -13,24 +13,74 @@ is your call, and you will keep building on it.
   is in the `CLAUDE.md` of the crate. What spans crates is in
   `compiler/architecture.md`.
 - A name is whole words that say what the thing is.
-- Every algorithm states its time and its space, in the measure natural to
-  it: the number of levels for a graph of levels, the operations for
-  arithmetic.
-- Build the least that is the most capable.
-- The aim is the architecture and the algorithm that are plainly right for
-  each subproblem, not tuning. A count that shows most of something
-  repeating (the same node, the same question, the same walk) says it
-  should be held or done once.
-- A piece of information is held in one place. What can be derived from
-  it cheaply enough is derived where it is read, not stored beside it.
-- A rule of the language is judged over every program that can be written.
-  The library is evidence, never the whole argument.
-- The types carry what a test would guard: a wrong state is one that cannot
-  be written. A test is a program and what the compiler must say of it
+- A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
 - Use as few outside libraries as the work allows. BLAKE3 and SQLite are
   settled.
 - Write in English, in plain short sentences. Write only what the code
   cannot show.
-- Commits follow Conventional Commits and say what changed.
-- `main` moves when the user says so.
+- Commits follow Conventional Commits and say what changed. Commit locally
+  as you go; pushing waits for the user's word.
+
+# How a design is judged
+
+These are the principles of the project. Each gives its reason, so that
+where two of them pull apart you can weigh them; `README.md` says what
+comes first (every valid program accepted, then speed, then simplicity).
+They are for the compiler's own code as much as for the rules of the
+language.
+
+- **The right structure, not tuning.** The aim is the architecture and the
+  algorithm that are plainly right for each subproblem. A count that shows
+  most of something repeating (the same node, the same question, the same
+  walk) says it should be held or done once: design for that. Shaving a
+  constant off the wrong structure is not the work.
+- **Build the least that is the most capable.** One general mechanism in
+  place of several narrow ones is less to trust and more that is accepted.
+- **The general case in place of the special case.** A rule covers every
+  program that can be written, and the code covers every case of its rule.
+  Nothing is handled by the name of a thing of the library, and the
+  library is evidence for a design, never the whole argument: programs
+  nobody has written yet will not have its shapes.
+- **One place for each piece of information.** What can be derived from it
+  cheaply enough is derived where it is read, not stored beside it. Two
+  copies drift apart, and the second one costs space on every node.
+- **One implementation of each thing.** A rule of the language is written
+  once, in the kernel, and whoever needs it runs it. Two copies of a rule
+  were where the earlier compiler accepted in one place what it refused in
+  another.
+- **Equal by its shape is the same object.** A name, a place in the source
+  and a numbering stay beside the structure, never inside it. Then a
+  rename changes one table, equal terms are compared by one comparison,
+  and an answer found for a shape serves wherever the shape appears.
+- **The cost follows what is written or read, never what is around it.**
+  No operation costs the size of the scope, the block or the program when
+  it touched a part. Every algorithm states its time and its space at the
+  top of its module, in the measure natural to it: the number of levels
+  for a graph of levels, the operations for arithmetic.
+- **Only what was asked for exists.** What can be made on demand is not
+  made ahead: the cost then follows what a program uses, and what is never
+  read is never built.
+- **Whoever searches leaves evidence that is cheap to check.** A search
+  ends in a small certificate, and whoever checks reads it and repeats no
+  search. This is what lets the kernel be an oracle: it is shown a
+  finished thing and answers by lookups.
+- **Wait in place of doing again.** Work that cannot go on is kept where
+  it stopped and taken up from there. Starting it over throws away what
+  was done and, where it has effects, does them twice.
+- **An answer keeps what it depended on.** A change then drops the answers
+  that read what changed and no others. Forgetting everything to be safe
+  is paid again at every step.
+- **A sequence is a loop over an array, not a nesting.** Flat and
+  contiguous structures with indices, in place of trees of pointers and
+  recursion on the thread's stack: a body of a hundred thousand statements
+  is a valid program, and its depth must not be its length.
+- **What is finished does not change.** What crosses a boundary (another
+  thread, another block, the disk) is frozen, and is shared with no lock
+  and no copy.
+- **The types carry what a test would guard.** A wrong state is one that
+  cannot be written, so nothing has to remember to check for it.
+- **A limit only refuses.** No answer depends on a budget: at a bound the
+  compiler says it stopped, and nothing is accepted because something ran
+  out. The same holds for every memo and every shortcut: it may save work,
+  never change an answer.
