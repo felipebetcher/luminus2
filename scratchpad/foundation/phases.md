@@ -569,11 +569,11 @@ What phase 11b leaves to those after it:
 10. Done. Termination: recursion, `self`, measures, `unbounded`, and when a
     member declared ahead unfolds inside its own cycle. `syntax.md`:
     Termination.
-11. Done in part; phase 11b finishes it. The rest of conversion and equality: propositions, lemmas, tokens,
+11. Done, with phase 11b. The rest of conversion and equality: propositions, lemmas, tokens,
     `cast` and `ap`, quotients, two `match`es that wait. `theory.md`:
     Conversion and equality; `proofs.md`: Equal types, The classical
     module.
-11b. What phase 11 planned and did not build, listed in its "What phase
+11b. Done. What phase 11 planned and did not build, listed in its "What phase
     11 leaves" and in the open list of `README.md`: the hypotheses of a
     branch bound as locals; a `match` on a quotient that gives data; the
     cast inserted where two types are equal by a proof; the `Equal` field
@@ -581,16 +581,15 @@ What phase 11b leaves to those after it:
     the classical module; a `match` written as a cast with its branch
     refined; eta for a stuck cast between function types; a row kept once
     found; and which frame of the rules grew the stack a level takes.
-11a. Rules of computation: `Computes`, LUS2051, the matcher, the order
-    that ends them, overlaps and joins. `values.md` and `theory.md`.
 12. Modules and visibility: roots, imports, `public`, the order of a run
     by modules, what is not checked, tests of several files. `syntax.md`:
     Modules and visibility; `errors.md`.
 
 11a. The rules of computation: a lemma whose type is a function to
-    `Computes(lhs, rhs)` read as a rule where two values differ, and what
-    LUS2051 asks of it: that it ends, overlaps no other rule and joins
-    the definitions. `theory.md`: Rules of computation.
+    `Computes(lhs, rhs)` read as a rule where two values differ, the
+    matcher, and what LUS2051 asks of it: that it ends, overlaps no other
+    rule and joins the definitions. `theory.md`: Rules of computation;
+    `values.md`.
 
 12a. Evaluation on an explicit stack. A comparison that computes through
     a chain of bindings or of definitions nests one level a link on the
