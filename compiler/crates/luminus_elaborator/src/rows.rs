@@ -689,7 +689,12 @@ impl Rows {
                 // nowhere: the type expected is read with each of its
                 // occurrences as the constructor of the branch, where
                 // the type so read still checks.
-                let waits = matches!(check.weak_head(value)?, Value::Neutral(_));
+                // A scrutinee whose type has one value, a proof or a
+                // token, is every value of its type: nothing of the type
+                // expected is read as it.
+                let waits = matches!(check.weak_head(value)?, Value::Neutral(_))
+                    && !matches!(check.class_of(type_), Ok(class) if class.single())
+                    && matches!(check.one_value(type_), Ok(None));
                 let abstracted = match waits {
                     true => {
                         let variable = check.run_mut().builder.bind();

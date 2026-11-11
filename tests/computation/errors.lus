@@ -86,3 +86,23 @@ external turn_proved: function (n: Natural) -> Equal(turn(turn(n)), other(n));
 turns = function (n: Natural) -> Computes(turn(turn(n)), other(n)) {   //~ ERROR LUS2051
     turn_proved(n)
 };
+
+// A proof of a rule that does not hold is a mismatch where it fails, as
+// the same proof of an `Equal` is: a `match` on a proof reads nothing of
+// the type expected as that proof.
+plus = function (n: Natural, m: Natural) -> Natural {
+    match m {
+        .Zero { n }
+        .Successor(k) { .Successor(self(n, k)) }
+    }
+};
+not_shown = function (m: Natural) -> Computes(plus(.Zero, m), m) {
+    match m {
+        .Zero { .Reflexivity }
+        .Successor(k) {
+            match self(k) {
+                .Reflexivity { .Reflexivity } //~ ERROR LUS2001
+            }
+        }
+    }
+};

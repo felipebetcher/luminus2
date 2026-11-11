@@ -463,7 +463,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// token type, what a lemma or a constructor of a proposition gives,
     /// and a call or a field of one of those. O(1) beside the class of
     /// the type of a variable, which is kept.
-    fn single(&mut self, value: Value<R::Unknown>) -> Answer<bool> {
+    pub fn single(&mut self, value: Value<R::Unknown>) -> Answer<bool> {
         let head = match value {
             Value::Local(local) => Head::Local(local),
             Value::Neutral(neutral) => {

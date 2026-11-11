@@ -172,7 +172,9 @@ pub(crate) fn quote_renamed<'s>(
 /// each value in it that converts with the scrutinee, which waits, is
 /// written as the binder of the motive, at `level`
 /// (`language/syntax.md`, Refinement). One comparison for each value of
-/// the type that waits.
+/// the type that waits. The comparison is untyped, so the
+/// caller gives a scrutinee whose type has more than one value: one that
+/// is a proof would convert with whatever it met.
 pub(crate) fn quote_abstracting<'s>(
     check: &mut Ck<'s>,
     type_: Value<Unknown>,
@@ -220,7 +222,11 @@ impl Quote {
     fn value<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
         if let Some((scrutinee, level)) = self.abstracted {
             let forced = check.force(value)?;
+            // Conversion asks no type, and a proof converts with any
+            // value it is compared with: a value that is one of a type
+            // of one value is no occurrence of the scrutinee.
             if matches!(forced, Value::Neutral(_) | Value::Local(_))
+                && !check.single(forced)?
                 && check.converts_as_it_stands(forced, scrutinee)?
             {
                 return Ok(check.run_mut().builder.at(level));
