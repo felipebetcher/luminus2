@@ -36,3 +36,19 @@ not_reflexive = function (n: Natural, m: Natural) -> Equal(n, m) { .Reflexivity 
 
 // Two types of one former stay as written.
 one_former = function (wrong: Equal(Natural, Natural)) -> Empty { wrong }; //~ ERROR LUS2001
+
+Box = type (T: Type) {
+    Box(held: T),
+};
+
+// The equality of two applications of a `type` is of the types of its
+// fields, and says nothing of another type.
+of_another = function (A: Type, B: Type, C: Type, same: Equal(Box(A), Box(C))) -> Equal(A, B) {
+    (held) = same;
+    held //~ ERROR LUS2001
+};
+
+// Two function types of one count are not `Empty`.
+not_empty = function (
+    same: Equal(function (a: Natural) -> Natural, function (b: Natural) -> Natural),
+) -> Empty { same }; //~ ERROR LUS2001

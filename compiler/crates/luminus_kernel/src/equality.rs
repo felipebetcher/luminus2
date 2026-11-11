@@ -22,14 +22,17 @@
 //! | a `type`, written with two constructors | `Empty` |
 //! | a quotient, both written as classes | `Equivalent` of the two values |
 //! | a sort, two types of two heads | `Empty` |
+//! | a sort, two function types of one kind and one count | a tuple: for each binder and for the result, the equality of the two types |
+//! | a sort, two tuple types of one length | a tuple: for each field, the equality of the two types |
+//! | a sort, one `type` at two runs of arguments | a tuple: for each field of each constructor, the equality of the two types |
 //!
 //! A field is equal to a field at the type it has under the fields of
 //! the second side: the field of the first side is cast there, and the
 //! cast is its value wherever the two types convert (`cast.rs`). Any
 //! other equality stays as written, and two such are compared by their
 //! arguments: one side that waits at a `type` of several constructors,
-//! two applications of one former, two function types or two tuple types
-//! of one shape. Where neither side of an equality at a `type` of one
+//! and two applications of a declared former, which unification takes
+//! apart. Where neither side of an equality at a `type` of one
 //! constructor is written and the type reaches itself through its
 //! fields, the row is not opened: it would open for ever, as eta for
 //! such a record would (Lean, `is_non_rec_structure`; Agda,
@@ -42,12 +45,31 @@
 //! a field read a proof with nothing more, and conversion compares it
 //! binder by binder.
 //!
+//! **Two types of one shape.** The equality of the type of a binder is
+//! under the binders before it: a type that is those binders of the
+//! first type, then the `Equal` of the two types, the second read with
+//! the binders cast (`RowNode::Over`, `Value::Over`). No term writes
+//! that type, so it is a value of its own, which the telescope reads as
+//! a function type. This is how CIC^obs compares two dependent products
+//! (Pujet and Tabareau, POPL 2022, figure 4) and two applications of
+//! one inductive type, by the types of the fields of each constructor
+//! and never by the parameters (TOPLAS 2025, section 4.2). A `type`
+//! stands at the level of its fields, so a former made injective in a
+//! parameter through a field stands above that parameter.
+//!
+//! A `type` that holds itself gives a row that holds the equality it is
+//! the row of. Rows are opened one level at a time, and conversion
+//! answers that two equalities it is already comparing are one where it
+//! meets them again inside their own rows (`convert.rs`): the rows are
+//! unfoldings, so two equalities are one where no finite depth tells
+//! them apart.
+//!
 //! Time: O(the binders or the fields of the head of `T`) for each
 //! opening. Space: one type for each field. What bounds it: a row holds
 //! equalities at the types of the parts of `T`, or of the fields of a
 //! side that is written.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use luminus_terms::{Binder, Block, Declaration, Default, Kind, Known, Read, Term, TermBuilder};
 
@@ -111,6 +133,47 @@ pub(crate) enum Row<U> {
     /// A tuple of equalities: its fields, after so many binders that are
     /// given.
     Fields(Telescope, u32),
+}
+
+/// A block the rules made for the process, and a term of it.
+type OwnBlock = &'static (Arc<Block>, Term);
+
+/// A tuple type of that many fields with no names, whose types a row
+/// gives: one block for each count, made once for the process.
+fn fields_with_no_name(count: usize) -> OwnBlock {
+    static MADE: Mutex<Vec<Option<OwnBlock>>> = Mutex::new(Vec::new());
+    let mut made = MADE
+        .lock()
+        .expect("no thread panics while it holds the tuples");
+    if made.len() <= count {
+        made.resize(count + 1, None);
+    }
+    let own: OwnBlock = made[count].get_or_insert_with(|| {
+        let mut builder = TermBuilder::new();
+        let nothing = builder.tuple_type(&[]);
+        let fields: Vec<_> = (0..count)
+            .map(|_| {
+                let field = Binder {
+                    type_: nothing,
+                    name: None,
+                    mark: None,
+                    default: Default::Written,
+                };
+                (builder.bind(), field)
+            })
+            .collect();
+        let tuple = builder.tuple_type(&fields);
+        let member = builder.reserve();
+        builder.define(member, nothing, tuple);
+        let block = builder
+            .freeze()
+            .expect("the block of a tuple type is closed and whole");
+        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+            unreachable!("the member was defined");
+        };
+        Box::leak(Box::new((Arc::new(block), body)))
+    });
+    own
 }
 
 /// The types the rows write that no block of a program holds: for two
@@ -226,6 +289,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     (Some(left), Some(right)) if left != right => {
                         Ok(Some(Row::Type(known(self, empty)?)))
                     }
+                    (Some(_), Some(_)) => self.row_of_one_shape(equality),
                     _ => Ok(None),
                 }
             }
@@ -242,6 +306,93 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// The row of the equality of two types of one head: for each binder
+    /// of two function types and for their results, for each field of two
+    /// tuple types, for each field of each constructor of one `type` at
+    /// two runs of arguments, the equality of the two types. None for
+    /// two applications of a declared former, and where a class of two
+    /// function types is not known yet.
+    fn row_of_one_shape(
+        &mut self,
+        equality: Equality<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        let (left, right) = (
+            self.weak_head(equality.left)?,
+            self.weak_head(equality.right)?,
+        );
+        // Each part: the constructor whose fields it is of, and how many
+        // binders stand before it.
+        let mut parts: Vec<(Option<Global>, u32)> = Vec::new();
+        match (left, right) {
+            (Value::FunctionType(closure), Value::FunctionType(_)) => {
+                let count = self.telescope_of(closure)?.count();
+                parts.extend((0..=count).map(|upto| (None, upto)));
+            }
+            (Value::TupleType(closure), Value::TupleType(_)) => {
+                let count = self.telescope_of(closure)?.count();
+                parts.extend((0..count).map(|upto| (None, upto)));
+            }
+            (Value::Rigid(rigid), Value::Rigid(_)) => {
+                let node = self.state.region.rigids[rigid.0];
+                if !matches!(
+                    self.state.declaration(&self.run, node.global, Part::Kind),
+                    Some(Declaration::Former { .. })
+                ) {
+                    return Ok(None);
+                }
+                for member in self.state.constructors(&self.run, node.global) {
+                    let constructor = Global {
+                        source: node.global.source,
+                        member,
+                    };
+                    let Some(fields) = self.fields_of(node, constructor)?.0 else {
+                        continue;
+                    };
+                    let count = fields.count() - fields.given();
+                    parts.extend((0..count).map(|upto| (Some(constructor), upto)));
+                }
+            }
+            _ => return Ok(None),
+        }
+        let types = self.state.region.reserve(parts.len());
+        for (position, (constructor, upto)) in parts.iter().enumerate() {
+            let node = RowNode::Over {
+                former: equality.former,
+                sort: equality.of,
+                left,
+                right,
+                constructor: *constructor,
+                upto: *upto,
+            };
+            let over = crate::value::Over(self.state.region.rows.push(node));
+            // With no binder before it, the part is the equality itself.
+            let type_ = if *upto == 0 {
+                let telescope = self.over_telescope(over)?;
+                self.result(&telescope)?
+            } else {
+                Value::Over(over)
+            };
+            self.state.region.give(types.start + position as u32, type_);
+        }
+        let (block, tuple) = fields_with_no_name(parts.len());
+        let instance = self.state.reading_of(block)?;
+        let Value::TupleType(closure) =
+            self.state
+                .evaluate(&self.run, instance, *tuple, Environment::EMPTY)?
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let telescope = self.telescope_of(closure)?;
+        let row = RowNode::Fields {
+            types,
+            parameters: 0,
+        };
+        Ok(Some(Row::Fields(
+            self.telescope_with_row(telescope, row),
+            0,
+        )))
     }
 
     /// The row of an equality at a `type`, by how its two sides are

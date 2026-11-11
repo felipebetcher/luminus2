@@ -357,6 +357,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Value::FunctionType(left), Value::FunctionType(right)) => {
                 self.compare_binders(left, right, mode, fit)?
             }
+            // A row type against a function type, or another row type:
+            // binder by binder, then the two results.
+            (Value::Over(_), _) | (_, Value::Over(_)) => {
+                match (self.binders_of(left)?, self.binders_of(right)?) {
+                    (Some(one), Some(other)) => {
+                        let mut compare =
+                            |check: &mut Self, one, other| check.compare(one, other, mode);
+                        self.telescopes_one(one, other, true, &mut compare)?
+                    }
+                    _ => Conversion::Different,
+                }
+            }
             (Value::TupleType(left), Value::TupleType(right)) => {
                 self.compare_binders(left, right, mode, false)?
             }
@@ -550,7 +562,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (Some(one), Some(other)) = (row(self, one, left)?, row(self, other, right)?) else {
             return Ok(Some(Conversion::Different));
         };
-        self.rows_one(one, other, mode).map(Some)
+        // The row of the equality of two applications of a `type` that
+        // holds itself holds that equality again. The rows are
+        // unfoldings, so two equalities are one where no depth of their
+        // rows tells them apart: a pair met inside its own rows is one.
+        // This is how two recursive types are compared (recalled, not
+        // read: Amadio and Cardelli, "Subtyping recursive types", TOPLAS
+        // 1993). O(the pairs in work) comparisons as written.
+        for at in 0..self.state.rows_in_work.len() {
+            let [earlier_left, earlier_right] = self.state.rows_in_work[at];
+            let trial = self.trial();
+            let same = self.compare(left, earlier_left, Mode::AsWritten)? == Conversion::Equal
+                && self.compare(right, earlier_right, Mode::AsWritten)? == Conversion::Equal;
+            if same {
+                return Ok(Some(Conversion::Equal));
+            }
+            self.give_up(trial);
+        }
+        self.state.rows_in_work.push([left, right]);
+        let answer = self.rows_one(one, other, mode);
+        self.state.rows_in_work.pop();
+        answer.map(Some)
+    }
+
+    /// The binders of a type that is read as a function type: a function
+    /// type, or a row type.
+    fn binders_of(&mut self, type_: Value<R::Unknown>) -> Answer<Option<crate::typing::Telescope>> {
+        Ok(match type_ {
+            Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
+            Value::Over(over) => Some(self.over_telescope(over)?),
+            _ => None,
+        })
     }
 
     /// Whether what two equalities stand for is one.

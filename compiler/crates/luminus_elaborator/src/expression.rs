@@ -761,7 +761,10 @@ pub(crate) fn call<'s>(
         return postpone(check, step, None, on, at_node(node));
     }
     let telescope = check.telescope(function_type)?;
-    let signs = check.signature(&telescope)?;
+    // A proof whose type is a row over the fields of a constructor has
+    // the parameters of the type given already.
+    let mut signs = check.signature(&telescope)?;
+    signs.drain(..telescope.given() as usize);
     let callee = match telescope.kind() {
         Kind::Erased => Callee::Erased,
         Kind::Runs | Kind::Tracked => Callee::Counted,
@@ -2101,7 +2104,8 @@ fn lambda<'s>(
         other => Stop::Refusal(other),
     })?;
     let kind = telescope.kind();
-    let signs = check.signature(&telescope)?;
+    let mut signs = check.signature(&telescope)?;
+    signs.drain(..telescope.given() as usize);
     let patterns = read_entries(
         check,
         node,

@@ -103,6 +103,9 @@ pub enum Value<U> {
     Unknown(Flexible<U>),
     Neutral(Neutral<U>),
     Suspended(Suspended<U>),
+    /// A type no term wrote: the binders a row of an `Equal` is over,
+    /// then an equality (`equality.rs`, `RowNode::Over`).
+    Over(Over<U>),
 }
 
 const _: () = assert!(size_of::<Value<luminus_terms::Unknown>>() == 8);
@@ -119,6 +122,7 @@ impl<U> Value<U> {
                 | Self::TupleType(_)
                 | Self::Tuple(_)
                 | Self::Neutral(_)
+                | Self::Over(_)
         )
     }
 }
@@ -167,6 +171,10 @@ handle!(
 handle!(
     /// A value seen at another type, with the two types.
     Cast<U>, CastNode
+);
+handle!(
+    /// A row of an `Equal` that is a type of its own.
+    Over<U>, RowNode
 );
 handle!(
     /// The proof that a family gives equal types at two equal values.
@@ -340,6 +348,23 @@ pub(crate) enum RowNode<U> {
     /// `parameters` binders are given: the type of each field is one of
     /// a run of types found when the row was opened.
     Fields { types: Arguments, parameters: u32 },
+    /// A part of the equality of two types of one shape, as a type: over
+    /// the first `upto` binders of the first type, the `Equal`, at
+    /// `sort`, of the type of its next binder and of the type of the
+    /// next binder of the second type, whose binders before are given
+    /// those of the first, each cast to the type it has there. Past the
+    /// last binder of a function type the two results are compared. The
+    /// two types are function types, tuple types, or one `type` at two
+    /// runs of arguments, whose binders are then the fields of
+    /// `constructor`.
+    Over {
+        former: RigidNode,
+        sort: Value<U>,
+        left: Value<U>,
+        right: Value<U>,
+        constructor: Option<Global>,
+        upto: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]

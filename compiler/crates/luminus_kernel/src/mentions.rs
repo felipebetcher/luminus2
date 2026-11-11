@@ -206,6 +206,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let fields = check.state.region.tuples[tuple.0].fields;
                 check.mentions_arguments(walk, fields, 0, 0, under_constructors)
             }
+            // A row type mentions what its two types mention.
+            Value::Over(over) => {
+                let crate::value::RowNode::Over { left, right, .. } =
+                    check.state.region.rows[over.0]
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let mut mentions = Mentions::No;
+                for side in [left, right] {
+                    mentions = mentions.and(match check.mentions(walk, side, false)? {
+                        Mentions::UnderConstructors => Mentions::Somewhere,
+                        other => other,
+                    });
+                }
+                Ok(mentions)
+            }
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 let node = check.state.region.closures[closure.0];
                 check.mentions_term(walk, node)

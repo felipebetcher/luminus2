@@ -266,7 +266,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let value = self.force(value)?;
         let shape = match value {
             Value::Sort(class, level) => Shape::Sort(class, level),
-            Value::FunctionType(_) => Shape::FunctionType,
+            // A row type is read as the function type it is.
+            Value::FunctionType(_) | Value::Over(_) => Shape::FunctionType,
             Value::Function(_) => Shape::Function,
             Value::TupleType(_) => Shape::TupleType,
             Value::Tuple(tuple) => Shape::Tuple(self.state.region.tuples[tuple.0].fields),
@@ -471,6 +472,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 Ok(self.telescope_of(closure)?)
             }
+            Value::Over(over) => Ok(self.over_telescope(over)?),
             other => Err(self.refuse(other, Wrong::NotAFunction)),
         }
     }

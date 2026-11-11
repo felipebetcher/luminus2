@@ -1,0 +1,107 @@
+// What `Equal` stands for at a sort, for two types of one shape: the
+// equalities of their parts, each under the parts before it.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Box = type (T: Type) {
+    Box(held: T),
+};
+
+List = type (T: Type) {
+    Nil,
+    Prepend(head: T, tail: Self(T)),
+};
+
+// Two function types: the equality of the types of the binders, and
+// under them of the results.
+of_the_binder = function (
+    A: Type,
+    B: Type,
+    same: Equal(function (a: A) -> Natural, function (b: B) -> Natural),
+) -> Equal(A, B) {
+    (binder, result) = same;
+    binder
+};
+
+of_the_result = function (
+    A: Type,
+    B: Type,
+    same: Equal(function (n: Natural) -> A, function (n: Natural) -> B),
+) -> Equal(A, B) {
+    (binder, result) = same;
+    result(Natural.Zero)
+};
+
+// Two function types of two counts of binders: `Empty`.
+of_two_counts = function (
+    wrong: Equal(function (a: Natural) -> Natural, function (a: Natural, b: Natural) -> Natural),
+) -> Empty { wrong };
+
+// Two tuple types: the equality of the type of each field.
+of_a_field = function (
+    A: Type,
+    B: Type,
+    same: Equal((first: A, second: Natural), (first: B, second: Natural)),
+) -> Equal(A, B) {
+    (first, second) = same;
+    first
+};
+
+// One `type` at two arguments: the equality of the types of the fields of
+// each constructor.
+of_what_is_held = function (A: Type, B: Type, same: Equal(Box(A), Box(B))) -> Equal(A, B) {
+    (held) = same;
+    held
+};
+
+boxes = function (A: Type, B: Type, same: Equal(A, B)) -> Equal(Box(A), Box(B)) {
+    (same)
+};
+
+// A `type` that holds itself: the equality of the tails is under the
+// head, and is the equality of the two types again.
+of_the_head = function (A: Type, B: Type, same: Equal(List(A), List(B))) -> Equal(A, B) {
+    (head, tail) = same;
+    head
+};
+
+of_the_tail = function (A: Type, B: Type, same: Equal(List(A), List(B)), first: A) -> Equal(List(A), List(B)) {
+    (head, tail) = same;
+    tail(first)
+};
+
+// A proof of it is the tuple of its parts, the tail a function of the
+// head.
+of_lists = function (
+    A: Type,
+    B: Type,
+    head: Equal(A, B),
+    tail: function (first: A) -> Equal(List(A), List(B)),
+) -> Equal(List(A), List(B)) {
+    (head, tail)
+};
+
+by_a_lambda = function (A: Type, B: Type, same: Equal(List(A), List(B))) -> Equal(List(A), List(B)) {
+    (head, tail) = same;
+    (head, function (first) { same })
+};
+
+// The equality converts with the tuple type of its parts written out.
+written_out = function (
+    A: Type,
+    B: Type,
+    same: Equal(List(A), List(B)),
+) -> (head: Equal(A, B), tail: function (first: A) -> Equal(List(A), List(B))) {
+    same
+};

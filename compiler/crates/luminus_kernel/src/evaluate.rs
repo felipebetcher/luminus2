@@ -76,12 +76,15 @@ pub(crate) struct State<'s, U> {
     /// rules to solve it. The unification of indices solves none
     /// (`unify.rs`).
     pub(crate) solving: bool,
-    /// The source of the block of types the rules write themselves, once
-    /// it is read.
-    own_blocks: Option<Source>,
+    /// The source of each block of types the rules write themselves, once
+    /// it is read, by the address of the block.
+    own_blocks: Vec<(*const Block, Source)>,
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
     pub(crate) levels_aside: u32,
+    /// The pairs of equalities whose rows a comparison is inside of, the
+    /// outermost first (`convert.rs`, `compare_equalities`).
+    pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
 }
 
 /// An arm of a `match`: its motive, the branch a constructor takes, the
@@ -119,7 +122,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             depth: limits.depth,
             at_last: false,
             solving: true,
-            own_blocks: None,
+            own_blocks: Vec::new(),
+            rows_in_work: Vec::new(),
             levels_aside: 0,
         }
     }
@@ -188,17 +192,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// A reading of a block that no block of the program imports: the
     /// types the rules write themselves (`equality.rs`). The block is one
-    /// source of the check, however often it is asked.
+    /// source of the check, however often it is asked. O(those blocks),
+    /// which are a handful.
     pub(crate) fn reading_of(&mut self, block: &'s Arc<Block>) -> Result<Instance, Wrong> {
-        let source = match self.own_blocks {
-            Some(source) => source,
+        let address = Arc::as_ptr(block);
+        let known = self.own_blocks.iter().find(|own| own.0 == address);
+        let source = match known {
+            Some(&(_, source)) => source,
             None => {
                 let source = Source(self.sources.len() as u32);
                 self.sources.push(SourceNode {
                     block: Some(block),
                     resolved: Vec::new(),
                 });
-                self.own_blocks = Some(source);
+                self.own_blocks.push((address, source));
                 source
             }
         };

@@ -215,7 +215,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         loop {
             match value {
                 Value::Function(closure) => return Ok(self.ran_by(closure, members)),
-                Value::Sort(..) | Value::FunctionType(_) | Value::TupleType(_) => {
+                Value::Sort(..) | Value::FunctionType(_) | Value::TupleType(_) | Value::Over(_) => {
                     return Ok(Verdict::Term);
                 }
                 Value::Rigid(rigid) => {

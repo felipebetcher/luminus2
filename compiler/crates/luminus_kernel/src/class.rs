@@ -293,6 +293,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     ..class
                 })
             }
+            // A row type is a function type to an equality.
+            Value::Over(_) => Ok(TypeClass {
+                proposition: true,
+                ..TypeClass::GHOST
+            }),
             Value::TupleType(closure) => {
                 let telescope = self.telescope_of(closure)?;
                 let start = TypeClass {
