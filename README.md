@@ -28,6 +28,8 @@ the language.
 
 - `language/`: the rules of the language. Its `README.md` lists the files.
 - `library/`: the library, in Luminus.
+- `model/`: the proofs, in Rocq, of what the library assumes of memory and
+  of concurrency.
 - `examples/`: programs.
 - `tests/`: programs, each with what the compiler must say of it.
 - `compiler/`: the compiler, in Rust. `compiler/architecture.md` says how
