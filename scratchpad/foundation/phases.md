@@ -487,7 +487,7 @@ What phase 10 leaves to those after it:
    some-types, nested patterns, refinement, the scrutinee bound by a
    branch, branches under a contradiction. `syntax.md`: Inductive types,
    `match`.
-10. Termination: recursion, `self`, measures, `unbounded`, and when a
+10. Done. Termination: recursion, `self`, measures, `unbounded`, and when a
     member declared ahead unfolds inside its own cycle. `syntax.md`:
     Termination.
 11. The rest of conversion and equality: propositions, lemmas, tokens,
@@ -512,7 +512,9 @@ What phase 10 leaves to those after it:
     or-pattern in a binding, the missing value of LUS2014 written as a
     pattern, LUS2037 and LUS2053, a part that waited and then gives a new
     value, the kind of a function type in a field of a `type` being
-    declared, and a non-regular recursive `type`.
+    declared, a non-regular recursive `type`, two interleaved cycles that
+    come out as two blocks in the wrong order, and an unmarked `type`
+    declared ahead read as possibly used once before its constructors.
 
 ### Block 3: the surface
 
