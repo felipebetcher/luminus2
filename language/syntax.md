@@ -1222,22 +1222,34 @@ A value that holds tokens is opened, and a `tracked` value of one constructor
 is opened or built by the search, only where its constructor is visible:
 elsewhere the request is LUS4022
 ([The search for tokens](tokens.md#the-search-for-tokens)), and a client calls
-a function of the module.
+a function of the module. A field path reads a field that is copied through
+any constructor; one that takes a field used once out of a value whose
+constructor is not visible is LUS4022 too, and so is one whose field has a
+class not known there, as a field of a type parameter.
 
 **Roots and paths.** Each root given to the compiler is a named directory,
 `luminus check --root std=library --root app=src src/main.lus`. Root names and the
 names of the prelude form a scope outside every file, which a definition or
 local of the file hides. A path from a root is `root.folder.file`, folders
 then a file `name.lus`; a path that ends in a folder or names a missing file
-is LUS1002, with the directory looked in. A file belongs to the root whose
-directory contains it, the deepest if several; a file under no root is
-checked but cannot be reached. A root that is not a directory, two roots
+is LUS1002, with the directory looked in. A name that a statement of the top
+level writes, the name of a definition or of a declaration and each name of a
+pattern on a module, hides a root from the statement after it, whether or not
+the statement stands: the modules a file reaches are read from its syntax
+alone. A file belongs to the root whose directory contains it, the deepest if
+several, and is one module by whichever path it is reached; a file under no
+root is checked but cannot be reached. A root that is not a directory, two roots
 with one name, one directory under two names, and a name under a root that
 is both a file and a folder are LUS1013.
 
 `std.prelude` and `std.fixed_integers` are always in scope: their `public`
-names are bare in every file, below the file's own names. The checker knows
-`Natural`, `Equal` and `Accessible` by name, and the operators are sugar
+names are bare in every file, below the file's own names. The prelude has no
+name bare in itself, and `fixed_integers` has the prelude's. A run with no
+root `std`, or whose root lacks one of the two files, has no such names. The
+checker knows `Natural`, `Equal` and `Accessible` by their declarations in
+`std.prelude`: the same name declared in another file is a name as any other,
+and where the checker writes one itself, as the `Equal` of a hypothesis, it is
+the prelude's, whatever the file binds that name to. The operators are sugar
 for `std.fixed_integers`. A name of the file, or one a pattern on a module
 binds, hides a name of the prelude. A root name that is also a prelude name
 is the root at the head of a path and the prelude's name elsewhere.
@@ -1263,18 +1275,22 @@ definition or a pattern binding, and the head of a path; elsewhere LUS1010,
 "a module has no type: bind it, or reach a field". A root or a folder is
 only the head of a path.
 
-A definition that binds a module, or a field of one, is a definition like
-any other, in a file or a block, and `public` exports it. A `public`
-definition whose value is a field of another module is a re-export: the
-type stays that module's, opaque where it is opaque, and errors print it
-with that module.
+A definition that binds a module, or a field of one, is written like any
+other, in a file or a block, and `public` exports it. Where it has no declared
+type and its value is nothing but a path that ends in a module, or in a name
+of another module, its name is that module or that name itself: nothing new is
+defined, and nothing unfolds. So a `public` definition whose value is a field
+of another module is a re-export: the type stays that module's, opaque where
+it is opaque, and errors print it with that module.
 
 **A pattern on a module.** A tuple pattern takes fields of a module by name,
 in any order: `(Pointer, Access, allocate) = std.memory;`,
 `(freeze = pin, leak) = std.memory;`. `name = other` binds `name` as
-`other`. Fields not listed are not bound, which drops nothing. A name that
-is not a field is LUS2011, with the closest field; one that is not `public`
-is LUS1005. At the top level, `public` before an entry exports the name the
+`other`. An entry is `name` or `name = other`, and a name it binds twice, or
+that the file defines, is LUS1007. Fields not listed are not bound, which
+drops nothing. A name that is not a field is LUS2011, with the closest field;
+one that is not `public` is LUS1005. An entry that is refused still binds its
+name, to nothing, so what mentions it is not checked. At the top level, `public` before an entry exports the name the
 file binds, and a tuple pattern whose value is no module is LUS0005: "bind a
 module, or take the value apart inside a body".
 
@@ -1282,8 +1298,10 @@ module, or take the value apart inside a body".
 the file it ends in. A file that writes a step of [Cells and paths](memory.md)
 (an index, `.pointer`, `.dereference`, a string literal, a write to a path)
 also has an edge to `std.memory`, which those steps call, without bringing its
-names into scope. A module is loaded when first reached; one reached while
-still loading is a cycle, LUS1003, which lists the modules along it.
+names into scope. A module is loaded when first reached. Modules that reach
+one another are a cycle, LUS1003: it is said once for each cycle, where the
+first of its modules by path writes the path to the next, and lists the
+modules along it.
 
 **Seeing and naming.** The checker sees every module in the graph. A value
 whose type comes from a module the file does not reach is held, passed and

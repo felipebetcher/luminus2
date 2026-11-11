@@ -33,9 +33,12 @@ constructor. What cannot be checked is listed: a definition as `not checked:
 MODULE.NAME (mentions NAME)`, with the first name it mentions that has no
 type, and a module that reaches a file with a syntax error, a module not
 found or a module on a cycle as `not checked: NAME (imports NAME)`. Errors
-come in the order of the modules, a module after the ones it reaches and
-ties by path, and inside a module by position; the same source gives the
-same bytes. The exit status is not zero when there is an error, and a run
+come in the order of the modules, and inside a module by position; the same
+source gives the same bytes. A module stands after the ones it reaches: the
+order is by height, the longest chain of modules below a module, then by
+path, so two modules stand the same way whatever else the run holds. An
+error of the roots (LUS1013) stands at the root as the run was given it,
+before every file. The exit status is not zero when there is an error, and a run
 with an error compiles nothing.
 
 **Warnings.** A warning says that what is written reads otherwise than it

@@ -569,15 +569,25 @@ what is called, and the procedures of
 [Decided arithmetic](proofs.md#decided-arithmetic) and
 [Decided equality](proofs.md#decided-equality) read stuck calls by it: a call
 whose definition computes is computed, and one that waits is read by the
-rule, before what it waits on is looked at. A rule computes in the
-[blocks](#universes) that stand after the block of its lemma, in the order of
-the file, and in no other: so no proof rests on the rule it proves, whatever
-the lemma is proved by. A lemma that states a rule is refused, LUS2051,
+rule, before what it waits on is looked at. The lemma of a rule stands in the
+file that defines the head of `lhs`. The rule computes in the
+[blocks](#universes) of that file that stand after the block of its lemma, in
+the order of the file, and in every module that reaches the file: so no proof
+rests on the rule it proves, whatever the lemma is proved by, and the rules on
+a head are all in one file. Conversion then means the same in every module
+that sees the head, a term typed in one module is typed in another, and no two
+modules that know nothing of each other state rules whose left sides meet:
+every pair is checked where someone can change one of the two. A fact about a
+definition of another module is a lemma to `Equal`, used by `cast`
+([Equal types](proofs.md#equal-types)). A lemma that states a rule is refused,
+LUS2051, where the head of `lhs` is of another module. It is refused too
 unless the rule keeps conversion decidable:
 
 - it ends: `rhs` is below `lhs` in the recursive path order with multiset
   status, where a definition is above every one whose body is written before
-  its own, and constructors, types and literals are below every definition.
+  its own and every one of a module that stands before its own in the order
+  of a run ([Errors](errors.md)), and constructors, types and literals are
+  below every definition.
   `rhs` is read as parameters and members applied: one that holds a
   function, a `match` or a parameter applied is not shown to end;
 - its pairs with the rules join: where `lhs` and a call inside the left side
