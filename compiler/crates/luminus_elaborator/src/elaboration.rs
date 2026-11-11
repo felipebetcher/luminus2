@@ -198,6 +198,15 @@ pub(crate) struct Own {
     pub(crate) defined: bool,
 }
 
+/// Where a constructor of the block was written.
+pub(crate) struct Written {
+    pub(crate) statement: u32,
+    /// How many of its binders are the parameters of its type.
+    pub(crate) parameters: u32,
+    pub(crate) fields: Vec<Node>,
+    pub(crate) result: Option<Node>,
+}
+
 pub(crate) struct Elaboration<'s> {
     pub(crate) builder: TermBuilder,
     pub(crate) statement: Statement<'s>,
@@ -208,6 +217,8 @@ pub(crate) struct Elaboration<'s> {
     imported: Vec<(&'s Arc<Block>, Member)>,
     pub(crate) own: HashMap<&'s str, Own>,
     pub(crate) own_types: HashMap<Member, Vec<Constructor>>,
+    /// Where each constructor of the block was written.
+    pub(crate) fields: HashMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: HashMap<&'s str, usize>,
@@ -301,6 +312,7 @@ impl<'s> Elaboration<'s> {
             imported: Vec::new(),
             own: HashMap::new(),
             own_types: HashMap::new(),
+            fields: HashMap::new(),
             scope: Vec::new(),
             innermost: HashMap::new(),
             binders: Vec::new(),

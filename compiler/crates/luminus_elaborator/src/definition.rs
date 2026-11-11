@@ -27,13 +27,15 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{Check, Limits, RecordError, Region, Value, Wrong};
-use luminus_syntax::{BinderForm, Expression, Mark, Node, Statement, StatementForm, Token};
+use luminus_syntax::{
+    BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
+};
 use luminus_terms::{Declaration, Kind, Member, Read, Site, Term, Unknown};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
 use crate::elaboration::{
-    Ck, Elab, Elaboration, Own, Stop, blame, node as at_node, token as at_token,
+    Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
 use crate::expression::{
     as_written, binders_to, check_against, class_of, function, infer, not_read, own, write_back,
@@ -126,6 +128,7 @@ fn elaborate_once<'s>(
         }
     }
     whole &= undefined(&mut check);
+    whole &= positivity(&mut check);
     let errors = check.run().diagnostics.len();
     if let Answer::Again(acts) = crate::actions::settle(&mut check, whole) {
         return (Err(acts), check.finish().1);
@@ -612,22 +615,24 @@ fn type_definition(
     let class = mark.map(class_of);
     // The class of the type is known with its last constructor.
     check.declaring(true);
-    let parameters: Vec<Node> = parameters.into_iter().flatten().collect();
+    let all: Vec<Node> = parameters.into_iter().flatten().collect();
+    let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Ck<'_>| {
         let run = check.run_mut();
         let site = run.site();
         Ok((run.builder.sort(class, site), Value::sort(None)))
     };
-    let former_type = if parameters.is_empty() {
+    let former_type = if all.is_empty() {
         sort(check)?.0
     } else {
-        binders_to(check, None, false, &as_written(&parameters), sort)?.0
+        binders_to(check, None, false, &as_written(&all), sort)?.0
     };
     finish(check, first)?;
+    let stated = stated_parameters(check, &all, &declared);
+    let parameters = &all[..stated];
     let former = reserve(check, at_token(name));
     let run = check.run_mut();
-    run.builder
-        .former(former, former_type, parameters.len() as u32);
+    run.builder.former(former, former_type, stated as u32);
     run.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
 
@@ -643,7 +648,16 @@ fn type_definition(
         let depth = check.run().scope.len();
         let result = |check: &mut Ck<'_>| match form.result {
             Some(result) => infer(check, result),
-            None => at_parameters(check, former, depth, parameters.len()),
+            None if stated == all.len() => at_parameters(check, former, depth, stated),
+            // The type at the parameters alone is no type: an index is
+            // what the constructor says it is.
+            None => Err(check.run_mut().error(
+                Code::WrongNumberOfArguments,
+                at_node(constructor),
+                Message::new(
+                    "the type has an index, so each constructor writes its result type",
+                ),
+            )),
         };
         let type_ = if binders.is_empty() {
             let (term, sort) = result(check)?;
@@ -669,11 +683,120 @@ fn type_definition(
             .get_mut(&former)
             .expect("the type is there")
             .push(written.clone());
+        run.fields.insert(
+            member,
+            Written {
+                statement: run.statement_index,
+                parameters: stated as u32,
+                fields,
+                result: form.result,
+            },
+        );
         constructors.push(written);
     }
     check
         .stated_class_fits(former)
         .map_err(|refusal| blame(check, refusal.into(), at_token(name)))
+}
+
+/// How many of the parameters of a `type` are parameters, and not
+/// indices: the longest run of them, from the first, that the result
+/// every constructor writes repeats as written, each by its name in its
+/// place (`language/syntax.md`, Parameters and indices). A constructor
+/// that writes no result repeats them all. O(the constructors times the
+/// parameters).
+fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
+    let statement = check.run().statement;
+    let name = |binder: Node| match statement.binder(binder) {
+        BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
+            Some(statement.token_text(name))
+        }
+        _ => None,
+    };
+    let mut stated = parameters.len();
+    for &constructor in constructors {
+        let Some(result) = statement.constructor(constructor).result else {
+            continue;
+        };
+        let entries: Vec<Node> = match statement.expression(result) {
+            Expression::Operand { primary, postfixes }
+                if matches!(statement.expression(primary), Expression::SelfType) =>
+            {
+                let mut postfixes = postfixes.into_iter();
+                match (postfixes.next().map(|first| statement.postfix(first)), postfixes.next()) {
+                    (Some(Postfix::Call(entries)), None) => entries.into_iter().collect(),
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        let repeated = parameters
+            .iter()
+            .zip(&entries)
+            .take_while(|(parameter, entry)| {
+                let entry = statement.entry(**entry);
+                entry.name.is_none()
+                    && match statement.expression(entry.value) {
+                        Expression::Name(written) => {
+                            name(**parameter) == Some(statement.token_text(written))
+                        }
+                        _ => false,
+                    }
+            })
+            .count();
+        stated = stated.min(repeated);
+    }
+    stated
+}
+
+/// Asks positivity of the types of the block, once every member has its
+/// body: a field that breaks the rule is LUS5004 where it is written.
+fn positivity(check: &mut Ck<'_>) -> bool {
+    let mut formers: Vec<Member> = check.run().own_types.keys().copied().collect();
+    formers.sort_unstable();
+    let broken = match check.positive(&formers) {
+        Ok(broken) => broken,
+        // What a field waits on was said where it was written.
+        Err(luminus_kernel::Refusal::Stuck(_)) => None,
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => {
+            let at = check.run().statement.root();
+            blame(check, wrong.into(), at_node(at));
+            return false;
+        }
+    };
+    let Some((constructor, field)) = broken else {
+        return true;
+    };
+    let run = check.run_mut();
+    let (statement, at) = match run.fields.get(&constructor) {
+        Some(written) => {
+            let node = match field {
+                Some(field) => written
+                    .fields
+                    .get((field - written.parameters) as usize)
+                    .copied(),
+                None => written.result,
+            };
+            match node {
+                Some(node) => (written.statement, at_node(node)),
+                None => (written.statement, run.places[constructor.index()].at),
+            }
+        }
+        None => {
+            let place = run.places[constructor.index()];
+            (place.statement, place.at)
+        }
+    };
+    let message = match field {
+        Some(_) => "the type being defined stands here where it is not strictly positive",
+        None => "the type being defined stands in an index",
+    };
+    run.diagnostics.push(Diagnostic::new(
+        Code::NotStrictlyPositive,
+        Place { statement, at },
+        Message::new(message),
+    ));
+    false
 }
 
 /// The former at the parameters in scope from `depth`: what a constructor

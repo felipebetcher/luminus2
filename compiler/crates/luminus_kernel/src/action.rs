@@ -415,7 +415,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                let Some(Declaration::Former { .. }) =
+                let Some(Declaration::Former { parameters, .. }) =
                     self.state.declaration(&self.run, node.global, Part::Kind)
                 else {
                     return Ok(false);
@@ -426,7 +426,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         continue;
                     };
                     if self.state.same_global(global, node.global) {
-                        return Ok(!self.same_arguments(arguments, node.arguments)?);
+                        return Ok(!self.same_arguments(arguments, node.arguments, parameters)?);
                     }
                 }
                 self.codes_inside

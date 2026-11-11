@@ -324,7 +324,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the fields of a `type` give it, at its arguments.
     fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
-        let Some(Declaration::Former { .. }) =
+        let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.run, node.global, Part::Kind)
         else {
             // A declared type that writes bare `Type` is refused where it
@@ -335,8 +335,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Inside::Former(global, arguments) = self.classes_inside[at] else {
                 continue;
             };
+            // The fields of a `type` see its parameters and no index.
             if self.state.same_global(global, node.global)
-                && self.same_arguments(arguments, node.arguments)?
+                && self.same_arguments(arguments, node.arguments, parameters)?
             {
                 self.class_met_again = self.class_met_again.min(at);
                 return Ok(TypeClass::GHOST);
@@ -388,19 +389,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(class)
     }
 
+    /// Whether the first `count` arguments of two runs convert.
     pub(crate) fn same_arguments(
         &mut self,
         left: Option<Arguments>,
         right: Option<Arguments>,
+        count: u32,
     ) -> Result<bool, Wrong> {
         let (left, right) = (
             left.unwrap_or(Arguments::NONE),
             right.unwrap_or(Arguments::NONE),
         );
-        if left.count != right.count {
+        if left.count.min(count) != right.count.min(count) {
             return Ok(false);
         }
-        for position in 0..left.count {
+        for position in 0..left.count.min(count) {
             let one = self.state.region.value(left.start + position);
             let other = self.state.region.value(right.start + position);
             let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
