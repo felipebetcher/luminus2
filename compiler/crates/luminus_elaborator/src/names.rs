@@ -11,7 +11,7 @@ use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Member};
 
 /// A token or a node of a statement.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum At {
     Token(Token),
     Node(Node),
@@ -20,7 +20,7 @@ pub enum At {
 /// A place in a file that does not move when the text before its
 /// statement changes: a statement by its number, and a token or a node
 /// counted from its start.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Place {
     pub statement: u32,
     pub at: At,

@@ -104,7 +104,9 @@ there yet: a token a call leaves out, which waits for the search; a
 binder that a decision, an instance or a hypothesis in scope fills; the
 warning for `= _` that no call can find (LUS2053); the value unification
 would give, in the message of LUS2021; the kind of a function type in a
-block whose result or binders are left to be found; a write; a row
+block whose result or binders are left to be found; a write; a path
+refined as it stands, which is refined in the type expected alone, as
+any scrutinee that is no name; a row
 reached on two paths checked once, which is checked on each today; the
 value no row takes written as a pattern, in LUS2014; LUS2037; a `type`
 in a block; an or-pattern in a binding; a some-type whose former leaves

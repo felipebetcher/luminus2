@@ -415,7 +415,9 @@ What phase 9 leaves to those after it:
   (`Trade`, the wand, `Splits`, `Objective`, `Capturable`, `NoMask`)
   have no way to say so: a declared former is positive in each argument
   of a sort (`positive.rs`, `strictly_applied`).
-- Not built: a row reached on two paths checked once; the value no row
+- Not built: a path refined as it stands, which is read as any
+  scrutinee that is no name, in the type expected alone; a row reached
+  on two paths checked once; the value no row
   takes written as a pattern; LUS2037; a `type` in a block; an
   or-pattern in a binding; a some-type whose former leaves out a
   parameter that has a default; the kernel's own check that the

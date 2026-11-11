@@ -145,7 +145,11 @@ fn elaborate_once<'s>(
             part,
         })
         .collect();
+    // A row of a `match` reached on several paths is walked on each, and
+    // says there what it says once.
     let mut diagnostics = run.diagnostics;
+    let mut said = std::collections::HashSet::new();
+    diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
     let block = if run.places.is_empty() {
         None
     } else {
