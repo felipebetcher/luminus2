@@ -1161,7 +1161,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// Whether a member is declared with no body: a declared function or
     /// value, which nothing opens, and no constructor and no former.
-    fn has_no_body<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
+    pub(crate) fn has_no_body<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
         matches!(
             self.declaration(run, global, Part::Kind),
             Some(Declaration::External { .. } | Declaration::Declared { .. })

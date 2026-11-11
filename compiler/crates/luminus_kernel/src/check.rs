@@ -29,6 +29,10 @@ pub struct Check<'s, R: Run<'s>> {
     /// The mentions, in the bodies in work, of definitions whose cycle
     /// of calls is not whole (`termination.rs`).
     pub(crate) recursion: Recursion<R::Unknown, R::Place>,
+    /// The unknown a rule of computation waited on since this was last
+    /// taken: a comparison that would answer that two values differ is
+    /// stuck on it (`computation.rs`).
+    pub(crate) rule_waits: Option<R::Unknown>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -43,6 +47,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             codes_inside: Vec::new(),
             level_refused: false,
             recursion: Recursion::new(),
+            rule_waits: None,
         }
     }
 

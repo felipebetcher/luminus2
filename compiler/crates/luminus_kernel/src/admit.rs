@@ -25,6 +25,11 @@
 //! typing asks is then looked up in it: O(depth) for each. The place the
 //! block states for each site is compared with the one the terms give.
 //!
+//! The rules of computation the check reads are stated in the block,
+//! each as a mention of its lemma (`computation.rs`): the kernel reads
+//! those and no other, so what it answers depends on the block and on
+//! the blocks it mentions alone.
+//!
 //! How each definition ends is stated in the block, with where each
 //! member was written on the clock of the block (`termination.rs`). A
 //! type is checked at the position it was written at and a body at its
@@ -51,6 +56,7 @@ use crate::class::Answer;
 use crate::count::FaultKind;
 use crate::level::{Level, check_table, places, site_of};
 use crate::record::Solver;
+use crate::rules::{Rule, Rules, Symbol};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::value::{Environment, Global, Instance, Region, Value};
 
@@ -380,6 +386,43 @@ pub(crate) struct Admission<'s> {
     /// body in work.
     position: u32,
     pub(crate) levels: Keeping<'s>,
+    /// The rules of computation the block states it reads.
+    stated: Option<&'s Stated>,
+}
+
+/// The rules of computation a block states it reads: the rules, and the
+/// mention of the lemma of each, by the lemma.
+pub(crate) struct Stated {
+    rules: Rules,
+    mentions: HashMap<Symbol, Term>,
+}
+
+impl Stated {
+    /// Reads the rules a block states. Each is the mention of a member
+    /// of another block, which the kernel admitted before this one, so
+    /// no rule is read inside the block of its own lemma and no proof
+    /// rests on the rule it proves. O(the left sides of the rules).
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where a mention stated is of a member of the block, or
+    /// of one that states no rule.
+    pub(crate) fn of(block: &Block) -> Result<Self, Wrong> {
+        let mut stated = Self {
+            rules: Rules::new(),
+            mentions: HashMap::new(),
+        };
+        for &mention in block.rules() {
+            let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+                return Err(Wrong::NoRule);
+            };
+            let (lemma, member) = block.imported(import);
+            let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
+            stated.rules = stated.rules.with(Arc::new(rule));
+            stated.mentions.insert(Symbol::of(lemma, member), mention);
+        }
+        Ok(stated)
+    }
 }
 
 /// What a run over a frozen block does with a fact about levels.
@@ -398,7 +441,14 @@ impl<'s> Admission<'s> {
             declared: 0,
             position: 0,
             levels,
+            stated: None,
         }
+    }
+
+    /// The same run, reading the rules the block states.
+    pub(crate) fn reading(mut self, stated: &'s Stated) -> Self {
+        self.stated = Some(stated);
+        self
     }
 }
 
@@ -432,6 +482,22 @@ impl<'s> Run<'s> for Admission<'s> {
 
     fn solution(&self, unknown: Never) -> Option<Term> {
         match unknown {}
+    }
+
+    fn rules(&self) -> Option<&'s Rules> {
+        self.stated
+            .map(|stated| &stated.rules)
+            .filter(|rules| !rules.is_empty())
+    }
+
+    fn address(&self) -> usize {
+        std::ptr::from_ref(self.block) as usize
+    }
+
+    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
+        let (lemma, member) = rule.lemma();
+        let stated = self.stated?;
+        stated.mentions.get(&Symbol::of(lemma, member)).copied()
     }
 
     fn fact(
@@ -608,7 +674,8 @@ impl Kernel {
         if places(&block) != block.levels().places() {
             return Err(refused(Wrong::Level));
         }
-        let run = Admission::new(&block, Keeping::Stated);
+        let stated = Stated::of(&block).map_err(refused)?;
+        let run = Admission::new(&block, Keeping::Stated).reading(&stated);
         let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
         let result = Self::check_members(&mut check, &block);
         self.region = check.finish().1;

@@ -122,7 +122,7 @@ use crate::run::{Conversion, Part, Run, Wrong};
 use crate::value::{Arguments, Closure, Elimination, Environment, Global, Head, Neutral, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     /// Definitions are opened as needed, and two calls of one definition
     /// are first tried as written.
     Lazy,
@@ -259,6 +259,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Answer<Conversion<R::Unknown>> {
         let mut answer = Conversion::Equal;
         let mut first = None;
+        // A rule that waited on an unknown since here makes a difference
+        // found since a comparison stuck on that unknown.
+        let waited_before = self.rule_waits.take();
         // A pair that fits is not kept as a pair that is equal.
         let keeps_pairs = !fit && self.state.levels_aside == 0;
         loop {
@@ -309,6 +312,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let (Conversion::Equal, Some(pair)) = (answer, first) {
             self.state.region.equal.insert(pair, ());
         }
+        let waited = self.rule_waits.take();
+        if let (Conversion::Different, Some(unknown)) = (answer, waited)
+            && mode != Mode::AsWritten
+        {
+            answer = Conversion::Stuck(unknown);
+        }
+        self.rule_waits = match answer {
+            Conversion::Equal => waited_before,
+            _ => waited_before.or(waited),
+        };
         Ok(answer)
     }
 
@@ -332,6 +345,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Next::Answer(Conversion::Stuck(unknown)));
             }
             return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
+        }
+        // What a member with no body gives is read by a rule on it.
+        if mode != Mode::AsWritten {
+            let read_left = self.declared_call_read(left)?;
+            let read_right = self.declared_call_read(right)?;
+            if read_left.is_some() || read_right.is_some() {
+                return Ok(Next::Pair {
+                    before: Conversion::Equal,
+                    left: read_left.unwrap_or(left),
+                    right: read_right.unwrap_or(right),
+                    mode,
+                    keeps: true,
+                });
+            }
         }
         let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
         match (waits(left), waits(right)) {
@@ -633,7 +660,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether two mentions of one `type`, former or constructor are one:
     /// a former fits another where its covariant levels are at most the
     /// other's.
-    fn rigids_one(
+    pub(crate) fn rigids_one(
         &mut self,
         left: crate::value::RigidNode,
         right: crate::value::RigidNode,
@@ -674,7 +701,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// eliminates them is one, and where the head is a definition the two
     /// mentions of it are one, their levels equal by variance, binder
     /// levels aside where both are calls.
-    fn written_one(
+    pub(crate) fn written_one(
         &mut self,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
@@ -708,8 +735,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )?))
     }
 
-    /// A neutral with its head opened; none where its head does not open.
+    /// What a member with no body gives at its arguments, read by a
+    /// rule of computation on the member. O(1) where it has none.
+    fn declared_call_read(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if !matches!(value, Value::Rigid(_)) {
+            return Ok(None);
+        }
+        Ok(match self.rule_step(value)? {
+            crate::computation::Reading::Read(read) => Some(read),
+            _ => None,
+        })
+    }
+
+    /// A neutral with its head opened; none where its head does not
+    /// open. A call that is stuck is read by a rule of computation
+    /// before it is opened to what it waits on (`computation.rs`).
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if let Some(read) = self.rule_step_where_stuck(neutral)? {
+            return Ok(Some(read));
+        }
         if let Some(opened) = self.state.unfolded(&self.run, neutral)? {
             return Ok(Some(opened));
         }
@@ -721,7 +768,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A value that waits, opened one step: a binding as its value, and a
     /// neutral with its head opened.
-    fn opened_value(
+    pub(crate) fn opened_value(
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
@@ -1364,7 +1411,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Compares the first `count` arguments of two runs, but those at
     /// the positions `skipped` says are declared of a proposition: a
     /// proof given there is never computed.
-    fn compare_arguments(
+    pub(crate) fn compare_arguments(
         &mut self,
         left: Arguments,
         right: Arguments,

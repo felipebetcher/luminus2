@@ -262,27 +262,43 @@ fn refusal<U, E: From<Refusal<U>>>(wrong: Wrong) -> E {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    /// The value with definitions opened until its head is none.
+    /// The value with definitions opened until its head is none, and a
+    /// call that is then stuck read by a rule of computation.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
-        let mut value = self.state.weak_head(&self.run, value)?;
-        // A cast at the head is opened by the rules of a cast, and a
-        // `match` on a proof by its indices: both compare (`cast.rs`,
-        // `proposition.rs`).
-        while let Value::Neutral(neutral) = value {
+        let mut from = value;
+        loop {
+            let mut value = self.state.weak_head(&self.run, from)?;
+            // A call opened on the way that a rule reads
+            // (`computation.rs`).
+            if self.run.rules().is_some()
+                && self.is_stuck(value)
+                && let Some(read) = self.nested(|check| check.read_on_the_way(from, value))?
+            {
+                from = read;
+                continue;
+            }
+            // A cast at the head is opened by the rules of a cast, and a
+            // `match` on a proof by its indices: both compare
+            // (`cast.rs`, `proposition.rs`).
+            let Value::Neutral(neutral) = value else {
+                return Ok(value);
+            };
             let stepped = match self.cast_step(neutral)? {
                 None => self.match_step(neutral)?,
                 stepped => stepped,
             };
             match stepped {
-                Some(stepped) => value = self.state.weak_head(&self.run, stepped)?,
-                None => break,
+                Some(stepped) => from = stepped,
+                None => {
+                    value = Value::Neutral(neutral);
+                    return Ok(value);
+                }
             }
         }
-        Ok(value)
     }
 
     /// The unknown a value waits on, where its head, with definitions
@@ -293,8 +309,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn waits_on(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let waited_before = self.rule_waits.take();
         let weak = self.weak_head(value)?;
-        Ok(self.state.flexible(weak))
+        // A rule that would read the head once an unknown is solved.
+        let waited = std::mem::replace(&mut self.rule_waits, waited_before);
+        Ok(self.state.flexible(weak).or(waited))
     }
 
     /// Why a value is not what a rule asks: it waits on the unknown at its

@@ -1,6 +1,6 @@
 //! The names the rules know (`language/theory.md`, Conversion and
 //! equality): `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient` and
-//! `Objective`.
+//! `Objective`, and `Computes`, which is a definition.
 //!
 //! A block states which of its members are these (`luminus_terms`,
 //! `Known`). Nothing is taken on trust: `stated_known` checks that the
@@ -101,6 +101,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_quotient(global, equivalent)?
             }
             Known::Objective => self.is_objective(global)?,
+            Known::Computes { equal } => {
+                let equal = self.companion(global, equal)?;
+                self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
+                    && self.is_computes(global, equal)?
+            }
         })
     }
 
@@ -164,6 +169,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         Ok(self.is_proposition_sort(type_)? && self.constructor_types(global)?.is_empty())
+    }
+
+    /// A definition of three binders whose result is a sort of
+    /// propositions and whose body, at the three, is `equal` at them:
+    /// so a proof of it is a proof that its last two arguments are
+    /// equal, which is what a rule of computation reads
+    /// (`computation.rs`).
+    fn is_computes(&mut self, global: Global, equal: Global) -> Rule<'s, bool, R> {
+        let Some(Declaration::Definition { body, .. }) =
+            self.state.declaration(&self.run, global, Part::Body)
+        else {
+            return Ok(false);
+        };
+        let root = self.state.root;
+        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let Some((_, variables, result)) = self.opened_binders(type_, 3)? else {
+            return Ok(false);
+        };
+        if !self.is_proposition_sort(result)? {
+            return Ok(false);
+        }
+        let function = self.evaluate(body, crate::value::Environment::EMPTY)?;
+        if !matches!(function, Value::Function(_)) {
+            return Ok(false);
+        }
+        let given = self.state.region.reserve(variables.len());
+        for (position, variable) in variables.iter().enumerate() {
+            self.state
+                .region
+                .give(given.start + position as u32, *variable);
+        }
+        let at = self.state.applied(&self.run, function, given)?;
+        Ok(self.is_at(at, equal, &variables)?)
     }
 
     /// Opens a function type of exactly `count` binders, answering the

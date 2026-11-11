@@ -166,7 +166,7 @@ enum Entry<U> {
 }
 
 /// A constructor that fits the type of a scrutinee.
-struct Fitted<U> {
+pub(crate) struct Fitted<U> {
     constructed: Constructed<U>,
     /// The equations left, in order.
     left: Vec<Equation<U>>,
@@ -709,7 +709,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a constructor fits the type of a scrutinee. None where it
     /// does not; otherwise what its branch is checked with, the variables
     /// defined being in force.
-    fn fit<E: From<Refusal<R::Unknown>>>(
+    pub(crate) fn fit<E: From<Refusal<R::Unknown>>>(
         &mut self,
         former: RigidNode,
         constructor: Global,

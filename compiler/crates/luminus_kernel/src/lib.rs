@@ -5,6 +5,7 @@ mod admit;
 mod cast;
 mod check;
 mod class;
+mod computation;
 mod convert;
 mod count;
 mod equality;
@@ -17,6 +18,8 @@ mod positive;
 mod proposition;
 mod reads;
 mod record;
+mod rule_stands;
+mod rules;
 mod run;
 mod shape;
 mod termination;
@@ -33,6 +36,8 @@ pub use evaluate::Arm;
 pub use level::{Found, Level};
 pub use matching::{Hypothesis, Offer, Respects, Taking};
 pub use record::{RecordError, record_levels};
+pub use rule_stands::{Rank, RuleRefused, rule_stands};
+pub use rules::{Rule, Rules};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,

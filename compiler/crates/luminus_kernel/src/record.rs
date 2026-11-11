@@ -48,7 +48,7 @@ use std::collections::{HashMap, VecDeque};
 
 use luminus_terms::{Atom, Block, Edge, Levels, Member, Never, One, OneKind, Site};
 
-use crate::admit::{Admission, Keeping, Kernel, Refused};
+use crate::admit::{Admission, Keeping, Kernel, Refused, Stated};
 use crate::check::Check;
 use crate::level::{
     Relation, block_at, leaving, places, raised_under, rank_at, read_whole, relation, variance,
@@ -690,11 +690,18 @@ pub fn record_levels(
     region: &mut Region<Never>,
     limits: Limits,
 ) -> Result<(), RecordError> {
+    let stated = Stated::of(block).map_err(|reason| {
+        RecordError::Refused(Refused {
+            member: None,
+            reason,
+        })
+    })?;
     let (recorded, outcome) = {
         let run = Admission::new(
             block,
             Keeping::Recorded(Box::new(Solver::new(block, limits))),
-        );
+        )
+        .reading(&stated);
         let mut check = Check::new(run, std::mem::take(region), limits);
         let checked = Kernel::check_members(&mut check, block);
         let (run, used) = check.finish();

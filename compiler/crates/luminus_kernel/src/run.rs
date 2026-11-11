@@ -10,6 +10,7 @@ use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Term};
 use crate::check::Check;
 use crate::count::FaultKind;
 use crate::level::Level;
+use crate::rules::{Rule, Rules};
 use crate::value::{Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -65,6 +66,27 @@ pub trait Run<'s>: Sized {
     /// Every such read goes through here, so whoever keeps what a block
     /// read of the others keeps it from this.
     fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
+
+    /// The rules of computation in force for the block in work; none
+    /// where there is none.
+    fn rules(&self) -> Option<&'s Rules> {
+        None
+    }
+
+    /// The address every check names the block in work by, once it is
+    /// frozen and shared; zero for a block still being written, which no
+    /// rule names.
+    fn address(&self) -> usize {
+        0
+    }
+
+    /// Told that a rule is about to read a call, and asked for the
+    /// mention of its lemma in the block in work: the two sides of the
+    /// rule are read under that mention. None where the block states no
+    /// such mention, and the rule is then not read.
+    fn rule_read(&mut self, _rule: &'s Arc<Rule>) -> Option<Term> {
+        None
+    }
 
     /// Asked whether `lower + steps <= upper` holds between two levels,
     /// none being the lowest level (`level.rs`). The kernel looks the fact
@@ -159,6 +181,8 @@ pub enum Part {
     Constructors,
     /// Whether a definition is an action.
     Acts,
+    /// The rules of computation on it: a call of it was stuck.
+    Rules,
 }
 
 /// What comparing two values answers.
@@ -256,6 +280,9 @@ pub enum Wrong {
     /// A member stated to be a name the rules know has not the shape
     /// the rule reads (`known.rs`).
     KnownShape,
+    /// A lemma a block states it reads a rule of computation from
+    /// states none, or is no member of another block (`computation.rs`).
+    NoRule,
     /// A definition that is stated to be no action has a reason to be
     /// one (`action.rs`).
     ActionNotStated,
