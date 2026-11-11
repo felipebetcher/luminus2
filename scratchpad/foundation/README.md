@@ -318,7 +318,8 @@ built yet, and what is open.
   field of the term: derived from the binders and the result where it
   is read and kept by the value of the function type, so that two
   function types are compared part by part and their kinds after
-  (phase 12c, with the block written again for a kind below).
+  (`phases.md`, "What phase 12c leaves", with the block written again
+  for a kind below).
 - The class of a `type` that mentions itself at other arguments that
   are values, as `V(n)` holding `V(.Successor(n))`, is expanded until
   the bound of the check and then refused, never accepted, and reaching
@@ -365,19 +366,21 @@ built yet, and what is open.
   one node of n parts (phase 13) makes it a loop; conversion as a work
   list of pairs would do the same for a value nested through a field
   that is not its last.
-- The cache: hashing modulo alpha equivalence, sharing of equal terms, the
-  skeleton, the orchestrator. What the user asked and what was measured is
-  in [cache.md](cache.md); the design is to be made from it. What exists:
-  the kernel admits on its own thread beside elaboration, `check` orders
-  the work by module and by block, the modules of one height at the same
-  time, and each block gives what it read of the others: the parts of
-  members, and the names it looked up in other modules. Not
-  there: blocks of one file elaborated at the same time, and a record
-  taken in place of an elaboration.
+- The cache: hashing modulo alpha equivalence, sharing of equal terms,
+  the orchestrator. What the user asked and what was measured is in
+  [cache.md](cache.md); the design is to be made from it. What exists:
+  a frozen block holds each structure once with its sites beside it
+  (`luminus_terms`, `share.rs`), which is the skeleton for sites, with
+  names still in the binders; each block is admitted by the kernel where
+  it is elaborated; `check` orders the work by module and by block, the
+  modules of one height at the same time; and each block gives what it
+  read of the others: the parts of members, and the names it looked up
+  in other modules. Not there: blocks of one file elaborated at the same
+  time, and a record taken in place of an elaboration.
 - A value made after a checkpoint of the region is not used after its
   rollback, and no type says so: a value is an index, and one kept past
   a rollback names whatever is made next. It goes with the space of a
-  check (phase 12c).
+  check (`phases.md`, "What phase 12c leaves").
 - A term is not written in a message: the value unification would give
   in LUS2021, the two sides of a mismatch, a definition behind its
   module (`language/errors.md`, Terms). One printer serves them and

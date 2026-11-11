@@ -347,10 +347,11 @@ What phase 8 leaves to those after it:
   rule that makes a sort for a place where no level is read, as an
   elaborator's walk does for the type of an unknown, uses `Value::sort`.
 - The elaborator's walk keeps no level and asks none: `Run::fact` and
-  `Run::one` answer yes for it. What a block states is recorded after the
-  walk by `record_levels`, the kernel's driver over the frozen block. A
-  refusal there that is no cycle is reported as the kernel's (LUS7001)
-  by the elaborator, and the block is not handed to the kernel.
+  `Run::one` answer yes for it. What a block states is what the kernel's
+  walk kept when it admitted the block (phase 12c, below): the
+  elaborator shows each block that stands to the kernel before it
+  shares it, and reports a refusal that is no cycle as the kernel's
+  (LUS7001).
 - A mention of a block with a level writes a site (`Elaboration::site`,
   which keeps where it was written for LUS2006), and one of a block with
   none (`Block::has_levels`) writes no site. A mention written back keeps
@@ -639,21 +640,15 @@ What phase 12a leaves to those after it:
   argument stands for the count, finds the result type under it and
   the verdict of the call, and the elaborator writes the node. A
   literal of n parts as one node is the loop.
-- Phase 12c: conversion opens two values that both wait one step at a
-  time, which runs each level of a spine again at each step of the
-  head; `towards_weak_head` and `Region::through` are what a comparison
-  with one value that waits uses. The region grows by about two
-  kilobytes for each call of a function run in a proof. A walk that
-  waits on an unknown is still kept by hand (`walk.rs`); the growing
-  stack does not save one.
+- The region grows with the steps of evaluation and releases nothing
+  before its check ends ("What phase 12c leaves"). A walk that waits on
+  an unknown is still kept by hand (`walk.rs`); the growing stack does
+  not save one.
 - Phase 31: no thread of a run is sized. A check that nests past a
   megabyte starts threads of its own, parked while not in use and
   ended with the check.
 - Phase 33: `Limits::stack` and `Limits::steps` have no option of the
   command.
-- A function type nested n deep and a block nested n deep in blocks
-  cost the square of n, by what levels and variables do there, not by
-  depth.
 
 What phase 12b leaves to those after it:
 
@@ -718,6 +713,92 @@ What phase 12b leaves to those after it:
 - Still open, with no phase: a `type` that holds itself at other value
   arguments; the cast on a constructor of a `type` with an index; a
   parameter with a default that the result of a constructor leaves out.
+
+What phase 12c leaves to those after it:
+
+- A term of a frozen block is a structure and where its sites start
+  (`luminus_terms`, `share.rs`), and a builder's term has its start at
+  zero. Whoever reads terms goes through `Read` and sees no difference.
+  A new form says in `share.rs` which of its words are children and
+  the number of the offset of each, and `Store::form` reads them back.
+  `Term::structure` is one for two terms that differ only by their
+  sites: block 7 keys by it a question that reads no level, and phase
+  31 writes a block to disk as its words, which two builders that
+  wrote the same block freeze to alike.
+- A block is typed twice: by the walk that writes it and by the kernel.
+  `Kernel::admit` takes the block before it is shared, with who finds
+  the ranks of its levels (`LeastRanks`), and gives it back shared,
+  stating its levels (`Shown`). The kernel's walk derives the facts
+  (`facts.rs`); the ranks are the evidence, checked by `check_table`.
+  A rule that needs a fact about levels asks as before
+  (`levels_at_most`, `levels_equal`) and adds nothing here. Another way
+  of finding ranks is another `Ranks`.
+- Phase 31: there is no thread of the kernel. A block is elaborated and
+  admitted as one piece of work, on one thread, since the blocks after
+  it read what the kernel's walk kept; the kernels of the threads share
+  the set of blocks admitted (`Kernel::beside`). A record of a block
+  taken in place of its elaboration holds what the block states of its
+  levels and the kernel's verdict, each kept by what was read.
+- What the kernel cannot derive is stated to it, and the rules of
+  computation in force are of that kind: they depend on where the block
+  stands in its file. So a block still states each rule its elaboration
+  read, at one mention, and a rule that only the kernel's walk reads is
+  a refusal (LUS7001); none was found. A rule read at two choices of
+  levels needs a mention for each reading, told to the kernel by the
+  place of the reading and not by the lemma.
+- The type of a sort the walk writes is the sort one level up
+  (`expression.rs`, `sort`, through `Check::type_of_sort`), so a type
+  written back from it has its own site. `Value::sort` is for a place
+  where no term gives a level, as the type of an unknown.
+- A rule that reads only whether a type is in the program and whether
+  it is used once asks `Check::counted_class` (`class.rs`): the whole
+  class of a function type costs its nesting.
+- Conversion opens a value that waits through a spine to its weak head
+  (`convert.rs`, `opened_side`), and keeps that nothing opens a neutral
+  until `Region::settled` changes (`Region::stuck`). A new rule that
+  opens a neutral by comparing, as a cast does, is asked in `opened`
+  and in `Check::weak_head` before the neutral is kept as waiting.
+  Whatever lets a value that waited go on counts in `settled`: a
+  refinement does, and `Run::solved` for an unknown. Phase 14 gives a
+  key and a function the checker runs their equations at
+  `Head::Member`, and phases 17 to 19 a decided proof: each either
+  opens through those two places or counts there.
+- For the session that follows this phase, before block 3:
+  - **The space of a check.** It is 28 bytes a step of evaluation, 688
+    bytes a link of a chain of definitions, ten neutrals a link, and
+    nothing is released before the check ends. The design weighed: a
+    collection of what one run of the machine allocated. The roots are
+    exact there: the machine's stack, the cells written into older
+    values, which the trail holds, and the answers kept since; the
+    frames of Rust above hold only values made before the run, since
+    evaluation calls no comparison. It copies the live part in place
+    and remaps the answers kept. What is in the way: a frame does not
+    say how many values it holds (`FrameNode`), and a sequence fills
+    its frame while the machine runs. The value used after the rollback
+    of its checkpoint is typed with it: a value is an index today.
+  - **The kind derived where it is read.** A function type would hold
+    "derived" where the source writes no kind, and the kind be found
+    from `kind_found` where a rule reads it, kept by the value of the
+    function type. The readers are a field read today: the telescope
+    (`typing.rs`, `telescope.kind`), the verdict of a call
+    (`action.rs`), the count's replay of a function (`count.rs`), the
+    class (`class.rs`) and the rule that a function has the kind of its
+    type (`Wrong::Kind`). Each becomes a rule that may wait on an
+    unknown, and a function written against such a type holds no kind
+    of its own. It removes the block written again for kinds
+    (`Again::Kinds`, `owed_kinds`, `Run::kind_proposed`) and accepts a
+    function type in a block whose result is left to be found.
+  - Conversion as a work list, for a value nested through a field that
+    is not its last; the variables a quote gives a sort for a type.
+- Left as they are, by what was counted on `tests/` and the families of
+  `elaborator.rs`: an answer dropped at a member or at the end of a
+  refinement and found again by the same key (7% of the types found, 4%
+  of the classes, 0.03% of the pairs found equal; a reuse across
+  branches needs a key by shape, which is block 7's); what an `Equal`
+  stands for (32 of 204 openings repeat); what a rule reads a call as
+  (5 of 158); a block nested in blocks, which is linear (26 ms for
+  2,000). The block elaborated a second time for actions waits for the
+  statement reserved in front (phase 16).
 
 ### Block 2: the whole theory
 
