@@ -50,6 +50,21 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   walks a part later than where it stands marks the place
   (`Check::later`) and walks it inside `Check::resume`: its events are
   replayed where the part stands.
+- `action.rs` is rule 6 of Rules. A block states on each definition
+  whether it is an action, with a rank; the rule of a mention and the rule
+  of a call log the reasons a body gives, the replay of the count keeps
+  those that stand where code runs, and `stated_action` checks what is
+  stated against them. `Check::call` has a verdict for the call: a term,
+  or a new value. A definition that is an action does not unfold, and a
+  part a rule looks at or gives to a binder holds no call that is no term,
+  so what such a call gives is the name of a statement. Where whoever runs
+  the rules has not decided a member (`Run::acts`), a rule reads it as no
+  action and says where it leaned on that: the verdict `Undecided`, the
+  binding marked provisional and whether its value was opened, and
+  `Run::leans`.
+- The rule of a statement that binds a name is `bind_type`, the walk of
+  the value, then `bind_value`, so that a driver may bind other names of
+  the sequence in front of it while it walks the value (`bind_in_front`).
 - A driver tells a rule three things beyond the types of the parts:
   where the part is in the source (`Check::at`), that a part it walks
   before the rule is a subject (`Check::subject`), and that declarations
@@ -87,11 +102,14 @@ types with parameters and their constructors, `match`, sequences of
 statements, tuple types, tuples, projections, and eta of functions, of
 records and of types of one value. The class of a type, the marks, the
 three kinds of function, the count of uses of every local, the erased
-fragment, and a statement that binds a new value where its value is a
-call that takes or gives a value used once. A sort is compared by its
-class alone, and a type belongs to a marked sort by its class.
-Not there yet: a definition that is an action by what its body mentions,
-a call through a function value that is not known, and a call that is no
-term bound in front of its statement (rule 6 of Rules); what a
-proposition holds; levels, indices, positivity, termination,
+fragment, and rule 6 of Rules: a definition that is an action by its type
+or by what its body mentions, the verdict of a call, a call through a
+function value that is not known with its two exceptions, and a new value
+that a statement names. A sort is compared by its class alone, and a type
+belongs to a marked sort by its class.
+Not there yet, of rule 6: a call under `constant`, a key and a function
+the checker runs; a local with an address; that what a binder its type
+calls through is given ends. A field a pattern binds out of a value held
+`ghost`, where code runs, is not known to be held `ghost`. Beyond it: what
+a proposition holds; levels, indices, positivity, termination,
 propositions, tokens, arithmetic, the rules of computation.

@@ -108,6 +108,38 @@ a statement, when the unknowns a class waited on are solved, and writes
 each fault at the places the walk gave: the use, and the first use or
 the end of the path that lacks one.
 
+## Actions
+
+Each definition of a frozen block states whether it is an action, with a
+rank (`luminus_terms`, `Acts`). The elaborator writes it and the kernel
+checks it with no search. While a body is typed, the rule of a mention and
+the rule of a call log each reason the definition has to be an action, and
+the replay of the count keeps those that stand where code runs. A
+definition stated no action has no reason that holds; one stated an action
+has a reason of its own, or mentions a member of its block stated at a
+lower rank, so the set is the least one and no member is an action through
+itself (`luminus_kernel`, `action.rs`).
+
+The rule of a call answers whether the call is a term. One that is not
+gives a new value that only its type speaks of, and that value always has
+a name: a rule refuses such a call inside a part it looks at or gives to a
+binder. So the elaborator writes that part as a statement in front of the
+statement in work, in the sequence of the block, of the function body or
+of the branch around it, and gives the name. A definition that is an
+action never unfolds, and nothing else of such a call is ever evaluated.
+
+An elaborator does not know, while it writes a cycle, which members their
+bodies make actions. It reads a member not decided as none, and the rules
+say where they leaned on that: the call is bound as a binding that keeps
+its value, marked provisional, and the rule that opens the value marks it.
+When the block ends, one walk over the reasons gives every action and its
+rank. The block is written a second time, under that answer, only where a
+value that was opened is the call of a member found to be an action.
+
+A function written whole as a field of a record, in the value of a
+top-level definition, is written as a member of its own, and the field
+holds its name: the record is no action whatever the function runs.
+
 ## Unknowns
 
 An unknown belongs to the scope it was made in and is applied to nothing.

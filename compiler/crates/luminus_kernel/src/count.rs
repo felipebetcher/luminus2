@@ -66,6 +66,15 @@
 //! from the first and passes over them at the second, so the log is still
 //! replayed once, in the order of the source.
 //!
+//! **What runs.** The log also holds what rule 6 of Rules reads of where
+//! a part stands (`action.rs`): each reason a mention or a call gives the
+//! member in work to be an action, kept by the replay where code runs,
+//! and each call that is no term, refused by the replay where nothing
+//! does. How many such calls were typed and are not bound yet is a count
+//! the rules compare with a mark (`Raised`): a statement that binds its
+//! value, a function that holds its body and a driver that binds a part in
+//! front of its statement each read what was raised since their mark.
+//!
 //! Time: O(1) for each event, beside the class of a type (`class.rs`) and,
 //! for a record used by its fields, its fields once where its scope ends.
 //! Space: one event for each part written in a counted position, one slot

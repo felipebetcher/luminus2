@@ -19,6 +19,8 @@ only way to make one, and the block a finished one is frozen into.
   and the number of a field.
 - A member is declared ahead of its body (`declare_ahead`): it has a type
   and does not unfold until `define`.
+- A definition states whether it is an action, with a rank (`Acts`):
+  whoever writes the block says so (`set_acts`), and the kernel checks it.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
   terms they reach. It is immutable and shared by `Arc`.

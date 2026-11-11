@@ -10,12 +10,18 @@
 //! checked (`language/errors.md`, What a run reports). A block with a
 //! statement that failed is not whole, and the kernel is not asked.
 //!
+//! Whether each definition is an action is stated when the block ends,
+//! from the reasons the rules found in each body (`actions.rs`). A member
+//! is decided as soon as it has a type where the type alone says: an
+//! action, or an erased function. The block is elaborated a second time
+//! only where `actions.rs` asks.
+//!
 //! The shape of a `type` and of its constructors is not judged here: the
 //! kernel's rules of a declaration answer when the block is admitted.
 //!
-//! Time: the walk of each statement and the freeze of the block. Space:
-//! the builder and the region of the check, which the next block uses
-//! again.
+//! Time: the walk of each statement, once or twice, and the freeze of the
+//! block. Space: the builder and the region of the check, which the next
+//! block uses again.
 
 use std::sync::Arc;
 

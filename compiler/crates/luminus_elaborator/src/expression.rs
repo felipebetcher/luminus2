@@ -36,6 +36,15 @@
 //! and the sequence written is one, whose names the kernel holds in one
 //! frame.
 //!
+//! A part that a rule looks at or gives to a binder, and that gives a
+//! new value, is bound in front of the statement in work (`front.rs`):
+//! the sequence of a block is held by the front while a statement's value
+//! is walked, and taken to add the statement once it is. A term written
+//! before such a name is bound is raised where it is used
+//! (`Elaboration::raised`). A function given whole as a field of a record
+//! in the value of a top-level definition is written as a member of the
+//! block (`lifted`).
+//!
 //! The walk says where each node stands (`Check::at`) before the rule
 //! that reads it, and announces as a subject what it walks before the
 //! rule that takes it: the function of a call, a value a field is read

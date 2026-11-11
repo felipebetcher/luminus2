@@ -517,15 +517,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Makes a binding a new value: its name no longer stands for the
-    /// call it was bound to. For whoever bound it provisionally, once the
-    /// members it leaned on are decided and nothing opened it.
-    pub fn forget_value(&mut self, local: Local<R::Unknown>) {
-        let node = &mut self.state.region.locals[local.0];
-        node.value = None;
-        node.provisional = None;
-    }
-
     /// Checks what is stated of a member of the block in work against the
     /// reasons its typing found (`take_reasons`): closed, and least.
     ///

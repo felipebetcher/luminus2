@@ -17,6 +17,12 @@ language. Where a rule does not serve it, the rule changes in
   rule for it and gives the rule the type of each part. A block is a loop
   over its statements and is written as one sequence; a pattern that
   takes a tuple or a record apart is a statement that opens it.
+- `front`: a part that gives a new value, written as a statement in
+  front of the statement in work, and the sequences such a statement can
+  be added to: a block, the body of a function, a branch.
+- `actions`: which definitions of a block are actions, found in one walk
+  of the reasons the rules logged, and whether the block is to be written
+  a second time under that answer.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
@@ -66,8 +72,11 @@ the names of the file, blocks of statements (a binding with or without
 its type, a statement whose value is dropped, a pattern on a tuple or on
 a record, patterns inside it and `as`), tuple types, tuples with and
 without a type to take, a field of a value, a `match` on a record, a mark
-at the head of the type of a binder or of a statement, and `ghost
-function` and `tracked function`.
+at the head of the type of a binder or of a statement, `ghost
+function` and `tracked function`, a call that is no term as an argument,
+as a callee, as the value a field is read of, a pattern opens or a
+`match` looks at, and a function written as a field of a record at the
+top level.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision, an instance or a hypothesis in scope fills; the
@@ -79,14 +88,16 @@ constructors or with an index; a write; or-patterns; a pattern inside a
 pattern of a `match` and a branch that binds the scrutinee; the
 refinement of a `match`; the equality a tuple with no type states where
 two fields hold one local that a later type names; a mark on a
-declaration; a field read of a call of a declared function; modules. A
-term in a message is not written: a mismatch says no more than its code and its
-place.
+declaration; a part whose walk waited on an unknown and that then gives a
+new value, which has no statement to be bound in front of (LUS2002);
+modules. A term in a message is not written: a mismatch says no more than
+its code and its place.
 
 A test of what the compiler says of a program is a program of
-`tests/elaboration/`, and of `tests/usage/` for the classes, the marks
-and the count of uses. `tests/elaborator.rs` holds what no program shows:
-the grouping, the reads, the site of a value written back, a sequence
-written back, a body of thousands of statements under the default bound
-of depth, and thousands of calls that each leave a binder out and hold a
-part that waits.
+`tests/elaboration/`, of `tests/usage/` for the classes, the marks and
+the count of uses, and of `tests/actions/` for rule 6 of Rules.
+`tests/elaborator.rs` holds what no program shows: the grouping, the
+reads, the site of a value written back, a sequence written back, a body
+of thousands of statements under the default bound of depth, thousands of
+calls that each leave a binder out and hold a part that waits, and a
+cycle of thousands of actions with the rank of each.

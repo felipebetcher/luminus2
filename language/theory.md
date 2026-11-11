@@ -275,10 +275,16 @@ mentioned in erased positions only (LUS4002).
    body, where it runs, mentions an action or binds a local with an address
    ([Cells and paths](memory.md)). A call through a function value of such a
    type, a parameter or a field of a key, mentions an action, and so does
-   handing an action on: `twice(f = boxed, n = a)`. A mention in an erased
-   position, or the name of a definition given as a field of a constructor or a
-   tuple, runs nothing. A call under `constant`, or of a function the checker
-   runs, stands for the value form the checker computes
+   handing an action on: `twice(f = boxed, n = a)`. The body of a function
+   written in place runs where the function is called, so what it mentions
+   counts for the definition around it. A mention in an erased position, or
+   the name of a definition given as a field of a constructor or a tuple, runs
+   nothing. A function written in place as a field of a constructor or a tuple,
+   in the value of a top-level definition, is a definition of its own with no
+   name, and the field holds it as a name: building the record runs nothing,
+   and the function is an action or none by its own body. A call under
+   `constant`, or of a function the checker runs, stands for the value form
+   the checker computes
    ([Constants and keys](values.md#constants-and-keys)). A binder or a result
    of a type not known to be used once makes no action, so `absurd` and `cast`
    stand in types. The checker infers this, over a whole cycle of forward
@@ -300,7 +306,8 @@ mentioned in erased positions only (LUS4002).
    A constructor application is no call. So an instance of a trait is a value
    form ([Constants and keys](values.md#constants-and-keys)) and no action, and
    a projection of it reduces to that field: `memory.malloc.Owned` stands in a
-   type. A former applied to an action, `Kept(odd)`, only mentions it.
+   type, whether its other fields hold names or functions written in place. A
+   former applied to an action, `Kept(odd)`, only mentions it.
 
    A call through a function value that is not known is no term: it is bound in
    front of its statement ([Blocks](syntax.md#blocks)) and gives a new value.

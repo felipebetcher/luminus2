@@ -9,7 +9,9 @@
 //! `function`, `function_type` and `eliminate`, and the rules of a
 //! declaration in `admit.rs`; and, for sequences, tuples and records,
 //! `sequence` with `bind_statement` and `open_statement`, `tuple_type`,
-//! `tuple` and `projection`.
+//! `tuple` and `projection`. Whether a call is a term, and what a
+//! definition runs, are the rules of `action.rs`, which `call`,
+//! `mention_type` and `function` ask.
 //!
 //! A sequence is typed in a loop over one frame, as it is evaluated
 //! (`evaluate.rs`): the two rules of a statement give each name a

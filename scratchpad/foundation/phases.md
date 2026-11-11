@@ -232,17 +232,6 @@ What phase 6 leaves to those after it:
   pattern that opens a local binds names that are those fields of its
   slot. Two branches that use one record, one whole and one field by
   field, are refused as disagreeing: phase 23 reads them as one.
-- Phase 7a, right after the rule of a call: the rest of rule 6 of Rules.
-  A definition is an action by what its body mentions, inferred over a
-  cycle of forward declarations; a call through a function value that is
-  not known is no term; a call that is no term inside an expression is
-  bound in front of its statement, and never reduces. Here a call is no
-  term by the type of its callee alone (`takes_or_gives_used_once`): it
-  stands in no erased position (LUS4021), and a statement that binds it
-  binds a variable with no value. Inside a larger expression it still
-  reduces, and a field read of a call of a declared function is refused
-  as a fault of the compiler (LUS9003), since that call has no name to
-  read the field of. The clause on a local with an address is phase 22.
 - Phase 7: a class that waits on an unknown when a statement ends is
   "cannot infer" (LUS2002). The kind of a function type written in a
   field of a `type` is found from the constructors declared so far, and
@@ -316,6 +305,40 @@ What phase 7 leaves to those after it:
 - A declared type, and the signature of a definition, are closed before
   the body is read: a `_` there that nothing in the type fixes is
   LUS2002, whatever the body would say.
+
+What phase 7a leaves to those after it:
+
+- Whether a call is a term is the verdict of `Check::call`
+  (`luminus_kernel`, `action.rs`), and whether a definition is an action
+  is `Read::acts` of its block. Whoever erases, lays out, runs code in
+  the checker or emits it reads these, and adds no rule of its own. A new
+  reason for a definition to be an action is one call of `Check::reason`
+  where the rule stands: phase 22 logs one where a local with an address
+  is bound.
+- Phase 14: a key, a binder of type `constant T` and a function the
+  checker runs enter `Check::known` and `callee_verdict` as values that
+  are closed; a code address given to a key at a place whose type shows
+  no action is refused there. A call under `constant` stands for its
+  value form and logs no reason.
+- Phase 10: what a binder its type calls through is given is checked to
+  be known and to run no action (`CalledThroughNotKnown`); that it ends
+  is not.
+- Phase 16: a loop is a function called where it is written, so its call
+  has a verdict as any other, and a `match`, a block or a loop that
+  changes an outside local is one more thing `front::named` binds in
+  front.
+- Phase 24: a part bound in front of its statement is a name of the
+  scope with no source name, whose text is the part as written
+  (`front::as_written`); the fields it leaves are reached through it.
+- Phase 27: a call that is no term stands only as the value of a
+  statement or as the result of a body or a branch, in the order it runs.
+- A new form that walks a part and then gives it to a rule asks
+  `front::named` after the walk, and a new body that is a block of its
+  own is walked inside `front::body`. A term kept across the walk of a
+  later part is raised (`Elaboration::raised`) before it is used.
+- A field a pattern binds out of a value held `ghost`, where code runs,
+  is not known to be held `ghost` when a call through it is judged: the
+  rule that binds it does not know yet how its value is held.
 
 ### Block 2: the whole theory
 

@@ -108,13 +108,21 @@ built yet, and what is open.
   runs the rules, A call, Classes and the count of uses). Whether it holds
   for the rules to come is shown by each: the refinement of a `match` is
   the one that asks most of an elaborator.
-- A call whose callee has no type yet when its statement ends, and which
-  then turns out to take or give a value used once, is refused (LUS2002):
-  the statement bound its name as the value of the call before the walk
-  of the call was taken up (`luminus_elaborator`, `walk.rs`;
-  `tests/elaboration/order.lus`). It is a valid program the compiler
-  refuses. Phase 7a binds a call that is no term in front of its
-  statement, and may then leave the name open until the call is typed.
+- A part whose walk waited on an unknown, and which gives a new value
+  once it is walked, is refused (LUS2002) unless it is the whole value of
+  the statement still in work: terms were written around where it stood,
+  so no statement can be bound in front of it, and a statement that ended
+  bound its name as the value of the call (`luminus_elaborator`,
+  `walk.rs`, `front.rs`; `tests/elaboration/order.lus`). It is a valid
+  program the compiler refuses. A walk that waits could bind its
+  placeholder in front when it is kept, as a call of a member not decided
+  yet is bound (`actions.rs`), and forget the value when the call turns
+  out no term.
+- A block is elaborated a second time where a rule read the value of a
+  call of a member that the block's answer makes an action
+  (`luminus_elaborator`, `actions.rs`). A value that waits on the answer,
+  as a comparison waits on an unknown, would keep it to one pass; it
+  needs statements kept open to the end of their block.
 - The kind of a function type written in a block is found when the type
   is written, so a result or a binder left to be found there is LUS2002
   where its class decides the kind. A kind that waits as a walk does
