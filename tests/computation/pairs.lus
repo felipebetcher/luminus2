@@ -1,0 +1,62 @@
+// Two rules may read one term where the two readings convert, and a left
+// side may hold a call of a head that has a rule, its own included.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Bool = type {
+    No,
+    Yes,
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+not = function (b: Bool) -> Bool {
+    match b {
+        .No { .Yes }
+        .Yes { .No }
+    }
+};
+
+not_not = function (b: Bool) -> Computes(not(not(b)), b) {
+    match b {
+        .No { .Reflexivity }
+        .Yes { .Reflexivity }
+    }
+};
+
+involution = function (b: Bool) -> Equal(not(not(not(b))), not(b)) {
+    .Reflexivity
+};
+
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+
+add_zero = function (n: Natural) -> Computes(add(n, .Zero), n) {
+    add_zero_proved(n)
+};
+
+// Its left side and that of `add_zero` both read `add(add(n, .Zero), .Zero)`.
+external add_zero_twice_proved: function (n: Natural) -> Equal(add(add(n, .Zero), .Zero), n);
+
+add_zero_twice = function (n: Natural) -> Computes(add(add(n, .Zero), .Zero), n) {
+    add_zero_twice_proved(n)
+};

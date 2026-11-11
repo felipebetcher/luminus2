@@ -1,0 +1,113 @@
+// A lemma whose type is a function to `Computes(lhs, rhs)` is a rule of
+// computation: where a call is stuck and matches `lhs`, it is read as
+// `rhs`, in the blocks after the lemma's.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Bool = type {
+    No,
+    Yes,
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+// `add` computes by its first argument, so `add(n, .Zero)` is stuck.
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+
+add_zero = function (n: Natural) -> Computes(add(n, .Zero), n) {
+    add_zero_proved(n)
+};
+
+read = function (n: Natural) -> Equal(add(n, .Zero), n) {
+    .Reflexivity
+};
+
+// Under a constructor and inside an argument.
+inside = function (n: Natural, m: Natural) -> Equal(add(Natural.Successor(add(n, .Zero)), m), Natural.Successor(add(n, m))) {
+    .Reflexivity
+};
+
+// A form that waits on a stuck call the rule reads is taken up from what
+// the rule gives.
+is_zero = function (n: Natural) -> Bool {
+    match n {
+        .Zero { .Yes }
+        .Successor(m) { .No }
+    }
+};
+
+waits = function (n: Natural) -> Equal(is_zero(add(n, .Zero)), is_zero(n)) {
+    .Reflexivity
+};
+
+// A rule on a member that has no body.
+external size: function (n: Natural) -> Natural;
+external size_proved: function (n: Natural) -> Equal(size(.Successor(n)), Natural.Successor(size(n)));
+
+size_of_successor = function (n: Natural) -> Computes(size(.Successor(n)), Natural.Successor(size(n))) {
+    size_proved(n)
+};
+
+declared = function (n: Natural) -> Equal(size(.Successor(.Successor(n))), Natural.Successor(.Successor(size(n)))) {
+    .Reflexivity
+};
+
+declared_under_a_match = function (n: Natural) -> Equal(is_zero(size(.Successor(n))), Bool.No) {
+    .Reflexivity
+};
+
+// A left side that holds a call: `double(add(n, m))`.
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { .Successor(.Successor(self(m))) }
+    }
+};
+
+external double_of_sum_proved: function (n: Natural, m: Natural) -> Equal(double(add(n, m)), add(double(n), double(m)));
+
+double_of_sum = function (n: Natural, m: Natural) -> Computes(double(add(n, m)), add(double(n), double(m))) {
+    double_of_sum_proved(n, m)
+};
+
+distributes = function (n: Natural, m: Natural) -> Equal(double(add(n, m)), add(double(n), double(m))) {
+    .Reflexivity
+};
+
+// A parameter met twice matches where its two values convert.
+pick = function (a: Natural, b: Natural, c: Natural) -> Natural {
+    match c {
+        .Zero { a }
+        .Successor(d) { b }
+    }
+};
+
+external pick_same_proved: function (a: Natural, c: Natural) -> Equal(pick(a, a, c), a);
+
+pick_same = function (a: Natural, c: Natural) -> Computes(pick(a, a, c), a) {
+    pick_same_proved(a, c)
+};
+
+twice = function (a: Natural, c: Natural) -> Equal(pick(add(a, .Zero), a, c), a) {
+    .Reflexivity
+};

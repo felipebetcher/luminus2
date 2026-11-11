@@ -1,0 +1,63 @@
+// A rule computes in the blocks after the block of its lemma, and in no
+// other.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Bool = type {
+    No,
+    Yes,
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+before = function (n: Natural) -> Equal(add(n, .Zero), n) {
+    .Reflexivity   //~ ERROR LUS2001
+};
+
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+
+add_zero = function (n: Natural) -> Computes(add(n, .Zero), n) {
+    add_zero_proved(n)
+};
+
+after = function (n: Natural) -> Equal(add(n, .Zero), n) {
+    .Reflexivity
+};
+
+// A parameter met twice does not match two values that differ.
+pick = function (a: Natural, b: Natural, c: Natural) -> Natural {
+    match c {
+        .Zero { a }
+        .Successor(d) { b }
+    }
+};
+
+external pick_same_proved: function (a: Natural, c: Natural) -> Equal(pick(a, a, c), a);
+
+pick_same = function (a: Natural, c: Natural) -> Computes(pick(a, a, c), a) {
+    pick_same_proved(a, c)
+};
+
+differ = function (a: Natural, b: Natural, c: Natural) -> Equal(pick(a, b, c), a) {
+    .Reflexivity   //~ ERROR LUS2001
+};

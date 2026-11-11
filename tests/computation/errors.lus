@@ -1,0 +1,100 @@
+// A lemma that states a rule is one only where conversion stays a
+// decision: its left side is a pattern, reading it ends, each term it
+// reads with another rule is read one way, and it agrees with the
+// definitions.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Bool = type {
+    No,
+    Yes,
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+external same: function (n: Natural) -> Equal(n, n);
+
+// The left side is no call of a definition.
+no_call = function (n: Natural) -> Computes(n, n) {   //~ ERROR LUS2051
+    .Reflexivity
+};
+
+// A parameter the left side does not name.
+external add_zero_proved: function (n: Natural) -> Equal(add(n, .Zero), n);
+
+unnamed = function (n: Natural, m: Natural) -> Computes(add(n, .Zero), n) {   //~ ERROR LUS2051
+    add_zero_proved(n)
+};
+
+// The right side holds the left side.
+external grows_proved: function (n: Natural) -> Equal(add(n, .Zero), add(add(n, .Zero), .Zero));
+
+grows = function (n: Natural) -> Computes(add(n, .Zero), add(add(n, .Zero), .Zero)) {   //~ ERROR LUS2051
+    grows_proved(n)
+};
+
+// The right side calls a definition written after the head of the left.
+later = function (n: Natural) -> Natural { n };
+
+external to_later_proved: function (n: Natural) -> Equal(add(n, .Zero), later(n));
+
+to_later = function (n: Natural) -> Computes(add(n, .Zero), later(n)) {   //~ ERROR LUS2051
+    to_later_proved(n)
+};
+
+// It does not join the definitions: at `.Successor`, `count` computes to
+// a call the rule does not read.
+count = function (n: Natural, seen: Natural) -> Natural {
+    match n {
+        .Zero { seen }
+        .Successor(m) { self(m, .Successor(seen)) }
+    }
+};
+
+external count_proved: function (n: Natural) -> Equal(count(n, .Zero), n);
+
+count_from_zero = function (n: Natural) -> Computes(count(n, .Zero), n) {   //~ ERROR LUS2051
+    count_proved(n)
+};
+
+// Two rules that read one term two ways.
+external choose: function (a: Natural, b: Natural) -> Natural;
+external first_proved: function (b: Natural) -> Equal(choose(.Zero, b), b);
+external second_proved: function (a: Natural) -> Equal(choose(a, .Zero), Natural.Successor(a));
+
+first = function (b: Natural) -> Computes(choose(.Zero, b), b) {
+    first_proved(b)
+};
+
+second = function (a: Natural) -> Computes(choose(a, .Zero), Natural.Successor(a)) {   //~ ERROR LUS2051
+    second_proved(a)
+};
+
+// A left side that holds a call of its own head, read two ways.
+external other: function (n: Natural) -> Natural;
+external turn: function (n: Natural) -> Natural;
+external turn_proved: function (n: Natural) -> Equal(turn(turn(n)), other(n));
+
+turns = function (n: Natural) -> Computes(turn(turn(n)), other(n)) {   //~ ERROR LUS2051
+    turn_proved(n)
+};
