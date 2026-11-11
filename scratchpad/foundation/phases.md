@@ -355,7 +355,7 @@ What phase 7a leaves to those after it:
    and by position, holes left to be decided, an unknown read outside the
    environment of its scope, and a walk that waits on an unknown.
    `syntax.md`: Application, Functions.
-7a. Actions, the rest of rule 6 of `theory.md`: a definition that is an
+7a. Done. Actions, the rest of rule 6 of `theory.md`: a definition that is an
    action by what its body mentions, found over a whole cycle; a call
    through a function value not known, bound in front of its statement,
    and the two cases where it is a term. The clause on a local with an
