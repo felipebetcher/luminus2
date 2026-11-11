@@ -1,13 +1,13 @@
-(** [retype] of [std/memory.lus]: the same address at another type, with
+(** [retype] of [library/memory.lus]: the same address at another type, with
     its three laws, and [at_cell], which the library defines with it.
 
-    A [Ref(T)] is [ref T]: the pieces of a location, and a location has no
-    type. So [retype] is the identity on locations. It runs and gives the
-    word it is given, which is no step of the machine: its lemma says that
-    the words of a [Ref(T)] the program holds are the words of a [Ref(U)]
-    at the same location. The bound of [T], [fits_at], gives the bound of
-    [U], whose cell is no larger. Each law is then an equation of
-    locations that holds as it is written. *)
+    A [Pointer(T)] is [ref T]: the pieces of a location, and a location has no
+    type. So [retype] is the identity on locations. It runs and gives the word
+    it is given, which is no step of the machine: its lemma says that the
+    words of a [Pointer(T)] the program holds are the words of a [Pointer(U)]
+    at the same location. The bound of [T], [fits_at], gives the bound of [U],
+    whose cell is no larger. Each law is then an equation of locations that
+    holds as it is written. *)
 
 From iris.proofmode Require Import proofmode.
 From luminus.gpfsl.logic Require Import lifting proofmode.
@@ -21,9 +21,9 @@ Section memory.
   Context `{!memG Σ}.
   Implicit Types (T U V : type Σ) (l : loc) (q : Qp) (ws : list val).
 
-  (** [retype]: a held [Ref(T)] is a held [Ref(U)] of the same words, where
-      a cell of [U] is no larger than a cell of [T]. A cell of [U] at the
-      number then ends below [2^64] too. *)
+  (** [retype]: a held [Pointer(T)] is a held [Pointer(U)] of the same words,
+      where a cell of [U] is no larger than a cell of [T]. A cell of [U] at
+      the number then ends below [2^64] too. *)
   Lemma retype_spec T U l q ws :
     (ty_size U ≤ ty_size T)%nat →
     ty_rep (ref T) l q ws ⊢ ty_rep (ref U) (retype l) q ws.

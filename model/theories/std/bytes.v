@@ -1,4 +1,4 @@
-(** The externs of [std/bytes.lus]: a byte and its number, an address at
+(** The externals of [library/bytes.lus]: a byte and its number, an address at
     another type, [Unaligned], the facts of a value in hand, and the moves
     between the access to a cell and the access to its bytes, with the
     readings of [Valid], [from_bytes] and [Kept]. [held] of the prelude is
@@ -80,7 +80,7 @@ Section bytes.
   Proof. done. Qed.
 
   (** [value_piece]: piece [k] of an address is byte [k] of its number,
-      the lowest first ([lang.md] 3.5). *)
+      the lowest first ([language/proofs.md], [Valid]). *)
   Lemma value_piece l (k : nat) :
     (k < 8)%nat → value_of (Piece l k) = (addr l `div` 2 ^ (8 * k)) `mod` 256.
   Proof.
@@ -97,10 +97,9 @@ Section bytes.
 
   (** * A value in hand *)
 
-  (** A value the program holds is its words with [ty_rep v 1], and is
-      filled ([lang.md] 2.10). [ty_rep] makes it well formed, so the view of
-      the value through the layout of its type is what the model has of
-      it. *)
+  (** A value the program holds is its words with [ty_rep v 1], and is filled
+      ([language/memory.md]). [ty_rep] makes it well formed, so the view of
+      the value through the layout of its type is what the model has of it. *)
 
   (** [held] of the prelude: a value in hand is [Filled]. *)
   Lemma held T v ws :
@@ -133,7 +132,7 @@ Section bytes.
 
   (** * The access to a cell and to its bytes *)
 
-  (** A content of [Byte] as the model has a byte of a value: [.Uninit]
+  (** A content of [Byte] as the model has a byte of a value: [.Uninitialized]
       where the value defines no byte. [to_bytes(item)] is
       [byte_contents (ty_bytes T item)]. *)
   Definition byte_content (ob : option byte) : content byte_ty :=
@@ -259,10 +258,10 @@ Section bytes.
   Definition from_bytes {T bs} (valid : valid_bytes T bs) : ty_car T :=
     layout.valid_value (valid_layout _ _ valid).
 
-  (** [Kept(T, bytes, part)], the type of the library ([lang.md] 3.5): [T]
-      keeps every part of a value, and the access is whole ([.Alone]), or
-      the bytes are [to_bytes] of a filled value ([.Exact]). That value is a
-      value of [T], well formed, as in [Valid]. *)
+  (** [Kept(T, bytes, part)], the type of the library ([language/proofs.md],
+      [Valid]): [T] keeps every part of a value, and the access is whole
+      ([.Alone]), or the bytes are [to_bytes] of a filled value ([.Exact]).
+      That value is a value of [T], well formed, as in [Valid]. *)
   Inductive kept_bytes T (bs : list (option byte)) (q : Qp) : Prop :=
     | Alone :
         layout.whole (ty_layout T) = true → q = 1%Qp → kept_bytes T bs q
@@ -336,7 +335,7 @@ Section bytes.
     - rewrite -Hk array_fill_bytes -(ty_filled_fill T v Fv). done.
   Qed.
 
-  (** [content_bytes(content)]: the bytes of a content, [.Uninit] where it
+  (** [content_bytes(content)]: the bytes of a content, [.Uninitialized] where it
       defines none. *)
   Definition content_byte_contents T (c : content T) : list (content byte_ty) :=
     byte_contents (content_bytes T c).
@@ -371,10 +370,10 @@ Section bytes.
   Qed.
 
   (** [as_uninit]: bytes that nothing defined are an empty cell of [T]. The
-      marks are set to those of an empty cell. [whole] says that [T] keeps
-      no erased level, so an empty cell of it has none, and the bytes give
-      it ([lang.md] 3.5). [aligned] gives the alignment of [T] to the
-      address of the cell. *)
+      marks are set to those of an empty cell. [whole] says that [T] keeps no
+      erased level, so an empty cell of it has none, and the bytes give it
+      ([language/proofs.md], [Valid]). [aligned] gives the alignment of [T] to
+      the address of the cell. *)
   Lemma as_uninit T l :
     layout.whole (ty_layout T) = true → aligned T l →
     access (array byte_ty (ty_size T)) l

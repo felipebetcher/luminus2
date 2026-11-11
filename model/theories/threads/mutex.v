@@ -1,4 +1,4 @@
-(** The mutex of [std/mutex.lus] on the machine of weak memory.
+(** The mutex of [library/mutex.lus] on the machine of weak memory.
 
     A flag cell and an invariant of the kind [.Atomic]. [lock] is a loop on
     one compare-and-exchange at [.Acquire], and [unlock] is one store at
@@ -18,7 +18,16 @@
     The data is the access to a cell, as [access.v] states it, and the
     programs read and write it with the lemmas of [instructions.v]. The
     file ends with a program of three threads, proved safe on the machine:
-    no load and no store of the cell ever races. *)
+    no load and no store of the cell ever races.
+
+    | The rule | The lemma |
+    | a mutex is made, read as its writes | [mutex_create] |
+    | [lock], with a compare-and-exchange at [.Acquire] | [lock_spec] |
+    | [unlock], with a store at [.Release], by any thread that holds the data | [unlock_spec] |
+
+    [lock] and [unlock] take one fact beside the invariant, [mutex_seen]:
+    the thread has seen a write of the flag. A cell of the library carries
+    that in its [Seen]. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

@@ -1,4 +1,4 @@
-(** The algebras of [std/ghost.lus], and one camera that holds the pieces
+(** The algebras of [library/logical.lus], and one camera that holds the pieces
     of every one of them.
 
     An [Algebra(M)] of the library is [algebra M]: a join, what is valid,

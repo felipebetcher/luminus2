@@ -1,4 +1,4 @@
-(** A trade: [std/trade.lus].
+(** A trade: [library/trade.lus].
 
     | The library | The model |
     | [Give], [Get], [Kept] | codes, read by [interp M] |

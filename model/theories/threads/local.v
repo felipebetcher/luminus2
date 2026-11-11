@@ -12,7 +12,18 @@
 
     A key is the family of one thread. The first thread has the key [0],
     and [fork] takes a fresh key out of the pool for the new thread
-    ([vlwp_fork], in [weak.v]). *)
+    ([vlwp_fork], in [weak.v]).
+
+    | The library | The lemma |
+    | [Mask(thread, .Top)] gives a [Mask] of any bound | [root_mask_mask] |
+    | a key is the key of one thread | [root_mask_once] |
+    | [create], kind [.Local(thread)], any content | [create_local] |
+    | [open], [close], kind [.Local(thread)] | [open_local], [close_local] |
+    | [cancel], kind [.Local(thread)] | [cancel_local] |
+
+    [local_client_safe]: a thread keeps the access to its cell in such an
+    invariant, opens it across a load and a store twice, and a second
+    thread holds the fact with no mask to open it. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

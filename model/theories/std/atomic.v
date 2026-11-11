@@ -1,4 +1,4 @@
-(** The instructions of [std/atomic.lus], with the thread that runs them.
+(** The instructions of [library/atomic.lus], with the thread that runs them.
 
     In the library every instruction takes [mask: Mask(thread, bound)] and
     gives it back, and [Pending(P, thread)], [Released(P, thread)],
@@ -11,7 +11,36 @@
     | [Pending(P, thread)] | [Pending P th]: [▽{tid} P], with [tid] the name of the view of [th]; the tuple of the library, by [pending_tuple_thread] |
     | [Released(P, thread)] | [Released P th]: [△{tid} P]; the tuple, by [released_tuple_thread] |
     | [Acquires(v, thread)] | [Acquires V th]: [▽{tid} ⊒V] |
-    | [Releases(v, thread)] | [Releases V th]: [△{tid} ⊒V] | *)
+    | [Releases(v, thread)] | [Releases V th]: [△{tid} ⊒V] |
+
+    An instruction is stated once for the orders of the machine, and the
+    order of the library is read by cases: [Reads(order)] is [AcqRel ⊑ or]
+    and [Writes(order)] is [AcqRel ⊑ ow]. [reads_at] and [writes_at] give
+    the orders of the machine for an order of the library, never [SeqCst]
+    ([cell_orders_not_sequential]). A [u64] is a number [z] with
+    [0 ≤ z < 2^64]: a value written is asked to be one, and a value read is
+    one.
+
+    [fence] is one lemma for each order. At [.Acquire], [.Release] and
+    [.Sequential] it is one instruction of the machine. At [.Relaxed] it is
+    no step: it takes the [Mask] and gives it back. At [.AcquireRelease] it
+    is the two fences, [FenceAcq] then [FenceRel]. These two are stated of a
+    program ([thread_wp]), and not of one instruction ([instr]).
+
+    [read_modify_write] takes [count_rule_is_never_held] and [open], which
+    [rmw_thread] takes as [∀ x, rule x ≠ Held] and [rule z = Open], and
+    [fits], a result below [2^64] and not below zero: the machine writes the
+    result modulo [2^64]. Its [operation] is the [op] of [rmw_eval]:
+    [PlusOp] at [.Sum], [MinusOp] at [.Difference], [OrOp] at [.Or] and
+    [AndOp] at [.And]; at [.Or] and [.And] the premise on the result is
+    [Unit]. An instruction of a [SequentialCell] names no order: it is the
+    instruction of the machine at [SeqCst].
+
+    | The library | The lemma |
+    | [Pending], [Released], [Acquires], [Releases], and their moves | [pending_tuple_thread], [released_tuple_thread], [acquires_join_thread], [releases_join_thread], [acquires_none_thread], [released_none_thread], [released_objective_thread], [releases_in_thread] |
+    | [fence], at each order | [fence_relaxed_thread], [fence_acquire_thread], [fence_release_thread], [fence_acquire_release_thread], [fence_sequential_thread] |
+    | [load], [store], [compare_exchange], [read_modify_write] | [load_thread], [store_thread], [compare_exchange_thread], [rmw_thread] |
+    | [open], an instruction and [close], in one step | [load_open_thread] | *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.
@@ -141,12 +170,12 @@ Global Typeclasses Opaque Pending Released Acquires Releases.
 Inductive order : Type :=
   | ORelaxed | OAcquire | ORelease | OAcquireRelease | OSequential.
 
-(** The orders of the machine that an instruction on a [Cell] reads and
-    writes at. [.Sequential] gives what [.Acquire] gives of a read and what
-    [.Release] gives of a write, and nothing more ([lang.md] 4.10), so it
-    is [AcqRel]. The machine's [SeqCst] reads the last write at that order,
-    which RC11 does not give and the target pays for with barriers; only
-    the instructions of a sequential cell are at it. *)
+(** The orders of the machine that an instruction on a [Cell] reads and writes
+    at. [.Sequential] gives what [.Acquire] gives of a read and what
+    [.Release] gives of a write, and nothing more ([language/concurrency.md],
+    Atomics), so it is [AcqRel]. The machine's [SeqCst] reads the last write
+    at that order, which RC11 does not give and the target pays for with
+    barriers; only the instructions of a sequential cell are at it. *)
 Definition reads_at (o : order) : memOrder :=
   match o with ORelaxed | ORelease => Relaxed | _ => AcqRel end.
 Definition writes_at (o : order) : memOrder :=

@@ -1,7 +1,15 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The rules of an atomic cell. What the model adds to the file of gpfsl:
+   the twelve rules of a compare-and-exchange give the value read;
+   [AtomicSeen_RMWX_later] and [AtomicSeen_CON_RMW] for the update in place;
+   [AtomicSeen_readX_sc], [AtomicSeen_writeX_sc], [AtomicSeen_CASX_later_sc]
+   and [AtomicSeen_RMWX_later_sc], of which the four roots of gpfsl are a
+   case, and [AtomicSeen_read_sc], [AtomicSeen_concurrent_write_sc],
+   [AtomicSeen_CON_CAS_int_sc] and [AtomicSeen_CON_RMW_sc]; and a rule of a
+   write asks that what it writes is a byte. *)
 From iris.proofmode Require Import proofmode.
 
 From luminus.gpfsl.base_logic Require Import iwp.

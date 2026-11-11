@@ -1,4 +1,4 @@
-(** The reads and the writes of [std/memory.lus], and the two functions
+(** The reads and the writes of [library/memory.lus], and the two functions
     that make an address inside an array.
 
     A read of a type of several cells is its loads, and a write its

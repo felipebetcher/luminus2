@@ -1,4 +1,4 @@
-(** The registers of the hardware: [std/device.lus].
+(** The registers of the hardware: [library/device.lus].
 
     A [Device] is the right to use a register. A register is not memory of
     the machine: the hardware changes it, and no step of the program is

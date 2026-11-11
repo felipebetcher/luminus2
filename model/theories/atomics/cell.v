@@ -1,6 +1,6 @@
-(** The atomic cell of [std/atomic.lus].
+(** The atomic cell of [library/atomic.lus].
 
-    The cell of the machine is the byte. An atomic cell of [std/atomic.lus]
+    The cell of the machine is the byte. An atomic cell of [library/atomic.lus]
     holds a [u64]: eight cells of the machine, from [l], that every access
     takes at once, as one step. Each cell of the machine is every write it
     ever had: a write has a stamp, a value and a view, and a thread reads
@@ -35,7 +35,28 @@
     [Seen(at, id, part)] is [aseen]: its holder has seen the cell, and has
     seen every access made through that part. Every instruction takes a
     part and gives it back. The whole of it has seen every access, which
-    is what turns the cell back into a cell that is not atomic. *)
+    is what turns the cell back into a cell that is not atomic.
+
+    The rule fits these uses, each proved on a program:
+
+    | Use | The rule | Proved on |
+    | every write is a compare-and-exchange that succeeds, or an update in place | every value [Open] | [Arc], the counter |
+    | one writer at a time, which stores | every value [Held], or [Final] at the end | [spawn] and [join] |
+    | a compare-and-exchange takes the turn, and a store gives it back | 0 is [Open], the rest [Held] | the [Mutex] |
+
+    A [RiseCell] is [rcell]: the history of an [acell] whose rule makes
+    every value [Held], with one more fact of it, [rising]: a later write
+    wrote a greater value at a view at least as high. The holder of the
+    [Turn] is the one writer, and its only write is [rcell_store], at
+    [AcqRel], of a value above the state, by a thread that has seen the last
+    write, so every write keeps the history rising ([rising_insert]).
+    [rcell_risen] is [rising_le] over two writes the cell has, and
+    [rcell_below] and the bound of [rcell_load] are [rising_last].
+
+    The lemmas are stated once for every order: [o] is the order of the
+    machine, and a lemma says what it gives by cases on [AcqRel ⊑ o].
+    [wide_load], [wide_store], [wide_cas] and [wide_rmw] are the base rules
+    of the eight cells, over [base_logic/wide_lifting.v]. *)
 
 From iris.algebra Require Import auth numbers lib.frac_auth.
 From iris.bi Require Import monpred.

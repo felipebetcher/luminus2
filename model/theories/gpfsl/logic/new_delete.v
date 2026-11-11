@@ -1,7 +1,11 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The file of gpfsl, with [new_at a], a loop on an allocation at the
+   alignment [a] that asks again until it has a block, and [new], which is
+   [new_at 1]; [wp_new_at_offset] and [wp_new_offset] give the facts of the
+   address. *)
 From luminus.gpfsl.base_logic Require Import na meta_data.
 From luminus.gpfsl.logic Require Import proofmode.
 

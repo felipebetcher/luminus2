@@ -14,7 +14,22 @@
     write wrote [z]. It has no rule and no [Turn]: any thread stores, and
     the last write is the state. This file proves its instructions, and
     ends with the mutual exclusion of Dekker, which stands on a load that
-    reads the last write. *)
+    reads the last write.
+
+    | The library | Lemma |
+    | [SequentialCell(at, id, value)] | [seqcell l γ z], of [cell.v]; the token [TSeqCell] of [tokens.v] |
+    | [sequential_share], [sequential_unshare] | [seqcell_make], [seqcell_unmake] |
+    | [sequential_load] | [seqcell_load] |
+    | [sequential_store] | [seqcell_store] |
+    | [sequential_compare_exchange] | [seqcell_cas] |
+    | [sequential_read_modify_write] | [seqcell_rmw] |
+
+    [dekker_safe]: two cells [x] and [y] hold 0, in one invariant. A thread
+    stores 1 in [x] and loads [y]; the other stores 1 in [y] and loads [x];
+    each at [.Sequential]. A thread that loads 0 writes a third cell with a
+    store that is not atomic. Two such stores would race. No thread is ever
+    stuck: at most one thread loads 0. With the accesses at
+    [.AcquireRelease] both may load 0, and the proof does not go through. *)
 
 From iris.algebra Require Import auth lib.frac_auth.
 From iris.bi Require Import monpred.

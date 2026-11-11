@@ -1,6 +1,6 @@
 (** Invariants by level, opened with no later.
 
-    The library of the language, [std/invariant.lus], gives an invariant a
+    The library of the language, [library/invariant.lus], gives an invariant a
     level, and opens it to its content itself. Iris opens an invariant to its
     content under a later, because an invariant of Iris holds any proposition
     of the logic, and so the type of propositions has to be stored inside
@@ -25,7 +25,49 @@
 
     The propositions are those of any logic [PROP] that the propositions of
     Iris embed into. Over the machine of weak memory they depend on what a
-    thread has seen. *)
+    thread has seen.
+
+    | The library | The lemma |
+    | [Invariant(name, P, kind, level)] | [invariant n c], with [level n] and [fam n] |
+    | [Stake(name, part)], [Permanent(name)] | [stake n (DfracOwn part)], [stake n DfracDiscarded] |
+    | [Mask(thread, .At(bound))], [Opened(name, kind)] | [mask f bound], [opened n c bound] |
+    | [Mask(thread, .Top)] | [closed (Thread k)] |
+    | [Lt(depth(P), level)] | [below c (level n)] |
+    | [create]; where the content names its invariant | [create]; [create_named] |
+    | [open], [close] | [open], [close] |
+    | an invariant that is open is not behind a whole mask | [opened_not_whole] |
+    | [cancel], [make_permanent] | [cancel], [make_permanent] |
+    | a [Stake] cut and joined by part | [stake_split], [stake_whole_exclusive] |
+    | the [Mask] going down and up | [mask_split], [mask_lower], [mask_S] |
+    | the [Mask] at [.Top] cut at a bound | [closed_mask] |
+    | the [Mask] at [.Top] of a thread is held once | [closed_exclusive] |
+    | a fresh key for a new thread | [pool_take] |
+
+    [open] is a plain entailment: the mask is cut at the level of the
+    invariant, the content is taken out, and what is left of the upper part
+    is [Opened]. No update, no step, no later. An invariant is not opened
+    twice because the mask that is left does not reach its level. A family
+    keeps a content by [keep f P], a choice of the logic: over the
+    propositions of Iris every family keeps [P]; over the machine of weak
+    memory the family [Shared] keeps [<obj> P] and the family of a thread
+    keeps [P].
+
+    [iris.bi.lib.counterexamples] proves [False] from an invariant that
+    opens with no later. Both its paradoxes store, in an invariant, a
+    function that opens under the mask of that invariant. Here such a
+    content has a depth that is not below the level, and [create] refuses it
+    ([bad_not_below]); the first paradox also binds every proposition inside
+    a proposition, which no code of [props.v] does. [paradox.v] shows that
+    the premise on depth is needed. An invariant may still hold the fact of
+    an invariant of any level, its own and above ([create_holds_invariant]):
+    the fact holds a code and not its meaning, so it reaches no mask.
+
+    A code in place of a proposition is the way of Nola: Matsushita and
+    Tsukada, Nola: Later-Free Ghost State for Verifying Termination in Iris
+    (PLDI 2025). The levels are what this construction adds: they let a
+    content keep a function that takes a mask. The stratified logic of
+    PulseCore stores the meaning one universe down, and so cannot store the
+    fact of an invariant in an invariant of the same level. *)
 
 From iris.algebra Require Import auth gmap agree dfrac functions.
 From iris.bi Require Import embedding.

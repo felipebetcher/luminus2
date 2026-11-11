@@ -1,4 +1,4 @@
-(** The moves of [std/invariant.lus], one lemma for each, over every kind.
+(** The moves of [library/invariant.lus], one lemma for each, over every kind.
 
     | The library | The model |
     | [Kind] | [kind]: [KAtomic], [KLocal owner], [KSequential cells] |
@@ -337,10 +337,10 @@ Section moves.
     iMod ("H1" with "Hl") as "[Hl HP]". iApply ("H2" with "HP Hl").
   Qed.
 
-  (** While an invariant that any thread opens is open, its thread runs
-      tracked moves and one atomic instruction at most, and the step ends
-      with the lent mask back at the bound it was lent at ([lang.md] 4.8,
-      LUS4024). So moves that open such an invariant before the
+  (** While an invariant that any thread opens is open, its thread runs tracked
+      moves and one atomic instruction at most, and the step ends with the
+      lent mask back at the bound it was lent at ([language/concurrency.md],
+      Invariants, LUS4024). So moves that open such an invariant before the
       instruction, and moves that close it after, make one step of the
       thread. *)
   Lemma lend_instr kd bd bd' th E e Φ P `{!Atomic e} :

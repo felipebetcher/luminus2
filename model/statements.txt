@@ -1,8 +1,9 @@
 # Each declaration of the model that a row of the tables of README.md
-# names: its file, its name, and a hash of its text from its name to
-# its proof. A line that changes is a row to read again against its
-# external. compiler/crates/lus_cli/tests/model.rs checks it, and
-# LUS_BLESS=1 writes it again.
+# names: its file, its name, and a 64-bit FNV-1a hash of its text from
+# its name to its proof, with each run of white space one space. A line
+# that changes is a row to read again against its external. No test of
+# this repository reads or writes this file; CLAUDE.md says how it is
+# computed.
 access.v agree b0647c52364a8156
 access.v apart ce4c120faea09b90
 access.v array_len 3c03d221a6d8e976
@@ -63,7 +64,6 @@ atomics/views.v in_join ce96893d80c2185a
 atomics/views.v in_mono 6412555bc1950acb
 atomics/views.v in_none 2d9cf087d53cba69
 atomics/views.v released_none 18f641067a82b931
-atomics/views.v released_objective 60df93c7b9ebd87a
 atomics/views.v releases_join e149e4e60f37fa6b
 atomics/views.v sees_elim 3719dca8df7b2c95
 atomics/views.v sees_forget a4443e6e438e548a
@@ -230,7 +230,6 @@ std/ghost.v join 108a445726dfd312
 std/ghost.v make 3e70885530b3206f
 std/ghost.v update 17a967b272279719
 std/ghost.v valid 2cf919975cd65ae3
-std/invariant.v Mask 8465c294dd21f0e7
 std/invariant.v released_view 7991d7b6eabd6bf5
 std/memory.v address_retype 5adb7c6886936ca6
 std/memory.v retype 76f790062d7d77de
@@ -286,9 +285,6 @@ widths.v nat_low_byte 68d88eced7451010
 widths.v nat_of 3e210adb67dce5d0
 widths.v not_spec 540615983552bfa0
 widths.v or_spec d101df4c1ca3b19a
-widths.v pattern 6f019e81c5def20f
-widths.v pattern_bound f228ba7ad7f2384e
-widths.v pattern_unsigned 1339dbb16c21c735
 widths.v popcount_spec bfe7fc247aecd7d9
 widths.v rem_checked_spec fdb07ce48413a740
 widths.v rem_exact_spec adb3eb65dcfa8a0a

@@ -1,11 +1,13 @@
 (** The reading of a type that mentions itself through a token.
 
-    [lang.md] 2.4 lets a type mention itself in the arguments of a declared
-    former, and does not read the parameters of a constructor in an argument
-    that is not a [Type]: they repeat the type the value has there. So
-    [Node(at: Ref(Option(Self)), a: Access(at, .Uninit))] is a type, and so
-    is a request whose field is an invariant over the cell of a request.
-    Two facts give such a type a reading, and this file proves both.
+    A type may mention itself in the arguments of a declared former, and the
+    parameters of a constructor in an argument that is not a [Type] are not
+    read: they repeat the type the value has there ([language/syntax.md],
+    Inductive types, the paragraph on positivity). So
+    [Node(at: Pointer(Option(Self)), a: Access(at, .Uninitialized))] is a
+    type, and so is a request whose field is an invariant over the cell of a
+    request. Two facts give such a type a reading, and this file proves
+    both.
 
     [access_uninit_shape]: the access to an empty cell reads only the size,
     the alignment and the marks of the type of the cell, not its values. So
@@ -13,15 +15,15 @@
     the same layout, and the layout is computed before any reading is.
 
     [chain_fix_unfold]: a reading made from itself by a map that keeps
-    entailment and goes through the union of a rising chain is a fixpoint
-    of that map: the union of the approximations [approx n], each the map
-    applied [n] times to [False]. The access at [.Init(v)] holds the
-    reading of [v] beside its cell, under [∗] and [∃] only, so it is such
-    a map. [chain_fix_timeless] says that the union is timeless where the
-    map keeps timeless readings, as [ty_rep_timeless] of [types.v] asks: no
-    later guards the recursion, and none is needed. A use of the reading of
-    [Self] to the left of a wand is no such map, which is why [lang.md] 2.4
-    still refuses [Self] to the left of an arrow inside a token.
+    entailment and goes through the union of a rising chain is a fixpoint of
+    that map: the union of the approximations [approx n], each the map applied
+    [n] times to [False]. The access at [.Initialized(v)] holds the reading of
+    [v] beside its cell, under [∗] and [∃] only, so it is such a map.
+    [chain_fix_timeless] says that the union is timeless where the map keeps
+    timeless readings, as [ty_rep_timeless] of [types.v] asks: no later guards
+    the recursion, and none is needed. A use of the reading of [Self] to the
+    left of a wand is no such map, which is why the rule of positivity still
+    refuses [Self] on the left side of a wand.
 
     What this file does not give is a code of [invariants/tokens.v] for a
     recursive type. The fact of an invariant holds the code of its content
@@ -97,7 +99,7 @@ Section access.
   Context `{!memG Σ}.
   Implicit Types (T U : type Σ) (l : loc) (q : Qp).
 
-  (** [Access(at, .Uninit, part)] reads of the type of the cell its size,
+  (** [Access(at, .Uninitialized, part)] reads of the type of the cell its size,
       its alignment, the marks of an empty cell and the heights of its
       erased part: what its layout fixes. *)
   Lemma access_uninit_shape T U l q :

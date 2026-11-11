@@ -25,7 +25,30 @@
     view of the write it read, at every order. That is why the step may
     take [R old], which the thread may not have seen.
 
-    The mutex, [join], [Arc] and a counter are instances. *)
+    The mutex, [join], [Arc] and a counter are instances.
+
+    | The library | Lemma |
+    | [share], [create] | [shared_create] |
+    | [cancel], [whole_seen], [at_elimination], [unshare] | [shared_cancel] |
+    | [open], [load], [close] | [shared_load] |
+    | [open], [store], the step, [close] | [shared_store] |
+    | [open], [compare_exchange], the step, [close] | [shared_cas] |
+    | [open], [read_modify_write], the step, [close] | [shared_rmw]; [fetch_add_spec], [fetch_sub_spec] |
+
+    - [shared_load] gives the value of a write. Where it is [Final] the
+      write is the last, and the load runs a step on [R value], which it
+      does not change. The [Give] of that step is objective: no write
+      publishes it.
+    - [shared_rmw] is the update in place on a cell whose every value is
+      [Open]. Its step takes [R old] and gives [R new], as that of a
+      compare-and-exchange that succeeds.
+    - [shared_store] asks the [Turn]. It does not give the step what the old
+      value guarded: a store does not carry the view of the write before it.
+      A program takes that out with the [In] it got with its [Turn].
+    - A [Give] or a [Get] that is objective needs no order:
+      [released_objective] releases it with no fence, and [pending_objective]
+      takes it with no fence. So [.Relaxed] moves what is objective, and
+      nothing else. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

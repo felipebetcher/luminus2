@@ -1,7 +1,7 @@
-(** A variant in a cell ([lang.md] 2.10, "A variant in a cell"): the cut of
+(** A variant in a cell ([language/memory.md], A variant in a cell): the cut of
     the access to a type of several constructors at the constructor its
     content states, with its shell, and its mend. The cell is laid out as
-    section 5 of [lang.md] says. With a tag, the tag is at offset 0 and the
+    [language/compilation.md] says. With a tag, the tag is at offset 0 and the
     record of the constructor at [tagged_start]. With no tag, the record is
     at offset 0. At the niche shape, the record of [held] is at offset 0,
     and only it is cut: every other constructor takes no byte. The cut
@@ -356,10 +356,10 @@ Section variant_cells.
     owned l q (tagged_rep R Rs w v q) (tagged_fill R Rs w v) (tagged_ghost R Rs w v).
   Proof. done. Qed.
 
-  (** The record of a constructor is at an address that has the facts of
-      its type, where the cell has those of the type with a tag: every
-      alignment of a constructor divides [tagged_start] and the alignment
-      of the type, and the record ends inside the cell ([lang.md] 5). *)
+  (** The record of a constructor is at an address that has the facts of its
+      type, where the cell has those of the type with a tag: every alignment
+      of a constructor divides [tagged_start] and the alignment of the type,
+      and the record ends inside the cell ([language/compilation.md]). *)
   Lemma variant_placed R Rs (w : nat) (Hw : is_align w)
       (Hn : (Z.of_nat (length Rs) < 256 ^ Z.of_nat w)%Z) l T :
     T ∈ R :: Rs → placed_at (tagged R Rs w Hw Hn) l → placed_at T (l >> tagged_start R Rs w).
@@ -411,7 +411,7 @@ Section variant_cells.
     apply fractional_sep; [apply owned_len_fractional|apply _].
   Qed.
 
-  (** [Shell(at, content, part)] of a variant ([lang.md] 2.10): the shell
+  (** [Shell(at, content, part)] of a variant ([language/memory.md]): the shell
       of the constructor the content states. An empty cell states none, so
       it is never cut and has no shell. *)
   Definition variant_shell R Rs (w : nat) (Hw : is_align w)
@@ -475,10 +475,10 @@ Section variant_cells.
   Qed.
 
   (** A [match] on the address of a cell whose access was cut reads the tag
-      through the shell, at any part ([lang.md] 2.6 and 2.10, "A variant in
-      a cell"): the load of the [w] bytes at offset 0 gives the number of the
-      constructor the content of the shell states, and the shell is given
-      back as it was. *)
+      through the shell, at any part ([language/syntax.md], [match], and
+      [language/memory.md], A variant in a cell): the load of the [w] bytes at
+      offset 0 gives the number of the constructor the content of the shell
+      states, and the shell is given back as it was. *)
   Lemma shell_reads_tag R Rs w Hw Hn tid E l (v : ctors_car R Rs) q :
     ↑histN ⊆ E →
     {{{ variant_shell R Rs w Hw Hn l (Init v) q }}}
@@ -557,7 +557,7 @@ Section variant_cells.
   Qed.
 
   (** The same of a record that is empty as a whole: the cell is mended to
-      [.Uninit], as a record is. *)
+      [.Uninitialized], as a record is. *)
   Lemma variant_uninit_mend_whole R Rs w Hw Hn l (v : ctors_car R Rs) T (a : ty_car T) :
     chosen R Rs v T a →
     variant_shell R Rs w Hw Hn l (Init v) 1 ∗ access T (l >> tagged_start R Rs w) Uninit 1 ⊢
@@ -747,9 +747,10 @@ Section variant_cells.
     owned l q (untagged_rep R Rs j v q) (untagged_fill R Rs v) (untagged_ghost R Rs j v).
   Proof. done. Qed.
 
-  (** The record of a constructor is at the address of the cell, which has
-      its facts: every alignment of a constructor divides the alignment of
-      the type, and the record ends inside the cell ([lang.md] 5). *)
+  (** The record of a constructor is at the address of the cell, which has its
+      facts: every alignment of a constructor divides the alignment of the
+      type, and the record ends inside the cell
+      ([language/compilation.md]). *)
   Lemma untagged_placed R Rs j l T :
     T ∈ R :: Rs → placed_at (untagged R Rs j) l → placed_at T l.
   Proof.
@@ -789,7 +790,7 @@ Section variant_cells.
     apply fractional_sep; [apply owned_len_fractional|apply _].
   Qed.
 
-  (** [Shell(at, content, part)] of a variant with no tag ([lang.md] 2.10):
+  (** [Shell(at, content, part)] of a variant with no tag ([language/memory.md]):
       the shell of the constructor the content states. An empty cell has
       none. *)
   Definition untagged_shell R Rs (j : nat) l (c : content (untagged R Rs j)) q : vProp :=
@@ -866,7 +867,7 @@ Section variant_cells.
   Qed.
 
   (** The same of a record that is empty as a whole: the cell is mended to
-      [.Uninit]. *)
+      [.Uninitialized]. *)
   Lemma untagged_uninit_mend_whole R Rs j l (v : ctors_car R Rs) T (a : ty_car T) :
     chosen R Rs v T a →
     untagged_shell R Rs j l (Init v) 1 ∗ access T l Uninit 1 ⊢
@@ -1037,9 +1038,10 @@ Section variant_cells.
         (niche_ghost R Rs v).
     Proof. done. Qed.
 
-    (** The record of a constructor is at the address of the cell, which has
-        its facts: every alignment of a constructor divides the alignment of
-        the type, and the record ends inside the cell ([lang.md] 5). *)
+    (** The record of a constructor is at the address of the cell, which has its
+        facts: every alignment of a constructor divides the alignment of the
+        type, and the record ends inside the cell
+        ([language/compilation.md]). *)
     Lemma niche_placed l T : T ∈ R :: Rs → placed_at N l → placed_at T l.
     Proof.
       intros HT Hp. rewrite -(shift_lblock_0 l).
@@ -1074,10 +1076,11 @@ Section variant_cells.
       apply fractional_sep; [apply owned_len_fractional|apply _].
     Qed.
 
-    (** [Shell(at, content, part)] of a variant of the niche shape ([lang.md]
-        2.10). Only [held] is cut. Another constructor takes no byte, so no
-        path reaches a field of it in the cell, and a cell that holds it is
-        written whole: it has no shell, as an empty cell has none. *)
+    (** [Shell(at, content, part)] of a variant of the niche shape
+        ([language/memory.md]). Only [held] is cut. Another constructor takes
+        no byte, so no path reaches a field of it in the cell, and a cell that
+        holds it is written whole: it has no shell, as an empty cell has
+        none. *)
     Definition niche_shell l (c : content N) q : vProp :=
       match c with
       | Init v =>
@@ -1153,7 +1156,7 @@ Section variant_cells.
     Qed.
 
     (** The same of a record that is empty as a whole: the cell is mended to
-        [.Uninit]. *)
+        [.Uninitialized]. *)
     Lemma niche_uninit_mend_whole l (v : ctors_car R Rs) T (a : ty_car T) :
       chosen R Rs v T a →
       niche_shell l (Init v) 1 ∗ access T l Uninit 1 ⊢ |==> access N l Uninit 1.

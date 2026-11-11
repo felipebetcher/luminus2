@@ -54,9 +54,9 @@ Section builtin.
     iIntros "!> _". by iApply "Post".
   Qed.
 
-  (** [alloca]: a local whose length arrives when the program runs, the
-      cell of a local of [Array(T, nat(count))] ([lang.md] 4.2). It is
-      empty, with its frame mark, and it ends as a local does: at the end
+  (** [alloca]: a local whose length arrives when the program runs, the cell of
+      a local of [Array(T, nat(count))] ([language/library.md], The stack). It
+      is empty, with its frame mark, and it ends as a local does: at the end
       of its block, or of each turn of a loop. *)
   Lemma alloca T tid E (count : nat) :
     ↑histN ⊆ E →
@@ -194,7 +194,7 @@ Section builtin.
   (** [Shell(at, content, part, taken)]: [taken] names the tokens the cut
       gave out, for the checker, and the shell holds nothing of it. It is
       erased, so the shell is the same at every [taken], and the mend reads
-      it only to know a token by the cut that gave it (lang.md 2.10). *)
+      it only to know a token by the cut that gave it ([language/memory.md]). *)
   Definition shell_named Ts l (c : content (record Ts)) q {A : Type} (taken : A) : vProp :=
     shell Ts l c q.
 
@@ -379,7 +379,7 @@ Section builtin.
       the field and at the same part. Left to right it is the cut. Right
       to left it is the mend, which gives back the content of the shell:
       the fields it takes are the fields of that content. The offsets are
-      those of the layout of section 5 of [lang.md], and the shell owns
+      those of the layout of [language/compilation.md], and the shell owns
       the padding between them. *)
   Lemma record_cut_mend Ts os l (vs : fields Ts) q :
     os = record_offsets Ts →
@@ -493,10 +493,10 @@ Section builtin.
     ⌜placed_at (alloc_token T l' p) l⌝ ∗ alloc T l' (q * p).
   Proof. apply token_out. Qed.
 
-  (** A token of an [extern] former has one value, [()]: its type is all
+  (** A token of an [external] former has one value, [()]: its type is all
       there is of it. So any token of that type is the one a content names
       at its field, and the mend that takes another gives back the content
-      of the shell (lang.md 2.10). *)
+      of the shell ([language/memory.md]). *)
   Lemma token_one_value (P : Qp → vProp) `{!∀ q, Timeless (P q)} `{!Joins P} p
       (a b : ty_car (token P p)) :
     a = b.

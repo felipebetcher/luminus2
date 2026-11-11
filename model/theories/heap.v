@@ -1,4 +1,4 @@
-(** The allocator of [std/memory.lus]: [alloc], [alloc_array],
+(** The allocator of [library/memory.lus]: [alloc], [alloc_array],
     [resize_array], [free], [free_array], [move_array] and [leak], and the
     part of an [Alloc].
 

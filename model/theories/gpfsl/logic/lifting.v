@@ -1,7 +1,13 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The rules of [base_lifting.v] for [vProp]. What the model adds to the
+   file of gpfsl: the rules that read a step call the lifting over the steps
+   of memory; [wp_freeze_poison]; [wp_new_proph] and [wp_resolve]; [wp_alloc]
+   with the zero or a block, [wp_eq_addr_live], [wp_expose] and
+   [wp_from_exposed]; and a rule of a write asks that what it writes is a
+   byte. *)
 From iris.bi Require Import interface.
 From iris.proofmode Require Import proofmode.
 From iris.algebra Require Import auth.

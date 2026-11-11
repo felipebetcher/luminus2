@@ -1,4 +1,4 @@
-(** The views of [std/atomic.lus], which are data of the library, read as
+(** The views of [library/atomic.lus], which are data of the library, read as
     the views of ORC11.
 
     A [View] of the library is a list of stamps [(at, time)]. Its time at
@@ -31,7 +31,25 @@
     A view that a program names is built from [none], [join] and the views
     that the moves and the instructions give, each the [encode] of a view
     of ORC11. Each of these is canonical, and so is every view below a
-    canonical one. *)
+    canonical one.
+
+    Proved of the data: [time_at_join], [decode_encode], [canonical_encode],
+    [decode_none], [canonical_none], [decode_join], [canonical_join],
+    [view_le_decode], [view_le_encode], [view_le_encode_mono],
+    [canonical_le] (below a canonical view every view is canonical) and
+    [write_of_inj]. Over the readings, each from its lemma of [views.v] or
+    [cell.v]: [in_none_data], [in_mono_data], [in_join_data],
+    [sees_intro_data], [sees_elim_data], [sees_forget_data],
+    [at_intro_data], [at_elim_data], [at_mono_data], [pending_at_data],
+    [acquires_none_data], [released_none_data], [released_at_data],
+    [acquires_join_data], [releases_join_data], [pending_data] and
+    [released_data]; [in_after] for [after] of every instruction,
+    [releases_after] for [carries] with no [.Release], [above_data] for
+    [above]; [wrote_last_data] and [turn_last_data] for [Eq(r, w)], and
+    [cell_turn_data] for the [Cell] and the [Turn] that [store] takes. Every
+    other view a lemma gives is an [encode V], and [in_encode],
+    [at_encode], [acquires_encode] and [releases_encode] make it the view of
+    the model. *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.

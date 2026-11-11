@@ -19,7 +19,37 @@
     [read_integer] and [write_integer] of [instructions.v] make them.
 
     The functions of [simd.lus] that its statements name are written again
-    over [nat], and [Int] is read as [Z], line against line. *)
+    over [nat], and [Int] is read as [Z], line against line.
+
+    - The value of a lane. [value_of(sign, width, pattern(x))] is [int(x)]
+      at both signs ([value_of_pattern]). So the least, the greatest, the
+      shift right, the comparison and the reductions state, through
+      [value_of], what the scalar operation gives on the words.
+    - Two vectors of the same lanes are one: a pattern fixes the integer
+      ([pattern_inj]), and the length of a vector is a boolean, so
+      [vector_inj] needs no axiom.
+    - The shifts. A lane of [b] below the width is not below zero on a
+      signed type ([shift_lane]), so each lane owes what [shl] and [shr] of
+      [widths.v] owe.
+    - A mask. A comparison gives the word of all ones, whose pattern is
+      [mask_lane(width, .Yes)]. [select] takes the mask modulo [2 ^ bits]
+      and compares it with [2 ^ (bits - 1)], which is [top_set]
+      ([top_set_high]).
+    - A shuffle. The key is a constant of the program, so the program is
+      made of it. The model reads a value as a well formed one, so the key
+      has [count(out)] cells: the lemma takes it. [inside] gives a full cell
+      below twice the count at each index ([indices_below_lookup]).
+    - Lanes in memory. Each lane of a load is [load_int] over the bytes of
+      its cell ([read_integer]), and on a signed type [wrap] of it. A store
+      is [store_word] of the word of each lane ([write_integer]). The aligned
+      forms are the same programs: they do not use [multiple] and
+      [aligned]. [Aligned(Vector(sign, width, lanes), at)] is
+      [vector_aligned]: [aligned] at the lesser of the size of the vector
+      and 16 bytes.
+    - The bytes of a vector are those of its lanes, lane 0 first
+      ([vector_bytes], [vector_bytes_length], [vector_bytes_digits]), and the
+      cells a load reads and a store writes hold them ([load_lanes_bytes],
+      [store_lanes_bytes]). *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.
@@ -341,8 +371,9 @@ Qed.
 (** ** Shuffles *)
 
 (** A [Content(T)] that a function of [simd.lus] reads is an [option], as
-    [layout.v] reads a content: [.Uninit] is [None] and [.Init(x)] is
-    [Some x]. [content_at] of the prelude, line against line. *)
+    [layout.v] reads a content: [.Uninitialized] is [None] and
+    [.Initialized(x)] is [Some x]. [content_at] of the prelude, line against
+    line. *)
 Fixpoint content_at {A} (c : list (option A)) (i : nat) : option A :=
   match c with
   | [] => None
@@ -407,7 +438,7 @@ Definition cell_bits (s : sign) (w : width) (cell : option Z) : nat :=
 
 (** [Aligned(Vector(sign, width, lanes), at)]. The model has no type of a
     vector, so this is [aligned] of [types.v] at the alignment of a vector:
-    the lesser of its size and 16 bytes ([lang.md] 5). *)
+    the lesser of its size and 16 bytes ([language/compilation.md]). *)
 Definition vector_align (w : width) (l : lanes) : nat :=
   Nat.min (count l * width_bytes_of w) 16.
 

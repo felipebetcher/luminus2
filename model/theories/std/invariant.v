@@ -1,4 +1,4 @@
-(** The masks of [std/invariant.lus], with the thread that holds them.
+(** The masks of [library/invariant.lus], with the thread that holds them.
 
     A [ThreadId] of the library is a [thread]: the name of the view of the
     thread, and the key of its family of invariants.
@@ -19,7 +19,20 @@
     at ⊤ is in Iris: no move makes one or ends one. [open] lowers it to
     the level of the invariant, and [close] gives back the bound its
     [Opened] records ([std/moves.v]). So an invariant of the thread that is
-    open is not beside the [Mask] at [BTop] ([opened_not_top]). *)
+    open is not beside the [Mask] at [BTop] ([opened_not_top]).
+
+    | The library | The lemma |
+    | an invariant that is open is not beside the [Mask] at [.Top] | [opened_not_top] |
+    | a rule of the machine, for the holder of the [Mask] | [instr_mask], [thread_wp_mask] |
+    | [releases_in] | [released_view] |
+    | [fork], with a [Mask] at [.Top] for the new thread | [thread_wp_fork] |
+    | soundness, with the thread named | [soundness_threads] |
+
+    [soundness_threads] is [soundness_invariants] with the thread named: the
+    premise is a proof of the program for every name [first] of the first
+    thread, whose key is 0, from the [Heap] and [Mask first BTop]. A program
+    proved for a free [tid] is a program of the thread of a [Mask]
+    ([thread_wp_mask]). *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.

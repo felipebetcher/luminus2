@@ -1,4 +1,4 @@
-(** Ghost state over any algebra: [std/ghost.lus].
+(** Ghost state over any algebra: [library/logical.lus].
 
     | The library | The model |
     | [Name] | [gname] |

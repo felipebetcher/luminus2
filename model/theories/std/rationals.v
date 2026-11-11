@@ -1,14 +1,14 @@
-(** The rationals of [std/rationals.lus], and their reading as [Qc].
+(** The rationals of [library/rationals.lus], and their reading as [Qc].
 
-    A [Rat] is data of the library: zero, or a [Part] with a sign ([lang.md]
-    2.10). The model reads it as the canonical rational [rat_top x /
-    rat_bottom x] of std++, a [Qc]. Here the data and the functions of the
-    library are transcribed line against line, [Nat] as [nat] and [Int] as
-    [Z], and the reading is shown to agree with them: it is a bijection onto
-    [Qc], and it takes [rat_add], [rat_neg], [rat_sub], [rat_mul],
-    [rat_inverse], [rat_div], [RatLe] and [RatLt] to [+], [-], [-], [*],
-    [/], [/], [≤] and [<]. A positive [Rat] is a [Part], whose reading as a
-    [Qp] is [std/parts.v]; the two readings agree. *)
+    A [Rat] is data of the library: zero, or a [Part] with a sign
+    ([language/memory.md]). The model reads it as the canonical rational
+    [rat_top x / rat_bottom x] of std++, a [Qc]. Here the data and the
+    functions of the library are transcribed line against line, [Nat] as [nat]
+    and [Int] as [Z], and the reading is shown to agree with them: it is a
+    bijection onto [Qc], and it takes [rat_add], [rat_neg], [rat_sub],
+    [rat_mul], [rat_inverse], [rat_div], [RatLe] and [RatLt] to [+], [-], [-],
+    [*], [/], [/], [≤] and [<]. A positive [Rat] is a [Part], whose reading as
+    a [Qp] is [std/parts.v]; the two readings agree. *)
 
 From Stdlib Require Import QArith Qcanon Lia.
 From stdpp Require Import numbers.

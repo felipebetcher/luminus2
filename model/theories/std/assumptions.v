@@ -121,7 +121,7 @@ Print Assumptions trade.trade_local.
 Print Assumptions device.read.
 Print Assumptions device.write.
 
-(** The effects of [std/effects.lus]. *)
+(** The effects of [library/effects.lus]. *)
 Print Assumptions effects.puts_spec.
 Print Assumptions effects.exit_spec.
 Print Assumptions effects.str_access_split.
@@ -132,7 +132,7 @@ Print Assumptions effects.str_thaw.
 Print Assumptions effects.str_below_frozen.
 Print Assumptions effects.literal_spec.
 
-(** The same address at another type, of [std/memory.lus]. *)
+(** The same address at another type, of [library/memory.lus]. *)
 Print Assumptions luminus.std.memory.retype_spec.
 Print Assumptions luminus.std.memory.retype_same.
 Print Assumptions luminus.std.memory.retype_retype.
@@ -140,7 +140,7 @@ Print Assumptions luminus.std.memory.address_retype.
 Print Assumptions luminus.std.memory.cell_fits.
 Print Assumptions luminus.std.memory.at_cell_retype.
 
-(** The bytes of [std/bytes.lus]. *)
+(** The bytes of [library/bytes.lus]. *)
 Print Assumptions luminus.std.bytes.number.
 Print Assumptions luminus.std.bytes.value.
 Print Assumptions luminus.std.bytes.value_number.
@@ -166,7 +166,7 @@ Print Assumptions luminus.std.bytes.freeze_bytes.
 Print Assumptions luminus.std.bytes.placed_at_bytes.
 Print Assumptions luminus.std.bytes.placed_at_value.
 
-(** The parts of [std/memory.lus], read as positive rationals. *)
+(** The parts of [library/memory.lus], read as positive rationals. *)
 Print Assumptions parts.part_top_pos.
 Print Assumptions parts.part_bottom_pos.
 Print Assumptions parts.part_q_fraction.

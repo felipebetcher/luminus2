@@ -1,6 +1,6 @@
 (** The types of several constructors.
 
-    Section 5 of [lang.md] lays out a type of several constructors in the
+    [language/compilation.md] lays out a type of several constructors in the
     program in one of three shapes: the tag shape, a tag of 1, 2, 4 or 8
     bytes at offset 0 that holds the number of the constructor, then the
     fields of each constructor as a struct of its own at one offset; with no
@@ -362,16 +362,16 @@ Section variants.
 
   (** * A type with a tag *)
 
-  (** The tag shape of [lang.md] 5. The tag is [w] bytes at offset 0, and
-      holds the number of the constructor; [w] is one of 1, 2, 4 and 8,
+  (** The tag shape of [language/compilation.md]. The tag is [w] bytes at offset
+      0, and holds the number of the constructor; [w] is one of 1, 2, 4 and 8,
       the smallest that holds the number of the last constructor. Every
       constructor starts at one offset, the first after the tag that the
-      largest alignment among them divides; the bytes between are padding.
-      The alignment is the largest of the tag's and theirs, and the size is
-      that offset plus the largest of their sizes, rounded up to the
-      alignment. Past the end of a constructor, up to the size, is
-      padding. The model asks of [w] that it is an alignment, and that its
-      bytes hold the number of the last constructor. *)
+      largest alignment among them divides; the bytes between are padding. The
+      alignment is the largest of the tag's and theirs, and the size is that
+      offset plus the largest of their sizes, rounded up to the alignment.
+      Past the end of a constructor, up to the size, is padding. The model
+      asks of [w] that it is an alignment, and that its bytes hold the number
+      of the last constructor. *)
   Definition tagged_start R Rs (w : nat) : nat := round_up w (ctors_align R Rs).
   Definition tagged_align R Rs (w : nat) : nat := w `max` ctors_align R Rs.
   Definition tagged_size R Rs (w : nat) : nat :=
@@ -926,9 +926,9 @@ Section variants.
   Qed.
 
 
-  (** [Tagged] of the checker's layout: the tag of [w] bytes, then the
-      records of the constructors at [tagged_start]. [w] is an alignment,
-      one of 1, 2, 4 and 8 in [lang.md] 5, and its bytes hold the number of
+  (** [Tagged] of the checker's layout: the tag of [w] bytes, then the records
+      of the constructors at [tagged_start]. [w] is an alignment, one of 1, 2,
+      4 and 8 in [language/compilation.md], and its bytes hold the number of
       the last constructor. *)
   Program Definition tagged R Rs (w : nat) (Hw : is_align w)
       (Hn : (Z.of_nat (length Rs) < 256 ^ Z.of_nat w)%Z) : type Σ := {|
@@ -1012,10 +1012,10 @@ Section variants.
     rewrite /= tagged_rep_chosen //. apply _.
   Qed.
 
-  (** Where its constructors are records, the layout of a type with a tag is
-      the one [layout(T)] computes: [Tagged] of their records, at the offset,
-      the size and the alignment of [lang.md] 5 over the sizes and the
-      alignments of their fields. *)
+  (** Where its constructors are records, the layout of a type with a tag is the
+      one [layout(T)] computes: [Tagged] of their records, at the offset, the
+      size and the alignment of [language/compilation.md] over the sizes and
+      the alignments of their fields. *)
   Lemma record_size_struct Ts : ty_size (record Ts) = struct_size (layout Ts).
   Proof.
     have H := fields_size_end (record_align Ts) 0 Ts. rewrite /struct_size. simpl.
@@ -1041,11 +1041,11 @@ Section variants.
 
   (** * A type with no tag *)
 
-  (** A type of several constructors whose indices leave one constructor at
-      each instance, [j], has no tag. Each constructor is a struct of its
-      own at offset 0; the size is the largest of their sizes rounded up to
-      the largest of their alignments ([lang.md] 5). Only values of the
-      constructor [j] are held. *)
+  (** A type of several constructors whose indices leave one constructor at each
+      instance, [j], has no tag. Each constructor is a struct of its own at
+      offset 0; the size is the largest of their sizes rounded up to the
+      largest of their alignments ([language/compilation.md]). Only values of
+      the constructor [j] are held. *)
   Definition untagged_size R Rs : nat := round_up (ctors_max R Rs) (ctors_align R Rs).
 
   Lemma untagged_size_ge R Rs : ctors_max R Rs ≤ untagged_size R Rs.
@@ -1470,25 +1470,25 @@ Section variants.
 
   (** * The niche shape *)
 
-  (** A type of several constructors whose every constructor but one,
-      [held], takes no byte may write the others in the niche of the record
-      of [held]: values its scalar at [at'] never holds ([lang.md] 5). The
-      [j]-th other constructor, in the order they are declared, is the
-      number [low + j] in the [width] bytes at [at'], lowest byte first and
-      modulo [2^(8 width)]; every other byte is free. Any value not taken
-      is [held], whose record is at offset 0. Every record is at offset 0,
-      the alignment is the largest of theirs, and the size is that of
-      [held] rounded up to it: the size of a type with no tag. *)
+  (** A type of several constructors whose every constructor but one, [held],
+      takes no byte may write the others in the niche of the record of [held]:
+      values its scalar at [at'] never holds ([language/compilation.md]). The
+      [j]-th other constructor, in the order they are declared, is the number
+      [low + j] in the [width] bytes at [at'], lowest byte first and modulo
+      [2^(8 width)]; every other byte is free. Any value not taken is [held],
+      whose record is at offset 0. Every record is at offset 0, the alignment
+      is the largest of theirs, and the size is that of [held] rounded up to
+      it: the size of a type with no tag. *)
 
   (** One of the [width] bytes of [bs] from [at'] is defined and is not that
       byte of the number [n]. Words that hold [bs] do not hold [n] there. *)
   Definition bytes_avoid (bs : list (option byte)) (at' width n : nat) : Prop :=
     ∃ i b, i < width ∧ bs !! (at' + i) = Some (Some b) ∧ digits n width !! i ≠ Some b.
 
-  (** The value [a] of [T] never holds the number [n] in its [width] bytes
-      at [at']: [n] is in the niche of the scalar there ([lang.md] 5). The
-      niche shape asks it of the record of [held], for every number it
-      takes. *)
+  (** The value [a] of [T] never holds the number [n] in its [width] bytes at
+      [at']: [n] is in the niche of the scalar there
+      ([language/compilation.md]). The niche shape asks it of the record of
+      [held], for every number it takes. *)
   Definition leaves_out T (at' width n : nat) (a : ty_car T) : Prop :=
     bytes_avoid (ty_bytes T a) at' width n.
 
@@ -2266,8 +2266,9 @@ Section variants.
     Qed.
   End niche.
 
-  (** A tag of [S (length Rs)] constructors at the width [w] leaves out
-      every number from [S (length Rs)] below [2^(8 w)] ([lang.md] 5). *)
+  (** A tag of [S (length Rs)] constructors at the width [w] leaves out every
+      number from [S (length Rs)] below [2^(8 w)]
+      ([language/compilation.md]). *)
   Lemma tagged_leaves_out R Rs w Hw Hn (v : ctors_car R Rs) (n : nat) :
     S (length Rs) ≤ n → (Z.of_nat n < 256 ^ Z.of_nat w)%Z →
     leaves_out (tagged R Rs w Hw Hn) 0 w n v.
@@ -2283,7 +2284,7 @@ Section variants.
     by rewrite list_lookup_fmap tag_bytes_digits Hb.
   Qed.
 
-  (** An address of a [Ref] is never 0: its first piece is no number. *)
+  (** An address of a [Pointer] is never 0: its first piece is no number. *)
   Lemma ref_leaves_out T (l : loc) : leaves_out (ref T) 0 8 0 l.
   Proof. exists 0, (Piece l 0). split_and!; [lia|done|]. cbn. intros [=]. Qed.
 
@@ -2318,11 +2319,11 @@ Section variants.
     exists i, b. split_and!; [done| |done]. by rewrite list_lookup_fmap Hb.
   Qed.
 
-  (** The numbers the niche shape takes below a bound [lo ..= hi] of a
-      scalar of [w] bytes: the [k] just below [lo], counting down and
-      wrapping, are [low + j] for [j] below [k], where [low + k] is [lo]
-      modulo [2^(8 w)] ([lang.md] 5). Where [k] values fit outside the
-      bound, each of them is outside it. *)
+  (** The numbers the niche shape takes below a bound [lo ..= hi] of a scalar of
+      [w] bytes: the [k] just below [lo], counting down and wrapping, are [low
+      + j] for [j] below [k], where [low + k] is [lo] modulo [2^(8 w)]
+      ([language/compilation.md]). Where [k] values fit outside the bound,
+      each of them is outside it. *)
   Lemma taken_outside (lo hi low k j M : Z) :
     (0 ≤ lo ≤ hi)%Z → (hi < M)%Z → (k + (hi - lo + 1) ≤ M)%Z →
     (0 ≤ low)%Z → ((low + k) `mod` M = lo)%Z → (0 ≤ j < k)%Z →
@@ -2336,8 +2337,8 @@ Section variants.
     - right. rewrite -(Z.mod_unique (lo - (k - j)) M (-1) (lo - (k - j) + M)); lia.
   Qed.
 
-  (** A field of an unsigned integer of [w] bytes whose value a proof
-      beside it holds in [lo ..= hi] ([lang.md] 5, the niche of a scalar)
+  (** A field of an unsigned integer of [w] bytes whose value a proof beside it
+      holds in [lo ..= hi] ([language/compilation.md], the niche of a scalar)
       leaves out every number below [2^(8 w)] outside the bound. *)
   Lemma integer_leaves_out w Hk (z : Z) (m : nat) (lo hi : Z) :
     (0 ≤ lo ≤ z)%Z → (z ≤ hi)%Z → (hi < 256 ^ Z.of_nat w)%Z →
@@ -2432,9 +2433,9 @@ Section variants.
       by rewrite lookup_app_plus.
   Qed.
 
-  (** A record leaves out what one of its fields leaves out, at the offset
-      of the field ([lang.md] 5: the niche of a record is the niche of one
-      of its fields). *)
+  (** A record leaves out what one of its fields leaves out, at the offset of
+      the field ([language/compilation.md]: the niche of a record is the niche
+      of one of its fields). *)
   Lemma record_leaves_out Ts (vs : fields Ts) k at' width n :
     fields_wf Ts vs → field_leaves_out Ts k at' width n vs →
     leaves_out (record Ts) (nth k (record_offsets Ts) 0 + at') width n vs.
@@ -2444,7 +2445,7 @@ Section variants.
     by rewrite /record_offsets Nat.sub_0_r.
   Qed.
 
-  (** The record of [.Some] of [Option(Ref(T))], whose first field is the
+  (** The record of [.Some] of [Option(Pointer(T))], whose first field is the
       address, leaves out 0 at offset 0. *)
   Lemma record_ref_leaves_out T Ts (vs : fields (ref T :: Ts)) :
     fields_wf (ref T :: Ts) vs → leaves_out (record (ref T :: Ts)) 0 8 0 vs.

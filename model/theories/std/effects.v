@@ -1,4 +1,4 @@
-(** The effects of [std/effects.lus]: [puts], [exit], [fork_host] and
+(** The effects of [library/effects.lus]: [puts], [exit], [fork_host] and
     [join_host].
 
     [Host] has no reading. The model keeps no state of the host, so it is
@@ -26,19 +26,19 @@
     stuck. So what the model proves safe with this [exit] is safe with
     the one of the system.
 
-    A string literal is static data: its bytes, and the zero after them,
-    are in cells that the loader fills before the first step, and that no
-    step writes or frees. The checker gives it [Frozen(literal, bytes)]
-    with nothing written ([lang.md] 2.11, 4.6). [str_frozen] is that fact,
-    and [literal_spec] makes it from the cells that the loader fills: an
-    allocation and the stores of the bytes, then [freeze] at [Str]. *)
+    A string literal is static data: its bytes, and the zero after them, are
+    in cells that the loader fills before the first step, and that no step
+    writes or frees. The checker gives it [Frozen(literal, bytes)] with
+    nothing written ([language/values.md], Literals). [str_frozen] is that
+    fact, and [literal_spec] makes it from the cells that the loader fills: an
+    allocation and the stores of the bytes, then [freeze] at [Text]. *)
 
 From iris.proofmode Require Import proofmode.
 From luminus.gpfsl.logic Require Import lifting proofmode invariants new_delete.
 From luminus Require Import machine.
 From iris.prelude Require Import options.
 
-(** [Str]: the bytes of a string, with no zero among them. The zero that
+(** [Text]: the bytes of a string, with no zero among them. The zero that
     ends it is not in the value: it is where the string ends. *)
 Definition str : Type := list Z.
 
@@ -58,8 +58,8 @@ Section effects.
   Local Abbreviation vProp := (vProp Σ).
   Implicit Types (Host : vProp) (l : loc) (q : Qp) (s : str).
 
-  (** [Access(text, bytes, part)] at [Str]: the cells of the bytes of the
-      string and of the zero after it, at the part [part]. [Str] has no
+  (** [Access(text, bytes, part)] at [Text]: the cells of the bytes of the
+      string and of the zero after it, at the part [part]. [Text] has no
       size, so it is no [type] of [types.v], and this is its access. *)
   Definition str_access l (s : str) q : vProp :=
     ⌜str_bytes s⌝ ∗ cells l q ((λ z : Z, #z) <$> s ++ [0%Z]).
@@ -108,7 +108,7 @@ Section effects.
 
   (** ** The [Frozen] of a string literal *)
 
-  (** An access at [Str] is cut and joined by part. *)
+  (** An access at [Text] is cut and joined by part. *)
   Lemma str_access_split l s p q :
     str_access l s (p + q) ⊣⊢ str_access l s p ∗ str_access l s q.
   Proof.
@@ -117,7 +117,7 @@ Section effects.
     - iIntros "[[%Hs H1] [_ H2]]". iSplit; [done|]. by iCombine "H1 H2" as "H".
   Qed.
 
-  (** Two accesses at [Str] at one address hold one string: each ends at
+  (** Two accesses at [Text] at one address hold one string: each ends at
       the first zero, and no byte of a string is zero. *)
   Lemma str_access_agree l s1 s2 q1 q2 :
     str_access l s1 q1 -∗ str_access l s2 q2 -∗ ⌜s1 = s2⌝.
@@ -134,7 +134,7 @@ Section effects.
       simplify_eq. by iDestruct ("IH" $! _ s2 H1 H2 with "C1 C2") as %->.
   Qed.
 
-  (** Where two accesses at [Str] are at one address, the two parts sum to
+  (** Where two accesses at [Text] are at one address, the two parts sum to
       at most 1: the zero that ends the string is a cell. *)
   Lemma str_access_bounded l s1 s2 q1 q2 :
     str_access l s1 q1 -∗ str_access l s2 q2 -∗ ⌜(q1 + q2 ≤ 1)%Qp⌝.
@@ -145,7 +145,7 @@ Section effects.
       iApply (cell_bounded_2 with "c1 c2").
   Qed.
 
-  (** [Frozen(at, bytes)] at [Str]: the access is kept in an invariant, at
+  (** [Frozen(at, bytes)] at [Text]: the access is kept in an invariant, at
       the view of the thread that froze it, as [frozen] of [frozen.v] keeps
       the access to a cell of a type. *)
   Definition str_frozen l (s : str) : vProp :=
@@ -154,7 +154,7 @@ Section effects.
   Global Instance str_frozen_persistent l s : Persistent (str_frozen l s).
   Proof. apply _. Qed.
 
-  (** [freeze] at [Str]. *)
+  (** [freeze] at [Text]. *)
   Lemma str_freeze E l s q : str_access l s q ⊢ |={E}=> str_frozen l s.
   Proof.
     iIntros "H". iDestruct (view_at_intro with "H") as (V) "[#HV H]".
@@ -163,7 +163,7 @@ Section effects.
     iModIntro. iExists V. by iFrame "#".
   Qed.
 
-  (** [thaw] at [Str]: some part of the access, which [puts] reads. *)
+  (** [thaw] at [Text]: some part of the access, which [puts] reads. *)
   Lemma str_thaw E l s :
     ↑memN ⊆ E → str_frozen l s ⊢ |={E}=> ∃ q, str_access l s q.
   Proof.
@@ -175,7 +175,7 @@ Section effects.
     iModIntro. iExists (q / 2)%Qp. iApply (view_at_elim with "HV H2").
   Qed.
 
-  (** [below_frozen] at [Str]: where a literal is frozen, every part held
+  (** [below_frozen] at [Text]: where a literal is frozen, every part held
       of it is below 1 and holds its bytes. So no step writes or frees
       it: a store and a free ask the whole cell. *)
   Lemma str_below_frozen E l s s' q :

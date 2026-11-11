@@ -1,4 +1,4 @@
-(** The tracked moves and the tracked facts of [std/memory.lus] that speak
+(** The tracked moves and the tracked facts of [library/memory.lus] that speak
     of an access alone. A move is an entailment from the tokens taken to
     the tokens given, or an update of ghost state where the whole access
     changes what it says. A fact is an entailment from the tokens into a

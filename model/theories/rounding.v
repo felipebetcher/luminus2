@@ -12,7 +12,20 @@
     read as a number at or above zero and its truncated [sub] as [Z.max 0],
     each line against its line, for a format of [mw] bits of fraction and
     [ew] bits of exponent, as Flocq's [Bits] takes it. Each is shown to be
-    what Flocq says: [value] is [B2R] of the float the bits decode to. *)
+    what Flocq says: [value] is [B2R] of the float the bits decode to.
+
+    LLVM states [fadd], [fsub], [fmul], [fdiv], [llvm.sqrt] and [llvm.fma]
+    with no flag as the operations of IEEE-754 in its default environment,
+    to the nearest with ties to even, and [fpext] and [fptrunc] as its
+    conversion between formats. Flocq has no conversion, so [convert] is
+    written as CompCert writes it: a NaN to any NaN, an infinity and a zero
+    to those of their sign, and a finite float to its value rounded by
+    [binary_normalize] at the other format. Each lemma says that the
+    outcome the library writes is [Gives] of the bits of Flocq's float, for
+    any NaN Flocq gives: a statement on bits, not on a program of the
+    machine. The difference is the sum with the sign bit of [b] flipped, as
+    LLVM states [fsub]. These lemmas rest on the axioms of the real numbers
+    of Rocq's library, as Flocq does. *)
 
 From Stdlib Require Import ZArith Reals Lia Psatz.
 From Flocq Require Import Core.Core IEEE754.Binary IEEE754.Bits.

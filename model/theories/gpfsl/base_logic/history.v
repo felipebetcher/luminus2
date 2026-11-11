@@ -1,7 +1,14 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The ghost state of the memory. What the model adds to the file of gpfsl:
+   the ghost state of the prophecies ([noprolG_prophG]) and
+   [proph_map_interp] in the state interpretation; the state of the memory
+   owned as the state of [nopro_mem_lang]; [numbers_inv] and the set of the
+   addresses exposed ([exposed_interp], [exposed_own]) in the state
+   interpretation; and [hist_ctx_sc_post] and [sc_view_bot], for an access
+   at [SeqCst]. *)
 From stdpp Require Import fin_maps coPset.
 From iris.algebra Require Import big_op gmap gset cmra_big_op auth.
 From iris.algebra.lib Require Import excl_auth dfrac_agree.

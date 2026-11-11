@@ -16,7 +16,7 @@
       it adds [2 ^ (bits - 1)] before and takes it away after.
     - A checked form compares the result with the two ends of the range. It
       ends in one of two calls, [ok] with the result or [err] with nothing:
-      the two branches of a [match] on what the extern gives.
+      the two branches of a [match] on what the external gives.
     - The machine has no quotient. A division is a program: [udiv] halves
       the quotient by doubling the divisor, and [sdiv] divides the two
       distances from zero and puts the sign back.
@@ -25,7 +25,42 @@
     are not below zero: [Fits] on an unsigned type, and [pattern].
 
     The bytes of an integer, [low_byte] and [from_numbers] of
-    [std/bytes.lus], are here too: they are integers of a width. *)
+    [library/bytes.lus], are here too: they are integers of a width.
+
+    - The bits. [AndOp], [OrOp], [XorOp], [ShlOp] and [ShrOp] read a word
+      in two's complement with no end: a word below zero has ones all the
+      way up. A shift has no step by a count below zero. The operation on
+      two words of a type gives a word of that type ([bits_op_range]), and
+      its low bits are [bitwise] of the prelude, written again bit by bit,
+      on the low bits of the operands ([bitwise_bits_op], [bits_pattern]).
+    - The counts of bits and the orders of bytes and of bits. [CtpopOp],
+      [CtlzOp], [CttzOp], [BswapOp] and [BitrevOp] read the low [n] bits of
+      a word, as LLVM states each intrinsic at a width. On them each is the
+      function of the prelude written again over [nat] ([ones_ctpop],
+      [leading_zeros_ctlz], [trailing_zeros_cttz], [reverse_digits_reverse]).
+      A count is a value of every type of the width ([count_range]).
+    - A rotation is the pattern shifted left by the count and right by the
+      width less it, added, and brought into the range ([rotation_mod]). The
+      count is taken modulo the width, so every count is valid.
+    - The two words of [mul_wide], [add_carry] and [sub_borrow] are the
+      whole result modulo [2 ^ bits] and its quotient by it, or the borrow.
+      Each ends in a call of [ok] with the two.
+    - A shift left is the operator and then [wrap]. A shift right is the
+      operator alone: it rounds down and keeps the sign ([shr_range]). A
+      word has no width, so a count past the width is no undefined behaviour
+      here: [shl_spec] and [shr_spec] do not use [shifts].
+    - [wrap] gives a word in the range, the same modulo [2 ^ bits], and the
+      word itself where that is in the range ([wrap_z_range], [wrap_z_mod],
+      [wrap_z_fits]).
+
+    How the prelude is read: its division and remainder are total, and so
+    are the functions of Rocq they are read as, with the same values at a
+    divisor of zero: the quotient is 0 and the remainder is the dividend.
+    Its modulo is [`mod`] of [Z], never below zero. [pattern] is
+    [int_of x `mod` 2 ^ bits] at both signs, which on an unsigned type is
+    [nat(x)] ([pattern_unsigned]). The lesser and the greater of two
+    integers are [Z.min] and [Z.max], and the floor by a power of two is the
+    quotient of [Z]. *)
 
 From Stdlib Require Import Zquot.
 From iris.bi Require Import monpred.
@@ -546,7 +581,7 @@ Qed.
 
 (** ** The bytes of an integer *)
 
-(** The functions of [std/bytes.lus] that name the bytes of an integer,
+(** The functions of [library/bytes.lus] that name the bytes of an integer,
     written again over [nat] and [Z]. A [Byte] is a [byte] of [types.v]. *)
 
 (** [low_byte(n)]: the lowest byte of [n], a [u8]. *)

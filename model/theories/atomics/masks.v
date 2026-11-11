@@ -1,4 +1,4 @@
-(** [Mask(thread, bound)] of [std/invariant.lus], read over the two
+(** [Mask(thread, bound)] of [library/invariant.lus], read over the two
     families of the model.
 
     In the library a thread holds one token, [Mask(thread, bound)], at
@@ -23,7 +23,19 @@
       atomic instruction, and no more.
     - [open] of a [.Local] invariant lowers the mask of the thread alone.
       Nothing of it is owed to a step, so it stays open across any number
-      of instructions. *)
+      of instructions.
+
+    | The library | Lemma | File |
+    | [create], kind [.Atomic]; where the content names its invariant | [create_atomic]; [create_shared_named] | this file, [invariants/weak.v] |
+    | [create], kind [.Local(thread)]; where the content names its invariant | [create_local_masks]; [create_named] | this file, [invariants/world.v] |
+    | [open], [close], kind [.Atomic] | [open_atomic], [close_atomic] | this file |
+    | [open], [close], kind [.Local(thread)] | [open_local_masks], [close_local_masks] | this file |
+    | [cancel] | [cancel_atomic], [cancel_local_masks] | this file |
+    | the [Mask] of [.Atomic] invariants, lent by a step | [masks_atomic], [masks_tracked] | this file |
+    | an [.Atomic] invariant is closed before the step ends | [opened_atomic_not_whole] | this file |
+    | a [Mask] at [.Top] cut at a bound, and given back | [root_mask_mask], [mask_at_below] | [threads/local.v], [std/moves.v] |
+
+    [window_client_safe] of [window.v] is this reading on a program. *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.

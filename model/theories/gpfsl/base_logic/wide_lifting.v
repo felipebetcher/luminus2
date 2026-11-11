@@ -1,4 +1,5 @@
-(** The base rules of the atomic accesses of several cells.
+(** The base rules of the atomic accesses of several cells. This file is the
+    model's own, beside the copy of gpfsl.
 
     An access of [k] cells is one step of the language made of [k] steps of
     ORC11, one for each cell (the step [wide_step] of [lang.v]). Its rule is

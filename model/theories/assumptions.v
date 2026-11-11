@@ -327,7 +327,7 @@ Print Assumptions widths.mul_wide_spec.
 Print Assumptions widths.add_carry_spec.
 Print Assumptions widths.sub_borrow_spec.
 
-(** The floats of both precisions, of [std/floats.lus]. *)
+(** The floats of both precisions, of [library/floats.lus]. *)
 From luminus Require floats.
 Print Assumptions floats.to_bits_spec.
 Print Assumptions floats.from_bits_spec.
@@ -357,7 +357,7 @@ Print Assumptions rounding.fused_outcome_spec.
 Print Assumptions rounding.root_outcome_spec.
 Print Assumptions rounding.converted_outcome_spec.
 
-(** The vectors of fixed integers, of [std/simd.lus]. *)
+(** The vectors of fixed integers, of [library/simd.lus]. *)
 From luminus Require simd.
 Print Assumptions simd.lane_bound.
 Print Assumptions simd.vector_inj.
@@ -409,7 +409,7 @@ Print Assumptions simd.vector_bytes_cells_digits.
 Print Assumptions simd.load_lanes_bytes.
 Print Assumptions simd.store_lanes_bytes.
 
-(** The bytes of an integer, of [std/bytes.lus]. *)
+(** The bytes of an integer, of [library/bytes.lus]. *)
 Print Assumptions widths.nat_low_byte.
 Print Assumptions widths.bytes_from_numbers.
 Print Assumptions widths.pattern_from_numbers.

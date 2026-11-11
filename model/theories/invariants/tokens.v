@@ -11,7 +11,37 @@
     under a stamp. [At V] is "published at the view [V]": the view of the
     write that hands the token over. A thread that reads that write with
     [.Acquire] has seen [V], and takes the token out of the stamp. [Obj] is
-    "at every view". *)
+    "at every view".
+
+    The tokens: [TAccess T l c q] is [Access(at, content, part)] with its
+    type as a code of a type; [TAlloc]; [TAtomic], the whole of an atomic
+    cell as the machine has it; [TSeen] and [TIn]; [TCell], [TShare],
+    [TTurn], [TWrote] and [TSeqCell] of [library/atomic.lus]; [TCount] and
+    [THandle], a count of handles; [TOwn L γ a], an [Own] of any algebra
+    over the erased values. [TCell], [TWrote], [TCount], [THandle], [TOwn]
+    and [TAlloc] do not depend on what a thread has seen, and need no stamp.
+    [objective c] is the check on the syntax: every token of [c] that
+    depends on what a thread has seen is under a stamp, and [c] reaches no
+    mask of one thread. [objective_sound] says that such a code is a content
+    of an invariant of the kind [.Atomic].
+
+    A code of a type, [tcode A B], is one for each former of [types.v]: a
+    word, a run of bytes, [Unaligned], an array, a record over the codes of
+    its fields, a type of several constructors in each of its three shapes,
+    an erased value, and a field of no bits that holds a token with a part
+    or with none. A code cannot carry a fact of what it means, so the
+    reading decides what the shapes ask: that the number of the constructors
+    fits the bytes of the tag, and [niche_ok]. A code that fails one is read
+    as the type with no tag over the same values; no type of the language is
+    such a code. [tinterp] reads a code as the [type] it names, and [tval]
+    its values. The tokens and the codes of types are defined together,
+    since an access names a type and a type may hold a token.
+
+    The order of the levels stays. No code of a type has codes as its values
+    ([erases_a_code] and [accesses_a_code] fail). A field holds a code only
+    as [PInv] does, as the fact of an invariant, which reaches no mask. And
+    a token reads no mask, so the depth of a content is what its [PMask]
+    say. *)
 
 From iris.bi Require Import monpred fractional.
 From iris.proofmode Require Import proofmode monpred.
@@ -84,7 +114,7 @@ with tcodes (A : Type) : Type → Type :=
   | CNil : tcodes A unit
   | CCons {B Bs} (T : tcode A B) (Ts : tcodes A Bs) : tcodes A (B * Bs)
 with token (A : Type) : Type :=
-  (** [Access(at, content, part)]; the content is [.Uninit] or a value. *)
+  (** [Access(at, content, part)]; the content is [.Uninitialized] or a value. *)
   | TAccess {B} (T : tcode A B) (l : loc) (c : option B) (q : Qp)
   (** [Alloc(at, part)]. *)
   | TAlloc {B} (T : tcode A B) (l : loc) (q : Qp)
@@ -110,7 +140,7 @@ with token (A : Type) : Type :=
   (** A count of handles, and one handle. *)
   | TCount (γ : gname) (o : option (Qp * positive))
   | THandle (γ : gname) (q : Qp)
-  (** [Own(algebra, name, value)] of [std/ghost.lus]: an algebra over the
+  (** [Own(algebra, name, value)] of [library/logical.lus]: an algebra over the
       erased values, and a value of it. *)
   | TOwn (L : algebra (gen_tree A)) (γ : gname) (a : gen_tree A)
 (** What a field of no bits holds: a token of memory, a [Stake] or a
@@ -453,7 +483,7 @@ Section tokens.
     interp mask (PAtom (TAccess T l c q)) ⊣⊢ access (tinterp T) l (tcontent T c) q.
   Proof. done. Qed.
 
-  (** ** An [Own] of [std/ghost.lus] *)
+  (** ** An [Own] of [library/logical.lus] *)
 
   (** An [Own] of any algebra over the erased values is a code, and an
       objective one: it is a content of an invariant of every kind. *)
@@ -584,8 +614,8 @@ Section tokens.
   Global Instance ftoken_interp_timeless t : Timeless (ftoken_interp t).
   Proof. apply _. Qed.
 
-  (** A field whose token has a part that splits is cut by part, as
-      [Splits] of [lang.md] 3.7 asks of a [Stake], a [Seen] and an
+  (** A field whose token has a part that splits is cut by part, as [Splits] of
+      [language/proofs.md], [Splits] asks of a [Stake], a [Seen] and an
       [Alloc]. *)
   Lemma token_code_splits t (p : Qp) : Fractional (fsem t) → Splits (tinterp (CToken t p)).
   Proof. apply token_splits. Qed.

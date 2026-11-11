@@ -16,7 +16,25 @@
     needs a theory of the reals: each lemma is arithmetic on words.
 
     The functions of [floats.lus] are written again over [nat], line against
-    line, and each is read in [Z] where the programs compute. *)
+    line, and each is read in [Z] where the programs compute.
+
+    - The fields. The weight of the sign is a multiple of the weight of the
+      exponent, so the fraction is the low bits of the word and the exponent
+      is at most all ones ([fields_split]). A NaN is a word below the sign
+      above the exponent of all ones with a fraction of zero, an infinity is
+      that word, a zero is zero, and a subnormal number is above zero and
+      below the lowest exponent ([class_of_Z]).
+    - The order. The key of a word is above the weight of the sign by the
+      bits below it where the sign is clear, and below it by them where it
+      is set ([order_key_Z]). Each comparison reads the two keys, and gives
+      false where either word is a NaN.
+    - The conversions are lines of steps: each [if:] chooses between two
+      words already computed, and each count of a shift is taken at zero
+      where it would be below zero, as [sub] of [Natural] does. A float to an
+      integer gives [saturated] ([to_integer_z_saturated]). An integer to a
+      float gives [rounded] ([from_integer_z_rounded]): the count of digits
+      is 64 less [leading_zeros], read by [CtlzOp] through
+      [leading_zeros_ctlz]. *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.

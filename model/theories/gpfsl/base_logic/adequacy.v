@@ -1,7 +1,11 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The adequacy of gpfsl. The machine starts from a state with its set of
+   prophecy names; the ghost state of the prophecies and the set of the
+   addresses exposed are made; and the memory at the start has
+   [numbers_inv]. *)
 From iris.algebra Require Import auth excl gset lib.excl_auth.
 From iris.base_logic.lib Require Import gen_heap.
 From iris.program_logic Require Import adequacy ownp.

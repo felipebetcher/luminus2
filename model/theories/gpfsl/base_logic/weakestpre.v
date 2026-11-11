@@ -1,7 +1,11 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The weakest precondition of the machine. The five lemmas of gpfsl that
+   unfold it carry the prophecies along, the two steps on the set of the
+   addresses exposed change no view, and [hist_interp_proph_step_seen] is
+   new. *)
 From iris.proofmode Require Export proofmode.
 From iris.algebra Require Import gmap excl auth.
 From iris.program_logic Require weakestpre.

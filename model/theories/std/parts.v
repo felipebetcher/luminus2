@@ -1,7 +1,7 @@
-(** The parts of [std/memory.lus], and their reading as positive rationals.
+(** The parts of [library/memory.lus], and their reading as positive rationals.
 
     A [Part] is data of the library: the continued fraction of a positive
-    rational ([lang.md] 2.10). The model reads a part as the [Qp]
+    rational ([language/memory.md]). The model reads a part as the [Qp]
     [part_top p / part_bottom p]. Here the data and the functions of the
     library are transcribed over [nat], line against line, and the reading
     is shown to agree with them: it is a bijection onto [Qp], and it takes
@@ -231,8 +231,9 @@ Proof.
 Qed.
 
 (** The core: [part_fraction t b] reads as [t / b]. The literal [m/n] of a
-    part is the one spelling of [m / n] ([lang.md] 2.10, 2.11), which is
-    [part_fraction m n] by this lemma and [part_q_inj]: see [part_literal]. *)
+    part is the one spelling of [m / n] ([language/memory.md], Parts, and
+    [language/values.md], Literals), which is [part_fraction m n] by this
+    lemma and [part_q_inj]: see [part_literal]. *)
 Lemma part_q_fraction t b :
   0 < t → 0 < b → part_q (part_fraction t b) = (nat_q t / nat_q b)%Qp.
 Proof.
@@ -340,7 +341,7 @@ Qed.
 Lemma part_q_surj (q : Qp) : ∃ p, part_q p = q.
 Proof. destruct (part_q_onto q) as (t & b & _ & _ & ->). eauto. Qed.
 
-(** The literal [m/n] is the one spelling of [m / n] ([lang.md] 2.10): any
+(** The literal [m/n] is the one spelling of [m / n] ([language/memory.md]): any
     value that reads as [m / n] is [part_fraction m n]. *)
 Lemma part_literal m n p :
   0 < m → 0 < n → part_q p = (nat_q m / nat_q n)%Qp → p = part_fraction m n.
@@ -396,7 +397,7 @@ Proof. done. Qed.
 Lemma part_q_one : part_q (Whole 0) = 1%Qp.
 Proof. apply Qp.div_diag. Qed.
 
-(** The examples of [lang.md] 2.10: [1/2] is [Frac 0 (Last 0)], [2/4] is
+(** The examples of [language/memory.md]: [1/2] is [Frac 0 (Last 0)], [2/4] is
     the same value, and [part_sum(1/2, 1/2)] is [1] by conversion. *)
 Lemma part_fraction_half : part_fraction 1 2 = Frac 0 (Last 0).
 Proof. done. Qed.

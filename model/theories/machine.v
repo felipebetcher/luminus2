@@ -39,7 +39,7 @@ Definition towerUR (A : Type) : ucmra :=
 
 (** [mem_atom] is the type of the erased values that are no tree of other
     erased values. A program fixes it: the sum of the erased types it
-    names. The values of an [Algebra(M)] of [std/ghost.lus] are erased
+    names. The values of an [Algebra(M)] of [library/logical.lus] are erased
     values, and [mem_piecesG] holds the pieces of every such algebra. *)
 Class memG Σ := MemG {
   mem_atom : Type;

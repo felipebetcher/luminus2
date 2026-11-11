@@ -1,7 +1,29 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The base rule of each instruction, read by cases on the steps of
+   [lang.v]. What the model adds to the file of gpfsl:
+   - the lifting lemmas of Iris over the steps of memory
+     ([wp_lift_atomic_mem_step] and four more), which every base rule goes
+     through, and [wp_lift_atomic_mem_step_fupd_numbers], which keeps
+     [numbers_inv] at each step of memory;
+   - [pure_and], [pure_or], [pure_xor], [pure_shl], [pure_shr], and
+     [pure_freeze_int], [pure_freeze_piece] and [iwp_freeze_poison];
+   - [iwp_cas] gives the value read; [rmw_base_reducible], [iwp_rmw],
+     [iwp_rmw_at_sc] for both forms of the update in place, with
+     [iwp_rmw_sc] and [iwp_rmw] the form on a word and [iwp_rmw_byte_sc] the
+     form on a byte;
+   - [iwp_read_sc], [iwp_write_sc], [iwp_cas_sc], [iwp_rmw_sc],
+     [iwp_read_atomic_sc] and [iwp_write_atomic_sc]: the rules at [SeqCst],
+     of which the four rules of gpfsl are the case with no [SeqCst] fact,
+     with the statements they had;
+   - [iwp_new_proph] and [iwp_resolve], the rule of HeapLang for its
+     [Resolve], proved for this machine;
+   - the three [PureExec] instances of the operators on the number of an
+     address, and [iwp_alloc], which gives the zero or a block with the
+     facts of its address;
+   - a base rule of a write asks that what it writes is a byte. *)
 From iris.program_logic Require Import weakestpre.
 From iris.program_logic Require Import ectx_lifting.
 From iris.proofmode Require Import proofmode.

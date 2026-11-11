@@ -1,7 +1,10 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The file of gpfsl, with the notations of the operators on the number of
+   an address: [numberof:], [withnumber:], [expose:], [fromexposed:] and
+   [=ₙ]. *)
 From iris.program_logic Require Import language.
 
 From luminus.gpfsl.lang Require Export lang.

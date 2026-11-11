@@ -11,7 +11,27 @@
     [Shared], closed, and the pool of the keys of threads beside the state
     of the machine. Every rule of the logic of the machine holds under it
     ([vlwp_base]), and an invariant of the family [Shared] opens across one
-    atomic instruction ([vlwp_atomic]). *)
+    atomic instruction ([vlwp_atomic]).
+
+    | The rule | The lemma |
+    | [create], kind [.Atomic]; where the content names its invariant | [create_shared]; [create_shared_named] |
+    | [open], [close], kind [.Atomic] | [open_shared], [close_shared] |
+    | [cancel], kind [.Atomic] | [cancel_shared] |
+    | [make_permanent] | [make_permanent] |
+    | one atomic instruction while open | [vlwp_atomic] |
+    | tracked moves with no instruction | [vlwp_tracked], [vlwp_tracked_post] |
+    | a proof of the machine is a proof here | [vlwp_base] |
+    | sequencing and steps that touch no memory | [vlwp_bind], [vlwp_pure_step], [vlwp_value], [vlwp_wand] |
+    | [fork], with a [Mask] at [.Top] for the new thread | [vlwp_fork] |
+    | what a thread released is at a view it has seen | [vlwp_rel_revert_view_at] |
+    | the invariant of the memory of the machine, before any step | [vlwp_hist_inv] |
+
+    [open_shared] gives the content at the view of the thread that opens.
+    [create_shared] and [close_shared] ask a content that is objective: the
+    thread that closes and the thread that opens next have not seen the same
+    writes. An access to a cell is not objective, nor is the fact that the
+    thread has seen [V]: [seen_not_objective] is the smallest content that is
+    refused. [@{V} P] is objective whatever [P] is ([keep_shared_at]). *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

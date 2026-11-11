@@ -5,7 +5,59 @@
     value fills, and the erased part of a value: what the value names and
     no word holds. A content is empty or holds a value. An access is a run
     of cells, what the content says of their words, which are full, and the
-    erased part of the content. *)
+    erased part of the content.
+
+    | The language | The model |
+    | [Integer(sign, width)] | [integer signed k]: [k] bytes at the alignment [k], the [k] low bytes of the number, lowest first; read by [load_int], written by [store_word] |
+    | [Byte] | [byte_ty]: one byte, [Num n] with [n] below 256 or [Piece l k] with [k] below 8 |
+    | [Pointer(T)] | [ref T]: the eight pieces of a location, at the alignment 8, whose number has the bound of [T] ([fits_at]): above zero, and a cell of [T] there ends below [2^64] |
+    | [Option(Pointer(T))] | [option_ref T]: the pieces, or eight zero bytes for [.None] |
+    | [Unaligned(T)] | [unaligned T]: [T] at the alignment 1 |
+    | several constructors with a tag, with no tag, of the niche shape | [tagged], [untagged], [niche] of [variants.v] |
+    | an atomic cell | [u64]: eight cells, read and written as one step by [atomics/cell.v] |
+    | [Content(T)] | [content T]: [Uninit] or [Init v] |
+    | [size(T)], [align(T)], [Aligned(T, at)] | [ty_size T] in bytes, [ty_align T], [aligned T l] |
+    | [at_cell(at, i)], [at_offset(at, from, count)] | [at_cell T l i], [at_offset T l from]: [l >> (i * ty_size T)]; the count of a range is in its type only |
+    | [Access(at, content, part)] | [access T l c q]: the three facts of the address ([placed_at]: aligned, above zero, and a cell of [T] ends below [2^64]), and the part [q] of the cells with the words, the tokens, the marks and the erased part the content says |
+    | [Allocation(at, by, part)] | [alloc T l q]: [block l (ty_size T) q] |
+    | a value of [T] held by the program | its words [ws], with [ty_rep v 1 ws], filled: [ty_filled v] |
+    | [T: * Type], [Splits(T)] | [Copy T], [Splits T] |
+
+    An empty content says three things: its words have the length of [T],
+    every cell is marked empty, and its erased part is blank at every level.
+    So [.Uninitialized] and [.Initialized(v)] are two states, two parts of
+    one cell agree on which it is, and only the whole access goes from one
+    to the other.
+
+    The erased part. A content names more than the words of its cells: an
+    erased field of a record, and whether an empty array is [.Uninitialized]
+    or [[.Uninitialized; n]]. Two accesses at one address agree on all of
+    it ([agree]), so it is kept in ghost state with the part of the access.
+    A record keeps its fields at one level above the levels of its fields,
+    on each of its cells, where one of its fields of no cell is not fixed;
+    a record whose fields are all fixed keeps no level ([record_fixed]). An
+    array keeps nothing of its own: what tells [.Uninitialized] from
+    [[.Uninitialized; n]] is the mark of each cell, one more under an array
+    that is empty as a whole. A type of no cell has no level, and alone it
+    is in no access ([erased_any]).
+
+    The layout of each former, as the checker gives it:
+
+    | Former | [ty_layout] | [ty_view] | [ty_erased] |
+    | [integer signed k] | [Scalar'(Number(signed), k, k)] | [integer_bytes] | no |
+    | [byte_ty] | [Scalar'(Byte, 1, 1)] | [[b]] | no |
+    | [ref T] | [Scalar'(Address, 8, 8)] | [address_rep] | no |
+    | [option_ref T] | the niche shape over the records of [.None] and [.Some] | the record of [.None], or that of [.Some] | no |
+    | [unaligned T] | [Unaligned(ty_layout T)] | that of [T] | that of [T] |
+    | [array T n] | [Array(ty_layout T, n)] | [rep_cells] of the cells | that of [T] |
+    | [record Ts] | [Record'(fields_layout 0 Ts, size, alignment)] | each field with bits | no |
+    | [erased], [token], [whole_token] | [no_bits]: [Record'(Erased(End'), 0, 1)] | [()] | yes |
+    | [word] | [Array(Scalar'(Byte, 1, 1), 1)] | [[None]] | no |
+
+    A type with no bits has the layout the checker gives a type of class
+    [ghost] or [tracked], which is not whole. A word is no type of the
+    language: one byte the model does not know, never filled. It is the
+    state of a thread in [threads/spawn.v]. *)
 
 From luminus Require Import layout.
 From iris.bi Require Import fractional.
@@ -184,7 +236,7 @@ Proof. by rewrite fmap_replicate. Qed.
 
 (** * Layout *)
 
-(** The layout of section 5 of [lang.md], in bytes. An alignment is a power
+(** The layout of [language/compilation.md], in bytes. An alignment is a power
     of two below [2^64]. *)
 Definition is_align (a : nat) : Prop := ∃ k : nat, (k < 64 ∧ a = 2 ^ k)%nat.
 
@@ -292,9 +344,9 @@ Proof.
 Qed.
 
 (** A type of the tag shape: the tag is [w] bytes at offset 0, and each
-    constructor is a struct of its own, at one offset: the first after the
-    tag that the largest alignment among them divides ([lang.md] 5). The
-    bytes between the tag and that offset are padding. *)
+    constructor is a struct of its own, at one offset: the first after the tag
+    that the largest alignment among them divides ([language/compilation.md]).
+    The bytes between the tag and that offset are padding. *)
 Definition tag_fields_align (cs : list (list (nat * nat))) : nat :=
   foldr Nat.max 1%nat (struct_align <$> cs).
 Definition tag_offset (w : nat) (cs : list (list (nat * nat))) : nat :=
@@ -355,15 +407,16 @@ Section types.
       is the erased part of [v] as one value. It is read for a type of no
       cell, which has no level to keep it: the record around it keeps it.
 
-      [ty_align] is the alignment of section 5 of [lang.md]: a power of two
+      [ty_align] is the alignment of [language/compilation.md]: a power of two
       that divides the size. [ty_bytes v] is [to_bytes] of [v]: one entry
       for each byte, and none for a byte that nothing defines, padding and
       an empty element.
 
-      [ty_filled v] is [Filled(v)] of the prelude: every cell of every
-      array in [v] is full ([lang.md] 3.1). A filled value marks a byte it
-      defines full and a byte it leaves free empty, and its words hold its
-      bytes. So its access is the access to its bytes, at any part.
+      [ty_filled v] is [Filled(v)] of the prelude: every cell of every array
+      in [v] is full ([language/proofs.md], Decided arithmetic). A filled
+      value marks a byte it defines full and a byte it leaves free empty, and
+      its words hold its bytes. So its access is the access to its bytes, at
+      any part.
 
       [ty_fixed] says that a value of no cell is known from its type: its
       erased part is one value. A record whose fields are all fixed keeps
@@ -381,13 +434,13 @@ Section types.
       words.
 
       [ty_layout] is [layout(T)] of the prelude, the layout the checker
-      computes for the type ([lang.md] 2.10, section 5), and [ty_view v] is
-      [rep(v)], the value seen through it. [ty_erased] says that the type
-      has no bits: it is held at [0] or tracked, as a field held at [0], a
-      token and a fact are. A field of such a type is [Erased] in the
-      layout of its record. The model needs the flag to tell these from a
-      type in the program that takes no cell, such as an empty record, whose
-      field is a [Field].
+      computes for the type ([language/memory.md] and
+      [language/compilation.md]), and [ty_view v] is [rep(v)], the value seen
+      through it. [ty_erased] says that the type has no bits: it is held at
+      [0] or tracked, as a field held at [0], a token and a fact are. A field
+      of such a type is [Erased] in the layout of its record. The model needs
+      the flag to tell these from a type in the program that takes no cell,
+      such as an empty record, whose field is a [Field].
 
       The laws of the layout say that the definitions of [layout.v] over
       [ty_layout] and [ty_view] agree with what the model has: the size,
@@ -624,9 +677,9 @@ Section types.
 
   (** * The address of a cell *)
 
-  (** What the number of a [Ref(T)] says, with [n] the size of [T]: it is
-      above zero, and a cell of [T] there ends below [2^64] ([lang.md]
-      2.10). *)
+  (** What the number of a [Pointer(T)] says, with [n] the size of [T]: it is
+      above zero, and a cell of [T] there ends below [2^64]
+      ([language/memory.md]). *)
   Definition fits_at (n : nat) (l : loc) : Prop :=
     (0 < addr l ∧ addr l + n < 2 ^ 64)%Z.
 
@@ -1027,7 +1080,7 @@ Section types.
   Proof. split; [apply _|done]. Qed.
 
   (** The layout of a scalar of [k] bytes at the alignment [k], whose word
-      is the run of bytes [f] ([lang.md] section 5). *)
+      is the run of bytes [f] ([language/compilation.md]). *)
   Lemma scalar_layout {A} (P : A → Prop) kind (k : nat) (f : A → list byte)
       (view : A → ScalarRep kind) :
     (∀ x, scalar_word kind (view x) = f x) → (∀ x, length (f x) = k) →
@@ -1187,7 +1240,7 @@ Section types.
   Lemma pieces_decode_pieces l : pieces_decode (pieces l) = Some l.
   Proof. by rewrite /pieces_decode /= decide_True. Qed.
 
-  (** The bound of a [Ref(T)] is [Bounded] of its address: its number is
+  (** The bound of a [Pointer(T)] is [Bounded] of its address: its number is
       not zero, and a cell of [T] there ends below [2^64]. *)
   Lemma fits_at_bounded T l :
     fits_at (ty_size T) l → BoundedScalar Address (address_rep (ty_layout T) l).
@@ -1203,7 +1256,7 @@ Section types.
       (address_rep (ty_layout T)).
   Proof. apply scalar_layout; [done|done|apply fits_at_bounded]. Qed.
 
-  (** [Ref(T)]: the eight pieces of an address, at the alignment 8. Its
+  (** [Pointer(T)]: the eight pieces of an address, at the alignment 8. Its
       number has the bound of [T]. *)
   Definition ref (T : type) : type :=
     run loc (fits_at (ty_size T)) 8 8 pieces (pieces_inj _) pieces_length
@@ -1211,7 +1264,7 @@ Section types.
       pieces_decode (λ l _, pieces_decode_pieces l)
       (Scalar' Address 8 8) (address_rep (ty_layout T)) (ref_layout T).
 
-  (** The one-word shape, [Option(Ref(T))]: the pieces of the address, or
+  (** The one-word shape, [Option(Pointer(T))]: the pieces of the address, or
       eight zeros for [.None]. *)
   Definition opt_ok (n : nat) (o : option loc) : Prop :=
     match o with None => True | Some l => fits_at n l end.
@@ -1243,11 +1296,12 @@ Section types.
     - by case_decide.
   Qed.
 
-  (** The layout of [Option(Ref(T))] is the niche shape ([lang.md] 3.3,
-      section 5): [.None] takes no byte, and [.Some] holds one address,
-      which is never 0. So the record of [.Some], one field of one word at
-      offset 0, is held in the word, and [.None] is the number 0 there,
-      the one value taken just below the lowest valid one, 1. *)
+  (** The layout of [Option(Pointer(T))] is the niche shape
+      ([language/proofs.md], No size, and [language/compilation.md]): [.None]
+      takes no byte, and [.Some] holds one address, which is never 0. So the
+      record of [.Some], one field of one word at offset 0, is held in the
+      word, and [.None] is the number 0 there, the one value taken just below
+      the lowest valid one, 1. *)
   Definition option_ref_layout : Layout :=
     Niche (Choice (Record' End' 0 1) (Last (Record' (Field 0 (Scalar' Address 8 8) End') 8 8)))
       1 0 8 0 8 8.
@@ -1349,10 +1403,11 @@ Section types.
   Global Instance unaligned_copy T : Copy T → Copy (unaligned T).
   Proof. intros [??]. split; [apply _|done]. Qed.
 
-  (** The layout of a type that has no bits, held at [0] or tracked: the
-      checker gives it a record of size 0 at the alignment 1 whose chain is
-      one [Erased] link ([lang.md] 2.10, 3.5, section 5). So it is not
-      [whole]: no bytes are a value of it. *)
+  (** The layout of a type that has no bits, held at [0] or tracked: the checker
+      gives it a record of size 0 at the alignment 1 whose chain is one
+      [Erased] link ([language/memory.md], [language/proofs.md], [Valid], and
+      [language/compilation.md]). So it is not [whole]: no bytes are a value
+      of it. *)
   Definition no_bits : Layout := Record' (Erased End') 0 1.
 
   (** An erased field: a value the content names and no cell holds. [f]
@@ -1527,10 +1582,10 @@ Section types.
     | T :: Ts => (ty_car T * fields Ts)%type
     end.
 
-  (** The layout of a record is a C struct of its fields ([lang.md] section
-      5): each field at the next offset its alignment divides, then padding
-      up to the alignment of the record. [A] is that alignment, and [o] the
-      offset a field starts from. *)
+  (** The layout of a record is a C struct of its fields
+      ([language/compilation.md]): each field at the next offset its alignment
+      divides, then padding up to the alignment of the record. [A] is that
+      alignment, and [o] the offset a field starts from. *)
   Definition layout (Ts : list type) : list (nat * nat) :=
     (λ T, (ty_size T, ty_align T)) <$> Ts.
 
@@ -1852,7 +1907,7 @@ Section types.
 
   (** [Filled] of a record: every field with bits is filled. A field of no
       bits is [Erased] in the layout, and [Filled] of the library does not
-      look at it ([lang.md] 3.1). *)
+      look at it ([language/proofs.md], Decided arithmetic). *)
   Fixpoint fields_filled (Ts : list type) : fields Ts → Prop :=
     match Ts with
     | [] => λ _, True
@@ -2045,8 +2100,8 @@ Section types.
 
   (** ** The layout of a record *)
 
-  (** The chain of the fields of a record from the offset [o], as section
-      5 of [lang.md] lays it out: each field at the next offset its
+  (** The chain of the fields of a record from the offset [o], as
+      [language/compilation.md] lays it out: each field at the next offset its
       alignment divides, with its layout, or [Erased] where its type has no
       bits. A field of no bits takes no byte and moves no offset. *)
   Fixpoint fields_layout (o : nat) (Ts : list type) : Layout :=
@@ -2476,8 +2531,8 @@ Section types.
     | c :: cs => content_fill T c ++ array_fill T cs
     end.
 
-  (** The marks of [n] empty elements. An array that is empty as a whole
-      has one more on each cell: [.Uninit] and [[.Uninit; n]] are two
+  (** The marks of [n] empty elements. An array that is empty as a whole has one
+      more on each cell: [.Uninitialized] and [[.Uninitialized; n]] are two
       contents, and the marks tell them apart. *)
   Fixpoint array_empty (T : type) (n : nat) : list nat :=
     match n with
@@ -2766,7 +2821,7 @@ Section types.
 
   (** ** The layout of an array *)
 
-  (** A content as [layout.v] has it: [.Uninit] is [None]. *)
+  (** A content as [layout.v] has it: [.Uninitialized] is [None]. *)
   Definition content_option {T} (c : content T) : option (ty_car T) :=
     match c with Uninit => None | Init v => Some v end.
 

@@ -1,4 +1,4 @@
-(** The mutex of [std/mutex.lus], with one state and its tickets.
+(** The mutex of [library/mutex.lus], with one state and its tickets.
 
     The flag is a cell of [shared.v]. Its rule: 0 is [Open], and any other
     value is [Held]. So the flag has a state, the value of its last write,
@@ -16,7 +16,7 @@
     store of 0 at [.Release], by the holder of the [Turn], which gives the
     data and the [Turn] back, and takes the ticket out.
 
-    The tickets are ghost state of [std/ghost.lus]: a count, joined by
+    The tickets are ghost state of [library/logical.lus]: a count, joined by
     [add], valid at or below the number [make] fixes. The holder of every
     ticket ends the mutex by [cancel], with the whole stake and the whole
     [Seen] of the flag. A taken state would hold one ticket more, which is
@@ -24,7 +24,22 @@
 
     [threads/mutex.v] has the two programs on a flag of one cell, with no
     [Turn]: there any thread that holds the data may store 0, the last
-    write is not the state, and the content speaks of each write of 0. *)
+    write is not the state, and the content speaks of each write of 0.
+
+    | Function | Lemma | What it uses of [shared.v] |
+    | [make] | [mutex_make] | [shared_create] |
+    | [lock] | [mutex_lock] | [shared_cas], at [CAS _ AcqRel Relaxed] |
+    | [unlock] | [mutex_unlock] | [shared_store_held], at [Write AcqRel] |
+    | [cancel] | [mutex_cancel] | [shared_cancel] |
+
+    [library/mutex.lus] has no external: it is proved in Luminus over
+    [atomic.lus] and [invariant.lus]. This file writes the same algorithm in
+    the language of the machine, a check that the lemmas of [shared.v]
+    compose into a program with no undefined behaviour. [mutex_client_safe]:
+    two threads add to a cell under the mutex, by a load and a store that are
+    not atomic, with a ticket each; the first joins the second, cancels with
+    no test of the flag, reads the cell with no order, and frees the block of
+    the flag and the cell. No thread is ever stuck. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

@@ -1,7 +1,97 @@
-(* This file is part of the copy of gpfsl that the model keeps. It was taken
-   from gpfsl at the commit 48b7183f, and it is distributed under the BSD
-   licence of gpfsl, in theories/gpfsl/LICENSE. The section "The machine" of
-   model/README.md says what the model changed. *)
+(* This file is part of the copy of gpfsl that the model keeps, taken from
+   gpfsl at the commit 48b7183f and distributed under its BSD licence
+   (theories/gpfsl/LICENSE).
+
+   The language of the machine. It is the language of gpfsl over the memory
+   ORC11, with what the language of Luminus has and gpfsl lacks. The step of
+   memory is the relation of gpfsl, unchanged; the step of the machine is
+   [proph_step], the cases below over it.
+
+   A cell. A cell of ORC11 holds one byte: poison, a number below 256, or a
+   piece [LitPiece l k] of the address [l], with [k] below 8 ([is_byte]).
+   Poison is the byte nothing defined: a new cell, and padding. A value held
+   outside memory is still a word, [LitInt] or [LitLoc]: a register has no
+   bytes. A store, a compare-and-exchange and an update in place have a step
+   only where what they write is a byte ([is_byte_val] in [WriteS],
+   [CasSucS] and [RmwS]). A load gives the byte, poison too. [ByteOp] gives
+   byte [k] of a number or of an address, [NumOp] the number of a byte,
+   [JoinIntOp] a number from its bytes, and [HighOp] then [JoinRefOp] an
+   address from its pieces 7 down to 0, or zero from zeros. [LitPart l k],
+   the pieces joined so far, is a literal of its own and no byte.
+
+   The comparison of bytes. [EqOp], and the compare-and-exchange with it,
+   compares two numbers as numbers, and finds a piece equal to itself: the
+   same [k] of the same address. A piece against a number, against a piece
+   of another address or of another [k], and poison against anything, are
+   not comparable, and the comparison has no step ([lit_eq], [lit_neq],
+   [lit_comparable]). Whether byte 3 of an address is 7 depends on the
+   number of the address, so a comparison that answered would expose the
+   address; a program takes [NumOp] of the piece first, which exposes it.
+
+   The compare-and-exchange. [CAS #l #e #d orf or ow] gives the value of the
+   write it read ([CasFailS], [CasSucS]), and wrote where that value is [e].
+
+   The update in place. [RmwAt w op e1 e2 or ow] ([RmwS], [rmw_eval]) reads
+   a write of the cell that the thread has not seen past, writes [op] of its
+   value right after it, and gives the value it read. It never fails: the
+   last write of a cell has no write right after it, and the thread may
+   always read it ([rmw_base_step]). [Rmw], the form on a word, reads any
+   number and writes the result. [RmwB], the form on a byte, reads a number
+   below 256 and writes the result modulo 256 ([rmw_reads], [rmw_at_eval]);
+   it has no step where a write it may read holds a piece or poison.
+
+   An atomic access of several cells. [Wide k w] is one step of the language
+   over [k] cells from an address, made of [k] steps of ORC11: [LoadN],
+   [StoreN], [CasN] and [RmwN]. In each cell the access reads or writes the
+   write that is the same number of stamps from the last write of the cell,
+   and it has no step where the cells disagree between that write and their
+   last writes. A compare-and-exchange joins the bytes it read and compares
+   the word; a write puts byte [j] of its word in cell [j], modulo
+   [256 ^ k]. Races are those of ORC11, byte by byte.
+
+   An access at [SeqCst]. ORC11 keeps one view for all the threads,
+   [σ.(sc)], which a fence at [SeqCst] joins with the view of its thread. A
+   load at [SeqCst] reads a write that is not older than what that view
+   holds of the cell; a store, a compare-and-exchange that succeeds and an
+   update in place at [SeqCst] put their write after it, and the view then
+   holds that write ([sc_pre], [sc_post], the premise [SCPre] of
+   [impure_step]). The machine never blocks on it. This is stronger than
+   [seq_cst] of RC11: model/README.md says in which two cases, and what the
+   target pays for them.
+
+   Prophecies. The state of the machine is the state of the memory, the set
+   of the names of prophecies it gave, and the set of the addresses it
+   exposed ([pstate]). A step is seen from outside as a list of
+   observations. [NewProph] gives a name the machine has not given,
+   [LitProph p]; every step treats a name as poison ([UnOpFreezeProph]).
+   [Resolve e #p w] takes the one step of [e], an instruction of memory whose
+   operands are values, and is seen as [p] with the value [e] gave and [w];
+   no part of it is evaluated in a context. [NdInt] is an [atomic_instr]: a
+   step that touches neither the memory nor a view. The language of Iris is
+   that of [proph_step]; [nopro_mem_lang] is the language of the steps of
+   memory. [erasure.v] proves that prophecies cost nothing.
+
+   The number of an address. [place b] is the number of the first cell of
+   the block [b], fixed once: [Z.pos b]. [addr l] is [place l.1 + l.2]: a
+   number counts bytes. [Alloc a n] names its alignment, a constant of the
+   instruction. It gives a block that starts at offset 0, at a number that
+   [a] divides, that ends below [2^64] and whose numbers no live cell has
+   ([alloc_fits], a premise of [AllocS]), or the word of zero and no block
+   ([AllocFailS]), as malloc does. [numbers_inv]: two live cells have two
+   numbers. [AddrOp], [WithAddrOp] and [EqAddrOp] are pure. [ExposeOp] of an
+   address gives its number and adds the address to the set [exposed]
+   ([expose_step]). [FromExposedOp] of a number gives an address that is in
+   the set, is live and has that number ([from_exposed_step]), and has no
+   step where there is none. This is the quasi-concrete memory of Kang et
+   al., A Formal C Memory Model Supporting Integer-Pointer Casts (PLDI
+   2015), which PNVI-ae and the exposed provenance of Rust follow.
+
+   [FreezeOp] is two cases of [un_op_eval]: a number stays, a piece gives
+   that byte of the number of its address, and poison gives any number below
+   256, a step with a rule of its own. The operators on bits [AndOp],
+   [OrOp], [XorOp], [ShlOp] and [ShrOp], and [CtpopOp], [CtlzOp], [CttzOp],
+   [BswapOp] and [BitrevOp], which read the low [n] bits of a word, are cases
+   of [bin_op_eval]. Everything else is gpfsl's. *)
 From stdpp Require Export binders strings.
 From iris.program_logic Require Export language ectx_language ectxi_language.
 From iris.algebra Require Import ofe.

@@ -10,7 +10,30 @@
     and with [w]. The logic keeps, beside the state of the machine, what
     the steps to come resolve each name with. So the values a prophecy
     holds are those of the run, and a proof may read them before the
-    instruction that gives them. *)
+    instruction that gives them.
+
+    | The library | The model |
+    | [Prophecy(name, values)] | [prophecy p pvs]: [⎡proph p pvs⎤], [pvs] a list of pairs of words |
+    | [Prophecy(name, values)], with the values the calls of [resolve] carry | [Prophecy T p vs]: [prophecy p pvs], [vs] the values of [T] that the second words of the pairs are |
+    | [prophecy.new] | [prophecy_new] on the instruction [NewProph]; [new_spec] |
+    | an atomic instruction that resolves | [prophecy_resolve]; [prophecy_resolve_atomic] where an invariant of the kind [.Atomic] is open |
+    | [prophecy.resolve], [prophecy.end] | [resolve_spec] on [resolve p ws], [resolve_valid]; [prophecy_end] |
+    | a [Prophecy] is held once | [prophecy_once] |
+    | a [Prophecy] is objective | [prophecy_objective], [Prophecy_objective] |
+
+    [prophecy_resolve] takes the rule of the instruction as it is, a weakest
+    precondition of [e], and gives that of [Resolve e #p w]: what the
+    instruction gives, and [values = (result, w) :: rest] with the prophecy
+    at [rest]. [read_instr], [write_instr], [cas_instr] and [rmw_instr] say
+    that a load, a store, a compare-and-exchange and an update in place are
+    such instructions. A value is its words, so [resolve p ws] is one step
+    for each word, after one that carries [#0] and marks where a value
+    starts, so that a value of no word is seen too; each is a [Resolve]
+    around [NdInt]. The words are read back by [ty_decode] ([ty_decode_rep]):
+    [filled] and [valid] of the library give a value that is filled, of a
+    type that keeps no erased level and is fixed. [foresee_safe]: a program
+    makes a prophecy and resolves it with the value a load gives; its proof
+    holds that value before the load, and the program gives 7. *)
 
 From iris.bi Require Import monpred.
 From iris.proofmode Require Import proofmode monpred.

@@ -4,7 +4,12 @@
     into. Here that logic is Iris itself, and the embedding is the identity.
     This is the world of a machine whose propositions do not depend on the
     thread: every family keeps a content as it is, and only the family
-    [Shared] is used. *)
+    [Shared] is used.
+
+    One atomic instruction while open is [lwp_atomic], tracked moves with
+    no instruction are [lwp_tracked] and [lwp_tracked_post], a proof of the
+    machine is a proof here by [lwp_base], and soundness is
+    [plain_adequacy]. [client_safe] of [mutex.v] is that theorem used. *)
 
 From iris.proofmode Require Import proofmode.
 From iris.program_logic Require Import adequacy.

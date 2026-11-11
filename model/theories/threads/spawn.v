@@ -1,4 +1,4 @@
-(** [spawn] and [join] of [std/threads.lus].
+(** [spawn] and [join] of [library/threads.lus].
 
     The library assumes them. Here they are two programs over [Fork] and an
     atomic cell that the two threads share, and their two signatures are
@@ -18,7 +18,7 @@
 
     [spawn] asks the allocator for one block of [8 + ns + nr] cells, at an
     address that 8 divides: a flag, which is a [u64] of eight bytes, the
-    state, and the place of the result ([lang.md] section 5). The
+    state, and the place of the result ([language/compilation.md]). The
     allocator may refuse: then [spawn] gives the zero, and the state is
     where the caller wrote it, with its tokens. That is [.Error] with
     [same]. The machine always forks, so the allocator is the only one that
@@ -46,7 +46,23 @@
 
     The handle, [Thread(R)], holds a token that is held once. [join] puts
     it in the invariant in the place of what it takes. So a handle is
-    joined once ([thread_once]). *)
+    joined once ([thread_once]).
+
+    A wait on another agent is no step of the machine, so [spawn_spec] and
+    [join_spec] take [Blocking] as a parameter, as they take [Host]: each
+    holds whatever it is. [spawn_spec] holds for any reading of each that
+    holds with no premise; [join_spec] holds for any reading of [Blocking],
+    since the loop on the flag only carries it. The content of the
+    invariant of the thread names its invariant: it keeps half of its own
+    stake. [create] of the library gives the name after the content, so
+    [spawn] is proved with [create_shared_named].
+
+    [par_client_safe]: the state is the address of a cell, and the access to
+    the cell goes to the thread with it. The thread adds one to the cell and
+    writes what the cell holds as its result. Where [spawn] refuses, the
+    first thread runs the function itself. After [join] it loads the cell
+    and the result with loads that are not atomic. No thread is stuck, and
+    the result is 2. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.
@@ -150,7 +166,7 @@ Section spawn.
   Qed.
 
   (** A state of one address: its eight pieces, stored and loaded as the
-      eight bytes of a [Ref]. *)
+      eight bytes of a [Pointer]. *)
   Lemma store_state tid E s (a : loc) :
     ↑histN ⊆ E →
     {{{ access (array any 8) s Uninit 1 }}}

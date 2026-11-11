@@ -1,4 +1,4 @@
-(** What a thread has seen: the tokens and the moves of [std/atomic.lus]
+(** What a thread has seen: the tokens and the moves of [library/atomic.lus]
     that speak of views, and the fences.
 
     A view is what a thread has seen of the writes of the machine. A write
@@ -82,10 +82,11 @@ Section views.
   Lemma at_objective P V `{!Objective P} : @{V} P ⊣⊢ P.
   Proof. by apply view_at_objective_iff. Qed.
 
-  (** A function value is proved from what its lambda captures, [H]. Where
-      [H] is objective, so is what is proved of the function, at every view:
-      any thread may call it. So a function type is objective ([lang.md]
-      3.8) when no lambda captures a fact that is not ([lang.md] 2.5). *)
+  (** A function value is proved from what its lambda captures, [H]. Where [H]
+      is objective, so is what is proved of the function, at every view: any
+      thread may call it. So a function type is objective
+      ([language/proofs.md], [Objective]) when no lambda captures a fact that
+      is not ([language/syntax.md], Functions). *)
   Lemma objective_capture (H S : vProp) `{!Objective H} : (H ⊢ S) → H ⊢ <obj> S.
   Proof.
     intros HS. rewrite {1}(objective_objectively H).
@@ -110,9 +111,9 @@ Section views.
     by iApply (view_at_mono with "H").
   Qed.
 
-  (** A tracked function that captures [C] is run under a stamp where [C]
-      is objective, as every capture is ([lang.md] 2.5): [C] holds at the
-      view of the stamp as it holds at the view of the caller. *)
+  (** A tracked function that captures [C] is run under a stamp where [C] is
+      objective, as every capture is ([language/syntax.md], Functions): [C]
+      holds at the view of the stamp as it holds at the view of the caller. *)
   Lemma at_step_capture C P Q V `{!Objective C} :
     (C ∗ P ⊢ |==> Q) → C ∗ @{V} P ⊢ |==> @{V} Q.
   Proof.
@@ -125,7 +126,8 @@ Section views.
 
   (** The value of a tracked function type from [P] to [Q]: a closure. A
       lambda captures erased variables only, each a fact that is
-      objective ([lang.md] 2.5, 3.8), so what it captures is a [C] that is
+      objective ([language/syntax.md], Functions, and
+      [language/proofs.md], [Objective]), so what it captures is a [C] that is
       persistent and objective, and its body is an update from [C] and
       [P]. A lambda that captures nothing has [C] true. *)
   Definition tracked_fn P Q : vProp :=
@@ -150,7 +152,7 @@ Section views.
   Qed.
 
   (** A function value is objective: it goes to another thread as it is
-      ([lang.md] 3.8). *)
+      ([language/proofs.md], [Objective]). *)
   Global Instance tracked_fn_objective P Q : Objective (tracked_fn P Q).
   Proof.
     intros i j. rewrite /tracked_fn !monPred_at_exist.

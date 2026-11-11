@@ -1,17 +1,18 @@
 (** The layout of a type, as data.
 
-    [std/prelude.lus] defines the layout of a type as a value of [Layout],
-    and [std/bytes.lus] and [std/memory.lus] define over it the size, the
-    alignment, [Filled], the bytes of a value, [Bounded], [whole], [Reads],
-    [Valid] and [laid_apart]. Here they are transcribed over [nat] and the
-    bytes of the model, line against line, with the names of the library.
+    [library/prelude.lus] defines the layout of a type as a value of [Layout],
+    and [library/bytes.lus] and [library/memory.lus] define over it the size,
+    the alignment, [Filled], the bytes of a value, [Bounded], [whole],
+    [Reads], [Valid] and [laid_apart]. Here they are transcribed over [nat]
+    and the bytes of the model, line against line, with the names of the
+    library.
 
-    [layout(T)] and [rep(value)] are externs: the checker computes them one
-    former at a time ([lang.md] 2.10, section 5). They have no body here.
-    [types.v] gives each [type] its reading of them, [ty_layout] and
-    [ty_view], and proves that what is defined here agrees with what the
-    model has of the type. The definitions here that name a type take its
-    layout and the view of its values as arguments, in place of
+    [layout(T)] and [rep(value)] are externals: the checker computes them one
+    former at a time ([language/memory.md] and [language/compilation.md]).
+    They have no body here. [types.v] gives each [type] its reading of them,
+    [ty_layout] and [ty_view], and proves that what is defined here agrees
+    with what the model has of the type. The definitions here that name a type
+    take its layout and the view of its values as arguments, in place of
     [layout(T)] and [rep].
 
     How the library's data is read:
@@ -22,10 +23,11 @@
       [Empty] is [False], a pair of facts is [∧], and [Eq] and [Lt] are [=]
       and [<].
     - [List] is [list]. A tuple of data is a product.
-    - [Content(T)] is [option T]: [.Uninit] is [None] and [.Init(value)] is
-      [Some value]. So [Content(Byte)] is [option byte], as [ty_bytes] of
-      [types.v] has it. It is not [content byte_ty] of [types.v]: [Rep]
-      holds contents of any data, and [content] is over a [type].
+    - [Content(T)] is [option T]: [.Uninitialized] is [None] and
+      [.Initialized(value)] is [Some value]. So [Content(Byte)] is [option
+      byte], as [ty_bytes] of [types.v] has it. It is not [content byte_ty] of
+      [types.v]: [Rep] holds contents of any data, and [content] is over a
+      [type].
     - [Result(A, B)] is [A + B]: [.Ok] is [inl] and [.Error] is [inr].
     - [Option] is [option].
 
@@ -33,7 +35,7 @@
     whose name is the type [Scalar] in Rocq, and [Record'] and [End'] are
     [.Record] and [.End], which are keywords. The constructor of [Valid] is
     [Valid'], and its fields take the prefix [valid_]: [whole] and [value]
-    are names of their own here. The externs [number] and [low_byte] of
+    are names of their own here. The externals [number] and [low_byte] of
     [bytes.lus], and [pattern] of [fixed_integers.lus], are read as [number_of],
     [low_byte_of] and [pattern_of]: [std/bytes.v] names its lemma of
     [number] so. *)
@@ -71,7 +73,7 @@ Global Opaque pow2.
 (** * Layouts *)
 
 (** What the bits of a scalar are: an integer, of a sign; a byte; an
-    address, of a [Ref] or of a [Thread]; a code address. *)
+    address, of a [Pointer] or of a [Thread]; a code address. *)
 Inductive Scalar :=
   | Number (signed : bool)
   | Byte
@@ -80,12 +82,12 @@ Inductive Scalar :=
 
 (** A record is the chain of its fields in the order they are declared to
     [End']: each at its offset with its layout, or [Erased], with no bytes,
-    where it is held at [0] or tracked. A type of several constructors is
-    the chain of their records, [Choice] to [Last]. [Tagged] is the tag
-    shape of [lang.md] 5: the tag is [tag] bytes at offset 0, and each
+    where it is held at [0] or tracked. A type of several constructors is the
+    chain of their records, [Choice] to [Last]. [Tagged] is the tag shape of
+    [language/compilation.md]: the tag is [tag] bytes at offset 0, and each
     record starts at [start]. [Niche] is the niche shape: each record is at
-    offset 0, the constructor at [held] is its record, and the [j]-th other
-    is the number [low + j] in the [width] bytes at [at']. *)
+    offset 0, the constructor at [held] is its record, and the [j]-th other is
+    the number [low + j] in the [width] bytes at [at']. *)
 Inductive Layout :=
   | Scalar' (kind : Scalar) (size align : nat)
   | Array (element : Layout) (count : nat)
@@ -281,7 +283,8 @@ Fixpoint contents {T} (items : list T) : list (option T) :=
   | head :: tail => Some head :: contents tail
   end.
 
-(** [count] contents: [bytes] cut there, or with [.Uninit] past their end. *)
+(** [count] contents: [bytes] cut there, or with [.Uninitialized] past their
+    end. *)
 Fixpoint fit (count : nat) (bytes : list (option byte)) : list (option byte) :=
   match count with
   | 0 => []
@@ -293,7 +296,7 @@ Fixpoint fit (count : nat) (bytes : list (option byte)) : list (option byte) :=
   end.
 
 (** The bytes of the cells of an array: those of each value, and [size]
-    bytes [.Uninit] for an empty cell. *)
+    bytes [.Uninitialized] for an empty cell. *)
 Fixpoint cells_bytes {T} (bytes : T → list (option byte)) (size : nat)
     (cells : list (option T)) : list (option byte) :=
   match cells with
@@ -367,25 +370,25 @@ Definition Pick (b : bool) (yes no : Prop) : Prop :=
   | false => no
   end.
 
-(** Whether a value seen through a chain of constructors is the constructor
-    at [held]: the one of the niche shape that has its record ([lang.md]
-    5). *)
+(** Whether a value seen through a chain of constructors is the constructor at
+    [held]: the one of the niche shape that has its record
+    ([language/compilation.md]). *)
 Definition is_held (ctors : Layout) (value : Rep ctors) (held : nat) : bool :=
   equal (choice ctors value) held.
 
-(** The number of the niche shape for the constructor at [place], which is
-    not [held]: [low + j], where [j] is its place among the others
-    ([lang.md] 5). Its bytes are cut to the width of the niche, so it is
-    taken below [2^(8 width)]. *)
+(** The number of the niche shape for the constructor at [place], which is not
+    [held]: [low + j], where [j] is its place among the others
+    ([language/compilation.md]). Its bytes are cut to the width of the niche,
+    so it is taken below [2^(8 width)]. *)
 Definition niche_number (place held low : nat) : nat :=
   match at_most place held with
   | true => low + place
   | false => low + (place - 1)
   end.
 
-(** The bytes of a value seen through [layout] ([lang.md] 3.5). A link of a
-    chain of fields gives the bytes from the offset [at'] of its record to
-    the end of its last field. *)
+(** The bytes of a value seen through [layout] ([language/proofs.md],
+    [Valid]). A link of a chain of fields gives the bytes from the offset
+    [at'] of its record to the end of its last field. *)
 Fixpoint serialize (layout : Layout) : Rep layout → nat → list (option byte) :=
   match layout return Rep layout → nat → list (option byte) with
   | Scalar' kind size _ => λ value _, fit size (contents (scalar_word kind value))
@@ -463,12 +466,12 @@ Fixpoint BoundedRep (layout : Layout) : Rep layout → Prop :=
   | Niche ctors _ _ _ _ _ _ => λ value, BoundedRep ctors value
   end.
 
-(** Whether the bytes of a value of a layout give all of the value: no
-    field is held at 0 or tracked, no scalar is the address of code, no
-    type of several constructors goes without a tag, and no array of cells
-    holds cells of no size ([lang.md] 3.5). At the niche shape every record
-    is read: a constructor of a number takes no byte, but a field of it may
-    be held at 0. *)
+(** Whether the bytes of a value of a layout give all of the value: no field
+    is held at 0 or tracked, no scalar is the address of code, no type of
+    several constructors goes without a tag, and no array of cells holds cells
+    of no size ([language/proofs.md], [Valid]). At the niche shape every
+    record is read: a constructor of a number takes no byte, but a field of it
+    may be held at 0. *)
 Fixpoint whole (layout : Layout) : bool :=
   match layout with
   | Scalar' kind _ _ =>
@@ -512,9 +515,9 @@ Fixpoint ReadCells {T} (P : T → nat → Prop) (size : nat) (cells : list (opti
       end
   end.
 
-(** The bytes of a value seen through [layout] are those of [bytes] from
-    [at'] on. A byte the layout leaves free is any. A constructor of the
-    niche shape other than [held] is its number alone ([lang.md] 3.5). *)
+(** The bytes of a value seen through [layout] are those of [bytes] from [at']
+    on. A byte the layout leaves free is any. A constructor of the niche shape
+    other than [held] is its number alone ([language/proofs.md], [Valid]). *)
 Fixpoint Reads (layout : Layout) : Rep layout → list (option byte) → nat → Prop :=
   match layout return Rep layout → list (option byte) → nat → Prop with
   | Scalar' kind size _ => λ value bytes at',
@@ -662,13 +665,15 @@ Section a_type.
     (Z.to_nat (addr at'), size, pieces at').
 
   (** The bytes that a value is: [size(T)] contents of [Byte], with
-      [.Uninit] for each byte of padding ([lang.md] 3.5). *)
+      [.Uninitialized] for each byte of padding ([language/proofs.md],
+      [Valid]). *)
   Definition to_bytes (item : T) : list (option byte) :=
     fit size (serialize layout (rep item) 0).
 
   Definition Bounded (value : T) : Prop := BoundedRep layout (rep value).
 
-  (** [Valid(T, bytes)]: [bytes] are a value of [T] ([lang.md] 3.5). *)
+  (** [Valid(T, bytes)]: [bytes] are a value of [T] ([language/proofs.md],
+    [Valid]). *)
   Record Valid (bytes : list (option byte)) : Type := Valid' {
     valid_value : T;
     valid_whole : whole layout = true;
@@ -708,7 +713,8 @@ Proof.
   intros <-. induction bytes as [|b bytes IH]; simpl; [done|]. by rewrite IH.
 Qed.
 
-(** Bytes cut to a count at least their length: [.Uninit] past their end. *)
+(** Bytes cut to a count at least their length: [.Uninitialized] past their
+    end. *)
 Lemma fit_pad m bytes :
   length bytes ≤ m → fit m bytes = bytes ++ replicate (m - length bytes) None.
 Proof.

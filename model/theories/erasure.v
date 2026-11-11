@@ -1,11 +1,11 @@
 (** Prophecies cost nothing.
 
-    [prophecy.new] is a tracked function and [prophecy.resolve] emits no
-    code (lang.md 5). The machine of the model has them as steps: [NewProph]
-    gives a name, and [Resolve e0 p w] takes the one step of the instruction
-    [e0]. This file proves that the two are erased: a program that is safe
-    is safe with its prophecies taken out, and each result of the program
-    without them is the erasure of a result of the program with them.
+    [prophecy.new] is a tracked function and [prophecy.resolve] emits no code
+    ([language/compilation.md]). The machine of the model has them as steps:
+    [NewProph] gives a name, and [Resolve e0 p w] takes the one step of the
+    instruction [e0]. This file proves that the two are erased: a program that
+    is safe is safe with its prophecies taken out, and each result of the
+    program without them is the erasure of a result of the program with them.
 
     The erasure makes a name poison, [NewProph] the step [Skip] that gives
     poison, and [Resolve e0 _ _] its instruction [e0]. Every step treats a

@@ -1,4 +1,4 @@
-(** [Arc] of [std/arc.lus]: a value that several handles share, freed by
+(** [Arc] of [library/arc.lus]: a value that several handles share, freed by
     the last one.
 
     A block of two [u64]s: the count of the handles, and the value. The
@@ -12,7 +12,7 @@
     ghost state says how many there are.
 
     - [clone] adds one at [.Relaxed], by a compare-and-exchange from the
-      count it read, in a loop, as [std/arc.lus] does: nothing bounds the
+      count it read, in a loop, as [library/arc.lus] does: nothing bounds the
       count, and where one more would not fit a [u64] it gives up. It
       moves ghost state only: the count of handles goes up by one, and the
       handle is cut in two outside the invariant.
@@ -24,7 +24,27 @@
       and the whole [Seen], cancels the invariant, and frees the block.
 
     Without the fence the thread has not seen what the other handles did
-    to the count, and the free would race with them. *)
+    to the count, and the free would race with them.
+
+    | Function | Lemma | What it uses of [shared.v] |
+    | [new] | [arc_new_spec] | [shared_create], with a content that names its invariant |
+    | [clone] | [arc_clone_spec] | [shared_cas], at [CAS _ Relaxed Relaxed], in a loop |
+    | [get] | [arc_get_spec] | |
+    | [drop] | [arc_drop_spec] | [fetch_sub_spec], at [Rmw MinusOp _ _ Relaxed AcqRel]; [fence_acquire]; [shared_cancel] |
+    | [one_more], [one_less] | [arc_step_clone], [arc_step_drop] | |
+
+    [library/arc.lus] has no external: it is proved in Luminus, and the model
+    owes no lemma for it. Without the fence the proof stops at [unshare] and
+    at [deallocate]: the parts of the [Seen] and of the access that the other
+    handles left are pending. It does not stop at [cancel]: a [Stake] is
+    objective, so the parts of the stake are the thread's with no fence
+    ([pending_objective]), and [cancel] then gives a [Cell] that the thread
+    cannot turn back into a cell that is not atomic. [count_auth] and
+    [count_frag] of [cell.v], a count of units with the sum of their parts,
+    are the one algebra the model has for a library. [arc_client_safe]: two
+    threads share a value through two handles, read it and drop them; no
+    thread is ever stuck, the block is freed once, and the result is the
+    value. *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.

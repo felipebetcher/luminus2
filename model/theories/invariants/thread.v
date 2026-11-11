@@ -18,7 +18,12 @@
     [instr] is one instruction, as [thread_wp] is a program: the weakest
     precondition of the machine, with one half of the view. An instruction
     of the machine is an [instr] for the holder of [running]
-    ([instr_run]). *)
+    ([instr_run]).
+
+    | The library | The lemma |
+    | one atomic instruction while open, tracked moves, sequencing | [thread_wp_atomic], [thread_wp_atomic_closed], [thread_wp_tracked], [thread_wp_tracked_closed], [thread_wp_tracked_post], [thread_wp_instr], [thread_wp_bind], [thread_wp_pure_step], [thread_wp_value], [thread_wp_wand] |
+    | the two weakest preconditions | [thread_wp_run], [thread_wp_vlwp] |
+    | what the thread released, for the holder of [running] | [running_released_view] | *)
 
 From iris.algebra Require Import auth.
 From iris.bi Require Import monpred.
