@@ -1,0 +1,306 @@
+//! How the terms of one block are held, in a builder and frozen.
+//!
+//! A node is 8 bytes: a word with the tag in its low 8 bits and a field of
+//! 24 bits above, then a word of payload. A variable, a mention, a sort and
+//! an unknown are a node alone. The longer forms keep their parts in the
+//! words of `extra`, 4 bytes for each child, and their payload is where
+//! those words start. This is the layout of Zig's `InternPool`
+//! (`src/InternPool.zig`, `Item` and `extra`).
+//!
+//! | Form | Field | Payload | Words of `extra` |
+//! |---|---|---|---|
+//! | variable | free range | index | |
+//! | mention | target | site, or zero | |
+//! | sort | class | site | |
+//! | unknown | | the unknown | |
+//! | application | free range | start | function, count, arguments |
+//! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
+//! | branch | free range | start | count, body, names |
+//! | `match` | free range | start | scrutinee, motive, count, branches |
+//!
+//! The free range of a term is one more than its highest free variable,
+//! exact, and zero when it is closed (Lean's `looseBVarRange`,
+//! `src/Lean/Expr.lean`). Reading a form is O(1), and so is its free range.
+//!
+//! A tuple type, a projection, a binding, a literal, `cast`, `ap` and the
+//! forms of memory are new tags, and change none of these.
+
+use std::sync::Arc;
+
+use luminus_structures::{Id, Names, Table};
+
+use crate::block::Block;
+use crate::form::{
+    Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
+    Member, Site, Target, Term, Terms, Unknown,
+};
+use crate::{Import, Read};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Node {
+    pub(crate) head: u32,
+    pub(crate) payload: u32,
+}
+
+pub(crate) const VARIABLE: u32 = 0;
+pub(crate) const MENTION: u32 = 1;
+pub(crate) const SORT: u32 = 2;
+pub(crate) const UNKNOWN: u32 = 3;
+pub(crate) const APPLICATION: u32 = 4;
+pub(crate) const FUNCTION_TYPE: u32 = 5;
+pub(crate) const FUNCTION: u32 = 6;
+pub(crate) const BRANCH: u32 = 7;
+pub(crate) const MATCH: u32 = 8;
+
+/// The greatest value of the field of a node.
+pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
+
+impl Node {
+    pub(crate) fn new(tag: u32, field: u32, payload: u32) -> Self {
+        assert!(field <= FIELD_LIMIT, "a block nests or imports too much");
+        Self {
+            head: tag | field << 8,
+            payload,
+        }
+    }
+
+    pub(crate) fn tag(self) -> u32 {
+        self.head & 0xff
+    }
+
+    pub(crate) fn field(self) -> u32 {
+        self.head >> 8
+    }
+}
+
+/// A member of a block with what freezing derives of it.
+pub(crate) struct Entry {
+    pub(crate) declaration: Declaration,
+    pub(crate) constructors: Vec<Member>,
+    pub(crate) height: u32,
+}
+
+pub(crate) struct Store {
+    pub(crate) nodes: Table<Node>,
+    pub(crate) extra: Vec<u32>,
+    pub(crate) imports: Vec<(Arc<Block>, Member)>,
+    pub(crate) names: Names,
+    pub(crate) members: Vec<Option<Entry>>,
+    pub(crate) sites: u32,
+}
+
+pub(crate) fn pack_target(target: Target) -> u32 {
+    match target {
+        Target::Own(member) => member.0 << 1,
+        Target::Imported(import) => import.0 << 1 | 1,
+    }
+}
+
+fn unpack_target(field: u32) -> Target {
+    if field & 1 == 0 {
+        Target::Own(Member(field >> 1))
+    } else {
+        Target::Imported(Import(field >> 1))
+    }
+}
+
+pub(crate) fn pack_class(class: Option<Class>) -> u32 {
+    match class {
+        None => 0,
+        Some(Class::Free) => 1,
+        Some(Class::Linear) => 2,
+        Some(Class::Tracked) => 3,
+        Some(Class::Ghost) => 4,
+        Some(Class::Proposition) => 5,
+    }
+}
+
+fn unpack_class(word: u32) -> Option<Class> {
+    match word {
+        1 => Some(Class::Free),
+        2 => Some(Class::Linear),
+        3 => Some(Class::Tracked),
+        4 => Some(Class::Ghost),
+        5 => Some(Class::Proposition),
+        _ => None,
+    }
+}
+
+pub(crate) fn pack_kind(kind: Kind) -> u32 {
+    match kind {
+        Kind::Runs => 0,
+        Kind::Erased => 1,
+        Kind::Tracked => 2,
+    }
+}
+
+fn unpack_kind(word: u32) -> Kind {
+    match word {
+        0 => Kind::Runs,
+        1 => Kind::Erased,
+        _ => Kind::Tracked,
+    }
+}
+
+/// The mark in the low 3 bits; above them zero for a written binder, one
+/// for a found one, and one more than the word of a given default.
+pub(crate) fn pack_mark_and_default(mark: Option<Class>, default: Default) -> u32 {
+    let default = match default {
+        Default::Written => 0,
+        Default::Found => 1,
+        Default::Given(term) => term.0.word() + 1,
+    };
+    assert!(default < 1 << 29, "a block holds fewer than 2^29 terms");
+    pack_class(mark) | default << 3
+}
+
+pub(crate) fn unpack_mark_and_default(word: u32) -> (Option<Class>, Default) {
+    let default = match word >> 3 {
+        0 => Default::Written,
+        1 => Default::Found,
+        given => Default::Given(Term(
+            Id::from_word(given - 1).expect("a given default is a term"),
+        )),
+    };
+    (unpack_class(word & 7), default)
+}
+
+impl Store {
+    pub(crate) fn new() -> Self {
+        Self {
+            nodes: Table::new(),
+            extra: Vec::new(),
+            imports: Vec::new(),
+            names: Names::new(),
+            members: Vec::new(),
+            sites: 0,
+        }
+    }
+
+    pub(crate) fn form(&self, term: Term) -> Form<'_, Unknown> {
+        let node = self.nodes[term.0];
+        let start = node.payload as usize;
+        let term_at = |offset: usize| {
+            Term(Id::from_word(self.extra[start + offset]).expect("a child is a term"))
+        };
+        match node.tag() {
+            VARIABLE => Form::Variable(node.payload),
+            MENTION => Form::Mention(
+                unpack_target(node.field()),
+                Id::from_word(node.payload).map(Site),
+            ),
+            SORT => Form::Sort(
+                unpack_class(node.field()),
+                Site(Id::from_word(node.payload).expect("a sort has a site")),
+            ),
+            UNKNOWN => Form::Unknown(Unknown(node.payload)),
+            APPLICATION => {
+                let count = self.extra[start + 1] as usize;
+                Form::Application {
+                    function: term_at(0),
+                    arguments: Terms {
+                        words: &self.extra[start + 2..start + 2 + count],
+                    },
+                }
+            }
+            tag @ (FUNCTION_TYPE | FUNCTION) => {
+                let count = (self.extra[start] >> 2) as usize;
+                let kind = unpack_kind(self.extra[start] & 3);
+                let binders = Binders {
+                    words: &self.extra[start + 2..start + 2 + 3 * count],
+                };
+                if tag == FUNCTION_TYPE {
+                    Form::FunctionType {
+                        kind,
+                        binders,
+                        result: term_at(1),
+                    }
+                } else {
+                    Form::Function {
+                        kind,
+                        binders,
+                        body: term_at(1),
+                    }
+                }
+            }
+            MATCH => {
+                let count = self.extra[start + 2] as usize;
+                Form::Match {
+                    scrutinee: term_at(0),
+                    motive: Branch(
+                        Id::from_word(self.extra[start + 1]).expect("a match has a motive"),
+                    ),
+                    branches: Branches {
+                        words: &self.extra[start + 3..start + 3 + count],
+                    },
+                }
+            }
+            _ => unreachable!("a branch is no term"),
+        }
+    }
+
+    pub(crate) fn branch(&self, branch: Branch) -> BranchForm<'_> {
+        let start = self.nodes[branch.0].payload as usize;
+        let count = self.extra[start] as usize;
+        BranchForm {
+            names: BranchNames {
+                words: &self.extra[start + 2..start + 2 + count],
+            },
+            body: Term(Id::from_word(self.extra[start + 1]).expect("a branch has a body")),
+        }
+    }
+
+    /// The free range of a term or of a branch.
+    pub(crate) fn free_range(&self, node: Id<Node>) -> u32 {
+        let node = self.nodes[node];
+        match node.tag() {
+            MENTION | SORT | UNKNOWN => 0,
+            _ => node.field(),
+        }
+    }
+
+    pub(crate) fn entry(&self, member: Member) -> Option<&Entry> {
+        self.members.get(member.index())?.as_ref()
+    }
+}
+
+/// What a builder and a block read alike.
+macro_rules! read_store {
+    () => {
+        fn branch(&self, branch: Branch) -> BranchForm<'_> {
+            self.store.branch(branch)
+        }
+
+        fn free_range(&self, term: Term) -> u32 {
+            self.store.free_range(term.0)
+        }
+
+        fn declaration(&self, member: Member) -> Option<Declaration> {
+            self.store.entry(member).map(|entry| entry.declaration)
+        }
+
+        fn constructors(&self, former: Member) -> &[Member] {
+            self.store
+                .entry(former)
+                .map_or(&[], |entry| &entry.constructors)
+        }
+    };
+}
+
+pub(crate) use read_store;
+
+impl Read for Block {
+    type Unknown = crate::Never;
+
+    fn form(&self, term: Term) -> Form<'_, crate::Never> {
+        self.store
+            .form(term)
+            .with_unknown(|_| unreachable!("freezing refuses an unknown"))
+    }
+
+    read_store!();
+
+    fn height(&self, member: Member) -> u32 {
+        self.store.entry(member).map_or(0, |entry| entry.height)
+    }
+}

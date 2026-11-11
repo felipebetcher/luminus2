@@ -1,0 +1,375 @@
+//! The constructors of terms, and the store of the block being written.
+//!
+//! Every constructor interns: a term that has the structure, the names and
+//! the sites of one made before is that one, so two terms of a builder are
+//! compared by one comparison. Making a term is O(its words) expected.
+//!
+//! A variable is never written as a number. `bind` opens a binder and gives
+//! its `Variable`; the constructor of a function, of a function type or of
+//! a branch closes the binders it is given, which are the innermost ones. A
+//! term is used at the depth it was made at, so no term is ever shifted.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
+
+use crate::block::Block;
+use crate::form::{
+    Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Member, Read,
+    Site, Target, Term, Unknown,
+};
+use crate::store::{
+    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, SORT, Store,
+    UNKNOWN, VARIABLE, pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
+};
+
+/// A binder that `bind` opened, until a constructor closes it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Variable {
+    /// How many binders were open when this one opened.
+    level: u32,
+    /// Which `bind` made it, so that a closed binder is not taken for the
+    /// one opened later at its level.
+    serial: u32,
+}
+
+pub struct TermBuilder {
+    pub(crate) store: Store,
+    table: InternTable<Node>,
+    /// The serial of each open binder, outermost first.
+    scope: Vec<u32>,
+    serials: u32,
+    unknowns: u32,
+    slots: HashMap<(usize, Member), Import, WordBuildHasher>,
+}
+
+impl TermBuilder {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            store: Store::new(),
+            table: InternTable::new(),
+            scope: Vec::new(),
+            serials: 0,
+            unknowns: 0,
+            slots: HashMap::default(),
+        }
+    }
+
+    pub fn name(&mut self, text: &str) -> Name {
+        self.store.names.name(text)
+    }
+
+    /// A site no mention and no sort of the block has yet.
+    pub fn site(&mut self) -> Site {
+        let site = Site(Id::from_index(self.store.sites as usize));
+        self.store.sites += 1;
+        site
+    }
+
+    /// A member of the block, to declare before the block is frozen.
+    pub fn reserve(&mut self) -> Member {
+        let member = Member(u32::try_from(self.store.members.len()).expect("too many members"));
+        self.store.members.push(None);
+        member
+    }
+
+    /// What a mention of a member of another block names.
+    pub fn import(&mut self, block: &Arc<Block>, member: Member) -> Target {
+        let key = (Arc::as_ptr(block) as usize, member);
+        let imports = &mut self.store.imports;
+        let import = *self.slots.entry(key).or_insert_with(|| {
+            imports.push((Arc::clone(block), member));
+            Import(u32::try_from(imports.len() - 1).expect("too many imports"))
+        });
+        Target::Imported(import)
+    }
+
+    /// The block and the member a slot of the table of imports names.
+    #[must_use]
+    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
+        let (block, member) = &self.store.imports[import.index()];
+        (block, *member)
+    }
+
+    /// Declares a definition.
+    ///
+    /// # Panics
+    ///
+    /// When the member is declared already, here and in the three
+    /// declarations below.
+    pub fn define(&mut self, member: Member, type_: Term, body: Term) {
+        self.declare(member, Declaration::Definition { type_, body });
+    }
+
+    /// Declares a member with a type and no body.
+    pub fn external(&mut self, member: Member, type_: Term) {
+        self.declare(member, Declaration::External { type_ });
+    }
+
+    /// Declares a type or a type former.
+    pub fn former(&mut self, member: Member, type_: Term) {
+        self.declare(member, Declaration::Former { type_ });
+    }
+
+    /// Declares the next constructor of a former.
+    ///
+    /// # Panics
+    ///
+    /// When `former` is not declared a former.
+    pub fn constructor(&mut self, member: Member, former: Member, type_: Term) {
+        let constructors = match &mut self.store.members[former.index()] {
+            Some(Entry {
+                declaration: Declaration::Former { .. },
+                constructors,
+                ..
+            }) => constructors,
+            _ => panic!("a constructor is of a member declared a former"),
+        };
+        let number = u32::try_from(constructors.len()).expect("too many constructors");
+        constructors.push(member);
+        self.declare(
+            member,
+            Declaration::Constructor {
+                type_,
+                former,
+                number,
+            },
+        );
+    }
+
+    fn declare(&mut self, member: Member, declaration: Declaration) {
+        let entry = &mut self.store.members[member.index()];
+        assert!(entry.is_none(), "a member is declared once");
+        *entry = Some(Entry {
+            declaration,
+            constructors: Vec::new(),
+            height: u32::MAX,
+        });
+    }
+
+    /// Opens a binder inside every binder open now.
+    pub fn bind(&mut self) -> Variable {
+        self.serials += 1;
+        self.scope.push(self.serials);
+        Variable {
+            level: u32::try_from(self.scope.len() - 1).expect("too many binders"),
+            serial: self.serials,
+        }
+    }
+
+    /// A mention of an open binder.
+    ///
+    /// # Panics
+    ///
+    /// When the binder is closed.
+    pub fn variable(&mut self, variable: Variable) -> Term {
+        assert!(
+            self.scope.get(variable.level as usize) == Some(&variable.serial),
+            "a variable is mentioned while its binder is open"
+        );
+        let index = self.scope.len() as u32 - 1 - variable.level;
+        self.small(Node::new(VARIABLE, index + 1, index))
+    }
+
+    pub fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
+        let site = site.map_or(0, |site| site.0.word());
+        self.small(Node::new(MENTION, pack_target(target), site))
+    }
+
+    pub fn sort(&mut self, class: Option<Class>, site: Site) -> Term {
+        self.small(Node::new(SORT, pack_class(class), site.0.word()))
+    }
+
+    /// A new unknown and the term that mentions it.
+    pub fn unknown(&mut self) -> (Unknown, Term) {
+        let unknown = Unknown(self.unknowns);
+        self.unknowns += 1;
+        (unknown, self.small(Node::new(UNKNOWN, 0, unknown.0)))
+    }
+
+    /// A call of `function` that gives every argument.
+    pub fn application(&mut self, function: Term, arguments: &[Term]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self.store.free_range(function.0);
+        self.store.extra.push(function.0.word());
+        self.store.extra.push(count(arguments.len()));
+        for argument in arguments {
+            range = range.max(self.store.free_range(argument.0));
+            self.store.extra.push(argument.0.word());
+        }
+        Term(self.large(APPLICATION, range, start))
+    }
+
+    /// A function type, which closes its binders.
+    ///
+    /// # Panics
+    ///
+    /// When the binders are not the innermost open ones, in their order,
+    /// here and in `function` and `branch`.
+    pub fn function_type(
+        &mut self,
+        kind: Kind,
+        binders: &[(Variable, Binder)],
+        result: Term,
+    ) -> Term {
+        Term(self.binding(FUNCTION_TYPE, kind, binders, result))
+    }
+
+    /// A function, which closes its binders.
+    pub fn function(&mut self, kind: Kind, binders: &[(Variable, Binder)], body: Term) -> Term {
+        Term(self.binding(FUNCTION, kind, binders, body))
+    }
+
+    fn binding(
+        &mut self,
+        tag: u32,
+        kind: Kind,
+        binders: &[(Variable, Binder)],
+        inside: Term,
+    ) -> Id<Node> {
+        self.close(binders.iter().map(|(variable, _)| *variable));
+        let start = self.store.extra.len();
+        let mut range = self.under(inside, binders.len());
+        self.store
+            .extra
+            .push(count(binders.len()) << 2 | pack_kind(kind));
+        self.store.extra.push(inside.0.word());
+        for (position, (_, binder)) in binders.iter().enumerate() {
+            range = range.max(self.under(binder.type_, position));
+            if let Default::Given(default) = binder.default {
+                range = range.max(self.under(default, position));
+            }
+            self.store.extra.push(binder.type_.0.word());
+            self.store.extra.push(binder.name.map_or(0, Id::word));
+            self.store
+                .extra
+                .push(pack_mark_and_default(binder.mark, binder.default));
+        }
+        self.large(tag, range, start)
+    }
+
+    /// A branch of a `match` or its motive, which closes the binders of its
+    /// names.
+    pub fn branch(&mut self, names: &[(Variable, Option<Name>)], body: Term) -> Branch {
+        self.close(names.iter().map(|(variable, _)| *variable));
+        let start = self.store.extra.len();
+        let range = self.under(body, names.len());
+        self.store.extra.push(count(names.len()));
+        self.store.extra.push(body.0.word());
+        for (_, name) in names {
+            self.store.extra.push(name.map_or(0, Id::word));
+        }
+        Branch(self.large(BRANCH, range, start))
+    }
+
+    /// A `match`, with one branch for each constructor of the type of the
+    /// scrutinee, in their order.
+    pub fn match_(&mut self, scrutinee: Term, motive: Branch, branches: &[Option<Branch>]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self
+            .store
+            .free_range(scrutinee.0)
+            .max(self.store.free_range(motive.0));
+        self.store.extra.push(scrutinee.0.word());
+        self.store.extra.push(motive.0.word());
+        self.store.extra.push(count(branches.len()));
+        for branch in branches {
+            if let Some(branch) = branch {
+                range = range.max(self.store.free_range(branch.0));
+            }
+            self.store
+                .extra
+                .push(branch.map_or(0, |branch| branch.0.word()));
+        }
+        Term(self.large(MATCH, range, start))
+    }
+
+    /// The free range of a term seen from outside `binders` binders.
+    fn under(&self, term: Term, binders: usize) -> u32 {
+        self.store.free_range(term.0).saturating_sub(count(binders))
+    }
+
+    fn close(&mut self, variables: impl ExactSizeIterator<Item = Variable>) {
+        let outside = self
+            .scope
+            .len()
+            .checked_sub(variables.len())
+            .expect("a constructor closes binders that are open");
+        for (position, variable) in variables.enumerate() {
+            assert!(
+                variable.level as usize == outside + position
+                    && self.scope[outside + position] == variable.serial,
+                "a constructor closes the innermost binders, in their order"
+            );
+        }
+        self.scope.truncate(outside);
+    }
+
+    fn small(&mut self, node: Node) -> Term {
+        let hash = hash_words(&[node.head, node.payload]);
+        let nodes = &self.store.nodes;
+        if let Some(found) = self.table.find(hash, |id| nodes[id] == node) {
+            return Term(found);
+        }
+        let id = self.store.nodes.push(node);
+        self.table.insert(hash, id);
+        Term(id)
+    }
+
+    /// Interns the node whose words are the tail of `extra` from `start`.
+    /// The words of a form say how many they are, so two nodes of one tag
+    /// that agree over the length of one are equal.
+    fn large(&mut self, tag: u32, range: u32, start: usize) -> Id<Node> {
+        let node = Node::new(
+            tag,
+            range,
+            u32::try_from(start).expect("the terms of a block fit in 2^32 words"),
+        );
+        let (extra, nodes) = (&self.store.extra, &self.store.nodes);
+        let words = &extra[start..];
+        let hash = hash_words(words) ^ u64::from(node.head).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let found = self.table.find(hash, |id| {
+            let other = nodes[id];
+            let at = other.payload as usize;
+            other.head == node.head && extra[at..at + words.len()] == *words
+        });
+        if let Some(found) = found {
+            self.store.extra.truncate(start);
+            return found;
+        }
+        let id = self.store.nodes.push(node);
+        self.table.insert(hash, id);
+        id
+    }
+}
+
+impl std::default::Default for TermBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn count(length: usize) -> u32 {
+    u32::try_from(length)
+        .ok()
+        .filter(|length| *length < 1 << 24)
+        .expect("a form holds fewer than 2^24 parts")
+}
+
+impl Read for TermBuilder {
+    type Unknown = Unknown;
+
+    fn form(&self, term: Term) -> Form<'_, Unknown> {
+        self.store.form(term)
+    }
+
+    read_store!();
+
+    /// A definition of the block being written is above every other: its
+    /// height is known when the block is frozen.
+    fn height(&self, _member: Member) -> u32 {
+        u32::MAX
+    }
+}

@@ -1,0 +1,352 @@
+//! The forms of a core term, as a reader sees them.
+
+use luminus_structures::{Id, Name};
+
+use crate::store::Node;
+
+/// A term of one store: a builder or the block frozen from it. Two terms of
+/// one builder are equal exactly when they are one structure, names and
+/// sites included.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Term(pub(crate) Id<Node>);
+
+/// A branch of a `match`, or its motive: the names it binds and a body
+/// under them. It is no term, and stands only in a `match`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Branch(pub(crate) Id<Node>);
+
+/// What a `Site` indexes.
+#[derive(Debug)]
+pub struct SiteMark;
+
+/// The site of a mention or of a sort, a number of its block. Reading a
+/// block at a site of another block makes the path of the two.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Site(pub(crate) Id<SiteMark>);
+
+/// A member of a block, by its position among the members.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Member(pub(crate) u32);
+
+impl Member {
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// A slot of the table of imports of a block.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Import(pub(crate) u32);
+
+impl Import {
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// What a mention names: a member of its own block, which stands at the
+/// block's levels, or a member of another block.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Target {
+    Own(Member),
+    Imported(Import),
+}
+
+/// An unknown of a builder. A frozen block holds none.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Unknown(pub(crate) u32);
+
+/// The unknown of a frozen block: there is none.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Never {}
+
+/// A class, as a mark writes it before a type or before `Type`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Class {
+    Free,
+    Linear,
+    Tracked,
+    Ghost,
+    Proposition,
+}
+
+/// The kind of a function and of its type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kind {
+    Runs,
+    Erased,
+    Tracked,
+}
+
+/// What a call that leaves a binder out gets for it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Default {
+    /// Nothing: the binder is written at each call.
+    Written,
+    /// What the checker finds, `= _`.
+    Found,
+    /// A term under the earlier binders, `= e`.
+    Given(Term),
+}
+
+/// A binder of a function or of a function type. Its type and its default
+/// stand under the binders before it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Binder {
+    pub type_: Term,
+    pub name: Option<Name>,
+    pub mark: Option<Class>,
+    pub default: Default,
+}
+
+/// What a member of a block is. Each term is closed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Declaration {
+    Definition {
+        type_: Term,
+        body: Term,
+    },
+    External {
+        type_: Term,
+    },
+    Former {
+        type_: Term,
+    },
+    /// The constructor `number` of `former`, counted from zero.
+    Constructor {
+        type_: Term,
+        former: Member,
+        number: u32,
+    },
+}
+
+impl Declaration {
+    #[must_use]
+    pub fn type_(self) -> Term {
+        match self {
+            Self::Definition { type_, .. }
+            | Self::External { type_ }
+            | Self::Former { type_ }
+            | Self::Constructor { type_, .. } => type_,
+        }
+    }
+}
+
+/// A term, one level deep. `U` is what an unknown is to the reader.
+#[derive(Clone, Copy, Debug)]
+pub enum Form<'t, U> {
+    /// The binder that many binders out, counted from the innermost.
+    Variable(u32),
+    Mention(Target, Option<Site>),
+    Sort(Option<Class>, Site),
+    FunctionType {
+        kind: Kind,
+        binders: Binders<'t>,
+        /// Under every binder.
+        result: Term,
+    },
+    Function {
+        kind: Kind,
+        binders: Binders<'t>,
+        /// Under every binder.
+        body: Term,
+    },
+    /// A call that gives every argument.
+    Application {
+        function: Term,
+        arguments: Terms<'t>,
+    },
+    Match {
+        scrutinee: Term,
+        /// The type of the `match`, under one name: the scrutinee.
+        motive: Branch,
+        /// One for each constructor of the type of the scrutinee, in their
+        /// order; none for a constructor that cannot be.
+        branches: Branches<'t>,
+    },
+    Unknown(U),
+}
+
+impl<'t, U> Form<'t, U> {
+    /// The same form for a reader to whom an unknown is a `V`.
+    pub fn with_unknown<V>(self, unknown: impl FnOnce(U) -> V) -> Form<'t, V> {
+        match self {
+            Self::Variable(index) => Form::Variable(index),
+            Self::Mention(target, site) => Form::Mention(target, site),
+            Self::Sort(class, site) => Form::Sort(class, site),
+            Self::FunctionType {
+                kind,
+                binders,
+                result,
+            } => Form::FunctionType {
+                kind,
+                binders,
+                result,
+            },
+            Self::Function {
+                kind,
+                binders,
+                body,
+            } => Form::Function {
+                kind,
+                binders,
+                body,
+            },
+            Self::Application {
+                function,
+                arguments,
+            } => Form::Application {
+                function,
+                arguments,
+            },
+            Self::Match {
+                scrutinee,
+                motive,
+                branches,
+            } => Form::Match {
+                scrutinee,
+                motive,
+                branches,
+            },
+            Self::Unknown(found) => Form::Unknown(unknown(found)),
+        }
+    }
+}
+
+/// A branch, one level deep.
+#[derive(Clone, Copy, Debug)]
+pub struct BranchForm<'t> {
+    pub names: BranchNames<'t>,
+    /// Under every name.
+    pub body: Term,
+}
+
+/// The arguments of an application.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'t> {
+    pub(crate) words: &'t [u32],
+}
+
+impl Terms<'_> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.words.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.words.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(self, index: usize) -> Term {
+        Term(Id::from_word(self.words[index]).expect("an argument is a term"))
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Term> {
+        (0..self.len()).map(move |index| self.get(index))
+    }
+}
+
+/// The branches of a `match`.
+#[derive(Clone, Copy, Debug)]
+pub struct Branches<'t> {
+    pub(crate) words: &'t [u32],
+}
+
+impl Branches<'_> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.words.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.words.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(self, index: usize) -> Option<Branch> {
+        Id::from_word(*self.words.get(index)?).map(Branch)
+    }
+}
+
+/// The binders of a function or of a function type.
+#[derive(Clone, Copy, Debug)]
+pub struct Binders<'t> {
+    pub(crate) words: &'t [u32],
+}
+
+impl Binders<'_> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.words.len() / 3
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.words.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(self, index: usize) -> Binder {
+        let words = &self.words[index * 3..index * 3 + 3];
+        let (mark, default) = crate::store::unpack_mark_and_default(words[2]);
+        Binder {
+            type_: Term(Id::from_word(words[0]).expect("a binder has a type")),
+            name: Id::from_word(words[1]),
+            mark,
+            default,
+        }
+    }
+}
+
+/// The names a branch binds.
+#[derive(Clone, Copy, Debug)]
+pub struct BranchNames<'t> {
+    pub(crate) words: &'t [u32],
+}
+
+impl BranchNames<'_> {
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.words.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.words.is_empty()
+    }
+
+    #[must_use]
+    pub fn get(self, index: usize) -> Option<Name> {
+        Id::from_word(self.words[index])
+    }
+}
+
+/// Where terms are read: a builder or a frozen block.
+pub trait Read {
+    /// What an unknown is here.
+    type Unknown: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug;
+
+    fn form(&self, term: Term) -> Form<'_, Self::Unknown>;
+
+    fn branch(&self, branch: Branch) -> BranchForm<'_>;
+
+    /// The number of enclosing binders a term can see: one more than its
+    /// highest free variable, and zero for a closed term. O(1).
+    fn free_range(&self, term: Term) -> u32;
+
+    /// What a member is, once it is declared.
+    fn declaration(&self, member: Member) -> Option<Declaration>;
+
+    /// The constructors of a former, in their order.
+    fn constructors(&self, former: Member) -> &[Member];
+
+    /// The height of a definition: one more than the greatest height of the
+    /// definitions of other blocks its body mentions. Conversion unfolds
+    /// the higher of two definitions first.
+    fn height(&self, member: Member) -> u32;
+}
