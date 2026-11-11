@@ -30,7 +30,7 @@ use luminus_kernel::{Check, Limits, RecordError, Region, Value, Wrong};
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
 };
-use luminus_terms::{Declaration, Kind, Member, Read, Site, Term, Unknown};
+use luminus_terms::{Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
@@ -386,6 +386,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 check.run_mut().builder.external(member, *term);
                 member
             });
+            state_known(check, written, member);
             exports.push(export(written, member, Vec::new()));
             untyped(check, written, declared.map(|_| ()))
         }
@@ -467,6 +468,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 let outcome =
                     type_definition(check, name, mark, form, first, &mut constructors, None);
                 let member = check.run().self_type;
+                if outcome.is_ok() {
+                    state_known(check, written, member);
+                }
                 check.run_mut().own.insert(
                     written,
                     Own {
@@ -503,6 +507,40 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             statement.root(),
             "this statement at the top of a file",
         )),
+    }
+}
+
+/// States that a member is a name the rules know, where it has the name
+/// and the shape of one (`luminus_kernel`, `known.rs`). Until a file
+/// imports the prelude, any file that declares the name is read so; a
+/// member of another shape is a type as any other.
+fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
+    let Some(member) = member else {
+        return;
+    };
+    let mut companion = |name: &str| {
+        let run = check.run_mut();
+        let names = run.names;
+        let (block, member) = names.entries.get(name)?.member.as_ref()?;
+        Some(run.import(block, *member))
+    };
+    let known = match name {
+        "Unit" => Some(Known::Unit),
+        "Empty" => Some(Known::Empty),
+        "Equivalent" => Some(Known::Equivalent),
+        "Objective" => Some(Known::Objective),
+        "Equal" => companion("Unit")
+            .zip(companion("Empty"))
+            .map(|(unit, empty)| Known::Equal { unit, empty }),
+        "Quotient" => companion("Equivalent").map(|equivalent| Known::Quotient { equivalent }),
+        _ => None,
+    };
+    if known.is_none() {
+        return;
+    }
+    check.run_mut().builder.state_known(member, known);
+    if check.stated_known(member).is_err() {
+        check.run_mut().builder.state_known(member, None);
     }
 }
 
@@ -796,8 +834,10 @@ fn type_definition(
 /// How many of the parameters of a `type` are parameters, and not
 /// indices: the longest run of them, from the first, that the result
 /// every constructor writes repeats as written, each by its name in its
-/// place (`language/syntax.md`, Parameters and indices). A constructor
-/// that writes no result repeats them all. O(the constructors times the
+/// place (`language/syntax.md`, Parameters and indices). A parameter with
+/// a default that a result leaves out is read as repeated, and the rule of
+/// a constructor refuses the result that finds another value for it. A
+/// constructor that writes no result repeats them all. O(the constructors times the
 /// parameters).
 fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node]) -> usize {
     let statement = check.run().statement;
@@ -806,6 +846,18 @@ fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node])
             Some(statement.token_text(name))
         }
         _ => None,
+    };
+    let has_default = |binder: Node| {
+        matches!(
+            statement.binder(binder),
+            BinderForm::Binder {
+                default: Some(_),
+                ..
+            } | BinderForm::Given {
+                default: Some(_),
+                ..
+            }
+        )
     };
     let mut stated = parameters.len();
     for &constructor in constructors {
@@ -827,18 +879,34 @@ fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node])
             }
             _ => Vec::new(),
         };
+        // A positional entry goes to the next parameter that writes no
+        // default, and a named one to the parameter of its name; a
+        // parameter with a default that the result leaves out is found
+        // there, and counts as repeated.
+        let is_name = |entry: Node, parameter: Node| {
+            matches!(
+                statement.expression(statement.entry(entry).value),
+                Expression::Name(written) if name(parameter) == Some(statement.token_text(written))
+            )
+        };
+        let mut positional = entries
+            .iter()
+            .filter(|entry| statement.entry(**entry).name.is_none());
         let repeated = parameters
             .iter()
-            .zip(&entries)
-            .take_while(|(parameter, entry)| {
-                let entry = statement.entry(**entry);
-                entry.name.is_none()
-                    && match statement.expression(entry.value) {
-                        Expression::Name(written) => {
-                            name(**parameter) == Some(statement.token_text(written))
-                        }
-                        _ => false,
-                    }
+            .take_while(|parameter| {
+                let named = entries.iter().find(|entry| {
+                    statement.entry(**entry).name.map(|written| statement.token_text(written))
+                        == name(**parameter)
+                        && name(**parameter).is_some()
+                });
+                match (named, has_default(**parameter)) {
+                    (Some(entry), _) => is_name(*entry, **parameter),
+                    (None, true) => true,
+                    (None, false) => positional
+                        .next()
+                        .is_some_and(|entry| is_name(*entry, **parameter)),
+                }
             })
             .count();
         stated = stated.min(repeated);

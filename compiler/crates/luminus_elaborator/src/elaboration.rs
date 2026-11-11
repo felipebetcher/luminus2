@@ -892,6 +892,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::Positivity => (Code::NotStrictlyPositive, ""),
             Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
+            | Wrong::KnownShape
             | Wrong::ActionNotStated
             | Wrong::ActionNotWitnessed
             | Wrong::NewValueInsideExpression

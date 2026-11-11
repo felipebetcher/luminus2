@@ -23,7 +23,8 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Measure,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Known,
+    Measure,
     Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
@@ -246,6 +247,7 @@ impl TermBuilder {
             "a member is declared once"
         );
         let acts = entry.as_ref().map_or(Acts::No, |entry| entry.acts);
+        let known = entry.as_ref().and_then(|entry| entry.known);
         self.clock += 1;
         let declared = entry
             .as_ref()
@@ -260,7 +262,21 @@ impl TermBuilder {
                 defined: self.clock,
             },
             termination: None,
+            known,
         });
+    }
+
+    /// States that a member is a name the rules know, or none. The
+    /// kernel checks its shape.
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn state_known(&mut self, member: Member, known: Option<Known>) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated a known name")
+            .known = known;
     }
 
     /// States that a cycle of calls is whole and how each of its

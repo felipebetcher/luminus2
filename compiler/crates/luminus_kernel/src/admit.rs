@@ -674,9 +674,11 @@ impl Kernel {
                 });
             }
         }
-        // The class a `type` states is read off all its constructors.
+        // The class a `type` states is read off all its constructors,
+        // and so is the shape of a name the rules know.
         for member in block.members() {
             check.stated_class_fits(member).map_err(refused(member))?;
+            check.stated_known(member).map_err(refused(member))?;
         }
         // A declared type runs nothing.
         check.take_reasons();

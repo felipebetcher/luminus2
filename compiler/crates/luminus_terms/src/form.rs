@@ -175,6 +175,30 @@ pub struct Written {
     pub defined: u32,
 }
 
+/// A name the rules of the language know (`language/theory.md`,
+/// Conversion and equality). A block states which of its members are
+/// these, each with the members its rule produces, and the kernel checks
+/// that the member has the shape the rule reads: so any type of that
+/// shape may be stated, and a wrong statement is refused.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Known {
+    /// The proposition of one constructor and no field.
+    Unit,
+    /// The proposition of no constructor.
+    Empty,
+    /// `Equal(T, left, right)`, whose one constructor is at
+    /// `(T, left, left)`. Its rows give `unit` and `empty`.
+    Equal { unit: Target, empty: Target },
+    /// `Equivalent(T, Related, objective, a, b)`: the least equivalence
+    /// that holds `Related`.
+    Equivalent,
+    /// `Quotient(T, Related, objective)`, whose one constructor holds a
+    /// `T`. Two of its values are equal where `equivalent` says.
+    Quotient { equivalent: Target },
+    /// `Objective(P)`, a declared former of one type.
+    Objective,
+}
+
 /// What a member of a block is. Each term is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Declaration {
@@ -658,6 +682,9 @@ pub trait Read {
 
     /// Where a member was written.
     fn written(&self, member: Member) -> Option<Written>;
+
+    /// The name of the language a member is stated to be.
+    fn known(&self, member: Member) -> Option<Known>;
 
     /// What a site that is a path reads: the site of this block it stands
     /// under, and the site of the block mentioned there.

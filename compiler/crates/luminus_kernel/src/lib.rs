@@ -7,6 +7,7 @@ mod class;
 mod convert;
 mod count;
 mod evaluate;
+mod known;
 mod level;
 mod matching;
 mod mentions;

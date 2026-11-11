@@ -105,6 +105,7 @@ pub(crate) struct Entry {
     pub(crate) acts: crate::form::Acts,
     pub(crate) written: crate::form::Written,
     pub(crate) termination: Option<crate::form::Termination>,
+    pub(crate) known: Option<crate::form::Known>,
 }
 
 pub(crate) struct Store {
@@ -410,6 +411,10 @@ macro_rules! read_store {
 
         fn written(&self, member: Member) -> Option<crate::form::Written> {
             self.store.entry(member).map(|entry| entry.written)
+        }
+
+        fn known(&self, member: Member) -> Option<crate::form::Known> {
+            self.store.entry(member).and_then(|entry| entry.known)
         }
 
         fn path(&self, site: Site) -> Option<(Site, Site)> {

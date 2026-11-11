@@ -247,6 +247,9 @@ pub enum Wrong {
     /// The type of a constructor does not end in its former at the
     /// constructor's own leading binders.
     ConstructorResult,
+    /// A member stated to be a name the rules know has not the shape
+    /// the rule reads (`known.rs`).
+    KnownShape,
     /// A definition that is stated to be no action has a reason to be
     /// one (`action.rs`).
     ActionNotStated,

@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
 
-use crate::form::{Declaration, Import, Member, Site, Term, Termination, Unknown};
+use crate::form::{Declaration, Import, Known, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{
     APPLICATION, BIND, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
@@ -238,6 +238,7 @@ impl TermBuilder {
                 }
                 (None, _) => None,
             };
+            let known = entry.known.map(|known| freezer.known(known));
             freezer.to.members.push(Some(Entry {
                 declaration,
                 constructors: entry.constructors.clone(),
@@ -245,6 +246,7 @@ impl TermBuilder {
                 acts: entry.acts,
                 written: entry.written,
                 termination,
+                known,
             }));
         }
         freezer.to.paths.sort_unstable();
@@ -651,6 +653,24 @@ impl Freezer<'_> {
             self.to.paths.push((copy, parent, inner));
         }
         copy
+    }
+
+    /// A known name with the members it names copied.
+    fn known(&mut self, known: Known) -> Known {
+        let mut target = |target: Target| match target {
+            Target::Imported(import) => Target::Imported(self.import(import.index())),
+            own @ Target::Own(_) => own,
+        };
+        match known {
+            Known::Equal { unit, empty } => Known::Equal {
+                unit: target(unit),
+                empty: target(empty),
+            },
+            Known::Quotient { equivalent } => Known::Quotient {
+                equivalent: target(equivalent),
+            },
+            other => other,
+        }
     }
 
     /// The slot of the block that copies a slot of the builder.
