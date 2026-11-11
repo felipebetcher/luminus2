@@ -26,21 +26,36 @@ doubled = function (of: Tree) -> Is(double(.Successor(.Zero), of)) {
 
 Tree = type { Leaf, Fork(left: Self, right: Self) };
 
-// A member with no body yet does not unfold, and neither does one whose
-// cycle waits for a body: `early` is refused, as the kernel would refuse
-// it, and `late`, after the cycle, is accepted.
-identity: function (n: Natural) -> Natural;
+// A member with no body yet does not unfold where its cycle waits for a
+// body: `odd` is of the cycle of `even`, and the fact it states of
+// `even` is refused, as the kernel would refuse it. `between` stands in
+// the file before the body of `even` and nothing of the cycle mentions
+// it: it is a block of its own, after the cycle, as `late` is, and both
+// are accepted.
+even: function (n: Natural) -> Natural;
 
-through = function (n: Natural) -> Natural { identity(n) };
-
-early = function (n: Natural) -> Is(through(.Zero)) {
-    discarded = identity(n);
-    Is(.Zero).Shown //~ ERROR LUS2001
+odd = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            early: Is(even(.Zero)) = Is(.Zero).Shown; //~ ERROR LUS2001
+            even(p)
+        }
+    }
 };
 
-identity = function (n) { n };
+between = function (n: Natural) -> Is(even(.Zero)) {
+    Is(.Zero).Shown
+};
 
-late: Is(through(.Zero)) = Is(.Zero).Shown;
+even = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { odd(p) }
+    }
+};
+
+late: Is(even(.Zero)) = Is(.Zero).Shown;
 
 // Inside its own body a function does not unfold.
 count: function (n: Natural) -> Natural;

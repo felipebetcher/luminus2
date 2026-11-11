@@ -9,8 +9,8 @@
 //! other: they are checked at the same time.
 //!
 //! The modules that reach one another are one strongly connected part
-//! (Tarjan, "Depth-first search and linear graph algorithms", 1972),
-//! found with a stack of its own and none of the thread: a chain of
+//! (`luminus_structures::strongly_connected`), found with a stack of its
+//! own and none of the thread: a chain of
 //! modules as long as the run is a valid program. A part of several
 //! modules, or one that reaches itself, is a cycle. The parts come out
 //! each after those it reaches, so a height is found as its part is.
@@ -19,6 +19,7 @@
 //! modules. Space: O(the modules).
 
 use luminus_diagnostics::File;
+use luminus_structures::strongly_connected;
 
 use crate::Sources;
 
@@ -37,8 +38,6 @@ pub(crate) struct Order {
     pub(crate) on_cycle: Vec<bool>,
 }
 
-const UNSEEN: u32 = u32::MAX;
-
 pub(crate) fn order(sources: &Sources) -> Order {
     let count = sources.files().len();
     // The files each file reaches, each once: a file may write a
@@ -56,70 +55,26 @@ pub(crate) fn order(sources: &Sources) -> Order {
         })
         .collect();
     let targets = |file: usize| reaches[file].iter().copied();
-    let mut index = vec![UNSEEN; count];
-    let mut low = vec![0u32; count];
-    let mut on_stack = vec![false; count];
-    let mut part = vec![UNSEEN; count];
-    let mut height = vec![0u32; count];
-    let mut parts: Vec<Vec<usize>> = Vec::new();
-    let mut stack: Vec<usize> = Vec::new();
-    let mut next = 0u32;
-    // A file being visited, and how many of its edges were taken.
-    let mut work: Vec<(usize, usize)> = Vec::new();
-    for start in 0..count {
-        if index[start] != UNSEEN {
-            continue;
+    let parts = strongly_connected(&reaches);
+    let mut part = vec![0u32; count];
+    for (number, members) in parts.iter().enumerate() {
+        for member in members {
+            part[*member] = number as u32;
         }
-        work.push((start, 0));
-        while let Some(&mut (file, ref mut taken)) = work.last_mut() {
-            if *taken == 0 {
-                index[file] = next;
-                low[file] = next;
-                next += 1;
-                stack.push(file);
-                on_stack[file] = true;
-            }
-            match reaches[file].get(*taken).copied() {
-                Some(target) => {
-                    *taken += 1;
-                    if index[target] == UNSEEN {
-                        work.push((target, 0));
-                    } else if on_stack[target] {
-                        low[file] = low[file].min(index[target]);
-                    }
-                }
-                None => {
-                    work.pop();
-                    if let Some(&(parent, _)) = work.last() {
-                        low[parent] = low[parent].min(low[file]);
-                    }
-                    if low[file] != index[file] {
-                        continue;
-                    }
-                    let mut members = Vec::new();
-                    loop {
-                        let member = stack.pop().expect("the root of a part is on the stack");
-                        on_stack[member] = false;
-                        part[member] = parts.len() as u32;
-                        members.push(member);
-                        if member == file {
-                            break;
-                        }
-                    }
-                    // Every part these reach is found already.
-                    let below = members
-                        .iter()
-                        .flat_map(|member| targets(*member))
-                        .filter(|target| part[*target] != parts.len() as u32)
-                        .map(|target| height[target] + 1)
-                        .max()
-                        .unwrap_or(0);
-                    for member in &members {
-                        height[*member] = below;
-                    }
-                    parts.push(members);
-                }
-            }
+    }
+    // The parts come each after those it reaches, so every part a part
+    // reaches has its height.
+    let mut height = vec![0u32; count];
+    for (number, members) in parts.iter().enumerate() {
+        let below = members
+            .iter()
+            .flat_map(|member| targets(*member))
+            .filter(|target| part[*target] != number as u32)
+            .map(|target| height[target] + 1)
+            .max()
+            .unwrap_or(0);
+        for member in members {
+            height[*member] = below;
         }
     }
 

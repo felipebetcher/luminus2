@@ -1144,8 +1144,11 @@ the statement that writes the last body among its own and those of every
 definition of its block that it mentions, itself or through others. From
 the next statement on it unfolds, in its block as outside it. Before, it
 does not, since it is not known to end: inside its own body, and in a
-statement between its declaration and the last of those bodies, a call of
-it is compared as it is written. A call of a function whose list holds a
+statement of its [block](theory.md#universes) written before the last of
+those bodies, a call of it is compared as it is written. A statement
+between a declaration and its definition that the cycle does not mention
+back is no part of the block: it stands after it, and the definition
+unfolds there. A call of a function whose list holds a
 parameter does not unfold where the argument at such a parameter is a
 projection or an application of a variable, alone or under further ones:
 the call would go down without taking a constructor apart, and so would

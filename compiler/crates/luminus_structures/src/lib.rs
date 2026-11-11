@@ -1,5 +1,6 @@
 //! The structures every crate of the compiler uses.
 
+mod graph;
 mod hash;
 mod id;
 mod intern;
@@ -9,6 +10,7 @@ mod names;
 mod persistent;
 mod stack;
 
+pub use graph::strongly_connected;
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
 pub use id::{Id, Table};
 pub use intern::InternTable;

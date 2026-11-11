@@ -1,0 +1,40 @@
+// A block is the statements that mention one another through a forward
+// declaration, and it stands after the blocks it mentions, wherever the
+// file writes them.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Is = type (n: Natural) { Shown };
+
+// Two cycles whose statements interleave: `first` mentions `plain`,
+// which mentions `second`, and nothing mentions `first` back.
+first: function (n: Natural) -> Natural;
+second: function (n: Natural) -> Natural;
+plain = function (n: Natural) -> Natural { second(n) };
+first = function (n) {
+    match n {
+        .Zero { plain(.Zero) }
+        .Successor(k) { first(k) }
+    }
+};
+second = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(k) { second(k) }
+    }
+};
+
+// A statement between a declaration and its definition that the cycle
+// does not mention back reads the cycle from outside: the definition
+// unfolds in it.
+double: function (n: Natural) -> Natural;
+shown: Is(double(.Successor(.Zero))) = Is(.Successor(.Successor(.Zero))).Shown;
+double = function (n) {
+    match n {
+        .Zero { .Zero }
+        .Successor(k) { .Successor(.Successor(double(k))) }
+    }
+};
+
+// A name is in scope from the statement after the one that writes it.
+uses_later = function (n: Natural) -> Natural { later(n) }; //~ ERROR LUS1004
+later = function (n: Natural) -> Natural { n };

@@ -289,14 +289,6 @@ built yet, and what is open.
   writes the kind the constructors so far give and refuses where the
   whole `type` gives another; `language/` does not say which is the
   rule.
-- Two cycles of forward declarations whose statements interleave, where
-  a member of the first mentions a plain definition that mentions the
-  second, are two blocks, and the first comes before the block it
-  mentions: a valid program the compiler refuses (LUS1004). A
-  declaration a member mentions or defines joins its cycle; a plain
-  definition that waits on another cycle does not (`luminus_elaborator`,
-  `blocks.rs`). Pulling every such definition in would make it share the
-  levels of the block.
 - Termination is argued on paper only: that the order of pieces is well
   founded for every `type` the kernel admits, a piece applied included,
   and that a block typed with the definitions of an open cycle opaque

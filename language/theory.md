@@ -360,9 +360,16 @@ says: the content `P` of `Invariant` is at it
 ([Invariants](concurrency.md#invariants)). A constraint that goes up a level
 into a level at most the lowest one closes a cycle.
 
-**Blocks.** One cycle of forward declarations, with each statement between a
-declaration and its definition that mentions the cycle, is one **block**;
-any other top-level statement is a block of its own. A block is polymorphic
+**Blocks.** A statement of the top level **mentions** each statement that
+brought into scope a name it writes, a forward declaration and its
+definition being one. The statements that mention one another, directly or
+through others, are one **block**: a cycle of forward declarations with the
+statements it goes through. Any other top-level statement is a block of its
+own, one that stands between a declaration and its definition and that the
+cycle does not mention back included. A block **ends** at the last statement
+among its own and those of the blocks it mentions, and the blocks stand in
+the order of their ends, a block after those it mentions: a block stands
+where it and all it reads are written. A block is polymorphic
 in its levels as one. A mention inside the block, `Self`, a recursive call,
 a member of the cycle or a local `type`, stands at the block's levels. Any
 other mention, by the program or the checker, is an **instance**: new
@@ -571,8 +578,10 @@ what is called, and the procedures of
 whose definition computes is computed, and one that waits is read by the
 rule, before what it waits on is looked at. The lemma of a rule stands in the
 file that defines the head of `lhs`. The rule computes in the
-[blocks](#universes) of that file that stand after the block of its lemma, in
-the order of the file, and in every module that reaches the file: so no proof
+[blocks](#universes) of that file that stand after the block of its lemma, and
+in every module that reaches the file. A block stands after the lemma where it
+ends after the lemma's block ends, which is the last statement among the lemma
+and all it mentions, or where it mentions the lemma: so no proof
 rests on the rule it proves, whatever the lemma is proved by, and the rules on
 a head are all in one file. Conversion then means the same in every module
 that sees the head, a term typed in one module is typed in another, and no two

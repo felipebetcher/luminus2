@@ -100,6 +100,36 @@ second = function (flag) { first(flag) };
 }
 
 #[test]
+fn a_block_stands_after_those_it_mentions_whatever_the_file_interleaves() {
+    // `first` mentions `plain`, which mentions `second`: three blocks,
+    // and that of `first` ends where `second` is written.
+    let text = "
+Flag = type { Yes, No };
+first: function (flag: Flag) -> Flag;
+second: function (flag: Flag) -> Flag;
+plain = function (flag: Flag) -> Flag { second(flag) };
+first = function (flag) { plain(flag) };
+between = function (flag: Flag) -> Flag { flag };
+second = function (flag) { flag };
+";
+    let tree = parse(text.to_owned()).unwrap();
+    let statements: Vec<_> = tree.statements().collect();
+    let block = |statements: &[u32]| BlockSource {
+        statements: statements.to_vec(),
+    };
+    assert_eq!(
+        blocks(&statements),
+        [
+            block(&[0]),
+            block(&[5]),
+            block(&[2, 6]),
+            block(&[3]),
+            block(&[1, 4]),
+        ]
+    );
+}
+
+#[test]
 fn a_block_states_the_list_each_definition_ends_by() {
     use luminus_terms::Measure::{Parameter, Rank};
 
@@ -214,7 +244,8 @@ even = function (flag) { flag };
     let block = |statements: &[u32]| BlockSource {
         statements: statements.to_vec(),
     };
-    // `after` mentions `even` once the block that hid it has ended.
+    // `after` mentions `even` once the block that hid it has ended, and
+    // `even` does not mention it back: it is a block of its own, after.
     assert_eq!(
         blocks(&statements),
         [
@@ -222,7 +253,8 @@ even = function (flag) { flag };
             block(&[2]),
             block(&[3]),
             block(&[4]),
-            block(&[1, 5, 6]),
+            block(&[1, 6]),
+            block(&[5]),
         ]
     );
 }

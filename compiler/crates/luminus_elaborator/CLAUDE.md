@@ -7,8 +7,10 @@ language. Where a rule does not serve it, the rule changes in
 `luminus_kernel`.
 
 - `blocks`: the statements of a file grouped into the blocks of
-  `language/theory.md`, each after those it mentions, by a walk that
-  knows which names the locals of a statement hide. `reaches` is the
+  `language/theory.md`, the strongly connected parts of what each
+  statement mentions, each after those it mentions and in the order of
+  their ends, by one walk of each statement that knows which names its
+  locals hide. `reaches` is the
   same walk over the names of the roots: the paths a file writes from a
   root, read from its syntax alone, which is how a run knows its graph
   of modules before it elaborates anything.

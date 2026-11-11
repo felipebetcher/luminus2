@@ -1,27 +1,34 @@
 //! The grouping of the statements of a file into blocks.
 //!
-//! One cycle of forward declarations, with each statement between a
-//! declaration and its definition that mentions the cycle, is one block;
-//! any other top-level statement is a block of its own
-//! (`language/theory.md`, Universes). A statement mentions the cycle when
-//! a name in it stands for a member of the cycle: a name where an
-//! expression stands, that no binder, pattern, binding, label or loop
-//! around it binds. A constructor after a dot, a field, the label of an
-//! entry and the name a binder binds are no mentions. The statement is
-//! walked with the names of the cycle that its locals hide: a stack of
-//! the names bound, and for each name how many times it is hidden, so
-//! entering a scope, leaving one and asking a name are O(1) (the ribs of
-//! rustc's resolver, `rustc_resolve/src/late.rs`, kept as one stack since
-//! only the names of the cycle are followed).
+//! A block is the statements that mention one another, through a forward
+//! declaration: a strongly connected part of the graph whose nodes are
+//! the statements of the top level, a declaration and its definition
+//! being one node, and whose edges go from a statement to the statement
+//! that brought into scope each name it mentions (`language/theory.md`,
+//! Universes). A statement mentions a name where the name stands where
+//! an expression stands and no binder, pattern, binding, label or loop
+//! around it binds it. A constructor after a dot, a field, the label of
+//! an entry and the name a binder binds are no mentions. The statement is
+//! walked with the names its locals hide: a stack of the names bound, and
+//! for each name how many times it is hidden, so entering a scope,
+//! leaving one and asking a name are O(1) (the ribs of rustc's resolver,
+//! `rustc_resolve/src/late.rs`, kept as one stack since only the names
+//! followed are kept).
 //!
-//! A declaration between that mentions no member is passed over, and
-//! joins when a member mentions or defines its name: two declarations
-//! whose definitions call one another are one cycle, whichever is written
-//! first. The statements after it are then looked at again.
+//! A name is in scope from the statement after the one that writes it,
+//! so an edge goes back in the file, but for a definition, which is one
+//! node with its declaration: only a declaration closes a cycle. A
+//! statement that stands between a declaration and its definition and
+//! that the cycle does not mention back is a block of its own.
 //!
-//! The blocks come in an order in which each stands after those it
-//! mentions: by the last statement of each, since a statement between that
-//! does not join a cycle is whole before the cycle ends.
+//! **The order.** A block ends at the last statement among its own and
+//! those of the blocks it mentions, and the blocks come in the order of
+//! their ends, a block after those it mentions. So a block stands after
+//! everything it reads, and where a block stands is read off the source:
+//! at the statement where it and all it mentions are written. The parts
+//! are found by `luminus_structures::strongly_connected`, and ordered by
+//! taking, among the blocks whose mentions are all placed, the one that
+//! ends first (Kahn 1962, with a heap).
 //!
 //! The same walk reads the paths of a file that start at a root
 //! (`reaches`): the modules a file reaches are known from its syntax
@@ -29,11 +36,14 @@
 //! top level writes hides a root from the statement after it whatever
 //! the statement turns out to be.
 //!
-//! Time: O(the nodes of the file), each statement walked once for each
-//! cycle it stands inside and once more for each declaration passed over
-//! before it, with a stack of its own and none of the thread. Space: the names of one cycle and the depth of one statement.
+//! Time: O(the nodes of the file + the mentions), each statement walked
+//! once with a stack of its own and none of the thread, and O(blocks log
+//! blocks) for the order. Space: the names of the file and the mentions.
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+use luminus_structures::strongly_connected;
 
 use luminus_syntax::{
     BinderForm, Children, Expression, Node, Pattern, Postfix, Statement, StatementForm, Token,
@@ -84,8 +94,8 @@ enum Work<'s> {
 
 /// The names followed that are hidden where the walk stands.
 struct Hidden<'a, 's> {
-    names: &'a HashSet<&'a str>,
-    /// The names of the cycle bound by a local, innermost last.
+    followed: &'a dyn Fn(&str) -> bool,
+    /// The names followed that a local binds, innermost last.
     bound: Vec<&'s str>,
     /// How many locals hide each.
     times: HashMap<&'s str, u32>,
@@ -93,7 +103,7 @@ struct Hidden<'a, 's> {
 
 impl<'s> Hidden<'_, 's> {
     fn bind(&mut self, name: &'s str) {
-        if self.names.contains(name) {
+        if (self.followed)(name) {
             self.bound.push(name);
             *self.times.entry(name).or_insert(0) += 1;
         }
@@ -108,27 +118,21 @@ impl<'s> Hidden<'_, 's> {
     }
 
     fn mentions(&self, name: &str) -> bool {
-        self.names.contains(name) && self.times.get(name).is_none_or(|times| *times == 0)
+        (self.followed)(name) && self.times.get(name).is_none_or(|times| *times == 0)
     }
 }
 
-/// Whether a statement mentions one of the names, where no local of the
-/// statement hides it.
-fn mentions(statement: Statement<'_>, names: &HashSet<&str>) -> bool {
-    walk(statement, names, &mut |_, _| true)
-}
-
-/// Walks a statement and tells `found` each mention of one of the names
-/// that no local of the statement hides, with what follows the name
+/// Walks a statement and tells `found` each mention of a name `followed`
+/// answers for that no local of the statement hides, with what follows the name
 /// where it is the head of an operand. It stops, and answers so, when
 /// `found` does. O(the nodes of the statement), with a stack of its own.
 pub(crate) fn walk<'s>(
     statement: Statement<'s>,
-    names: &HashSet<&str>,
+    followed: &dyn Fn(&str) -> bool,
     found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
 ) -> bool {
     let mut hidden = Hidden {
-        names,
+        followed,
         bound: Vec::new(),
         times: HashMap::new(),
     };
@@ -384,94 +388,96 @@ pub(crate) fn walk<'s>(
 /// The blocks of a file, each after those it mentions.
 #[must_use]
 pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
-    // Where each name is first defined.
-    let mut definitions: HashMap<&str, usize> = HashMap::new();
+    let count = statements.len();
+    // The node of each statement: its own number, or that of the
+    // declaration it defines.
+    let mut node: Vec<usize> = (0..count).collect();
+    // The statement that brought each name into scope, and the
+    // declarations that have no definition yet.
+    let mut scope: HashMap<&str, usize> = HashMap::new();
+    let mut declared: HashMap<&str, usize> = HashMap::new();
+    let mut edges: Vec<Vec<usize>> = vec![Vec::new(); count];
     for (index, statement) in statements.iter().enumerate() {
-        if let Role::Defines(name) = role(*statement) {
-            definitions.entry(name).or_insert(index);
+        if let Role::Defines(name) = role(*statement)
+            && let Some(declaration) = declared.remove(name)
+        {
+            node[index] = declaration;
+        }
+        let from = node[index];
+        walk(
+            *statement,
+            &|name| scope.contains_key(name),
+            &mut |name, _| {
+                let to = node[scope[statement.token_text(name)]];
+                edges[from].push(to);
+                false
+            },
+        );
+        for name in written(*statement) {
+            scope.insert(statement.token_text(name), index);
+        }
+        if let Role::Declares(name) = role(*statement) {
+            declared.insert(name, index);
         }
     }
-    let mut taken = vec![false; statements.len()];
-    let mut found = Vec::new();
-    for first in 0..statements.len() {
-        if taken[first] {
-            continue;
+    for targets in &mut edges {
+        targets.sort_unstable();
+        targets.dedup();
+    }
+    // A statement that defines a declaration is of its node, and reaches
+    // nothing as a node of its own: it is a part alone, dropped below.
+    let parts = strongly_connected(&edges);
+    let mut part_of = vec![0; count];
+    for (part, nodes) in parts.iter().enumerate() {
+        for &member in nodes {
+            part_of[member] = part;
         }
-        taken[first] = true;
-        let mut members = vec![first as u32];
-        if let Role::Declares(name) = role(statements[first]) {
-            let mut names = HashSet::from([name]);
-            let mut end = definitions.get(name).copied().filter(|at| *at > first);
-            // The declarations passed over that are not of the cycle so
-            // far: one a member mentions or defines is of the cycle too.
-            let mut passed: Vec<(&str, usize)> = Vec::new();
-            let mut next = first + 1;
-            while end.is_some_and(|end| next <= end) {
-                let statement = statements[next];
-                // A statement is of the cycle where it declares or defines
-                // a member, or mentions one.
-                let member = match role(statement) {
-                    Role::Declares(name) | Role::Defines(name) => names.contains(name),
-                    Role::Other => false,
-                };
-                if taken[next] {
-                    next += 1;
-                    continue;
-                }
-                if !(member || mentions(statement, &names)) {
-                    if let Role::Declares(name) = role(statement)
-                        && !passed.contains(&(name, next))
-                    {
-                        passed.push((name, next));
-                    }
-                    next += 1;
-                    continue;
-                }
-                taken[next] = true;
-                members.push(next as u32);
-                match role(statement) {
-                    Role::Declares(name) => {
-                        names.insert(name);
-                        let defined = definitions.get(name).copied();
-                        end = end.max(defined.filter(|at| *at > next));
-                    }
-                    Role::Defines(name) => {
-                        names.insert(name);
-                    }
-                    Role::Other => {}
-                }
-                // A declaration passed over that this member defines or
-                // mentions joins, and the statements after it are looked
-                // at again, since they may mention it.
-                let joins = passed.iter().position(|&(name, at)| {
-                    at < next
-                        && (matches!(role(statement), Role::Defines(defined) if defined == name)
-                            || mentions(statement, &HashSet::from([name])))
-                });
-                match joins {
-                    Some(position) => {
-                        let (name, at) = passed.swap_remove(position);
-                        taken[at] = true;
-                        members.push(at as u32);
-                        names.insert(name);
-                        let defined = definitions.get(name).copied();
-                        end = end.max(defined.filter(|defined| *defined > at));
-                        // The member itself is looked at again too: it
-                        // may mention another declaration passed over.
-                        taken[next] = false;
-                        members.retain(|member| *member != next as u32);
-                        next = at + 1;
-                    }
-                    None => next += 1,
-                }
+    }
+    let mut members: Vec<Vec<u32>> = vec![Vec::new(); parts.len()];
+    for index in 0..count {
+        members[part_of[node[index]]].push(index as u32);
+    }
+    // The parts come each after those it reaches, so the end of a part is
+    // known when it is met: its last statement, or the end of a part it
+    // mentions where that is later.
+    let mut end = vec![0u32; parts.len()];
+    let mut waits = vec![0usize; parts.len()];
+    let mut read_by: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
+    for (part, nodes) in parts.iter().enumerate() {
+        let Some(&last) = members[part].last() else {
+            continue;
+        };
+        let mut mentioned: Vec<usize> = nodes
+            .iter()
+            .flat_map(|&member| edges[member].iter().map(|&to| part_of[to]))
+            .filter(|&to| to != part)
+            .collect();
+        mentioned.sort_unstable();
+        mentioned.dedup();
+        end[part] = mentioned.iter().map(|&to| end[to]).fold(last, u32::max);
+        waits[part] = mentioned.len();
+        for to in mentioned {
+            read_by[to].push(part);
+        }
+    }
+    let last: Vec<Option<u32>> = members.iter().map(|part| part.last().copied()).collect();
+    let key = |part: usize| Reverse((end[part], last[part], part));
+    let mut ready: BinaryHeap<_> = (0..parts.len())
+        .filter(|&part| waits[part] == 0 && !members[part].is_empty())
+        .map(key)
+        .collect();
+    let mut found = Vec::with_capacity(parts.len());
+    while let Some(Reverse((_, _, part))) = ready.pop() {
+        for &reader in &read_by[part] {
+            waits[reader] -= 1;
+            if waits[reader] == 0 {
+                ready.push(key(reader));
             }
-            members.sort_unstable();
         }
         found.push(BlockSource {
-            statements: members,
+            statements: std::mem::take(&mut members[part]),
         });
     }
-    found.sort_by_key(|block| block.statements.last().copied());
     found
 }
 
@@ -497,22 +503,26 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
         if visible.is_empty() {
             break;
         }
-        walk(*statement, &visible, &mut |head, postfixes| {
-            let steps = postfixes
-                .into_iter()
-                .flatten()
-                .map_while(|postfix| match statement.postfix(postfix) {
-                    Postfix::Field(name) => Some(name),
-                    _ => None,
-                })
-                .collect();
-            paths.push(PathWritten {
-                statement: index as u32,
-                head,
-                steps,
-            });
-            false
-        });
+        walk(
+            *statement,
+            &|name| visible.contains(name),
+            &mut |head, postfixes| {
+                let steps = postfixes
+                    .into_iter()
+                    .flatten()
+                    .map_while(|postfix| match statement.postfix(postfix) {
+                        Postfix::Field(name) => Some(name),
+                        _ => None,
+                    })
+                    .collect();
+                paths.push(PathWritten {
+                    statement: index as u32,
+                    head,
+                    steps,
+                });
+                false
+            },
+        );
         for name in written(*statement) {
             visible.remove(statement.token_text(name));
         }

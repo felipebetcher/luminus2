@@ -24,7 +24,10 @@ above it.
 ## A block
 
 The unit that passes between crates is the block of `language/theory.md`:
-one cycle of forward declarations, or one other top-level statement. It is
+the top-level statements that mention one another through a forward
+declaration, or one other top-level statement. A file's blocks are the
+strongly connected parts of its mentions, each after those it mentions,
+in the order of the statement where each and all it mentions are written. It is
 written in a `TermBuilder` and frozen into a `Block`, immutable and shared
 by `Arc`. A block names a member of another block through its own table
 of imports, which holds that block, so the terms need no table of every
