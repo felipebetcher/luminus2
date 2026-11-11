@@ -664,7 +664,7 @@ What phase 12 leaves to those after it:
     the classical module; a `match` written as a cast with its branch
     refined; eta for a stuck cast between function types; a row kept once
     found; and which frame of the rules grew the stack a level takes.
-12. Modules and visibility: roots, imports, `public`, the order of a run
+12. Done. Modules and visibility: roots, imports, `public`, the order of a run
     by modules, what is not checked, tests of several files. `syntax.md`:
     Modules and visibility; `errors.md`.
 
