@@ -85,6 +85,8 @@ pub struct TermBuilder {
     /// body and at each cycle closed, so that each is written at a
     /// position of its own.
     clock: u32,
+    /// The mention of the lemma of each rule of computation stated.
+    pub(crate) rules: Vec<Term>,
 }
 
 /// The binders that were open when `detach` set them aside.
@@ -106,6 +108,7 @@ impl TermBuilder {
             slots: HashMap::default(),
             paths: HashMap::default(),
             clock: 0,
+            rules: Vec::new(),
         }
     }
 
@@ -298,6 +301,14 @@ impl TermBuilder {
             .as_mut()
             .expect("a member is declared before it is stated a known name")
             .known = known;
+    }
+
+    /// States that the check of the block reads a rule of computation:
+    /// `lemma` is a mention of the lemma of the rule, at a site of its
+    /// own where the block of the lemma has levels. The kernel reads the
+    /// rules stated and no other.
+    pub fn state_rule(&mut self, lemma: Term) {
+        self.rules.push(lemma);
     }
 
     /// States that a cycle of calls is whole and how each of its

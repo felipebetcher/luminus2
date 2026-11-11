@@ -130,6 +130,9 @@ pub(crate) struct Store {
     /// For each site, by its index, one more than the slot of the imports
     /// that the mention at the site names, or zero.
     pub(crate) mentioned: Vec<u32>,
+    /// The mention of the lemma of each rule of computation the check of
+    /// a frozen block reads.
+    pub(crate) rules: Vec<Term>,
     /// For each unknown of a builder, how many binders were open when it
     /// was made. A frozen block has none.
     pub(crate) unknowns: Vec<u32>,
@@ -222,6 +225,7 @@ impl Store {
             sites: 0,
             paths: Vec::new(),
             mentioned: Vec::new(),
+            rules: Vec::new(),
             unknowns: Vec::new(),
         }
     }

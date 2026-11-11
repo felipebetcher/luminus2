@@ -197,6 +197,10 @@ pub enum Known {
     Quotient { equivalent: Target },
     /// `Objective(P)`, a declared former of one type.
     Objective,
+    /// `Computes(T, from, to)`, a definition whose body is `equal` at
+    /// its three binders: a lemma whose type is a function to it states
+    /// a rule of computation.
+    Computes { equal: Target },
 }
 
 /// What a member of a block is. Each term is closed.

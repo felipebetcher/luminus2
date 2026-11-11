@@ -86,6 +86,14 @@ impl Block {
         Site(Id::from_word(word).expect("a site is counted from one"))
     }
 
+    /// The rules of computation the check of the block reads, each as
+    /// the mention of its lemma, in the order they were stated. The
+    /// kernel reads no other rule.
+    #[must_use]
+    pub fn rules(&self) -> &[Term] {
+        &self.store.rules
+    }
+
     /// What the block states of its levels.
     #[must_use]
     pub fn levels(&self) -> &Levels {
@@ -249,6 +257,12 @@ impl TermBuilder {
                 known,
                 gives_proof: entry.gives_proof,
             }));
+        }
+        // A rule the check of the block reads is a mention of its lemma,
+        // which no member reaches.
+        for rule in &self.rules {
+            let copy = freezer.copy(rule.0)?;
+            freezer.to.rules.push(Term(copy));
         }
         freezer.to.paths.sort_unstable();
         let path_sites = freezer
@@ -728,6 +742,9 @@ impl Freezer<'_> {
             },
             Known::Quotient { equivalent } => Known::Quotient {
                 equivalent: target(equivalent),
+            },
+            Known::Computes { equal } => Known::Computes {
+                equal: target(equal),
             },
             other => other,
         }
