@@ -1794,6 +1794,10 @@ pub(crate) struct Writing<'s> {
     /// The statements that took a value apart, which end with the
     /// sequence, the last first.
     pub(crate) taken: Vec<Taking<Unknown>>,
+    /// Whether a statement opened a proof with a field of data before
+    /// the type of the sequence was known: the type is then to be a
+    /// proposition (`luminus_kernel`, `gives_a_proof`).
+    pub(crate) owes_proof: bool,
 }
 
 impl<'s> Writing<'s> {
@@ -1808,6 +1812,7 @@ impl<'s> Writing<'s> {
             names: Vec::new(),
             in_statement: Vec::new(),
             taken: Vec::new(),
+            owes_proof: false,
         }
     }
 
@@ -2032,6 +2037,9 @@ fn block<'s>(
     let since = Since::begin(check);
     let (term, type_) = block_value(check, node, value, expected)?;
     crate::unify::settle_hypotheses(check, since)?;
+    if matches!(check.run().fronts.last(), Some(Front::Writing(writing)) if writing.owes_proof) {
+        check.gives_a_proof(type_)?;
+    }
     check.run_mut().aliases = aliases;
     let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -2170,7 +2178,10 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     let term = named(check, value, raised, term, type_)?;
                     let term = with_its_type(check, term, type_)?;
                     let environment = check.run().environment;
-                    let expected = match others.is_empty() {
+                    // The other branches give the value of the block, and
+                    // a proof is taken apart for what the block gives.
+                    let of_proof = matches!(check.is_proposition(type_), Ok(true));
+                    let expected = match others.is_empty() && !of_proof {
                         true => type_,
                         false => block_type(check, item)?,
                     };

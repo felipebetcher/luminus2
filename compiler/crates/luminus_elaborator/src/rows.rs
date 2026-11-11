@@ -472,13 +472,15 @@ impl Rows {
         writing.reserve(check, fields.count);
         let mut bindings = Vec::with_capacity(fields.count);
         stand_at(check, at_node(self.blamed(place, pattern)));
-        check.open_statement(
+        // A type expected that is not known yet is asked when it is.
+        let known = check.waits_on(expected)?.is_none();
+        writing.owes_proof |= check.open_statement(
             &mut writing.sequence,
             type_,
             value,
             &subject,
             fields.count,
-            Some(expected),
+            known.then_some(expected),
             |_, _, binding| bindings.push(binding),
         )?;
         writing.statements.push(Bound::Open {
@@ -668,6 +670,9 @@ impl Rows {
                 let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
                     return Err(Wrong::Malformed.into());
                 };
+                if writing.owes_proof {
+                    check.gives_a_proof(expected)?;
+                }
                 Ok(writing.finish(check, depth, environment, body))
             }
             Kind::Variant(constructors, of) => {

@@ -547,7 +547,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a type is known to be a proposition; a value that is no
     /// type is none.
-    pub(crate) fn is_proposition(&mut self, type_: Value<R::Unknown>) -> Answer<bool> {
+    pub fn is_proposition(&mut self, type_: Value<R::Unknown>) -> Answer<bool> {
         match self.class_of(type_) {
             Ok(class) => Ok(class.proposition),
             Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),

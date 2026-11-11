@@ -1368,8 +1368,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// nothing of it: a name is that field of it, used where the name is,
     /// and a field no name takes stays in it, reached by its path
     /// (`language/syntax.md`, Patterns). `expected` is the type expected
-    /// of the sequence, where one is: a proof with a field that is no
-    /// proposition is opened only where that type is a proposition.
+    /// of the sequence, where one is known: a proof with a field that is
+    /// no proposition is opened only where that type is a proposition.
+    /// Where none is known yet the answer is whether the sequence owes
+    /// that: the driver asks `gives_a_proof` once it has the type.
     /// O(the fields).
     ///
     /// # Errors
@@ -1386,7 +1388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         expected: Option<Value<R::Unknown>>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<'s, bool, R> {
         let mut record = self.record_or_refuse(value_type)?;
         if record.fields() as usize != count {
             return Err(Wrong::FieldCount.into());
@@ -1396,19 +1398,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A proof with a field that is no proposition is taken apart
         // only where a proof is expected (rule 4 of Rules): the type
         // expected of the sequence is then a proposition.
-        let into_data = self.is_proposition(value_type)?
-            && !match expected {
-                Some(expected) => self.is_proposition(expected)?,
+        let of_proof = self.is_proposition(value_type)?;
+        let into_data = of_proof
+            && match expected {
+                Some(expected) => !self.is_proposition(expected)?,
                 None => false,
             };
+        let mut owes = false;
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
             };
             let mark = self.next_binder(telescope)?.mark;
             let type_ = self.parameter(telescope)?;
-            if into_data && !self.is_proposition(type_)? {
-                return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
+            if of_proof && (into_data || expected.is_none()) && !self.is_proposition(type_)? {
+                if into_data {
+                    return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
+                }
+                owes = true;
             }
             let projected = self.state.project(&self.run, value, field as u32)?;
             let binding = self.give_name(sequence, type_, projected)?;
@@ -1419,7 +1426,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             bound(self, field, binding);
             self.bound(binding, mark, taken, field as u32);
         }
-        Ok(())
+        Ok(owes)
+    }
+
+    /// What a sequence that opened a proof with a field of data owes,
+    /// once its type is known: the type is a proposition (rule 4 of
+    /// Rules).
+    ///
+    /// # Errors
+    ///
+    /// `DataOutOfProof`, and the unknown the type waits on.
+    pub fn gives_a_proof(&mut self, type_: Value<R::Unknown>) -> Rule<'s, (), R> {
+        if self.is_proposition(type_)? {
+            Ok(())
+        } else {
+            Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into())
+        }
     }
 
     /// The fields of a type, where it is a record.
@@ -1831,8 +1853,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Value<R::Unknown>, R> {
-        let (inside, result, _) = self.statements(term, environment, None)?;
-        self.infer(result, inside)
+        let (inside, result, _, owes) = self.statements(term, environment, None)?;
+        let found = self.infer(result, inside)?;
+        if owes {
+            self.gives_a_proof(found)?;
+        }
+        Ok(found)
     }
 
     /// The type of a field of a value of a finished term.
@@ -2190,8 +2216,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
         expected: Option<Value<R::Unknown>>,
-    ) -> Rule<'s, (Environment, Term, Vec<Taking<R::Unknown>>), R> {
+    ) -> Rule<'s, (Environment, Term, Vec<Taking<R::Unknown>>, bool), R> {
         let root = self.state.root;
+        let mut owes = false;
         let Form::Sequence { statements, result } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
@@ -2261,7 +2288,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let subject = self.subject();
                     let value_type = self.infer(value, inside)?;
                     let value = self.state.argument(&self.run, root, value, inside)?;
-                    self.open_statement(
+                    owes |= self.open_statement(
                         &mut sequence,
                         value_type,
                         value,
@@ -2315,7 +2342,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if sequence.given != sequence.slots {
             return Err(Wrong::Malformed.into());
         }
-        Ok((sequence.inside(), result, taken))
+        Ok((sequence.inside(), result, taken, owes))
     }
 
     /// One binder of a function or of a function type of a finished term,
@@ -2444,7 +2471,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
-        let (inside, result, taken) = self.statements(term, environment, Some(expected))?;
+        let (inside, result, taken, _) = self.statements(term, environment, Some(expected))?;
         let checked = self.check(result, inside, expected);
         for taking in taken.into_iter().rev() {
             self.take_ends(taking);

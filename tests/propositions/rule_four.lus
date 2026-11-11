@@ -36,3 +36,17 @@ swap = function (P: proposition Type, Q: proposition Type, either: Or(P, Q)) -> 
         .Right(q) { .Left(q) }
     }
 };
+
+// A proof with a field of data is opened in a block that gives a proof,
+// whether the block is given its type or its type is found.
+reopened = function (T: Type, objective: Objective(T), proof: Nonempty(T, objective)) -> Nonempty(T, objective) {
+    given: Nonempty(T, objective) = {
+        .Value(value = inside) = proof;
+        .Value(value = inside)
+    };
+    found = {
+        .Value(value = inside) = proof;
+        Nonempty(T, objective).Value(value = inside)
+    };
+    found
+};

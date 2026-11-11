@@ -32,3 +32,15 @@ Nonempty = proposition type (T: Type, objective: Objective(T)) {
 out = ghost function (T: Type, objective: Objective(T), some: Nonempty(T, objective)) -> T {
     some.value //~ ERROR LUS2045
 };
+
+// A proof opened in a block whose type is found, and is data.
+Held = proposition type (T: Type, objective: Objective(T)) {
+    Value(value: T),
+};
+in_a_block = function (T: Type, objective: Objective(T), proof: Held(T, objective)) -> Natural {
+    found = { //~ ERROR LUS2045
+        .Value(value = inside) = proof;
+        Natural.Zero
+    };
+    found
+};
