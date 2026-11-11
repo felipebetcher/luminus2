@@ -36,7 +36,7 @@ primary ::= Type | self | Self | name | number | string | _ | . Ctor
           | match expr { branch* }
           | loop name [ ( binder, ... ) ] [unbounded] block
 result  ::= expr | ( given, ... )                     a tuple type, whatever its first entry
-given   ::= binder | name                             a bare name gives a parameter back
+given   ::= binder | name [ = expr ]                  a name with no type gives a parameter back
 binder  ::= name : expr [ = expr ]
 arg     ::= expr | name = expr
 field   ::= [public] pattern | [public] name = pattern
@@ -73,8 +73,9 @@ rules:
   not exist.
 - **A result.** After `->` a parenthesized list is a tuple type whose entries
   are binders or bare names of parameters, a field of that name and type
-  ([Functions](#functions)): `-> (effects)`. A bare entry that names no
-  parameter is LUS2036. Nothing continues the list after it.
+  ([Functions](#functions)): `-> (effects)`. A bare name takes a default as a
+  binder does, `-> (read = _)`. A bare entry that names no parameter is
+  LUS2036. Nothing continues the list after it.
 - **`name =`** at the start of an entry is a label; `==` is another token.
 - **`.`** where an operand or a pattern is expected starts a constructor:
   `.Name`, or `.(` for the constructor with no name
@@ -93,10 +94,11 @@ rules:
   lambda with no parameter without a label, and a function with no value
   with one. `)` then anything but `->` or `{` is the type `function ()`. A
   lambda and a function type have no label.
-- **`...`** may be the last entry of the binder list of the function type that
-  is the whole type of an `external`, not marked `ghost` or `tracked`. It
-  declares a C function that takes more arguments than it names
-  ([Compilation](compilation.md)). Anywhere else it is LUS0001.
+- **`...`** may be one entry of the binder list of the function type that is
+  the whole type of an `external`, not marked `ghost` or `tracked`. It declares
+  a C function that takes more arguments than it names, and the binders after
+  it are those a call passes as such ([Compilation](compilation.md)). Anywhere
+  else, and a second time in one list, it is LUS0001.
 - **A binding** `pattern = expr ;` is read by the first `=` at the depth of the
   block. A statement that starts with `mutable` is a write: a path, `=` and a
   value ([Blocks](#blocks)). A path is not a pattern. At the top level a tuple
@@ -143,9 +145,9 @@ unwinding, or instance search.
 **Tokens.** A source file is UTF-8, and ASCII outside comments and strings.
 White space only separates tokens.
 
-- The punctuation is `(` `)` `{` `}` `[` `]` `,` `:` `;` `.` `=` `==` `->`
-  `=>` `*` `/` `%` `+` `-` `<` `<=` `>` `>=` `!=` `|`, the longest token
-  winning. `=>` is always a syntax error. `|` stands only between the
+- The punctuation is `(` `)` `{` `}` `[` `]` `,` `:` `;` `.` `...` `=` `==`
+  `->` `=>` `*` `/` `%` `+` `-` `<` `<=` `>` `>=` `!=` `|` `#`, the longest
+  token winning. `=>` is always a syntax error. `|` stands only between the
   patterns of an or-pattern. A character that starts no token is LUS0002.
 - A comment runs from `//` to the end of the line.
 - A name is a letter or `_`, then letters, digits and `_`. Names are
