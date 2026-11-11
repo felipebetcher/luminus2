@@ -123,8 +123,9 @@ built yet, and what is open.
 - The lifetime of the kernel's region, since it keeps values across
   definitions.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
-  skeleton, the orchestrator, the kernel in parallel. Named by the user; to
-  be written down with them.
+  skeleton, the orchestrator, the kernel in parallel. What the user asked
+  and what was measured is in [cache.md](cache.md); the design is to be
+  made from it.
 - Outside libraries beyond BLAKE3 and SQLite.
 - The carried type of a loop's token opens parts by first-order
   generalization over heads, so the `Effects` stays a named exception: its

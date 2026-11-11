@@ -9,7 +9,9 @@ plan and reads what it built.
 You are the session of one phase. The first message names it.
 
 1. **Read.** `README.md`, `CLAUDE.md`, `compiler/architecture.md`,
-   `scratchpad/foundation/README.md`, the `CLAUDE.md` of each crate you touch
+   `scratchpad/foundation/README.md`, `cache.md` and `levels.md` beside it
+   (what the user asked of the cache and of levels, and what was measured:
+   hypotheses to weigh, not rules), the `CLAUDE.md` of each crate you touch
    and its public types, and the parts of `language/` your phase implements.
    `language/` is the specification. The earlier compiler is in
    `/Users/me/dev/luminus/compiler` (crates `lus_*`), for reading only: it
