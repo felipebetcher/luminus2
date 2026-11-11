@@ -1,0 +1,3 @@
+// The mark stands inside the string, which runs to the end of its line.
+x = "abc; //~ ERROR LUS0003
+y = 1;

@@ -1,0 +1,20 @@
+x = 1;
+public y: u64 = 1;
+g: T;
+public h: function (n: Natural) -> Natural;
+#[inline, budget(4)] public f = function () { };
+#[cold] public external exit: function (status: i32) -> Exited = "_exit";
+external Byte: free Type;
+(Pointer, public Access, freeze = pin) = std.memory;
+external open: function (path: Pointer(Text), ..., mode: u32) -> i32;
+block = function () {
+    x = 1;
+    y: u64 = x;
+    mutable y = 2;
+    mutable p.f[i].dereference = y;
+    g();
+    .Yes = a < b else { .No { .None } };
+    .Some(value = x) as whole = o;
+    (a, b = c) = t;
+    match o { .A | .B(_) { 1 } .(x, y) as p { 2 } z { 3 } }
+};

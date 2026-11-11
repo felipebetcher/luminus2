@@ -1,0 +1,1 @@
+T = type { A, (x: u64) }; //~ ERROR LUS0001

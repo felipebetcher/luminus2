@@ -1,0 +1,2 @@
+a = match x { .A => { 1 } .B { 2 } }; //~ ERROR LUS0001
+b = 2;

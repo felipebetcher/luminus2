@@ -1,0 +1,6 @@
+// A block left open is one error, at the end of the file.
+f = function () {
+    x = 1;
+public g = 2;
+external h: T;
+#[inline] k = function () { }; //~ ERROR LUS0001

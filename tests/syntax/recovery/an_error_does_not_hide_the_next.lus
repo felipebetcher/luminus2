@@ -1,0 +1,14 @@
+// One error for each cause, and the statements after it are read.
+a = f(x y); //~ ERROR LUS0001
+b = 1;
+c = function () {
+    p = g(1, , 2); //~ ERROR LUS0001
+    q = [1 2]; //~ ERROR LUS0001
+    r = h(; //~ ERROR LUS0001
+    s = 3
+    t = 4; //~ ERROR LUS0001
+    u = 5;
+};
+d = type { A B, C }; //~ ERROR LUS0001
+e = ; //~ ERROR LUS0001
+f = 2;

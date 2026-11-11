@@ -1,0 +1,1 @@
+f = function () { mutable x.pointer = 1; }; //~ ERROR LUS0001

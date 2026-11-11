@@ -1,0 +1,17 @@
+a = b + c * d - e / f % g < h;
+b = ghost { 0 < n };
+c = constant f(y) + z;
+d = tracked constant T;
+e = a.b(c, d = e).pointer.dereference[i].(f = 1);
+f = Natural.Successor(k);
+g = search.break(.Some(cell));
+h = [a, b,];
+i = [];
+j = [0; n];
+k = (a: u64, b: Equal(a, 1) = _);
+l = (a = 1, b);
+m = .(a, b);
+n = lower + { upper - lower } / 2;
+o = f(-1, a - -2);
+p = 1.5 + 6.02e23 + -0.25 + 1e-3;
+q = "a\n\t\\\"\0\x1F é";

@@ -1,0 +1,13 @@
+Natural = type { public Zero, public Successor(predecessor: Self), };
+Reach = proposition type R (from: Natural) { Stay: Self(from), Step(k: Natural = _): Self(k) };
+Point = type { public (x: u64, y: u64) };
+Unit = type { () };
+Empty = type { };
+a = function name(x: A, y: B = _) -> (got: T, read, held = _) { };
+b = function (x: A) -> function (y: B) -> C { y };
+c = function ();
+d = function () { };
+e = function go() { };
+f = function (x, .Some(value = y), held = stamped) { };
+g = function () { loop search (ok: a <= b) unbounded { search() } };
+h = function () { loop rows { rows.break() }; };

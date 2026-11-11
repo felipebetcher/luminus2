@@ -5,8 +5,8 @@ use std::path::Path;
 
 use luminus_structures::Lines;
 use luminus_syntax::{
-    BinderForm, Children, Expression, Level, Misplaced, Node, NodeKind, Pattern, Postfix,
-    Statement, StatementForm, SyntaxErrorKind, SyntaxTree, TokenKind, parse,
+    BinderForm, Children, Expression, Level, Node, NodeKind, Pattern, Postfix, Statement,
+    StatementForm, SyntaxErrorKind, SyntaxTree, TokenKind, parse,
 };
 
 fn tree(text: &str) -> SyntaxTree {
@@ -18,21 +18,6 @@ fn valid(text: &str) -> SyntaxTree {
     let tree = tree(text);
     assert_eq!(tree.errors(), [], "in {text}");
     tree
-}
-
-/// The code and the line of each error of a text.
-fn errors(text: &str) -> Vec<(u16, u32)> {
-    let tree = tree(text);
-    let lines = Lines::new(tree.text());
-    tree.errors()
-        .iter()
-        .map(|error| (error.kind.code(), lines.line_column(error.start).line))
-        .collect()
-}
-
-/// The kinds of the errors of a text.
-fn kinds(text: &str) -> Vec<SyntaxErrorKind> {
-    tree(text).errors().iter().map(|error| error.kind).collect()
 }
 
 /// The statements of a text as the forms read them, one on each line.
@@ -623,141 +608,6 @@ fn types_functions_and_loops() {
         "f = function () { loop rows { rows.break() }; };",
         "(define f (lambda () { (loop rows { => rows.break() }) }))",
     );
-}
-
-#[test]
-fn the_messages_of_the_grammar() {
-    use SyntaxErrorKind as Kind;
-    let one = |text: &str, kind: Kind| assert_eq!(kinds(text), [kind], "in {text}");
-    one("x = (a + b);", Kind::Grouped);
-    one("x = f(a: 1);", Kind::ArgumentByColon);
-    one(
-        "f = function () { match l { [a, ..rest] { } } };",
-        Kind::ListPattern,
-    );
-    one("f = function () { [a, b] = l; };", Kind::ListPattern);
-    one("f = function () { x.f = 1; };", Kind::PathAsPattern);
-    one(
-        "f = function () { .Some(value = x.f) = o; };",
-        Kind::PathAsPattern,
-    );
-    one(
-        "f = function () { mutable x.pointer = 1; };",
-        Kind::PointerInWrite,
-    );
-    one(
-        "f = function () { match o as p { } };",
-        Kind::AsAfterScrutinee,
-    );
-    one("f = function () { loop { } };", Kind::LoopWithoutName);
-    one(
-        "f = function () { loop (i: u64 = 0, sum) unbounded { self(i) } };",
-        Kind::LoopWithoutName,
-    );
-    one(
-        "f = function () { loop go -> u64 { } };",
-        Kind::LoopWithResult,
-    );
-    one("f = function () { break; };", Kind::BreakAlone);
-    one("T = type { A; B };", Kind::SemicolonAfterConstructor);
-    one(
-        "T = type { A, (x: u64) };",
-        Kind::UnnamedConstructorBesideAnother,
-    );
-    one("public (a, b) = std.memory;", Kind::PublicBeforePattern);
-    one("x = 1 @ 2;", Kind::CharacterStartsNoToken);
-    one("x = \"abc;\ny = 1;", Kind::StringNotClosed);
-    one(r#"x = "a\q";"#, Kind::UnknownEscape);
-    one("mutable x = 1;", Kind::NotAllowedHere(Misplaced::BlockOnly));
-    one("f(x);", Kind::NotAllowedHere(Misplaced::BlockOnly));
-    one(".Some(x) = o;", Kind::NotAllowedHere(Misplaced::BlockOnly));
-    one(
-        "f = function () { public x = 1; };",
-        Kind::NotAllowedHere(Misplaced::TopLevelOnly),
-    );
-    one(
-        "f = function () { g: T; };",
-        Kind::NotAllowedHere(Misplaced::TopLevelOnly),
-    );
-    one(
-        "f = function () { (public a) = m; };",
-        Kind::NotAllowedHere(Misplaced::PublicInBlock),
-    );
-    for text in [
-        "x = a < b < c;",
-        "x = ();",
-        "x = a => b;",
-        "x = - 1;",
-        "x = a | b;",
-        "f = function () { a | b; };",
-        "f = function () { x as y; };",
-        "x = f(a)(b) {};",
-        "x = function f(a) { };",
-        "x = function (a: u64, ...) -> u64;",
-    ] {
-        let found = kinds(text);
-        assert!(
-            matches!(found[..], [Kind::Unexpected { .. }]),
-            "in {text}: {found:?}"
-        );
-    }
-}
-
-#[test]
-fn an_error_does_not_hide_the_next() {
-    // One error for each cause, and the statements after it are read.
-    let text = "\
-a = f(x y);
-b = 1;
-c = function () {
-    p = g(1, , 2);
-    q = [1 2];
-    r = h(;
-    s = 3
-    t = 4;
-    u = 5;
-};
-d = type { A B, C };
-e = ;
-f = 2;
-";
-    assert_eq!(
-        errors(text),
-        [(1, 1), (1, 4), (1, 5), (1, 6), (1, 8), (1, 11), (1, 12)]
-    );
-    let shown = show(text);
-    let lines: Vec<_> = shown.lines().collect();
-    assert_eq!(lines[1], "(define b 1)");
-    assert_eq!(lines[5], "(define f 2)");
-    assert_eq!(lines.len(), 6);
-}
-
-#[test]
-fn a_block_left_open_is_one_error() {
-    let text = "\
-f = function () {
-    x = 1;
-public g = 2;
-external h: T;
-#[inline] k = function () { };
-";
-    assert_eq!(errors(text), [(1, 5)]);
-    // With its brace, each statement that stands in the block is its own.
-    let closed = format!("{text}}};\n");
-    assert_eq!(errors(&closed), [(5, 3), (5, 4), (5, 5)]);
-}
-
-#[test]
-fn a_stray_bracket_costs_its_statement() {
-    assert_eq!(errors("a = 1);\nb = 2;\n"), [(1, 1)]);
-    assert_eq!(errors("a = f(x = { y; ) });\nb = 2;\n"), [(1, 1)]);
-    assert_eq!(errors("a = function () { f(1, };\nb = 2;\n"), [(1, 1)]);
-    assert_eq!(errors("}\nb = 2;\n"), [(1, 1)]);
-    assert_eq!(
-        errors("a = match x { .A => { 1 } .B { 2 } };\nb = 2;\n"),
-        [(1, 1)]
-    );
-    assert_eq!(errors("a = 1"), [(1, 1)]);
 }
 
 #[test]

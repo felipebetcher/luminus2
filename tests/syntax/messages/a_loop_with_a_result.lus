@@ -1,0 +1,1 @@
+f = function () { loop go -> u64 { } }; //~ ERROR LUS0001

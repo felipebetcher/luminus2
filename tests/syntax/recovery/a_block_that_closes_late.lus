@@ -1,0 +1,7 @@
+// With its brace, each statement that stands in the block is its own.
+f = function () {
+    x = 1;
+public g = 2; //~ ERROR LUS0005
+external h: T; //~ ERROR LUS0005
+#[inline] k = function () { }; //~ ERROR LUS0005
+};

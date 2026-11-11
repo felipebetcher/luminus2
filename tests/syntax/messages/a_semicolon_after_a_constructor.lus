@@ -1,0 +1,1 @@
+T = type { A; B }; //~ ERROR LUS0001

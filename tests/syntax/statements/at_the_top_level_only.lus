@@ -1,0 +1,3 @@
+f = function () { public x = 1; }; //~ ERROR LUS0005
+g = function () { h: T; }; //~ ERROR LUS0005
+k = function () { (public a) = m; }; //~ ERROR LUS0005

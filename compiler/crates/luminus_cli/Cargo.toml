@@ -25,3 +25,8 @@ luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
 luminus_cache = { workspace = true }
 luminus_backend = { workspace = true }
+
+[[test]]
+name = "programs"
+path = "tests/programs.rs"
+harness = false

@@ -1,0 +1,1 @@
+f = function () { match o as p { } }; //~ ERROR LUS0001

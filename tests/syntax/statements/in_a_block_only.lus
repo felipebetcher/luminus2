@@ -1,0 +1,3 @@
+mutable x = 1; //~ ERROR LUS0005
+f(x); //~ ERROR LUS0005
+.Some(x) = o; //~ ERROR LUS0005

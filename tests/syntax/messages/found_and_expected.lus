@@ -1,0 +1,10 @@
+a = x < y < z; //~ ERROR LUS0001
+b = (); //~ ERROR LUS0001
+c = x => y; //~ ERROR LUS0001
+d = - 1; //~ ERROR LUS0001
+e = x | y; //~ ERROR LUS0001
+f = function () { x | y; }; //~ ERROR LUS0001
+g = function () { x as y; }; //~ ERROR LUS0001
+h = f(x)(y) {}; //~ ERROR LUS0001
+i = function f(x) { }; //~ ERROR LUS0001
+j = function (x: u64, ...) -> u64; //~ ERROR LUS0001

@@ -1,0 +1,2 @@
+a = function () { f(1, }; //~ ERROR LUS0001
+b = 2;

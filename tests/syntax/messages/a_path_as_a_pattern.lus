@@ -1,0 +1,2 @@
+f = function () { x.f = 1; }; //~ ERROR LUS0001
+g = function () { .Some(value = x.f) = o; }; //~ ERROR LUS0001
