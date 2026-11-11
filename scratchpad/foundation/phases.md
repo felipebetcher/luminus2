@@ -447,7 +447,7 @@ What phase 9 leaves to those after it:
 8. Done. Universe levels: sites and paths, the facts the elaborator's run
    records and the kernel's run checks, cycles by block, variance.
    `theory.md`: Universes; `levels.md` beside this file.
-9. Inductive types and `match` in full: parameters, indices, positivity,
+9. Done. Inductive types and `match` in full: parameters, indices, positivity,
    some-types, nested patterns, refinement, the scrutinee bound by a
    branch, branches under a contradiction. `syntax.md`: Inductive types,
    `match`.
@@ -467,6 +467,16 @@ What phase 9 leaves to those after it:
     thread's stack, and is refused past the bound of depth
     (`luminus_kernel`, `evaluate.rs`). Generated code and a proof by
     computation reach it. Rocq's lazy machine keeps its stack on the heap.
+
+12b. What block 2 left. Each thing a phase of this block reported as
+    left out or not built that no later phase is named for, in "What phase
+    N leaves" above and in the open list of `README.md`: among them a row
+    reached on two paths checked once, a path refined as it stands, a
+    catch-all that names a scrutinee used once, a `type` in a block, an
+    or-pattern in a binding, the missing value of LUS2014 written as a
+    pattern, LUS2037 and LUS2053, a part that waited and then gives a new
+    value, the kind of a function type in a field of a `type` being
+    declared, and a non-regular recursive `type`.
 
 ### Block 3: the surface
 
