@@ -47,6 +47,9 @@ pub enum Shape<'s, U> {
     Neutral(Neutral<U>),
 }
 
+/// A shape and the value it is of, forced.
+pub type Shaped<'s, U> = (Shape<'s, U>, Value<U>);
+
 /// What stands at the head of a neutral.
 #[derive(Clone, Copy, Debug)]
 pub enum HeadShape<'s, U> {
@@ -124,10 +127,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// At the bound of the check, and for a value no typed term has.
-    pub fn shape(
-        &mut self,
-        value: Value<R::Unknown>,
-    ) -> Result<(Shape<'s, R::Unknown>, Value<R::Unknown>), Wrong> {
+    pub fn shape(&mut self, value: Value<R::Unknown>) -> Result<Shaped<'s, R::Unknown>, Wrong> {
         let value = self.force(value)?;
         let shape = match value {
             Value::Sort(class) => Shape::Sort(class),
@@ -303,7 +303,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
     ) -> Result<Vec<Option<String>>, Refusal<R::Unknown>> {
         let telescope = self.telescope(function_type)?;
-        let closure = self.closure_of(&telescope);
+        Ok(self.telescope_names(&telescope)?)
+    }
+
+    /// The names of the binders of a telescope, given or not, in order.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a telescope of no function type.
+    pub fn telescope_names(&self, telescope: &Telescope) -> Result<Vec<Option<String>>, Wrong> {
+        let closure = self.closure_of(telescope);
         (0..telescope.count() as usize)
             .map(|position| {
                 let binder = self.state.binder(&self.run, closure, position)?;

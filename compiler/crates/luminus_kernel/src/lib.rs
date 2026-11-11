@@ -13,7 +13,7 @@ pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
-    BinderShape, DefaultShape, EliminationShape, HeadShape, Mentioned, NeutralShape, Shape,
+    BinderShape, DefaultShape, EliminationShape, HeadShape, Mentioned, NeutralShape, Shape, Shaped,
 };
 pub use typing::Telescope;
 pub use value::{

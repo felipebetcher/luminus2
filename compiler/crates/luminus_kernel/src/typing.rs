@@ -63,6 +63,9 @@ impl Telescope {
     }
 }
 
+/// The type of a binder's type, and the binder's type.
+type SortAndType<U> = (Value<U>, Value<U>);
+
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// A refusal of a rule, as the error of whoever drives it.
@@ -307,8 +310,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// kind and of `count` binders; each binder has the mark and the type
     /// of the binder of that type, under one variable for both; the body
     /// has the result type under them all. `binder` is given a position,
-    /// the environment of the binders before it, the type expected and
-    /// the variable, and answers the mark and the type of the binder;
+    /// the environment of the binders before it, the mark and the type
+    /// expected and the variable, and answers the mark and the type of the binder;
     /// `body` is given the environment of the binders and the result type.
     ///
     /// # Errors
@@ -325,6 +328,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &mut Self,
             usize,
             Environment,
+            Option<Class>,
             Value<R::Unknown>,
             Value<R::Unknown>,
         ) -> Result<(Option<Class>, Value<R::Unknown>), E>,
@@ -348,7 +352,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let expected = self.parameter(&telescope).map_err(refusal)?;
             let local = self.state.region.local(expected);
             self.give(&mut telescope, local).map_err(refusal)?;
-            let (found_mark, found) = binder(self, position, inside(position), expected, local)?;
+            let (found_mark, found) =
+                binder(self, position, inside(position), mark, expected, local)?;
             if found_mark != mark {
                 return Err(refusal(Wrong::Mark));
             }
@@ -634,7 +639,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         binder: Binder,
         inside: Environment,
-    ) -> Rule<'s, (Value<R::Unknown>, Value<R::Unknown>), R> {
+    ) -> Rule<'s, SortAndType<R::Unknown>, R> {
         let sort = self.infer(binder.type_, inside)?;
         let type_ = self.evaluate(binder.type_, inside)?;
         if let Default::Given(default) = binder.default {
@@ -669,7 +674,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     kind,
                     binders.len(),
                     environment,
-                    |check, position, inside, _, _| {
+                    |check, position, inside, _, _, _| {
                         let binder = binders[position];
                         let (sort, type_) = check.binder(binder, inside)?;
                         check.is_sort(sort)?;

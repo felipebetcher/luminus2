@@ -16,9 +16,20 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
   Each is written once. `Run` gives the terms of the block in work, the
-  solution and the type of an unknown, and what to do where a comparison
-  meets an unsolved one. What a later rule needs of whoever runs it, as a
-  fact about levels, is a method of `Run`.
+  solution of an unknown, and what to do where a comparison meets an
+  unsolved one, and is told each read of another block. What a later rule
+  needs of whoever runs it, as a fact about levels, is a method of `Run`.
+- A rule of typing owns the order of its steps and its checks, and is
+  given the type of each part by whoever drives it: `call`, `function`,
+  `function_type`, `eliminate`, `is_sort`. The kernel's driver, `infer`
+  and `check`, walks a finished term. An elaborator's walks the source. A
+  new rule is written this way, so that it has both drivers from the
+  start.
+- An unknown is read in an environment: its value holds the environment
+  cut to the binders it was made under, and its solution is a term
+  evaluated there.
+- `shape.rs` reads a value one level deep, for whoever writes a value back
+  as a term. No rule reads a value that way.
 - `Kernel::admit` runs them over a frozen block with `Admission`, whose
   unknown is `Never`. It is the only maker of an `Admitted`.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
