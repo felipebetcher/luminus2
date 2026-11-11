@@ -1,0 +1,116 @@
+// A rule over a type with a parameter: the two sides stand at the levels
+// of the lemma, read once in each block that reads the rule.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
+    Equal(from, to)
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Bool = type {
+    No,
+    Yes,
+};
+
+add = function (a: Natural, b: Natural) -> Natural {
+    match a {
+        .Zero { b }
+        .Successor(c) { .Successor(self(c, b)) }
+    }
+};
+
+List = type (T: Type) {
+    Nil,
+    Push(first: T, rest: Self(T)),
+};
+
+length = function (T: Type = _, items: List(T)) -> Natural {
+    match items {
+        .Nil { .Zero }
+        .Push(first, rest) { .Successor(self(rest)) }
+    }
+};
+
+append = function (T: Type = _, front: List(T), back: List(T)) -> List(T) {
+    match front {
+        .Nil { back }
+        .Push(first, rest) { .Push(first, self(rest, back)) }
+    }
+};
+
+external length_of_append_proved: function (
+    T: Type = _,
+    front: List(T),
+    back: List(T),
+) -> Equal(length(append(front, back)), add(length(front), length(back)));
+
+length_of_append = function (
+    T: Type = _,
+    front: List(T),
+    back: List(T),
+) -> Computes(length(append(front, back)), add(length(front), length(back))) {
+    length_of_append_proved(front, back)
+};
+
+joined = function (T: Type, front: List(T), back: List(T)) -> Equal(length(append(front, back)), add(length(front), length(back))) {
+    .Reflexivity
+};
+
+at_natural = function (front: List(Natural), back: List(Natural)) -> Equal(length(append(front, back)), add(length(front), length(back))) {
+    .Reflexivity
+};
+
+at_lists = function (front: List(List(Natural)), back: List(List(Natural))) -> Equal(length(append(front, back)), add(length(front), length(back))) {
+    .Reflexivity
+};
+
+// A type that a rule reads to a function type is called, and one it
+// reads to a `type` is taken apart.
+Maps = function (n: Natural) -> Type {
+    match n {
+        .Zero { function (x: Natural) -> Natural }
+        .Successor(m) { Natural }
+    }
+};
+
+external width: function (n: Natural) -> Natural;
+external width_proved: function (n: Natural) -> Equal(width(.Successor(n)), Natural.Zero);
+
+width_of_successor = function (n: Natural) -> Computes(width(.Successor(n)), Natural.Zero) {
+    width_proved(n)
+};
+
+called = function (n: Natural, f: Maps(width(.Successor(n)))) -> Natural {
+    f(.Zero)
+};
+
+// A definition that takes two parameters apart: the rule is asked at
+// each constructor of each.
+both = function (a: Bool, b: Bool) -> Bool {
+    match a {
+        .No { match b { .No { .No } .Yes { .No } } }
+        .Yes { match b { .No { .No } .Yes { .Yes } } }
+    }
+};
+
+both_same = function (a: Bool) -> Computes(both(a, a), a) {
+    match a {
+        .No { .Reflexivity }
+        .Yes { .Reflexivity }
+    }
+};
+
+idempotent = function (a: Bool, b: Bool) -> Equal(both(both(a, a), b), both(a, b)) {
+    .Reflexivity
+};
