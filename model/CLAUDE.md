@@ -69,8 +69,8 @@ An `external` added to `library/`, or one whose signature changes, owes:
 
 A law the library proves in Luminus from other externals owes no lemma.
 `library/` names its types and constructors as the library writes them
-(`Pointer`, `.Uninitialized`); write them so in the documents and the
-comments here. A reference to the rules is a file of `language/` and a
+(`Pointer`, `.Uninitialized`, and `Stamp.(...)` for a constructor with no
+name); write them so in the documents and the comments here. A reference to the rules is a file of `language/` and a
 heading.
 
 ## `statements.txt`

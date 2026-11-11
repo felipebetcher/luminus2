@@ -54,4 +54,4 @@ block_on = function (
     .Ok(value = (rt, ended = over))
 };
 
-public inline: Driver = .Driver(Loop = function (instance, home) { Idle }, Send = function (S) { Unit }, open, close, block_on);
+public inline: Driver = .(Loop = function (instance, home) { Idle }, Send = function (S) { Unit }, open, close, block_on);

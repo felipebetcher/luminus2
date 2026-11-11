@@ -1451,7 +1451,7 @@ public Or = proposition type (A: proposition Type, B: proposition Type) {
 // with no classical axiom. `LessOrEqual` is `Not(Less(b, a))` unless the
 // instance gives its own, as a number gives the claim its `<=` is.
 public Order = ghost type (T: Type) {
-    public Order(
+    public (
         Less: function (a: T, b: T) -> proposition Type,
         LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
         irreflexive: function (a: T, less: Less(a, a)) -> Empty,
@@ -1468,7 +1468,7 @@ public Order = ghost type (T: Type) {
 // an `Order`. A partial order that runs is decided by a function by name: no
 // generic algorithm takes one.
 public PartialOrder = ghost type (T: Type) {
-    public PartialOrder(
+    public (
         Less: function (a: T, b: T) -> proposition Type,
         LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Or(Less(a, b), a == b) },
         irreflexive: function (a: T, less: Less(a, a)) -> Empty,
@@ -1480,7 +1480,7 @@ public PartialOrder = ghost type (T: Type) {
 
 // A total order on copyable data, and the comparison that runs.
 public DecidableOrder = free type (T: free Type) {
-    public DecidableOrder(
+    public (
         order: Order(T),
         decide: function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
     ),
@@ -1488,41 +1488,41 @@ public DecidableOrder = free type (T: free Type) {
 
 // The equality of copyable data, decided in code.
 public DecidableEquality = free type (T: free Type) {
-    public DecidableEquality(decide: function (a: T, b: T) -> Decision(a == b)),
+    public (decide: function (a: T, b: T) -> Decision(a == b)),
 };
 
 // The operations of arithmetic. Each owes what its `Owes` says, nothing by
 // default; the class of the operation is that of `T` at the instance.
 public Addition = type (T: Type) {
-    public Addition(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
     ),
 };
 
 public Subtraction = type (T: Type) {
-    public Subtraction(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         difference: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
     ),
 };
 
 public Multiplication = type (T: Type) {
-    public Multiplication(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         product: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
     ),
 };
 
 public Division = type (T: Type) {
-    public Division(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         quotient: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
     ),
 };
 
 public Remainder = type (T: Type) {
-    public Remainder(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         remainder: function (a: T, b: T, owes: Owes(a, b)) -> T,
     ),
@@ -1588,32 +1588,32 @@ public decided_is_double_negation = function (P: proposition Type = _, decision:
 // The instances of the numbers of the prelude, which the table gives. A
 // program never writes one: where the table fills the binder, writing its
 // instance is LUS2046 (lang.md 4.7).
-public order_of_natural: Order(Natural) = .Order(NaturalLess, _, _, decide_order_of_natural, _, _, LessOrEqual = NaturalLessOrEqual);
-public order_of_integer: Order(Integer) = .Order(IntegerLess, _, _, decide_order_of_integer, _, _, LessOrEqual = IntegerLessOrEqual);
+public order_of_natural: Order(Natural) = .(NaturalLess, _, _, decide_order_of_natural, _, _, LessOrEqual = NaturalLessOrEqual);
+public order_of_integer: Order(Integer) = .(IntegerLess, _, _, decide_order_of_integer, _, _, LessOrEqual = IntegerLessOrEqual);
 
-public addition_of_natural: Addition(Natural) = .Addition(sum = function (a, b) { a + b });
-public subtraction_of_natural: Subtraction(Natural) = .Subtraction(
+public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { a + b });
+public subtraction_of_natural: Subtraction(Natural) = .(
     difference = function (a, b, owes = fits) { a - b },
     Owes = function (a, b) { b <= a },
 );
-public multiplication_of_natural: Multiplication(Natural) = .Multiplication(product = function (a, b) { a * b });
-public division_of_natural: Division(Natural) = .Division(
+public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { a * b });
+public division_of_natural: Division(Natural) = .(
     quotient = function (a, b, owes = nonzero) { a / b },
     Owes = function (a, b) { b != 0 },
 );
-public remainder_of_natural: Remainder(Natural) = .Remainder(
+public remainder_of_natural: Remainder(Natural) = .(
     remainder = function (a, b, nonzero) { a % b },
     Owes = function (a, b) { b != 0 },
 );
 
-public addition_of_integer: Addition(Integer) = .Addition(sum = function (a, b) { a + b });
-public subtraction_of_integer: Subtraction(Integer) = .Subtraction(difference = function (a, b) { a - b });
-public multiplication_of_integer: Multiplication(Integer) = .Multiplication(product = function (a, b) { a * b });
-public division_of_integer: Division(Integer) = .Division(
+public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { a + b });
+public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { a - b });
+public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { a * b });
+public division_of_integer: Division(Integer) = .(
     quotient = function (a, b, owes = nonzero) { a / b },
     Owes = function (a, b) { b != 0 },
 );
-public remainder_of_integer: Remainder(Integer) = .Remainder(
+public remainder_of_integer: Remainder(Integer) = .(
     remainder = function (a, b, nonzero) { a % b },
     Owes = function (a, b) { b != 0 },
 );
@@ -1679,7 +1679,7 @@ public external depth: function (P: Type) -> Natural;
 // nothing of it reaches the binary.
 
 public Accessible = ghost type (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) {
-    public Accessible(below: function (y: T = _, smaller: less(y, x)) -> Self(less, y)),
+    public (below: function (y: T = _, smaller: less(y, x)) -> Self(less, y)),
 };
 
 // The number of constructors a value is made of: one for its constructor
@@ -1699,7 +1699,7 @@ public external nodes: function (T: Type = _, value: T) -> Natural;
 public every_natural_below_is_accessible = function (n: Natural, m: Natural = _, smaller: m < n) -> Accessible(Less, m) {
     match n {
         .Zero { match smaller { } }
-        .Successor(n1) { .Accessible(function (lower) { self(n1, _) }) }
+        .Successor(n1) { .(function (lower) { self(n1, _) }) }
     }
 };
 
@@ -1707,7 +1707,7 @@ public every_natural_below_is_accessible = function (n: Natural, m: Natural = _,
 // every_natural_is_accessible()`, and a call from outside leaves it out. `Less` stands
 // unapplied: its instance is the order of Natural, from the table (lang.md 4.7).
 public every_natural_is_accessible = function (n: Natural = _) -> Accessible(Less, n) {
-    .Accessible(function (smaller) { every_natural_below_is_accessible(n, smaller) })
+    .(function (smaller) { every_natural_below_is_accessible(n, smaller) })
 };
 
 // Two measures, the first one counting more. A pair goes down when its first
@@ -1730,7 +1730,7 @@ public Lexicographic = ghost type (
 // first part, and inside it on the fuel of the second. When the first part
 // goes down the second starts again from anywhere, which is why `all_b` covers
 // every b and not just the one at hand. `inner` calls the outer function, so
-// the outer one keeps its label. The fuel that `.Accessible` builds is a lambda whose
+// the outer one keeps its label. The fuel that `Accessible.(...)` builds is a lambda whose
 // body speaks of the pair above: `objective_a` and `objective_b` say that
 // neither part holds a fact of a thread, which a lambda does not capture
 // (lang.md 2.5). A call writes `_` for each, and the checker decides them.
@@ -1758,7 +1758,7 @@ public lexicographic_accessible = function lexicographic_accessible(
     ) {
         // `y`, the pair below, is implicit: bound by name, to take it apart.
         // The indices of `smaller` then speak of its two parts.
-        .Accessible(function (smaller, y = pair) {
+        .(function (smaller, y = pair) {
             (first, second) = pair;
             match smaller {
                 .LexicographicFirst(down) {
@@ -2433,7 +2433,7 @@ public Solid = function (T: Type) -> ghost Type {
 };
 
 public Full = ghost type (T: Type = _, content: Content(T)) {
-    public Full(value: T = _, filled: Filled(value)): Self(.Initialized(value)),
+    public (value: T = _, filled: Filled(value)): Self(.Initialized(value)),
 };
 
 // A full content taken apart: the value it holds, that the value is filled,
@@ -2443,7 +2443,7 @@ public Full = ghost type (T: Type = _, content: Content(T)) {
 public full_content_is_initialized_filled_value = function (T: Type = _, content: Content(T) = _, full: Full(content))
     -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
     match full {
-        .Full(filled, value = value) { (filled, .Reflexivity) }
+        .(filled, value = value) { (filled, .Reflexivity) }
     }
 };
 
@@ -2971,7 +2971,7 @@ public content_of_filled_cells_is_full = function (
                 .Uninitialized { match all { } }
                 .Initialized(_) {
                     match at {
-                        .Zero { .Full(all.head) }
+                        .Zero { .(all.head) }
                         .Successor(at1) { self(rest, at1, all.tail, inside) }
                     }
                 }

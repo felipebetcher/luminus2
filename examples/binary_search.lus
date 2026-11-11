@@ -38,7 +38,7 @@
 
 // items[index] is key.
 public Holds = type (T: Type = _, items: List(T), key: T, index: u64) {
-    public Holds(
+    public (
         in_bounds: index < length(items),
         same: nth(items, index, in_bounds) == key,
     ),
@@ -118,7 +118,7 @@ public binary_search = function (
         probe = values[mid];
         match decidable_order.decide(a = probe, b = key) {
             .Equal(proof = same) {
-                .Some(value = (index = mid, holds = .Holds(_, same)))
+                .Some(value = (index = mid, holds = .(_, same)))
             }
             .Greater { self(lower, upper = mid) }
             .Less { self(lower = mid + 1, upper) }

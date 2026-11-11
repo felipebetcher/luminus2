@@ -28,13 +28,13 @@
 // is freed as it is. The type is exported, since what an allocator asks of a
 // cell is asked of it (`fits`), and its constructor is not.
 public Node = type {
-    Node(item: u64, previous: Option(Pointer(Self)), next: Option(Pointer(Self))),
+    (item: u64, previous: Option(Pointer(Self)), next: Option(Pointer(Self))),
 };
 
 // The rights to one node: the access to its cell, which says what the node
 // holds, and the right to free it, `A.Owned(at, 1)`.
 Entry = type (A: Allocator, instance: A.Instance) {
-    Entry(at: Pointer(Node), value: ghost Node = _, access: Access(at, value) = _, allocation: A.Owned(instance, at, 1) = _),
+    (at: Pointer(Node), value: ghost Node = _, access: Access(at, value) = _, allocation: A.Owned(instance, at, 1) = _),
 };
 
 // ---- What a list of entries says -------------------------------------------
@@ -78,7 +78,7 @@ Chained = ghost type (
         to: Option(Pointer(Node)) = _,
         item: u64 = _,
         tail: List(u64) = _,
-        holds: entry.value == .Node(item, previous = from, next = first_or(rest, to)),
+        holds: entry.value == .(item, previous = from, next = first_or(rest, to)),
         more: Self(rest, .Some(value = entry.at), to, tail),
     ): Self(.Prepend(entry, rest), from, to, .Prepend(item, tail)),
 };
@@ -139,7 +139,7 @@ chain_extends_by_last_node = function (
     items: List(u64) = _,
     item: u64 = _,
     chained: Chained(before_last, before, .Some(value = last.at), items),
-    holds: last.value == .Node(item, previous = last_or(before, before_last), next = after),
+    holds: last.value == .(item, previous = last_or(before, before_last), next = after),
 ) -> Chained(with_last(before_last, last), before, after, with_last(items, item)) {
     match before_last {
         .Nil {
@@ -152,7 +152,7 @@ chain_extends_by_last_node = function (
             moved = first_with_last_falls_back_to_last(rest, last, after);
             linked = transitivity(
                 first,
-                congruence(function (next) { Node.Node(item = head, previous = before, next) }, symmetry(moved)),
+                congruence(function (next) { Node.(item = head, previous = before, next) }, symmetry(moved)),
             );
             .Link(linked, self(last, more, holds))
         }
@@ -170,12 +170,12 @@ Ended = ghost type (
     after: Option(Pointer(Node)),
     items: List(u64),
 ) {
-    Ended(
+    (
         front: List(u64) = _,
         item: u64 = _,
         same: items == with_last(front, item),
         chained: Chained(before_last, before, .Some(value = last.at), front),
-        holds: last.value == .Node(item, previous = last_or(before, before_last), next = after),
+        holds: last.value == .(item, previous = last_or(before, before_last), next = after),
     ),
 };
 
@@ -193,19 +193,19 @@ chain_ends_at_last_node = function (
         .Nil {
             .Link(holds, more) = chained;
             .Done = more;
-            .Ended(.Reflexivity, .Done, holds)
+            .(.Reflexivity, .Done, holds)
         }
         .Prepend(entry, rest) {
             .Link(first, more, item = head) = chained;
-            .Ended(same, inner, holds, front = shorter) = self(
+            .(same, inner, holds, front = shorter) = self(
                 more,
             );
             moved = first_with_last_falls_back_to_last(rest, last, after);
             linked = transitivity(
                 first,
-                congruence(function (next) { Node.Node(item = head, previous = before, next) }, moved),
+                congruence(function (next) { Node.(item = head, previous = before, next) }, moved),
             );
-            .Ended(
+            .(
                 congruence(function (list) { List.Prepend(head, list) }, same),
                 .Link(linked, inner),
                 holds,
@@ -324,7 +324,7 @@ take_first = tracked function (
     item: ghost u64,
     tail: List(u64) = _,
     rest: tracked List(Entry(A, instance)),
-    access: Access(at, .Node(item, previous = before, next = first_or(rest, .None))) = _,
+    access: Access(at, .(item, previous = before, next = first_or(rest, .None))) = _,
     allocation: A.Owned(instance, at, 1) = _,
     same: items == .Prepend(item, tail) = _,
     ends: last_or(before, nodes) == last_or(.Some(value = at), rest) = _,
@@ -336,7 +336,7 @@ take_first = tracked function (
             .Link(holds, further, item = found) = chained;
             // The entry is at `at`, and its tokens go into scope.
             .Reflexivity = starts;
-            .Entry = entry;
+            .() = entry;
             (item = found, rest = others)
         }
     }
@@ -357,7 +357,7 @@ take_last = tracked function (
     before_last: tracked List(Entry(A, instance)),
     front: List(u64) = _,
     item: ghost u64,
-    access: Access(at, .Node(item, previous = last_or(.None, before_last), next = after)) = _,
+    access: Access(at, .(item, previous = last_or(.None, before_last), next = after)) = _,
     allocation: A.Owned(instance, at, 1) = _,
     same: items == with_last(front, item) = _,
     starts: first_or(nodes, after) == first_or(before_last, .Some(value = at)) = _,
@@ -377,7 +377,7 @@ take_last = tracked function (
                 value = chained,
                 equal = split,
             );
-            .Ended(parts, inner, holds, item = found) = chain_ends_at_last_node(
+            .(parts, inner, holds, item = found) = chain_ends_at_last_node(
                 moved,
                 before_last = shorter,
             );
@@ -387,7 +387,7 @@ take_last = tracked function (
             begins = transitivity(start_same, first_with_last_falls_back_to_last(shorter, final, after));
             // The entry is at `at`, and its tokens go into scope.
             .Reflexivity = here;
-            .Entry = final;
+            .() = final;
             (
                 before_last = shorter,
                 item = found,
@@ -401,7 +401,7 @@ take_last = tracked function (
 // once. Its constructor is private (lang.md 4.1).
 
 public LinkedList = type (items: List(u64), A: Allocator = malloc, instance: A.Instance = A.home(.Unit)) {
-    LinkedList(
+    (
         head: Option(Pointer(Node)),
         tail: Option(Pointer(Node)),
         nodes: tracked List(Entry(A, instance)) = _,
@@ -413,12 +413,12 @@ public LinkedList = type (items: List(u64), A: Allocator = malloc, instance: A.I
 
 // Nothing is allocated: an empty LinkedList is two zero words, and holds no token.
 public empty = function (A: ghost Allocator, instance: A.Instance) -> LinkedList(.Nil, A = A, instance = instance) {
-    .LinkedList(head = .None, tail = .None, nodes = .Nil, chained = .Done)
+    .(head = .None, tail = .None, nodes = .Nil, chained = .Done)
 };
 
 // An empty LinkedList owns no memory. No test runs.
 public deallocate = function (A: ghost Allocator, instance: A.Instance, list: LinkedList(.Nil, A = A, instance = instance)) {
-    .LinkedList(chained = linked) = list;
+    .(chained = linked) = list;
     no_items();
 };
 
@@ -442,17 +442,17 @@ public push_front = function (
     .Some(value = (at = p)) = cell else {
         .None { (state = left, pushed = .Error(reason = (list, item))) }
     };
-    .LinkedList(head, tail, nodes = entries, chained = linked) = list;
-    mutable p.dereference = .Node(item, previous = .None, next = head);
+    .(head, tail, nodes = entries, chained = linked) = list;
+    mutable p.dereference = .(item, previous = .None, next = head);
     match head {
         .None {
             // No first node: the list held nothing, and the new node is its
             // first and its last.
             (empty = none) = chain_without_first_is_empty(nodes = entries);
-            (state = left, pushed = .Ok(value = .LinkedList(
+            (state = left, pushed = .Ok(value = .(
                 head = .Some(value = p),
                 tail = .Some(value = p),
-                nodes = .Prepend(.Entry(at = p), .Nil),
+                nodes = .Prepend(.(at = p), .Nil),
                 chained = .Link(_, .Done),
             )))
         }
@@ -468,10 +468,10 @@ public push_front = function (
             mutable old.previous = .Some(value = p);
             // Each entry is built from the access to its node as the write
             // left it, and from its right to free.
-            (state = left, pushed = .Ok(value = .LinkedList(
+            (state = left, pushed = .Ok(value = .(
                 head = .Some(value = p),
                 tail,
-                nodes = .Prepend(.Entry(at = p), .Prepend(.Entry(at = old), others)),
+                nodes = .Prepend(.(at = p), .Prepend(.(at = old), others)),
                 chained = .Link(_, .Link(_, beyond)),
             )))
         }
@@ -490,7 +490,7 @@ public pop_front = function (
     state: A.State(instance),
     list: LinkedList(.Prepend(item, rest), A = A, instance = instance),
 ) -> (state, got: u64, same: got == item = _, list: LinkedList(rest, A = A, instance = instance)) {
-    .LinkedList(head, tail, chained = linked) = list;
+    .(head, tail, chained = linked) = list;
     // A chain that holds an item starts at a node.
     .Some(value = p) = head else {
         .None {
@@ -510,7 +510,7 @@ public pop_front = function (
         .None {
             // No node after it: the list holds nothing now.
             (empty = none) = chain_without_first_is_empty(nodes = others);
-            (state = freeing_appends_cell_to_free_chain, got, list = .LinkedList(head = .None, tail = .None, nodes = .Nil, chained = .Done))
+            (state = freeing_appends_cell_to_free_chain, got, list = .(head = .None, tail = .None, nodes = .Nil, chained = .Done))
         }
         .Some(value = second) {
             // The node after it is the first now, and points back to none.
@@ -521,10 +521,10 @@ public pop_front = function (
             ) = take_first(at = second, chained = beyond, nodes = others);
             .Reflexivity = split_second;
             mutable second.previous = .None;
-            (state = freeing_appends_cell_to_free_chain, got, list = .LinkedList(
+            (state = freeing_appends_cell_to_free_chain, got, list = .(
                 head = .Some(value = second),
                 tail,
-                nodes = .Prepend(.Entry(at = second), beyond_second),
+                nodes = .Prepend(.(at = second), beyond_second),
                 chained = .Link(_, further),
             ))
         }
@@ -554,16 +554,16 @@ public push_back = function (
     .Some(value = (at = p)) = cell else {
         .None { (state = left, pushed = .Error(reason = (list, item))) }
     };
-    .LinkedList(head, tail, nodes = entries, chained = linked) = list;
-    mutable p.dereference = .Node(item, previous = tail, next = .None);
+    .(head, tail, nodes = entries, chained = linked) = list;
+    mutable p.dereference = .(item, previous = tail, next = .None);
     match tail {
         .None {
             (empty = none) = chain_without_last_is_empty(nodes = entries);
             .Reflexivity = none;
-            (state = left, pushed = .Ok(value = .LinkedList(
+            (state = left, pushed = .Ok(value = .(
                 head = .Some(value = p),
                 tail = .Some(value = p),
-                nodes = .Prepend(.Entry(at = p), .Nil),
+                nodes = .Prepend(.(at = p), .Nil),
                 chained = .Link(_, .Done),
             )))
         }
@@ -579,8 +579,8 @@ public push_back = function (
             mutable old.next = .Some(value = p);
             // The two entries, each named, since the facts below speak of
             // them. They go to the end of the list one after the other.
-            old_entry: tracked Entry(A, instance) = .Entry(at = old);
-            new_entry: tracked Entry(A, instance) = .Entry(at = p);
+            old_entry: tracked Entry(A, instance) = .(at = old);
+            new_entry: tracked Entry(A, instance) = .(at = p);
             (same = one) = add_last(last = old_entry);
             (same = two) = add_last(last = new_entry);
             joined = transitivity(with_last_keeps_equality(new_entry, symmetry(one)), symmetry(two));
@@ -605,7 +605,7 @@ public push_back = function (
             start_same = congruence(function (list) { first_or(list, .None) }, joined);
             new_last = last_of_with_last_is_last(.None, with_last(shorter, old_entry), new_entry);
             end_same = congruence(function (list) { last_or(.None, list) }, joined);
-            (state = left, pushed = .Ok(value = .LinkedList(
+            (state = left, pushed = .Ok(value = .(
                 head,
                 tail = .Some(value = p),
             )))
@@ -635,7 +635,7 @@ public pop_back = function (
     // A lambda below names the instance: it is objective by the law of the
     // record (lang.md 3.8).
     instance_objective = A.objective_instance;
-    .LinkedList(head, tail, nodes = entries, chained = linked) = list;
+    .(head, tail, nodes = entries, chained = linked) = list;
     // A chain that holds an item ends at a node.
     .Some(value = p) = tail else {
         .None {
@@ -660,7 +660,7 @@ public pop_back = function (
             (
                 state = freeing_appends_cell_to_free_chain,
                 got,
-                list = .LinkedList(head = .None, tail = .None, nodes = .Nil, chained = .Done),
+                list = .(head = .None, tail = .None, nodes = .Nil, chained = .Done),
             )
         }
         .Some(value = second) {
@@ -672,7 +672,7 @@ public pop_back = function (
             ) = take_last(at = second, nodes = shorter, chained = inner);
             .Reflexivity = split_second;
             mutable second.next = .None;
-            second_entry: tracked Entry(A, instance) = .Entry(at = second);
+            second_entry: tracked Entry(A, instance) = .(at = second);
             (same = joined) = add_last(last = second_entry);
             link = chain_extends_by_last_node(second_entry, innermost, _, after = .None);
             relinked = cast(
@@ -688,7 +688,7 @@ public pop_back = function (
             (
                 state = freeing_appends_cell_to_free_chain,
                 got,
-                list = .LinkedList(
+                list = .(
                     head,
                     tail = .Some(value = second),
                 ),

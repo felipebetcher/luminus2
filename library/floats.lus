@@ -907,17 +907,17 @@ public external to_precision: function (from: constant Precision = _, precision:
 // owes nothing. Floats have no order trait: the `<=` of IEEE 754 is no order.
 
 public addition_of_float = function (precision: constant Precision) -> Addition(Float(precision)) {
-    .Addition(sum = function (a, b) { a + b })
+    .(sum = function (a, b) { a + b })
 };
 
 public subtraction_of_float = function (precision: constant Precision) -> Subtraction(Float(precision)) {
-    .Subtraction(difference = function (a, b) { a - b })
+    .(difference = function (a, b) { a - b })
 };
 
 public multiplication_of_float = function (precision: constant Precision) -> Multiplication(Float(precision)) {
-    .Multiplication(product = function (a, b) { a * b })
+    .(product = function (a, b) { a * b })
 };
 
 public division_of_float = function (precision: constant Precision) -> Division(Float(precision)) {
-    .Division(quotient = function (a, b) { a / b })
+    .(quotient = function (a, b) { a / b })
 };

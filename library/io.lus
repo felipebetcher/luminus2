@@ -165,14 +165,14 @@ public write_all = async function (
         (at, left, since = since, below = kept, ends = ends, fits = fits, inside = inside) = remaining(size, count, sent, within, below);
         (piece, on = on, cells = part, is = is, filled = filled, front = front, lent = lent) =
             cut_from(size, buffer, content = cells, full, access = whole, from = at, within = inside);
-        asked: Request = .Request(
+        asked: Request = .(
             operation = .Write(file, waits, open = usable, nonblocking, n = truncated_difference(size, at), buffer = piece, cells = part, access = lent, count = left, full = filled, within = fits),
             bound,
         );
         reply = asked.await;
         .Write(result = went, open = back, access = given) = reply;
         (access = again) = mend_back(size, buffer, content = cells, full, from = at, within = inside, piece, on, cells = part, is, still = filled, front, lent = given);
-        .Ok(value = .Wrote(written, below = wrote)) = went else {
+        .Ok(value = .(written, below = wrote)) = went else {
             .Error(reason) { (sent = at, result = .Error(reason = .Stopped(why = reason)), open = back, access = again) }
         };
         .Yes = 0 < written else {
@@ -255,7 +255,7 @@ public read_exact = async function (
         (now = held, filled = held_full, access = holding) = hold(size, buffer, content, full, access = whole);
         (piece, rest, whole = length_field_counts_items, on = on, cells = cells, filled = filled, front = front, lent = lent) =
             cut_from(size, buffer, content = held, full = held_full, access = holding, from = at, within = kept);
-        asked: Request = .Request(
+        asked: Request = .(
             operation = .Read(file, waits, open = usable, nonblocking, n = truncated_difference(size, at), buffer = piece, before = cells, access = lent, size = rest, whole = length_field_counts_items, full = filled),
             bound,
         );
@@ -264,7 +264,7 @@ public read_exact = async function (
             .Read(result = came, fresh = fresh, open = back, within = fits, after = now, access = given, still = still) {
                 (now = next, filled = next_full, access = again) =
                     mend_from(size, buffer, content = held, full = held_full, from = at, within = kept, piece, on, after = now, still, front, lent = given);
-                .Ok(value = .Came(count = k, long = counted_k)) = came else {
+                .Ok(value = .(count = k, long = counted_k)) = came else {
                     .Error(reason) {
                         (got = at, result = .Error(reason = .Stopped(why = .Failed(error = reason))), after = next, open = back, access = again, full = next_full)
                     }
@@ -367,7 +367,7 @@ public read_line = async function (
         (now = kept_content, filled = kept_full, access = holding) = hold(size, buffer, content, full, access = looked);
         (piece, rest, whole = length_field_counts_items, on = on, cells = cells, filled = filled, front = front, lent = lent) =
             cut_from(size, buffer, content = kept_content, full = kept_full, access = holding, from = at, within = kept);
-        asked: Request = .Request(
+        asked: Request = .(
             operation = .Read(file, waits, open = usable, nonblocking, n = truncated_difference(size, at), buffer = piece, before = cells, access = lent, size = rest, whole = length_field_counts_items, full = filled),
             bound,
         );
@@ -376,7 +376,7 @@ public read_line = async function (
             .Read(result = came, fresh = fresh, open = back, within = fits, after = now, access = given, still = still) {
                 (now = next, filled = next_full, access = again) =
                     mend_from(size, buffer, content = kept_content, full = kept_full, from = at, within = kept, piece, on, after = now, still, front, lent = given);
-                .Ok(value = .Came(count = k, long = counted_k)) = came else {
+                .Ok(value = .(count = k, long = counted_k)) = came else {
                     .Error(reason) {
                         (filled = at, result = .Error(reason = .Stopped(why = .Failed(error = reason))), after = next, open = back, access = again, full = next_full)
                     }

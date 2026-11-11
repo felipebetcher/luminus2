@@ -795,7 +795,7 @@ public external Frozen: function (T: Type = _, at: Pointer(T), content: Content(
 // a shell is a list of them, in the order of the fields (lang.md 2.10). A
 // piece only names its token, so it holds it erased.
 public Piece = ghost type {
-    public Piece(T: tracked Type = _, token: ghost T),
+    public (T: tracked Type = _, token: ghost T),
 };
 
 // Shell(at, content, part, taken) is what is left of the access to a record
@@ -1353,7 +1353,7 @@ public external move_array: function (
 // outside its module nothing opens it to reach the one inside (lang.md 4.1).
 
 public Allocator = free type {
-    public Allocator(
+    public (
         Instance: ghost Type,
         State: function (instance: Instance) -> linear Type,
         Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
@@ -1481,7 +1481,7 @@ heap_leak = tracked function (instance: Name, T: Type, at: Pointer(T), part: Par
 };
 
 // The one instance of the library.
-public malloc: Allocator = .Allocator(
+public malloc: Allocator = .(
     Instance = Name,
     State = HeapState,
     Owned = HeapAllocation,
@@ -1965,7 +1965,7 @@ public external placed: tracked function (
 // The laws of the order are holes: a hole reads a claim on parts as one on
 // rationals (lang.md 3.1).
 
-public order_of_part: Order(Part) = .Order(
+public order_of_part: Order(Part) = .(
     PartLess,
     function (a, less) { part_less_is_irreflexive(a, less) },
     function (a, b, c, ab, bc) { part_less_is_transitive(a, b, c, ab, bc) },
@@ -1974,5 +1974,5 @@ public order_of_part: Order(Part) = .Order(
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
     LessOrEqual = PartLessOrEqual,
 );
-public addition_of_part: Addition(Part) = .Addition(sum = function (p, q) { p + q });
-public multiplication_of_part: Multiplication(Part) = .Multiplication(product = function (p, q) { p * q });
+public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
+public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });

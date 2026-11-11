@@ -14,7 +14,7 @@
 // sort, so the type is objective (lang.md 3.8): through `choice`, a fact of
 // one thread inside it would reach every thread.
 public Nonempty = proposition type (T: Type, objective: Objective(T) = _) {
-    public Nonempty(value: T),
+    public (value: T),
 };
 
 // A value of every type that has one. Two proofs that `T` has a value are one
@@ -49,8 +49,8 @@ equal_predicates_give_equal_choices = function (
 public excluded_middle = function (P: proposition Type) -> Or(P, Not(P)) {
     Yes = function (x: proposition Type) -> proposition Type { Or(x == Unit, P) };
     No = function (x: proposition Type) -> proposition Type { Or(x == Empty, P) };
-    yes: Nonempty(Member(Yes)) = .Nonempty((Unit, .Left(.Reflexivity)));
-    no: Nonempty(Member(No)) = .Nonempty((Empty, .Left(.Reflexivity)));
+    yes: Nonempty(Member(Yes)) = .((Unit, .Left(.Reflexivity)));
+    no: Nonempty(Member(No)) = .((Empty, .Left(.Reflexivity)));
     match choice(yes).holds {
         .Right(proof) { .Left(proof) }
         .Left(is_unit) {

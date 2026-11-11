@@ -57,7 +57,7 @@ orders = std.orders;
 // it (lang.md 2.10).
 
 public ArrayList = type (T: linear Type = _, items: List(T), A: Allocator = memory.malloc, instance: A.Instance = A.home(.Unit)) {
-    ArrayList(
+    (
         count: u64,
         capacity: u64,
         buffer: Pointer(Array(T, capacity)),
@@ -88,7 +88,7 @@ public new = function (
     // constructor finds them. The block is cap empty cells. The constructor
     // wants .Nil followed by cap - 0 empty cells, which computes to the same
     // list.
-    (state = left, made = .Some(value = .ArrayList(count = 0, capacity, buffer)))
+    (state = left, made = .Some(value = .(count = 0, capacity, buffer)))
 };
 
 // ---- size ------------------------------------------------------------------
@@ -682,7 +682,7 @@ public deallocate = function (
     state: A.State(instance),
     vector: ArrayList(.Nil, T = T, A = A, instance = instance),
 ) -> (state) {
-    .ArrayList(buffer) = vector;
+    .(buffer) = vector;
     A.deallocate_array(instance, state, at = buffer)
 };
 
@@ -725,7 +725,7 @@ Rest = function (
         allocation: A.Owned(instance, held.buffer, 1),
         // The shell names the token of `A` the cut gave out, which its type
         // does not fix (lang.md 2.10); the access to the block it fixes.
-        shell: Shell(vector, held, taken = [.Piece(allocation)]),
+        shell: Shell(vector, held, taken = [.(allocation)]),
         left: Access(
             at_offset(held.buffer, 0, count = index),
             take(index, append(contents(held.items), [.Uninitialized; truncated_difference(held.capacity, held.count)])),

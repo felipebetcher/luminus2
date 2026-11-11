@@ -27,7 +27,7 @@
 system = std.system;
 
 public Stream = free type (T: free Type) {
-    public Stream(
+    public (
         Open: function (stream: T, waits: Waits) -> tracked Type = _,
         read: function (
             done: List(Event) = _,
@@ -100,13 +100,13 @@ flush_descriptor = function (
     (result = .Ok(value = .Unit))
 };
 
-public of_file: Stream(Descriptor) = .Stream(
+public of_file: Stream(Descriptor) = .(
     read = system.read_bytes,
     write = system.write_bytes,
     flush = flush_descriptor,
 );
 
-public of_socket: Stream(Descriptor) = .Stream(
+public of_socket: Stream(Descriptor) = .(
     read = system.receive_bytes,
     write = system.send_bytes,
     flush = flush_descriptor,
@@ -125,9 +125,9 @@ public of_socket: Stream(Descriptor) = .Stream(
 // copied and the token says what the cell holds. Each operation is one loop
 // of one load and one store per byte.
 
-public Span = type { public Span(start: u64, end: u64) };
+public Span = type { public (start: u64, end: u64) };
 
-public Memory = type { public Memory(size: u64, data: Pointer(Array(u8, size)), span: Pointer(Span)) };
+public Memory = type { public (size: u64, data: Pointer(Array(u8, size)), span: Pointer(Span)) };
 
 // The right to use a memory stream: the access to its two places, which are
 // in order and inside the array, and the whole access to the array, every
@@ -135,7 +135,7 @@ public Memory = type { public Memory(size: u64, data: Pointer(Array(u8, size)), 
 // `hold` gives it at `.Never`, the mode of a regular file (system.lus); the
 // operations take any mode, and ask nothing of it.
 public Held = tracked type (stream: Memory, waits: Waits) {
-    Held(
+    (
         places: ghost Span = _,
         record: Access(stream.span, places) = _,
         ordered: natural(places.start) <= natural(places.end) = _,
@@ -158,7 +158,7 @@ public hold = tracked function (
     full: Filled(cells) = _,
     data: Access(stream.data, cells) = _,
 ) -> (open: Held(stream, .Never)) {
-    (open = .Held)
+    (open = .())
 };
 
 public release = tracked function (stream: Memory, waits: Waits = _, open: Held(stream, waits) = _) -> (
@@ -168,7 +168,7 @@ public release = tracked function (stream: Memory, waits: Waits = _, open: Held(
     full: Filled(cells),
     data: Access(stream.data, cells) = _,
 ) {
-    .Held(places = places, cells = cells, full = full) = open;
+    .(places = places, cells = cells, full = full) = open;
     (places, cells, full)
 };
 
@@ -219,7 +219,7 @@ read_memory = function (
     prefix: take(length(fresh), after) == contents(fresh) = _,
     result: Result(Came(fresh), Error),
 ) {
-    .Held = open;
+    .() = open;
     at = stream.span;
     start = at.start;
     end = at.end;
@@ -250,8 +250,8 @@ read_memory = function (
     mutable at.start = start + count;
     first = taking_left_length_gives_left(drop(length(fresh), before), left = contents(fresh));
     same = contents_keep_length(fresh);
-    came: Came(fresh) = .Came(count, long);
-    (open = .Held, fresh, access = read.access, result = .Ok(value = came))
+    came: Came(fresh) = .(count, long);
+    (open = .(), fresh, access = read.access, result = .Ok(value = came))
 };
 
 write_memory = function (
@@ -270,7 +270,7 @@ write_memory = function (
     within: count <= n,
     full: Filled(cells),
 ) -> (effects: Effects(append(_, done)) = _, open, may = _, access = _, result: Result(Wrote(count), Error)) {
-    .Held = open;
+    .() = open;
     at = stream.span;
     end = at.end;
     data = stream.data;
@@ -278,8 +278,8 @@ write_memory = function (
     .No = taken == 0 else {
         .Yes {
             match count == 0 {
-                .Yes { (open = .Held, result = .Ok(value = .Wrote(written = 0))) }
-                .No { (open = .Held, result = .Error(reason = .NoSpaceLeft)) }
+                .Yes { (open = .(), result = .Ok(value = .(written = 0))) }
+                .No { (open = .(), result = .Error(reason = .NoSpaceLeft)) }
             }
         }
     };
@@ -302,7 +302,7 @@ write_memory = function (
         self(i = i + 1)
     };
     mutable at.end = end + taken;
-    (open = .Held(data = stored.stored), result = .Ok(value = .Wrote(written = taken)))
+    (open = .(data = stored.stored), result = .Ok(value = .(written = taken)))
 };
 
 flush_memory = function (
@@ -316,7 +316,7 @@ flush_memory = function (
     (result = .Ok(value = .Unit))
 };
 
-public of_memory: Stream(Memory) = .Stream(
+public of_memory: Stream(Memory) = .(
     read = read_memory,
     write = write_memory,
     flush = flush_memory,
@@ -371,7 +371,7 @@ public write_all = function (
         (result = wrote) = S.write(stream, waits, buffer = piece, count = rest);
         match wrote {
             .Error(reason) { (written = sent, result = .Error(reason)) }
-            .Ok(value = .Wrote(written)) {
+            .Ok(value = .(written)) {
                 match written == 0 {
                     .Yes { (written = sent, result = .Error(reason = .NoSpaceLeft)) }
                     .No { self(sent = sent + written) }
@@ -447,7 +447,7 @@ public copy = function (
             .Error(reason) {
                 (moved, result = .Error(reason = .ReadFailed(error = reason)))
             }
-            .Ok(value = .Came(count)) {
+            .Ok(value = .(count)) {
                 .No = count == 0 else {
                     .Yes { (moved, result = .Ok(value = .Unit)) }
                 };

@@ -47,7 +47,7 @@ atomic = std.atomic;
 // so there is no step.
 
 public issued = function (total: Natural) -> logical.Law(Natural) {
-    .Law(
+    .(
         sum,
         0,
         function (count) { count <= total },
@@ -104,7 +104,7 @@ public Inside = function (P: tracked Type, flag: Pointer(u64), id: Name, book: N
 // the write that took the mutex. Only `lock` makes one, and only its holder
 // stores 0.
 public Guard = tracked type (flag: Pointer(u64), id: Name) {
-    Guard(w: Write = _, turn: Turn(flag, id, w) = _, saw: In(view(w)) = _),
+    (w: Write = _, turn: Turn(flag, id, w) = _, saw: In(view(w)) = _),
 };
 
 // ---- make ------------------------------------------------------------------
@@ -248,7 +248,7 @@ settle = tracked function (
             atomic.at_elimination(saw = saw);
             // The Cell is the one the exchange left, the `P` and the Turn are
             // in scope, and the guard is built around the Turn.
-            (got = (guard = .Guard(saw = seen_written)))
+            (got = (guard = .(saw = seen_written)))
         }
         .No {
             (got = (ticket))
@@ -437,7 +437,7 @@ public unlock = function (
     inner: P = _,
     mask: Mask(thread, bound) = _,
 ) -> (stake = _, seen = _, ticket: Tickets(book, tickets, 1) = _, mask = _) {
-    .Guard = guard;
+    .() = guard;
     // The `P` goes under a view that the thread has seen, which the store
     // takes as the view before it.
     (saw = seen_shown) = atomic.at_introduction(P = Guarded(P, book, tickets, 0), held = .Free);
@@ -492,7 +492,7 @@ all_tickets_find_mutex_free = tracked function (
         .Taken(ticket = one) {
             (own = joined) = logical.join(left = one, right = all);
             (fact = fits) = logical.valid(own = joined);
-            .Admits(rest, holds) = fits;
+            .(rest, holds) = fits;
             match absurd(T = Empty) { }
         }
     }

@@ -343,7 +343,7 @@ change. Each step is a lemma of the prelude, `update_writes_its_index`,
 public Filled = function (T: Type = _, value: T) -> ghost Type { FilledRep(layout(T), rep(value)) };
 
 public Full = ghost type (T: Type = _, content: Content(T)) {
-    public Full(value: T = _, filled: Filled(value)): Self(.Initialized(value)),
+    public (value: T = _, filled: Filled(value)): Self(.Initialized(value)),
 };
 ```
 
@@ -607,7 +607,7 @@ bytes owes it to become an access to a cell of `T`
 
 ```
 public Valid = ghost type (T: Type, bytes: List(Content(Byte))) {
-    public Valid(
+    public (
         value: T,
         whole: whole(layout(T)) == .Yes,
         long: length(bytes) == size(T),
@@ -960,7 +960,7 @@ it rests on no classical assumption.
 
 ```
 public Nonempty = proposition type (T: Type, objective: Objective(T) = _) {
-    public Nonempty(value: T),
+    public (value: T),
 };
 
 public external choice: ghost function (T: Type = _, objective: Objective(T) = _, nonempty: Nonempty(T)) -> T;

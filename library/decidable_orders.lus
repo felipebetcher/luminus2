@@ -26,7 +26,7 @@ reversed_decide = function (T: free Type = _, decidable_order: constant Decidabl
 
 // The opposite order: a descending sort, a heap of the largest.
 public reversed = function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _) -> DecidableOrder(T) {
-    .DecidableOrder(
+    .(
         order = orders.reversed(decidable_order.order),
         decide = function (a, b) { reversed_decide(decidable_order, a, b) },
     )
@@ -61,7 +61,7 @@ public by_key = function (
     key_order: constant DecidableOrder(K),
     injective: function (a: T = _, b: T = _, same: key(value = a) == key(value = b)) -> a == b,
 ) -> DecidableOrder(T) {
-    .DecidableOrder(
+    .(
         order = orders.by_key(key, key_order.order, injective),
         decide = function (a, b) { by_key_decide(key, key_order, injective, a, b) },
     )
@@ -99,7 +99,7 @@ public pair = function (
     first: constant DecidableOrder(A) = _,
     second: constant DecidableOrder(B) = _,
 ) -> DecidableOrder((first: A, second: B)) {
-    .DecidableOrder(
+    .(
         order = orders.pair(first.order, second.order),
         decide = function (a, b) {
             pair_decide(first, second, a, b)
@@ -117,8 +117,8 @@ public from = function (
     irreflexive: function (a: T, less: Less(a, a)) -> Empty,
     transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
 ) -> DecidableOrder(T) {
-    .DecidableOrder(
-        order = .Order(
+    .(
+        order = .(
             Less,
             irreflexive,
             transitive,
@@ -151,7 +151,7 @@ equality_decide = function (T: free Type = _, decidable_order: constant Decidabl
 // The equality an order decides, for a function that asks only whether two
 // values are one.
 public equality = function (T: free Type, decidable_order: constant DecidableOrder(T)) -> DecidableEquality(T) {
-    .DecidableEquality(decide = function (a, b) { equality_decide(decidable_order, a, b) })
+    .(decide = function (a, b) { equality_decide(decidable_order, a, b) })
 };
 
 // The comparison of two values held in memory, as a container keyed by data

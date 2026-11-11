@@ -90,11 +90,11 @@ public Writes = function (order: MemoryOrder) -> Bool {
 // `join`, a write, or a move of this file.
 
 public Stamp = ghost type {
-    Stamp(at: Natural, time: Natural),
+    (at: Natural, time: Natural),
 };
 
 public View = ghost type {
-    View(stamps: List(Stamp)),
+    (stamps: List(Stamp)),
 };
 
 // The time a list of stamps has seen at `at`.
@@ -118,17 +118,17 @@ public time_at = function (v: View, at: Natural) -> Natural {
 
 // The view that has seen nothing, and the view that has seen what either of
 // two has: the later time at each location.
-public none: View = .View(.Nil);
+public none: View = .(.Nil);
 
 public join = function (a: View, b: View) -> View {
-    .View(append(a.stamps, b.stamps))
+    .(append(a.stamps, b.stamps))
 };
 
 // Every write of `a` is in `b`: at each location, `b` has seen as late a time.
 // It is a claim of its own over that order, so a call that is given one finds
 // the two views by unification.
 public ViewLessOrEqual = proposition type (a: View, b: View) {
-    public ViewLessOrEqual(at_each: function (at: Natural) -> time_at(a, at) <= time_at(b, at)),
+    public (at_each: function (at: Natural) -> time_at(a, at) <= time_at(b, at)),
 };
 public external In: function (v: View) -> ghost Type;
 public external Acquires: function (v: View, thread: ThreadId) -> ghost Type;
@@ -149,7 +149,7 @@ public Released = function (P: tracked Type, thread: ThreadId) -> tracked Type {
 
 // The order of views is an order: each location is ordered by `<=` of Natural.
 public view_less_or_equal_is_reflexive = tracked function (a: View) -> (less_or_equal: ViewLessOrEqual(a, a)) {
-    (less_or_equal = .ViewLessOrEqual(function (at) { _ }))
+    (less_or_equal = .(function (at) { _ }))
 };
 
 public natural_less_or_equal_is_transitive = tracked function (
@@ -159,7 +159,7 @@ public natural_less_or_equal_is_transitive = tracked function (
     left: ViewLessOrEqual(a, b) = _,
     right: ViewLessOrEqual(b, c) = _,
 ) -> (less_or_equal: ViewLessOrEqual(a, c)) {
-    (less_or_equal = .ViewLessOrEqual(function (at) {
+    (less_or_equal = .(function (at) {
         below = left.at_each(at);
         above = right.at_each(at);
         _
@@ -217,11 +217,11 @@ append_sees_time_of_right = function (left: List(Stamp), right: List(Stamp), at:
 
 // Each of two views is below their join.
 public left_view_is_at_most_join = tracked function (a: View, b: View = _) -> (less_or_equal: ViewLessOrEqual(a, join(a, b))) {
-    (less_or_equal = .ViewLessOrEqual(function (at) { append_sees_time_of_left(a.stamps, b.stamps, at) }))
+    (less_or_equal = .(function (at) { append_sees_time_of_left(a.stamps, b.stamps, at) }))
 };
 
 public right_view_is_at_most_join = tracked function (a: View, b: View = _) -> (less_or_equal: ViewLessOrEqual(b, join(a, b))) {
-    (less_or_equal = .ViewLessOrEqual(function (at) { append_sees_time_of_right(a.stamps, b.stamps, at) }))
+    (less_or_equal = .(function (at) { append_sees_time_of_right(a.stamps, b.stamps, at) }))
 };
 
 public external in_none: tracked function () -> (saw: In(none));
@@ -487,7 +487,7 @@ public Phase = ghost type { public Open, public Held, public Final };
 // seen when it wrote, as far as its order says. A write is data; its
 // constructor is not exported, and the instructions of this file give it.
 public Write = ghost type {
-    Write(stamp: Stamp, seen: View),
+    (stamp: Stamp, seen: View),
 };
 
 public view = function (w: Write) -> View {

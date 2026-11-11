@@ -38,7 +38,7 @@ public external Name: ghost Type;
 // nothing to copy has a value that holds nothing, and that is the core of each.
 
 public Algebra = ghost type (M: ghost Type) {
-    public Algebra(
+    public (
         join: function (a: M, b: M) -> M,
         Valid: function (a: M) -> ghost Type,
         core: function (a: M) -> M,
@@ -158,7 +158,7 @@ public copy = tracked function (
 // makes the Law, so every Token names it in its type.
 
 public Law = ghost type (S: ghost Type) {
-    public Law(
+    public (
         join: function (a: S, b: S) -> S,
         empty: S,
         Invariant: function (state: S) -> ghost Type,
@@ -175,14 +175,14 @@ public Law = ghost type (S: ghost Type) {
 // A piece is valid when some rest completes it to a state that the invariant
 // holds of.
 public Admits = ghost type (S: ghost Type = _, law: Law(S), piece: S) {
-    public Admits(rest: S, holds: law.Invariant(law.join(piece, rest))),
+    public (rest: S, holds: law.Invariant(law.join(piece, rest))),
 };
 
 // A part of a piece that is valid is valid: the rest takes the other part.
 part_of_valid_is_valid = function (S: ghost Type = _, law: Law(S) = _, a: S = _, b: S, admitted: Admits(law, law.join(a, b)))
     -> Admits(law, a) {
-    .Admits(rest, holds) = admitted;
-    .Admits(
+    .(rest, holds) = admitted;
+    .(
         law.join(b, rest),
         cast(Family = law.Invariant, value = holds, equal = law.associative(a, b, rest)),
     )
@@ -199,16 +199,16 @@ step_keeps_validity_beside_frame = function (
     by: law.Step(from, to),
     admitted: Admits(law, law.join(from, frame)),
 ) -> Admits(law, law.join(to, frame)) {
-    .Admits(rest, holds) = admitted;
+    .(rest, holds) = admitted;
     before = cast(Family = law.Invariant, value = holds, equal = law.associative(from, frame, rest));
     after = law.keeps(from, to, law.join(frame, rest), by, before);
-    .Admits(rest, cast(Family = law.Invariant, value = after, equal = symmetry(law.associative(to, frame, rest))))
+    .(rest, cast(Family = law.Invariant, value = after, equal = symmetry(law.associative(to, frame, rest))))
 };
 
 // The algebra of a state machine. Its join is that of the pieces, and the core
 // of every piece is the empty one. So a Law adds nothing to what is assumed.
 public algebra = function (S: ghost Type = _, law: Law(S)) -> Algebra(S) {
-    .Algebra(
+    .(
         law.join,
         function (piece) { Admits(law, piece) },
         function (piece) { law.empty },
@@ -234,7 +234,7 @@ public start = tracked function (S: ghost Type = _, law: Law(S), state: S, holds
     -> (name: Name, token: Token(law, name, state) = _) {
     alone = transitivity(law.commutative(state, law.empty), law.unit(state));
     whole = cast(Family = law.Invariant, value = holds);
-    (name = made) = make(algebra = algebra(law), valid = .Admits(law.empty, whole));
+    (name = made) = make(algebra = algebra(law), valid = .(law.empty, whole));
     (name = made)
 };
 
@@ -607,19 +607,19 @@ public agreed_join_with_itself_is_itself = function (V: Type = _, equal: ghost f
 // ---- A lower bound ---------------------------------------------------------
 // A field that only grows: what a holder knows is that the value is at least
 // its bound. Two bounds join to the larger, `n + (m - n)` with the truncated
-// `truncated_difference`, so its laws are decided arithmetic (lang.md 3.1). `.AtLeast(0)` holds
+// `truncated_difference`, so its laws are decided arithmetic (lang.md 3.1). `.(0)` holds
 // nothing, and a bound joins itself to itself, so it is copied as an Agreed
 // value is.
 
 public AtLeast = ghost type {
-    public AtLeast(bound: Natural),
+    public (bound: Natural),
 };
 
 public at_least_join = function (a: AtLeast, b: AtLeast) -> AtLeast {
     match a {
-        .AtLeast(m) {
+        .(m) {
             match b {
-                .AtLeast(n) { .AtLeast(n + truncated_difference(m, n)) }
+                .(n) { .(n + truncated_difference(m, n)) }
             }
         }
     }
@@ -627,23 +627,23 @@ public at_least_join = function (a: AtLeast, b: AtLeast) -> AtLeast {
 
 public at_least_join_is_associative = function (a: AtLeast, b: AtLeast, c: AtLeast)
     -> at_least_join(at_least_join(a, b), c) == at_least_join(a, at_least_join(b, c)) {
-    match a { .AtLeast(m) { match b { .AtLeast(n) { match c { .AtLeast(k) { _ } } } } } }
+    match a { .(m) { match b { .(n) { match c { .(k) { _ } } } } } }
 };
 
 public at_least_join_is_commutative = function (
     a: AtLeast,
     b: AtLeast,
 ) -> at_least_join(a, b) == at_least_join(b, a) {
-    match a { .AtLeast(m) { match b { .AtLeast(n) { _ } } } }
+    match a { .(m) { match b { .(n) { _ } } } }
 };
 
-public zero_is_unit_of_at_least_join = function (a: AtLeast = _) -> at_least_join(.AtLeast(0), a) == a {
-    match a { .AtLeast(n) { _ } }
+public zero_is_unit_of_at_least_join = function (a: AtLeast = _) -> at_least_join(.(0), a) == a {
+    match a { .(n) { _ } }
 };
 
 // A bound joins itself to itself: its holder cuts it in two.
 public at_least_join_with_itself_is_itself = function (a: AtLeast = _) -> at_least_join(a, a) == a {
-    match a { .AtLeast(n) { _ } }
+    match a { .(n) { _ } }
 };
 
 // ---- How two entries join --------------------------------------------------
@@ -656,7 +656,7 @@ public at_least_join_with_itself_is_itself = function (a: AtLeast = _) -> at_lea
 //   at_least_joins   two bounds join to the larger
 
 public Joins = ghost type (F: ghost Type) {
-    public Joins(
+    public (
         join: function (a: F, b: F) -> F,
         associative: function (a: F, b: F, c: F) -> join(join(a, b), c) == join(a, join(b, c)),
         commutative: function (a: F, b: F) -> join(a, b) == join(b, a),
@@ -664,7 +664,7 @@ public Joins = ghost type (F: ghost Type) {
 };
 
 public variable_joins = function (V: Type = _) -> Joins(Variable(V)) {
-    .Joins(
+    .(
         function (a, b) { variable_join(a, b) },
         function (a, b, c) { variable_join_is_associative(a, b, c) },
         function (a, b) { variable_join_is_commutative(a, b) },
@@ -672,7 +672,7 @@ public variable_joins = function (V: Type = _) -> Joins(Variable(V)) {
 };
 
 // The count is one less than it says, so a + 1 and b + 1 join to a + b + 2.
-public count_joins: Joins(Natural) = .Joins(
+public count_joins: Joins(Natural) = .(
     function (a, b) { .Successor(a + b) },
     function (a, b, c) { _ },
     function (a, b) { _ },
@@ -682,14 +682,14 @@ public agreed_joins = function (
     V: Type = _,
     equal: ghost function (a: V, b: V) -> Decision(a == b),
 ) -> Joins(Agreed(V)) {
-    .Joins(
+    .(
         function (a, b) { agreed_join(equal, a, b) },
         function (a, b, c) { agreed_join_is_associative(equal, a, b, c) },
         function (a, b) { agreed_join_is_commutative(equal, a, b) },
     )
 };
 
-public at_least_joins: Joins(AtLeast) = .Joins(
+public at_least_joins: Joins(AtLeast) = .(
     function (a, b) { at_least_join(a, b) },
     function (a, b, c) { at_least_join_is_associative(a, b, c) },
     function (a, b) { at_least_join_is_commutative(a, b) },
@@ -757,7 +757,7 @@ public equal_positive = ghost function (a: Positive, b: Positive = _) -> Decisio
 // A type of keys: where each key goes, and that two keys that go to one place
 // are one key.
 public Key = ghost type (K: Type) {
-    public Key(
+    public (
         at: function (key: K) -> Positive,
         injective: function (a: K = _, b: K = _, same: at(a) == at(b)) -> a == b,
     ),
@@ -946,15 +946,15 @@ equal_positives_give_equal_integers = function (
 };
 
 // The keys of each type: Positive itself, Natural, and the eight fixed integers.
-public positive_key: Key(Positive) = .Key(function (key) { key }, function (same) { same });
+public positive_key: Key(Positive) = .(function (key) { key }, function (same) { same });
 
-public natural_key: Key(Natural) = .Key(
+public natural_key: Key(Natural) = .(
     function (key) { positive_of_natural(key) },
     function (same) { equal_positives_give_equal_naturals(same) },
 );
 
 public fixed_integer_key = function (sign: Sign = _, width: Width = _) -> Key(FixedInteger(sign, width)) {
-    .Key(
+    .(
         function (key) { positive_of_integer(key) },
         function (same) { integer_injective(equal_positives_give_equal_integers(same)) },
     )

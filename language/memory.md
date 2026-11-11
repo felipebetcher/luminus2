@@ -248,7 +248,7 @@ of `memory.lus`, is what remains of the access to the record when its fields
 are taken: its erased fields and padding. `content` is the content at the
 cut. `taken` lists, in order of declaration, the `tracked` fields that came
 out whose type is not all there is of them (below), as a `List(Piece)` of
-erased `.Piece(T, token)`, `.Nil` by default. `kept` is `.None` by default,
+erased `.(T, token)`, `.Nil` by default. `kept` is `.None` by default,
 or `.Some(n)` where a write started constructor `n` (from 0, so 0 for a
 record) in an empty cell (below). Only the cut and the start make a shell, only
 the mend takes one, and all three are built in.
@@ -315,11 +315,11 @@ those of the shell's content, the checker proves it by cases, a `match` of one
 case on that value.
 
 ```
-Header = type { Header(length: u64, kind: u64) };
+Header = type { (length: u64, kind: u64) };
 
 // header: Pointer(Header), with Access(header, .Uninitialized) in scope
 mutable header.length = 0;             // cut: the cell of `length` is written, the shell stays in scope
-mutable header.kind = 3;               // mended where asked: Access(header, .Header(length = 0, kind = 3))
+mutable header.kind = 3;               // mended where asked: Access(header, .(length = 0, kind = 3))
 ```
 
 A token inside a content is used by following its path: in `get` of

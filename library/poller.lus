@@ -96,7 +96,7 @@ epoll_event = function (events: u32, key: u64) -> EventOn(target) {
 // comes from `open_poller`. Polls(poller) is the right to wait on it, to add
 // to it and to close it, once: `close_poller` takes the whole of it.
 
-public Poller = type { Poller(number: i32) };
+public Poller = type { (number: i32) };
 public Polls = tracked type (poller: Poller, part: memory.Part = 1) { Polls };
 
 external epoll_create1: function (done: List(TraceEvent) = _, effects: Effects(done) = _, flags: i32)
@@ -122,7 +122,7 @@ public open_poller = function (done: List(TraceEvent) = _, effects: Effects(done
             (result = .Error(reason = error))
         }
         .No {
-            made: Poller = .Poller(number = descriptor);
+            made: Poller = .(number = descriptor);
             (result = .Ok(value = (poller = made, polls = .Polls)))
         }
     }
@@ -163,7 +163,7 @@ external epoll_ctl: function (
 // `kevent` with a list of changes and a list for the events it gives, and a
 // timeout: no address, `.None`, waits with no end. `Span` is `struct
 // timespec`.
-Span = type { Span(seconds: i64, nanoseconds: i64) };
+Span = type { (seconds: i64, nanoseconds: i64) };
 
 external kevent: function (
     done: List(TraceEvent) = _,
@@ -435,7 +435,7 @@ external epoll_pwait2: function (
 );
 
 // How many events a wait gave, at most the room of the array.
-public Caught = type (n: Natural) { public Caught(count: u64, within: count <= n = _) };
+public Caught = type (n: Natural) { public (count: u64, within: count <= n = _) };
 
 // The longest timeout of `epoll_wait`, in milliseconds: the largest i32.
 longest_wait: u64 = 2147483647;
@@ -467,7 +467,7 @@ span_to = function (start: Instant, until: Instant) -> Span {
     };
     (to = seconds) = wrapping_convert(sign = .Signed, width = .Bits64, x = left / 1000000000);
     (to = rest) = wrapping_convert(sign = .Signed, width = .Bits64, x = left % 1000000000);
-    .Span(seconds, nanoseconds = rest)
+    .(seconds, nanoseconds = rest)
 };
 
 // One call of the wait of this machine, into the array at `events`, for at
@@ -591,8 +591,8 @@ public wait = function (
             // C gives at most `room` events, and `room` is at most `size`; a
             // count past it is no count of this call, and reads as none.
             match size < taken {
-                .Yes { (still, result = .Ok(value = .Caught(count = 0))) }
-                .No { (still, result = .Ok(value = .Caught(count = taken))) }
+                .Yes { (still, result = .Ok(value = .(count = 0))) }
+                .No { (still, result = .Ok(value = .(count = taken))) }
             }
         }
         .None {
@@ -608,7 +608,7 @@ public wait = function (
 // peer, or failed, each a bit of `what`. A descriptor that hung up or failed
 // is also readable and writable: the next call says what happened (epoll(7)).
 
-public Happened = type { public Happened(key: u64, what: u32) };
+public Happened = type { public (key: u64, what: u32) };
 
 public readable: u32 = 1;
 public writable: u32 = 2;
@@ -631,7 +631,7 @@ happened_epoll = function (event: EventOn(.X86_64Linux)) -> Happened {
     mutable what = or(a = what, b = where_set(bits, mask = constant { or(a = or(a = epoll_out, b = epoll_hang_up).result, b = epoll_error).result }, value = writable)).result;
     mutable what = or(a = what, b = where_set(bits, mask = constant { or(a = epoll_hang_up, b = epoll_read_hang_up).result }, value = hung_up)).result;
     mutable what = or(a = what, b = where_set(bits, mask = epoll_error, value = failed)).result;
-    .Happened(key = or(a = shift_left(a = high, b = 32).result, b = low).result, what)
+    .(key = or(a = shift_left(a = high, b = 32).result, b = low).result, what)
 };
 
 happened_kevent = function (event: EventOn(.Arm64Apple)) -> Happened {
@@ -654,7 +654,7 @@ happened_kevent = function (event: EventOn(.Arm64Apple)) -> Happened {
     mutable what = or(a = what, b = writes).result;
     mutable what = or(a = what, b = where_set(bits = flags, mask = 16384, value = constant { or(a = or(a = readable, b = writable).result, b = failed).result })).result;
     mutable what = or(a = what, b = where_set(bits = flags, mask = 32768, value = hung_up)).result;
-    .Happened(key = event.user, what)
+    .(key = event.user, what)
 };
 
 // The event at `i` of the array a wait wrote, read through any part.
@@ -688,7 +688,7 @@ public happened = function (
 // to ring it, any part from any thread, and Clears(bell) the right to clear
 // and close it, which the thread that waits keeps.
 
-public Doorbell = type { Doorbell(number: i32) };
+public Doorbell = type { (number: i32) };
 public Rings = tracked type (bell: Doorbell, part: memory.Part = 1) { Rings };
 public Clears = tracked type (bell: Doorbell) { Clears };
 
@@ -743,7 +743,7 @@ public open_doorbell = function (
                     (result = .Error(reason = error))
                 }
                 .No {
-                    bell: Doorbell = .Doorbell(number = poller.number);
+                    bell: Doorbell = .(number = poller.number);
                     (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
                 }
             }
@@ -765,7 +765,7 @@ public open_doorbell = function (
                     (result = .Error(reason = error))
                 }
                 .No {
-                    bell: Doorbell = .Doorbell(number = descriptor);
+                    bell: Doorbell = .(number = descriptor);
                     (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
                 }
             }
@@ -792,7 +792,7 @@ public open_lone_doorbell = function (done: List(TraceEvent) = _, effects: Effec
                     (result = .Error(reason = error))
                 }
                 .No {
-                    bell: Doorbell = .Doorbell(number = descriptor);
+                    bell: Doorbell = .(number = descriptor);
                     (result = .Ok(value = (bell, rings = .Rings, clears = .Clears)))
                 }
             }

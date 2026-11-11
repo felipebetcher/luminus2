@@ -7,7 +7,7 @@
 
 // The opposite order: a descending sort, a heap of the largest.
 public reversed = function (T: Type = _, order: Order(T)) -> Order(T) {
-    .Order(
+    .(
         function (a, b) { order.Less(b, a) },
         function (a, less) { order.irreflexive(a, less) },
         function (a, b, c, ab, bc) { order.transitive(c, b, a, bc, ab) },
@@ -33,7 +33,7 @@ public by_key = function (
     key_order: Order(K),
     injective: function (a: T = _, b: T = _, same: key(value = a) == key(value = b)) -> a == b,
 ) -> Order(T) {
-    .Order(
+    .(
         function (a, b) { key_order.Less(key(value = a), key(value = b)) },
         function (a, less) { key_order.irreflexive(key(value = a), less) },
         function (a, b, c, ab, bc) { key_order.transitive(key(value = a), key(value = b), key(value = c), ab, bc) },
@@ -68,7 +68,7 @@ public equal_left_keeps_less = function (T: Type = _, order: Order(T) = _, a: T 
 
 // The order of pairs: the first values decide, and on a tie the second.
 public pair = function (A: Type = _, B: Type = _, first: Order(A), second: Order(B)) -> Order((first: A, second: B)) {
-    .Order(
+    .(
         function (a, b) {
             Or(first.Less(a.first, b.first), (same: a.first == b.first, less: second.Less(a.second, b.second)))
         },
@@ -139,7 +139,7 @@ either_refutes_reverse = function (T: Type = _, order: Order(T), a: T = _, b: T 
 // `LessOrEqual` is the order's own, and the two laws that tie it to `Less` and
 // `Equal` come from `trichotomy`.
 public partial = function (T: Type = _, order: Order(T)) -> PartialOrder(T) {
-    .PartialOrder(
+    .(
         order.Less,
         function (a, less) { order.irreflexive(a, less) },
         function (a, b, c, ab, bc) { order.transitive(a, b, c, ab, bc) },
@@ -293,7 +293,7 @@ list_trichotomy = ghost function (T: Type = _, item: Order(T), a: List(T) = _, b
 
 // The order of lists of `T`, lexicographic over the order of their items.
 public list = function (T: Type = _, item: Order(T)) -> Order(List(T)) {
-    .Order(
+    .(
         function (a, b) { ListLess(item, a, b) },
         function (a, less) { list_less_is_irreflexive(item, less) },
         function (a, b, c, ab, bc) { list_less_is_transitive(item, ab, bc) },

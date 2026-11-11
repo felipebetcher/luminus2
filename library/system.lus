@@ -175,7 +175,7 @@ public last_os_error = function (done: List(Event) = _, effects: Effects(done) =
 // open is the usage error of a token (lang.md 1.1). A read or a write takes it
 // and gives it back.
 
-public Descriptor = type { Descriptor(number: i32) };
+public Descriptor = type { (number: i32) };
 
 // The number of a descriptor, to name it to a call of the system that
 // another file declares (poller.lus). It gives no right to the descriptor:
@@ -193,7 +193,7 @@ public Open = tracked type (file: Descriptor, waits: Waits) { Open };
 
 // What a call that opens gives: the descriptor and the right to it, at the
 // mode the call set.
-public Opened = type (waits: Waits) { public Opened(file: Descriptor, open: Open(file, waits) = _) };
+public Opened = type (waits: Waits) { public (file: Descriptor, open: Open(file, waits) = _) };
 
 // What a call on a descriptor of mode `waits` asks beside its Open: the
 // Blocking of effects.lus where it may wait on a peer, and nothing otherwise.
@@ -357,8 +357,8 @@ public open_file = function (
             (opened = .Error(reason = error))
         }
         .No {
-            file: Descriptor = .Descriptor(number = descriptor);
-            (opened = .Ok(value = .Opened(file, open = .Open)))
+            file: Descriptor = .(number = descriptor);
+            (opened = .Ok(value = .(file, open = .Open)))
         }
     }
 };
@@ -416,13 +416,13 @@ external write: function (
 // What a read gives where it does not fail: how many bytes came, the length
 // of `fresh`.
 public Came = type (fresh: List(u8)) {
-    public Came(count: u64, long: length(fresh) == count),
+    public (count: u64, long: length(fresh) == count),
 };
 
 // What a write gives where it does not fail: how many of the `count` bytes
 // went.
 public Wrote = type (count: u64) {
-    public Wrote(written: u64, below: natural(written) <= natural(count) = _),
+    public (written: u64, below: natural(written) <= natural(count) = _),
 };
 
 // The cells a read wrote are the first ones.
@@ -469,7 +469,7 @@ public read_bytes = function (
     prefix = fresh_bytes_are_the_prefix(fresh, drop(length(fresh), before));
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
-            came: Came(fresh) = .Came(count = to, long = told(to, same));
+            came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, prefix, result = .Ok(value = came))
         }
         .None {
@@ -509,7 +509,7 @@ public read_into = function (
     (got, fresh = fresh, told = told) = read(descriptor = file.number, at = buffer, size);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
-            came: Came(fresh) = .Came(count = to, long = told(to, same));
+            came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, result = .Ok(value = came))
         }
         .None {
@@ -540,7 +540,7 @@ public write_bytes = function (
     (got, told = told) = write(descriptor = file.number, at = buffer, count, full);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
-            (result = .Ok(value = .Wrote(written = to, below = told(to, same))))
+            (result = .Ok(value = .(written = to, below = told(to, same))))
         }
         .None {
             (error) = last_os_error();
@@ -641,7 +641,7 @@ public Kind = free type {
     public Special,     // a device, a pipe, a socket or a link
 };
 
-public FileStatus = type { public FileStatus(size: u64, kind: Kind) };
+public FileStatus = type { public (size: u64, kind: Kind) };
 
 // The size of a file in bytes, and its kind.
 public file_status = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
@@ -671,7 +671,7 @@ public file_status = function (done: List(Event) = _, effects: Effects(done) = _
                 .Some(value = (to)) { to }
                 .None { 0 }
             };
-            (result = .Ok(value = .FileStatus(size, kind)))
+            (result = .Ok(value = .(size, kind)))
         }
     }
 };
@@ -679,7 +679,7 @@ public file_status = function (done: List(Event) = _, effects: Effects(done) = _
 // ---- Time ------------------------------------------------------------------
 // `struct timespec`, alike on both machines: `time_t` and `long` are 64 bits.
 // Seconds and nanoseconds, each an integer.
-Time = type { Time(seconds: i64, nanoseconds: i64) };
+Time = type { (seconds: i64, nanoseconds: i64) };
 
 // A moment on a clock, in nanoseconds from the clock's own start, and a length
 // of time in nanoseconds. One word each: a deadline is compared in one
@@ -748,7 +748,7 @@ nanoseconds_of = function (time: Time) -> Option(u64) {
 time_of = function (nanoseconds: u64) -> Time {
     (to = seconds) = wrapping_convert(sign = .Signed, width = .Bits64, x = nanoseconds / billion);
     (to = rest) = wrapping_convert(sign = .Signed, width = .Bits64, x = nanoseconds % billion);
-    .Time(seconds, nanoseconds = rest)
+    .(seconds, nanoseconds = rest)
 };
 
 // The time on a clock now.
@@ -819,12 +819,12 @@ external clock_nanosleep: function (
 
 // What stopped a sleep early: the error, `.Interrupted` for a signal, and the
 // time that was left.
-public Woken = type { public Woken(error: Error, left: Duration) };
+public Woken = type { public (error: Error, left: Duration) };
 
 // Waits for `duration`, on the monotonic clock.
 public sleep = function (done: List(Event) = _, effects: Effects(done) = _, duration: Duration) -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Woken)) {
     asked: Time = time_of(nanoseconds = duration);
-    left: Time = .Time(seconds = 0, nanoseconds = 0);
+    left: Time = .(seconds = 0, nanoseconds = 0);
     (status) = nanosleep(asked = asked.pointer, left = left.pointer);
     .No = status == 0 else { .Yes { (result = .Ok(value = .Unit)) } };
     (error) = last_os_error();
@@ -833,7 +833,7 @@ public sleep = function (done: List(Event) = _, effects: Effects(done) = _, dura
         .Some(value) { value }
         .None { duration }
     };
-    (result = .Error(reason = .Woken(error, left = rest)))
+    (result = .Error(reason = .(error, left = rest)))
 };
 
 // One `clock_nanosleep` to `until` on the monotonic clock. It gives the
@@ -866,7 +866,7 @@ public sleep_until = function (done: List(Event) = _, effects: Effects(done) = _
             };
             match sleep(duration = rest).result {
                 .Ok { (result = .Ok(value = .Unit)) }
-                .Error(reason = .Woken(error)) { (result = .Error(reason = error)) }
+                .Error(reason = .(error)) { (result = .Error(reason = error)) }
             }
         }
         .X86_64Linux {
@@ -887,7 +887,7 @@ public sleep_until = function (done: List(Event) = _, effects: Effects(done) = _
 // Frozen, read as a literal is (lang.md 4.6). A program that declares one of
 // those itself breaks that, as C says.
 
-public Variable = type { public Variable(value: Pointer(Text), bytes: ghost Text, frozen: Frozen(value, bytes)) };
+public Variable = type { public (value: Pointer(Text), bytes: ghost Text, frozen: Frozen(value, bytes)) };
 
 external getenv: function (
     done: List(Event) = _,
@@ -946,7 +946,7 @@ send_flags: i32 = constant match target { .Arm64Apple { 0 } .X86_64Linux { 16384
 
 // An IPv4 address and a port, each in the order a number is written:
 // 127.0.0.1 is 2130706433, `loopback`.
-public Endpoint = type { public Endpoint(address: u32, port: u16) };
+public Endpoint = type { public (address: u32, port: u16) };
 
 public loopback: u32 = 2130706433;
 
@@ -964,7 +964,7 @@ address_of = function (endpoint: Endpoint) -> InternetAddressOn(target) {
 endpoint_of = function (address: InternetAddress) -> Endpoint {
     (result = port) = swap_bytes(a = address.port);
     (result = number) = swap_bytes(a = address.address);
-    .Endpoint(address = number, port)
+    .(address = number, port)
 };
 
 external socket: function (done: List(Event) = _, effects: Effects(done) = _, domain: i32, kind: i32, protocol: i32)
@@ -1165,7 +1165,7 @@ quiet = function (
     peer: OnPeer(mode),
     settle: constant Bool,
 ) -> (effects: Effects(append(_, done)) = _, result: Result(Opened(mode), Error)) {
-    file: Descriptor = .Descriptor(number = descriptor);
+    file: Descriptor = .(number = descriptor);
     match target {
         .Arm64Apple {
             (status) = set_option(descriptor, option = no_signal_option);
@@ -1186,7 +1186,7 @@ quiet = function (
                 }
             };
             match marked == 0 {
-                .Yes { (result = .Ok(value = .Opened(file, open = .Open))) }
+                .Yes { (result = .Ok(value = .(file, open = .Open))) }
                 .No {
                     (error) = last_os_error();
                     close(descriptor);
@@ -1194,7 +1194,7 @@ quiet = function (
                 }
             }
         }
-        .X86_64Linux { (result = .Ok(value = .Opened(file, open = .Open))) }
+        .X86_64Linux { (result = .Ok(value = .(file, open = .Open))) }
     }
 };
 
@@ -1235,13 +1235,13 @@ fail_closing = function (done: List(Event) = _, effects: Effects(done) = _, file
 // A TCP connection to `to`. `connect` waits for the peer to answer.
 public connect_tcp = function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, to: Endpoint)
     -> (effects: Effects(append(_, done)) = _, may = _, result: Result(Opened(.Blocking), Error)) {
-    .Ok(value = .Opened(file)) = new_socket(mode = .Blocking).result else {
+    .Ok(value = .(file)) = new_socket(mode = .Blocking).result else {
         .Error(reason) { (result = .Error(reason)) }
     };
     address: InternetAddress = address_of(endpoint = to);
     (status) = connect(descriptor = file.number, address = address.pointer, length = address_size);
     match status == 0 {
-        .Yes { (result = .Ok(value = .Opened(file))) }
+        .Yes { (result = .Ok(value = .(file))) }
         .No {
             (error) = fail_closing(file);
             (result = .Error(reason = error))
@@ -1321,7 +1321,7 @@ public pending_error = function (done: List(Event) = _, effects: Effects(done) =
 // `.WouldBlock` where no connection waits.
 public listen_tcp = function (done: List(Event) = _, effects: Effects(done) = _, at: Endpoint, backlog: i32, mode: constant Waits, peer: OnPeer(mode) = _)
     -> (effects: Effects(append(_, done)) = _, result: Result(Opened(mode), Error)) {
-    .Ok(value = .Opened(file)) = new_socket(mode, peer = peer).result else {
+    .Ok(value = .(file)) = new_socket(mode, peer = peer).result else {
         .Error(reason) { (result = .Error(reason)) }
     };
     (status = reused) = set_option(descriptor = file.number, option = reuse_address);
@@ -1341,7 +1341,7 @@ public listen_tcp = function (done: List(Event) = _, effects: Effects(done) = _,
     };
     (status = listening) = listen(descriptor = file.number, backlog);
     match listening == 0 {
-        .Yes { (result = .Ok(value = .Opened(file))) }
+        .Yes { (result = .Ok(value = .(file))) }
         .No {
             (error) = fail_closing(file);
             (result = .Error(reason = error))
@@ -1388,7 +1388,7 @@ public local_endpoint = function (done: List(Event) = _, effects: Effects(done) 
 // A connection that a listening socket took, at the mode it was set, and the
 // endpoint of its peer.
 public Accepted = type (waits: Waits) {
-    public Accepted(file: Descriptor, open: Open(file, waits) = _, peer: Endpoint),
+    public (file: Descriptor, open: Open(file, waits) = _, peer: Endpoint),
 };
 
 // The one call that takes a connection at the flags of its mode, on Linux.
@@ -1467,7 +1467,7 @@ public accept_connection = function (
             filled = told(taken);
             from = endpoint_of(address = address[0]);
             match quiet(descriptor, mode, peer, settle = .Yes).result {
-                .Ok(value = .Opened(file)) { (result = .Ok(value = .Accepted(file, peer = from))) }
+                .Ok(value = .(file)) { (result = .Ok(value = .(file, peer = from))) }
                 .Error(reason) { (result = .Error(reason)) }
             }
         }
@@ -1526,7 +1526,7 @@ public receive_bytes = function (
     prefix = fresh_bytes_are_the_prefix(fresh, drop(length(fresh), before));
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
-            came: Came(fresh) = .Came(count = to, long = told(to, same));
+            came: Came(fresh) = .(count = to, long = told(to, same));
             (fresh, prefix, result = .Ok(value = came))
         }
         .None {
@@ -1557,7 +1557,7 @@ public send_bytes = function (
         send(descriptor = file.number, at = buffer, count, full, flags = send_flags);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
-            (result = .Ok(value = .Wrote(written = to, below = told(to, same))))
+            (result = .Ok(value = .(written = to, below = told(to, same))))
         }
         .None {
             (error) = last_os_error();
@@ -1568,7 +1568,7 @@ public send_bytes = function (
 
 // ---- Waiting ---------------------------------------------------------------
 // `struct pollfd`, alike on both machines, and `nfds_t`, which is not.
-Watched = type { Watched(descriptor: i32, events: i16, returned: i16) };
+Watched = type { (descriptor: i32, events: i16, returned: i16) };
 
 WatchedCountOn = function (machine: Target) -> Type {
     match machine {
@@ -1604,7 +1604,7 @@ wait_for = function (
     milliseconds: i32,
 )
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
-    cell: Watched = .Watched(descriptor = file.number, events, returned = 0);
+    cell: Watched = .(descriptor = file.number, events, returned = 0);
     (ready) = poll(watched = cell.pointer, count = 1, timeout = milliseconds);
     match ready < 0 {
         .Yes {

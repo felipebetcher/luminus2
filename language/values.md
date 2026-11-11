@@ -826,7 +826,7 @@ fields of its result, and its value is the call's value.
   `natural_first_pairs_are_accessible` for an inner order.
 - In a cycle, each member `name` has a function with fuel, `name#fuel`, which
   the members call one another's with `fuel.below(_)`.
-- The body takes the fuel apart first, `.Accessible(below) = fuel;`, so a call
+- The body takes the fuel apart first, `.(below) = fuel;`, so a call
   computes only on a fuel that is a constructor
   ([Termination](syntax.md#termination)). An inner loop calls an outer one
   with the outer fuel's `below`.

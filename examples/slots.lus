@@ -38,11 +38,11 @@ same = ghost function (a: u64, b: u64) -> Decision(a == b) {
 };
 
 Table = ghost type {
-    Table(owners: VariableMap(u64, u64), setting: Agreed(u64)),
+    (owners: VariableMap(u64, u64), setting: Agreed(u64)),
 };
 
 table_join = function (a: Table, b: Table) -> Table {
-    .Table(logical.map_join(owned, a.owners, b.owners), logical.agreed_join(same, a.setting, b.setting))
+    .(logical.map_join(owned, a.owners, b.owners), logical.agreed_join(same, a.setting, b.setting))
 };
 
 table_assoc = function (a: Table, b: Table, c: Table)
@@ -58,20 +58,20 @@ table_comm = function (a: Table, b: Table) -> table_join(a, b) == table_join(b, 
     _
 };
 
-table_unit = function (a: Table = _) -> table_join(.Table(.Nothing, .Free), a) == a {
+table_unit = function (a: Table = _) -> table_join(.(.Nothing, .Free), a) == a {
     match a {
-        .Table(_, _) { .Reflexivity }
+        .(_, _) { .Reflexivity }
     }
 };
 
 // The piece of the holder of `slot`, which keeps `value` there.
 owns = function (slot: u64, value: u64) -> Table {
-    .Table(logical.map_singleton(keys, slot, .Held(value)), .Free)
+    .(logical.map_singleton(keys, slot, .Held(value)), .Free)
 };
 
 // A copy of the setting.
 setting = function (value: u64) -> Table {
-    .Table(.Nothing, .Known(value))
+    .(.Nothing, .Known(value))
 };
 
 // ---- The invariant ---------------------------------------------------------
@@ -101,7 +101,7 @@ Settled = function (value: Agreed(u64)) -> ghost Type {
 };
 
 Sound = ghost type (capacity: Natural, state: Table) {
-    Sound(
+    (
         slots: function (slot: u64)
             -> Fine(capacity, slot, logical.map_lookup(keys, state.owners, slot)),
         settled: Settled(state.setting),
@@ -238,9 +238,9 @@ keeps = function (
     match step {
         .Write(slot, old, new) {
             match rest {
-                .Table(others, value) {
-                    .Sound(slots, settled) = invariant_holds;
-                    .Sound(
+                .(others, value) {
+                    .(slots, settled) = invariant_holds;
+                    .(
                         function (at) { moved(capacity, slot, old, new, others, at, slots(at)) },
                         settled,
                     )
@@ -252,9 +252,9 @@ keeps = function (
 
 // The Law of a table of `capacity` slots. Every Token of it names `capacity`.
 slots = function (capacity: Natural) -> logical.Law(Table) {
-    .Law(
+    .(
         table_join,
-        .Table(.Nothing, .Free),
+        .(.Nothing, .Free),
         function (state) { Sound(capacity, state) },
         Moves,
         _,
@@ -276,10 +276,10 @@ below = function (
     value: u64,
     admitted: Admits(slots(capacity), owns(slot, value)),
 ) -> slot < capacity {
-    .Admits(rest, holds) = admitted;
+    .(rest, holds) = admitted;
     match rest {
-        .Table(others, _) {
-            .Sound(fine, _) = holds;
+        .(others, _) {
+            .(fine, _) = holds;
             entry = logical.map_lookup(keys, others, slot);
             at = cast(
                 Family = function (e) { Fine(capacity, slot, e) },
@@ -299,10 +299,10 @@ agreed = function (
     y: u64 = _,
     admitted: Admits(slots(capacity), table_join(setting(x), setting(y))),
 ) -> x == y {
-    .Admits(rest, holds) = admitted;
+    .(rest, holds) = admitted;
     match rest {
-        .Table(_, value) {
-            .Sound(_, settled) = holds;
+        .(_, value) {
+            .(_, settled) = holds;
             match same(x, y) {
                 .Yes(proof = one) { one }
                 .No(refutation = differ) {
@@ -387,8 +387,8 @@ main = function (effects: Effects(.Nil)) -> Exited {
     cells: Array(u64, 4) = [5, 6, 7, 8];
     (name = table, token = whole) = logical.start(
         law = slots(4),
-        state = .Table(start_owners, .Known(7)),
-        holds = .Sound(fresh, .Unit),
+        state = .(start_owners, .Known(7)),
+        holds = .(fresh, .Unit),
     );
     // The slot goes to one holder, the setting to another, which copies it.
     (left = mine, right = shared) = logical.cut(

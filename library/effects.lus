@@ -88,19 +88,19 @@ public external join_effects: tracked function (done: List(Event) = _, did: List
 // since `done`, so the `Effects` goes back with every effect done on it. None
 // of the three is code.
 
-public Aside = tracked type (done: List(Event)) { Aside(ran: List(Event), effects: Effects(append(ran, done))) };
+public Aside = tracked type (done: List(Event)) { (ran: List(Event), effects: Effects(append(ran, done))) };
 
 public set_aside = tracked function (done: List(Event) = _, effects: Effects(done)) -> (aside: Aside(done)) {
-    (aside = .Aside(ran = .Nil, effects))
+    (aside = .(ran = .Nil, effects))
 };
 
 public take_back = tracked function (done: List(Event) = _, aside: Aside(done)) -> (effects: Effects(append(_, done))) {
-    .Aside(effects = back) = aside;
+    .(effects = back) = aside;
     (effects = back)
 };
 
 public put_back = tracked function (done: List(Event), ran: List(Event) = _, effects: Effects(append(ran, done))) -> (aside: Aside(done)) {
-    (aside = .Aside(ran, effects))
+    (aside = .(ran, effects))
 };
 
 // Memory is a token opened from the `Effects`. There is one allocator behind

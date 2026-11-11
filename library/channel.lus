@@ -533,13 +533,13 @@ public waiting_after = function (spins: u64) -> Waiting {
 // A content that holds a value. `Full` says that too, and that the value is
 // filled, which a read owes and takes from `Solid` where it reads.
 public Held = ghost type (T: Type = _, content: Content(T)) {
-    Held(value: T): Self(.Initialized(value)),
+    (value: T): Self(.Initialized(value)),
 };
 
 // A content that holds a value is full where every value of its type is.
 held_content_of_solid_type_is_full = function (T: Type = _, content: Content(T) = _, held: Held(content), solid: Solid(T)) -> Full(content) {
     match held {
-        .Held(v) { .Full(solid(v)) }
+        .(v) { .(solid(v)) }
     }
 };
 
@@ -558,7 +558,7 @@ held_content_of_solid_type_is_full = function (T: Type = _, content: Content(T) 
 // x86_64 the prefetcher loads lines two by two, so 128 bytes keep the words
 // of the two sides apart wherever the cell starts.
 public Channel = type (T: linear Type, n: Natural) {
-    public Channel(
+    public (
         sent: u64,
         shut: u64,
         receiver_waits: u64,
@@ -601,7 +601,7 @@ public Waits = tracked type (at: Pointer(u64), id: Name, m: u64) {
 // The names of the parts of a channel: the five atomic cells, and the tickets
 // of ghost state that say which case each side and the stage are in.
 public Ids = ghost type {
-    Ids(
+    (
         sent: Name,
         got: Name,
         shut: Name,
@@ -619,7 +619,7 @@ public Ids = ghost type {
 };
 
 // The names a channel's tokens are known by: the invariant, and its parts.
-public Names = ghost type { Names(name: Name, ids: Ids) };
+public Names = ghost type { (name: Name, ids: Ids) };
 
 public Ticket = function (book: Name) -> tracked Type { mutex.Tickets(book, 1, 1) };
 
@@ -718,7 +718,7 @@ public Shared = function (T: linear Type = _, n: Natural = _, at: Pointer(Channe
 
 // What each side holds to load and update the five cells: a half of each Seen.
 public Parts = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Ids) {
-    Parts(
+    (
         sent: Seen(at.sent.pointer, names.sent, 1/2),
         got: Seen(at.got.pointer, names.got, 1/2),
         shut: Seen(at.shut.pointer, names.shut, 1/2),
@@ -733,7 +733,7 @@ public Parts = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Cha
 // the access to `last`, which it writes at its close; and the right to ring
 // the receiver's bell.
 public Sender = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
-    Sender(
+    (
         shared: Shared(at, names),
         stake: Stake(names.name, 1/2) = _,
         parts: Parts(at, names.ids),
@@ -791,7 +791,7 @@ public Learnt = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Ch
 // The right to receive, the same on the other side, with the mark that says
 // the receiver has not drained the channel.
 public Receiver = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
-    Receiver(
+    (
         shared: Shared(at, names),
         stake: Stake(names.name, 1/2) = _,
         parts: Parts(at, names.ids),
@@ -824,7 +824,7 @@ public Receiver = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(
 
 // The right to end the channel from the sender's side, once it closed it.
 public Closed = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
-    Closed(
+    (
         shared: Shared(at, names),
         stake: Stake(names.name, 1/2) = _,
         parts: Parts(at, names.ids),
@@ -851,7 +851,7 @@ public Closed = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Ch
 // The right to end it from the receiver's side, once it found it closed and
 // drained it: the mark the stage held until then.
 public Drained = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
-    Drained(
+    (
         shared: Shared(at, names),
         stake: Stake(names.name, 1/2) = _,
         parts: Parts(at, names.ids),
@@ -910,7 +910,7 @@ first_frees = tracked function (
 
 // The tickets of a channel: a new name for each, with its one ticket.
 Tickets = tracked type {
-    Tickets(
+    (
         idle_sender: Name,
         lent_sender: Name,
         idle_receiver: Name,
@@ -939,7 +939,7 @@ new_tickets = tracked function () -> (tickets: Tickets) {
     (name = closing, token = t_closing) = logical.start(law = mutex.issued(1), state = 1);
     (name = rmark, token = t_rmark) = logical.start(law = mutex.issued(1), state = 1);
     (name = handle_keeps_state_positive, token = t_alive) = logical.start(law = mutex.issued(1), state = 1);
-    (tickets = .Tickets(idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive, t_idle_sender, t_lent_sender, t_idle_receiver, t_lent_receiver, t_reading, t_closing, t_rmark, t_alive))
+    (tickets = .(idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive, t_idle_sender, t_lent_sender, t_idle_receiver, t_lent_receiver, t_reading, t_closing, t_rmark, t_alive))
 };
 
 // What the invariant of a new channel holds: the five cells at their first
@@ -1056,8 +1056,8 @@ public make = function (
     mutable at.closing = 0;
     mutable at.receiver_capacity = capacity;
     mutable at.receiver_sleeps = 0;
-    mutable at.receiver_bell = .Bell(state = 0, pad = 0, waiter = 0);
-    mutable at.sender_bell = .Bell(state = 0, pad = 0, waiter = 0);
+    mutable at.receiver_bell = .(state = 0, pad = 0, waiter = 0);
+    mutable at.sender_bell = .(state = 0, pad = 0, waiter = 0);
     (access = blank) = memory.spread(at = at.slots.pointer);
     (id = sid, w = sw, cell = sent_cell, seen = sent_seen, saw = sent_saw, publishing_appends_message_to_chain = nothing_s, wrote = sent_wrote, turn = sent_turn) =
         atomic.rise_share(at = at.sent.pointer, P = Unit);
@@ -1072,8 +1072,8 @@ public make = function (
     (id = tid, w = tw, cell = sender_cell, seen = sender_seen, publishing_appends_message_to_chain = nothing_t) = atomic.share(at = at.sender_waits.pointer, rule = wait_rule, P = Unit);
     atomic.at_objective(kept = nothing_t);
     (vacant = frees) = first_frees(slots = at.slots.pointer, zero = 0, wrote = got_wrote, none = .Reflexivity, some, kept = ring_kept);
-    (tickets = .Tickets(idle_sender = idle_sender, lent_sender = lent_sender, idle_receiver = idle_receiver, lent_receiver = lent_receiver, reading = reading, closing = closing, rmark = rmark, handle_keeps_state_positive = handle_keeps_state_positive, t_idle_sender = t_idle_sender, t_lent_sender = t_lent_sender, t_idle_receiver = t_idle_receiver, t_lent_receiver = t_lent_receiver, t_reading = t_reading, t_closing = t_closing, t_rmark = t_rmark, t_alive = t_alive)) = new_tickets();
-    ids: Ids = .Ids(sid, gid, hid, rid, tid, idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive);
+    (tickets = .(idle_sender = idle_sender, lent_sender = lent_sender, idle_receiver = idle_receiver, lent_receiver = lent_receiver, reading = reading, closing = closing, rmark = rmark, handle_keeps_state_positive = handle_keeps_state_positive, t_idle_sender = t_idle_sender, t_lent_sender = t_lent_sender, t_idle_receiver = t_idle_receiver, t_lent_receiver = t_lent_receiver, t_reading = t_reading, t_closing = t_closing, t_rmark = t_rmark, t_alive = t_alive)) = new_tickets();
+    ids: Ids = .(sid, gid, hid, rid, tid, idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive);
     (inside = content) = fresh_inside(
         at,
         ids,
@@ -1094,7 +1094,7 @@ public make = function (
         mark = t_rmark,
     );
     (name = name, shared = shared, stake = whole) = share_inside(at, ids, shallow, plain, above, inside = content, mask);
-    names: Names = .Names(name, ids);
+    names: Names = .(name, ids);
     (sees = sent_sees) = atomic.sees_introduction(saw = sent_saw);
     (sees = shut_sees) = atomic.sees_introduction(saw = shut_saw);
     (sees = got_sees) = atomic.sees_introduction(saw = got_saw);
@@ -1108,9 +1108,9 @@ public make = function (
     (left = s_sender, right = r_sender) = atomic.split_seen(at = at.sender_waits.pointer, p = 1/2, q = 1/2, seen = sender_seen);
     (
         names,
-        sender = .Sender(
+        sender = .(
             shared,
-            parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_receiver, txw = s_sender),
+            parts = .(sent = s_sent, got = s_got, shut = s_shut, rxw = s_receiver, txw = s_sender),
             s = 0,
             sw,
             wrote = sent_wrote,
@@ -1131,9 +1131,9 @@ public make = function (
             stake = s_stake,
         ),
         space,
-        receiver = .Receiver(
+        receiver = .(
             shared,
-            parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_receiver, txw = r_sender),
+            parts = .(sent = r_sent, got = r_got, shut = r_shut, rxw = r_receiver, txw = r_sender),
             g = 0,
             gw,
             wrote = got_wrote,
@@ -1800,7 +1800,7 @@ look_got = function (
 clash = tracked function (book: Name = _, left: Ticket(book), right: Ticket(book)) -> Empty {
     (own = both) = logical.join(left, right);
     (fact = fits) = logical.valid(own = both);
-    .Admits(rest, holds) = fits;
+    .(rest, holds) = fits;
     match absurd(T = Empty) { }
 };
 
@@ -1973,10 +1973,10 @@ public try_send = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> (result: Sent(T), sender, mask = _, effects: Effects(append(_, done)) = _) {
-    .Sender(
+    .(
         shared = shared,
         stake = stake,
-        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        parts = .(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
         s = s,
         sw = mine,
         wrote = wrote,
@@ -2042,7 +2042,7 @@ public try_send = function (
         .No {
             (
                 result = .Full(item),
-                sender = .Sender(shared, parts = .Parts(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
+                sender = .(shared, parts = .(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
             )
         }
         .Yes {
@@ -2050,7 +2050,7 @@ public try_send = function (
                 .No {
                     (
                         result = .Full(item),
-                        sender = .Sender(shared, parts = .Parts(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
+                        sender = .(shared, parts = .(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
                     )
                 }
                 .Yes(proof = fits) {
@@ -2116,7 +2116,7 @@ public try_send = function (
                         disarm_sender(at, names, shared, part = p_txw1, m = m1, sleeps = sleeps1, waits = waits1, above);
                     (
                         result = .Sent,
-                        sender = .Sender(shared, parts = .Parts(sent = p_sent_back, got = p_got1, shut = p_shut, rxw = p_rxw1, txw = p_txw2), s = s1, sw = next, wrote = wrote_next, turn = turn_now, saw = sees_next, hw, shut_wrote, shut_turn = shut_turn2, shut_saw, i = i1, slot = slot2, c, size, sm = 0, waits = waits2, idle = idle_back, ring = rung, sleeps = sleeps2, last = last),
+                        sender = .(shared, parts = .(sent = p_sent_back, got = p_got1, shut = p_shut, rxw = p_rxw1, txw = p_txw2), s = s1, sw = next, wrote = wrote_next, turn = turn_now, saw = sees_next, hw, shut_wrote, shut_turn = shut_turn2, shut_saw, i = i1, slot = slot2, c, size, sm = 0, waits = waits2, idle = idle_back, ring = rung, sleeps = sleeps2, last = last),
                     )
                 }
             }
@@ -2570,7 +2570,7 @@ one_cell_at_index_is_its_content = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> (value: T, receiver: Receiver(at, names), mask = _, effects: Effects(append(_, done)) = _) {
-    .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw) = parts;
+    .(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw) = parts;
     .Reflexivity = read;
     capacity_now = at.receiver_capacity;
     j_now = at.head;
@@ -2584,7 +2584,7 @@ one_cell_at_index_is_its_content = function (
     (cell, same = cell_at) = memory.index(at = at.slots.pointer, i = j_now);
     at_j = cast(Family = function (k) { Message(at.slots.pointer, k) }, value = message, equal = symmetry(slot));
     (item = item, access = holding) = unpack_full(slots = at.slots.pointer, k = j_now, cell, cell_at, message = at_j);
-    (got = value, access = emptied) = memory.move_out(at = cell, full = held_content_of_solid_type_is_full(.Held(item), solid), access = holding);
+    (got = value, access = emptied) = memory.move_out(at = cell, full = held_content_of_solid_type_is_full(.(item), solid), access = holding);
     (access = empty_j) = repack_empty(slots = at.slots.pointer, k = j_now, cell, cell_at, access = emptied);
     empty = cast(Family = function (k) { Access(at_cell(at.slots.pointer, k), .Uninitialized, T = T) }, value = empty_j, equal = slot);
     // The cell goes under the view the thread has seen, joined with the view
@@ -2626,9 +2626,9 @@ one_cell_at_index_is_its_content = function (
         disarm_receiver(at, names, shared, part = p_rxw, m = rm, sleeps, waits, above);
     (
         value,
-        receiver = .Receiver(
+        receiver = .(
             shared,
-            parts = .Parts(sent = p_sent, got = p_got_back, shut = p_shut, rxw = p_rxw1, txw = p_txw1),
+            parts = .(sent = p_sent, got = p_got_back, shut = p_shut, rxw = p_rxw1, txw = p_txw1),
             g = g1,
             gw = next,
             wrote = wrote_next,
@@ -2796,7 +2796,7 @@ closing_end = function (
             (flag = set) = flag_set(at, f, one, flag);
             (
                 result = .Ended(
-                    drained = .Drained(
+                    drained = .(
                         shared,
                         parts,
                         g,
@@ -2835,10 +2835,10 @@ public try_receive = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> (result: Received(at, names), mask = _, effects: Effects(append(_, done)) = _) {
-    .Receiver(
+    .(
         shared = shared,
         stake = stake,
-        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        parts = .(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
         g = g,
         gw = mine,
         wrote = wrote,
@@ -3027,7 +3027,7 @@ public try_receive = function (
                 at,
                 names,
                 shared,
-                parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                parts = .(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
                 wrote,
                 turn,
                 saw,
@@ -3054,9 +3054,9 @@ public try_receive = function (
                 .Yes {
                     (
                         result = .Empty(
-                            receiver = .Receiver(
+                            receiver = .(
                                 shared,
-                                parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                                parts = .(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
                                 g,
                                 gw = mine,
                                 wrote,
@@ -3081,7 +3081,7 @@ public try_receive = function (
                         at,
                         names,
                         shared,
-                        parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                        parts = .(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
                         wrote,
                         turn,
                         saw,
@@ -3156,10 +3156,10 @@ public close = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> (closed: Closed(at, names), mask = _, effects: Effects(append(_, done)) = _) {
-    .Sender(
+    .(
         shared = shared,
         stake = stake,
-        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        parts = .(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
         s = s,
         sw = mine,
         wrote = wrote,
@@ -3238,9 +3238,9 @@ public close = function (
         disarm_sender(at, names, shared, part = p_txw, m = sm, sleeps, waits, above);
     forget_clear(at = at.sender_waits.pointer, zero = .Reflexivity, waits = waits1);
     (
-        closed = .Closed(
+        closed = .(
             shared,
-            parts = .Parts(sent = p_sent, got = p_got, shut = p_shut_back, rxw = p_rxw1, txw = p_txw1),
+            parts = .(sent = p_sent, got = p_got, shut = p_shut_back, rxw = p_rxw1, txw = p_txw1),
             s,
             sw = mine,
             wrote,
@@ -3479,10 +3479,10 @@ public end = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
 ) -> (access: Access(at, .Uninitialized) = _, mask = _) {
-    .Closed(
+    .(
         shared = shared,
         stake = s_stake,
-        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        parts = .(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
         s = s,
         sw = s_w,
         wrote = s_wrote,
@@ -3500,9 +3500,9 @@ public end = function (
         idle = s_idle,
         ring = receiver_ring,
     ) = closed;
-    .Drained(
+    .(
         stake = r_stake,
-        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        parts = .(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
         g = g,
         gw = g_w,
         wrote = g_wrote,
@@ -3787,10 +3787,10 @@ public abandon = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
 ) -> (access: Access(at, .Uninitialized) = _, mask = _) {
-    .Sender(
+    .(
         shared = shared,
         stake = s_stake,
-        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        parts = .(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
         s = s,
         sw = s_w,
         wrote = s_wrote,
@@ -3819,9 +3819,9 @@ public abandon = function (
     (sleeps = s_clear, waits = s_none, stake = s_stake1, part = s_txw1) =
         disarm_sender(at, names, shared, part = s_txw, m = sm, sleeps = s_sleeps, waits = s_waits, above, stake = s_stake);
     forget_clear(at = at.sender_waits.pointer, zero = .Reflexivity, waits = s_none);
-    .Receiver(
+    .(
         stake = r_stake,
-        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        parts = .(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
         g = g,
         gw = g_w,
         wrote = g_wrote,
@@ -3945,10 +3945,10 @@ public reclaim = function (
     above: Below(1, bound),
     mask: Mask(thread, bound),
 ) -> (access: Access(at, .Uninitialized) = _, mask = _) {
-    .Closed(
+    .(
         shared = shared,
         stake = s_stake,
-        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        parts = .(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
         s = s,
         sw = s_w,
         wrote = s_wrote,
@@ -3966,9 +3966,9 @@ public reclaim = function (
         idle = s_idle,
         ring = receiver_ring,
     ) = closed;
-    .Receiver(
+    .(
         stake = r_stake,
-        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        parts = .(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
         g = g,
         gw = g_w,
         wrote = g_wrote,

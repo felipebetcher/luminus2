@@ -442,7 +442,7 @@ operation:
 
 ```
 public Order = ghost type (T: Type) {
-    public Order(
+    public (
         Less: function (a: T, b: T) -> proposition Type,
         LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
         irreflexive: function (a: T, less: Less(a, a)) -> Empty,
@@ -454,18 +454,18 @@ public Order = ghost type (T: Type) {
 };
 
 public DecidableOrder = free type (T: free Type) {
-    public DecidableOrder(
+    public (
         order: Order(T),
         decide: function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
     ),
 };
 
 public DecidableEquality = free type (T: free Type) {
-    public DecidableEquality(decide: function (a: T, b: T) -> Decision(a == b)),
+    public (decide: function (a: T, b: T) -> Decision(a == b)),
 };
 
 public Addition = type (T: Type) {
-    public Addition(
+    public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
         sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
     ),
@@ -559,7 +559,7 @@ the externals of
 
 ```
 public Allocator = free type {
-    public Allocator(
+    public (
         Instance: ghost Type,
         State: function (instance: Instance) -> linear Type,
         Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
@@ -600,7 +600,7 @@ public Allocator = free type {
     ),
 };
 
-public malloc: Allocator = .Allocator(
+public malloc: Allocator = .(
     Instance = Name,
     State = HeapState,
     Owned = HeapAllocation,

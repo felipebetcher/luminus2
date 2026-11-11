@@ -67,4 +67,4 @@ block_on = function (
     .Ok(value = (rt, ended = over))
 };
 
-public workers: Driver = .Driver(Loop = function (instance, home) { Idle }, Send = function (S) { Unit }, open, close, block_on);
+public workers: Driver = .(Loop = function (instance, home) { Idle }, Send = function (S) { Unit }, open, close, block_on);

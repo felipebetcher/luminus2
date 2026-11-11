@@ -52,7 +52,7 @@ atomic = std.atomic;
 // their parts.
 
 Total = ghost type {
-    Total(handles: Natural, out: Part),
+    (handles: Natural, out: Part),
 };
 
 // `more` is the number of handles less one: a part is above zero, so a piece
@@ -63,7 +63,7 @@ Units = ghost type {
 };
 
 Pieces = ghost type {
-    Pieces(count: Variable(Total), units: Units),
+    (count: Variable(Total), units: Units),
 };
 
 units_join = function (a: Units, b: Units) -> Units {
@@ -117,7 +117,7 @@ units_join_is_commutative = function (a: Units, b: Units) -> units_join(a, b) ==
 
 // Two pieces together, field by field.
 pieces_join = function (a: Pieces, b: Pieces) -> Pieces {
-    .Pieces(logical.variable_join(a.count, b.count), units_join(a.units, b.units))
+    .(logical.variable_join(a.count, b.count), units_join(a.units, b.units))
 };
 
 pieces_join_is_associative = function (a: Pieces, b: Pieces, c: Pieces)
@@ -133,15 +133,15 @@ pieces_join_is_commutative = function (a: Pieces, b: Pieces) -> pieces_join(a, b
     _
 };
 
-empty_pieces_are_unit_of_join = function (a: Pieces = _) -> pieces_join(.Pieces(.Free, .Nothing), a) == a {
+empty_pieces_are_unit_of_join = function (a: Pieces = _) -> pieces_join(.(.Free, .Nothing), a) == a {
     match a {
-        .Pieces(_, _) { .Reflexivity }
+        .(_, _) { .Reflexivity }
     }
 };
 
 // The count says what the units of the whole state are.
 Both = ghost type (handles: Natural, out: Part, more: Natural, part: Part) {
-    Both(count: handles == .Successor(more), sum: out == part),
+    (count: handles == .Successor(more), sum: out == part),
 };
 
 Agrees = function (handles: Natural, out: Part, units: Units) -> ghost Type {
@@ -168,16 +168,16 @@ Sound = function (state: Pieces) -> ghost Type {
 //   Last    the only handle goes
 Moves = ghost type (from: Pieces, to: Pieces) {
     Clone(handles: Natural = _, out: Part = _, q: Part = _): Self(
-        .Pieces(.Held(.Total(handles, out)), .Units(0, q)),
-        .Pieces(.Held(.Total(.Successor(handles), out)), .Units(1, q)),
+        .(.Held(.(handles, out)), .Units(0, q)),
+        .(.Held(.(.Successor(handles), out)), .Units(1, q)),
     ),
     Drop(others: Natural = _, rest: Part = _, q: Part = _): Self(
-        .Pieces(.Held(.Total(.Successor(.Successor(others)), q + rest)), .Units(0, q)),
-        .Pieces(.Held(.Total(.Successor(others), rest)), .Nothing),
+        .(.Held(.(.Successor(.Successor(others)), q + rest)), .Units(0, q)),
+        .(.Held(.(.Successor(others), rest)), .Nothing),
     ),
     Last(out: Part = _, q: Part = _): Self(
-        .Pieces(.Held(.Total(1, out)), .Units(0, q)),
-        .Pieces(.Held(.Total(0, out)), .Nothing),
+        .(.Held(.(1, out)), .Units(0, q)),
+        .(.Held(.(0, out)), .Nothing),
     ),
 };
 
@@ -195,17 +195,17 @@ move_keeps_soundness = function (
     match step {
         .Clone {
             match rest {
-                .Pieces(count, units) {
+                .(count, units) {
                     match count {
                         .Free {
                             match units {
                                 .Nothing {
-                                    .Both(one, all) = invariant_holds;
-                                    .Both(_, all)
+                                    .(one, all) = invariant_holds;
+                                    .(_, all)
                                 }
                                 .Units(n, r) {
-                                    .Both(many, all) = invariant_holds;
-                                    .Both(_, all)
+                                    .(many, all) = invariant_holds;
+                                    .(_, all)
                                 }
                             }
                         }
@@ -217,17 +217,17 @@ move_keeps_soundness = function (
         }
         .Drop {
             match rest {
-                .Pieces(count, units) {
+                .(count, units) {
                     match count {
                         .Free {
                             match units {
                                 .Nothing {
-                                    .Both(one, all) = invariant_holds;
+                                    .(one, all) = invariant_holds;
                                     absurd()
                                 }
                                 .Units(n, r) {
-                                    .Both(many, all) = invariant_holds;
-                                    .Both(_, _)
+                                    .(many, all) = invariant_holds;
+                                    .(_, _)
                                 }
                             }
                         }
@@ -239,13 +239,13 @@ move_keeps_soundness = function (
         }
         .Last {
             match rest {
-                .Pieces(count, units) {
+                .(count, units) {
                     match count {
                         .Free {
                             match units {
                                 .Nothing { .Reflexivity }
                                 .Units(n, r) {
-                                    .Both(many, all) = invariant_holds;
+                                    .(many, all) = invariant_holds;
                                     absurd()
                                 }
                             }
@@ -259,9 +259,9 @@ move_keeps_soundness = function (
     }
 };
 
-counts: logical.Law(Pieces) = .Law(
+counts: logical.Law(Pieces) = .(
     pieces_join,
-    .Pieces(.Free, .Nothing),
+    .(.Free, .Nothing),
     Sound,
     Moves,
     _,
@@ -275,11 +275,11 @@ counts: logical.Law(Pieces) = .Law(
 // their parts sum to `out`. With no handle out it is over. Handle(id, part) is
 // one unit of it.
 Count = function (id: Name, handles: Natural, out: Part) -> tracked Type {
-    logical.Token(counts, id, .Pieces(.Held(.Total(handles, out)), .Nothing))
+    logical.Token(counts, id, .(.Held(.(handles, out)), .Nothing))
 };
 
 Handle = function (id: Name, part: Part) -> tracked Type {
-    logical.Token(counts, id, .Pieces(.Free, .Units(0, part)))
+    logical.Token(counts, id, .(.Free, .Units(0, part)))
 };
 
 // What the count and one handle say together: the handle is the only one, or
@@ -302,20 +302,20 @@ valid_count_and_handle_agree = function (
     handles: Natural = _,
     out: Part = _,
     q: Part = _,
-    fits: Admits(counts, .Pieces(.Held(.Total(handles, out)), .Units(0, q))),
+    fits: Admits(counts, .(.Held(.(handles, out)), .Units(0, q))),
 ) -> With(handles, out, q) {
-    .Admits(rest, holds) = fits;
+    .(rest, holds) = fits;
     match rest {
-        .Pieces(count, units) {
+        .(count, units) {
             match count {
                 .Free {
                     match units {
                         .Nothing {
-                            .Both(one, all) = holds;
+                            .(one, all) = holds;
                             .Only(one, all)
                         }
                         .Units(n, p) {
-                            .Both(many, all) = holds;
+                            .(many, all) = holds;
                             .Others(n, p, _, all)
                         }
                     }
@@ -344,7 +344,7 @@ weigh = tracked function (
     count: Count(id, handles, out),
     handle: Handle(id, q) = _,
 ) -> (
-    both: logical.Token(counts, id, .Pieces(.Held(.Total(handles, out)), .Units(0, q))) = _,
+    both: logical.Token(counts, id, .(.Held(.(handles, out)), .Units(0, q))) = _,
     told: With(handles, out, q),
 ) {
     (own = joined) = logical.join(left = count, right = handle);
@@ -356,13 +356,13 @@ weigh = tracked function (
 count_new = tracked function () -> (id: Name, count: Count(id, 1, 1) = _, handle: Handle(id, 1) = _) {
     (name = made) = logical.start(
         law = counts,
-        state = .Pieces(.Held(.Total(1, 1)), .Units(0, 1)),
-        holds = .Both(.Reflexivity, .Reflexivity),
+        state = .(.Held(.(1, 1)), .Units(0, 1)),
+        holds = .(.Reflexivity, .Reflexivity),
     );
     logical.cut(
         algebra = logical.algebra(counts),
-        a = .Pieces(.Held(.Total(1, 1)), .Nothing),
-        b = .Pieces(.Free, .Units(0, 1)),
+        a = .(.Held(.(1, 1)), .Nothing),
+        b = .(.Free, .Units(0, 1)),
     );
     (id = made)
 };
@@ -389,12 +389,12 @@ count_clone = tracked function (
     );
     (right = pair) = logical.cut(
         algebra = logical.algebra(counts),
-        a = .Pieces(.Held(.Total(.Successor(handles), out)), .Nothing),
-        b = .Pieces(.Free, .Units(1, q)),
+        a = .(.Held(.(.Successor(handles), out)), .Nothing),
+        b = .(.Free, .Units(1, q)),
     );
     (left = one, right = other) = logical.cut(
-        a = .Pieces(.Free, .Units(0, part_half(q))),
-        b = .Pieces(.Free, .Units(0, part_half(q))),
+        a = .(.Free, .Units(0, part_half(q))),
+        b = .(.Free, .Units(0, part_half(q))),
         own = pair,
     );
     (first = one, second = other)
@@ -417,7 +417,7 @@ dropping_handle_decrements_count = tracked function (
     (token = fewer) = logical.step(
         law = counts,
         by = .Drop(rest = left),
-        from = .Pieces(.Held(.Total(.Successor(.Successor(others)), q + left)), .Units(0, q)),
+        from = .(.Held(.(.Successor(.Successor(others)), q + left)), .Units(0, q)),
         token = joined,
     );
     (rest = left, count = fewer)
@@ -452,8 +452,8 @@ handle_gives_positive_count = tracked function (
     (told = said) = weigh(count);
     logical.cut(
         algebra = logical.algebra(counts),
-        a = .Pieces(.Held(.Total(handles, out)), .Nothing),
-        b = .Pieces(.Free, .Units(0, q)),
+        a = .(.Held(.(handles, out)), .Nothing),
+        b = .(.Free, .Units(0, q)),
     );
     (some = handles_are_positive(said))
 };
@@ -468,7 +468,7 @@ count_end = tracked function (id: Name = _, out: Part = _, count: Count(id, 0, o
 // its address is the address of the block.
 
 Block = type (T: free Type) {
-    Block(count: u64, value: T),
+    (count: u64, value: T),
 };
 
 // The rule of the count, by whether a value is zero. It is stated on the
@@ -600,7 +600,7 @@ Inside = function (
 // of its invariant is 1, the lowest there is: the content reaches no Mask.
 
 public Arc = type (T: free Type = _, value: T) {
-    Arc(
+    (
         block: Pointer(Block(T)),
         id: Name = _,
         handles: Name = _,
@@ -699,7 +699,7 @@ public new = function (
     (shared = fact) = start(block, value, above);
     // The handle, the Stake, the Seen, the access to the value and the Allocation
     // of the block are in scope, whole, and the constructor finds them.
-    (made = .Some(value = .Arc(block, shared = fact)))
+    (made = .Some(value = .(block, shared = fact)))
 };
 
 // ---- get -------------------------------------------------------------------
@@ -927,7 +927,7 @@ public clone = function (
     mask: Mask(thread, bound) = _,
 ) -> (first: Arc(value), second: Option(Arc(value)), mask = _) {
     // The handle and its parts go into scope with no name.
-    .Arc(block, id = cell_id, handles = count_id, name = invariant_holds, q = mine, shared = fact) = arc;
+    .(block, id = cell_id, handles = count_id, name = invariant_holds, q = mine, shared = fact) = arc;
     (saw = start) = atomic.in_none();
     atomic.released_none(thread);
     // The first guess: the value of some write of the count, above zero.
@@ -945,7 +945,7 @@ public clone = function (
         .Ok(value = (sum = more)) = checked_sum(a = guess, b = 1) else {
             .Error {
                 (
-                    first = .Arc(
+                    first = .(
                         block,
                     ),
                     second = .None,
@@ -983,13 +983,13 @@ public clone = function (
                 // Each Arc takes a half of the Stake, of the Seen, of the
                 // access to the value and of the Allocation.
                 (
-                    first = .Arc(
+                    first = .(
                         block,
                         id = cell_id,
                         name = invariant_holds,
                         handle = one,
                     ),
-                    second = .Some(value = .Arc(
+                    second = .Some(value = .(
                         block,
                     )),
                 )
@@ -1227,7 +1227,7 @@ public drop = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
 ) -> (state = _, mask = _) {
-    .Arc(block, handles = count_id, name = invariant_holds, q = mine, shared = fact) = arc;
+    .(block, handles = count_id, name = invariant_holds, q = mine, shared = fact) = arc;
     (inside = (state = count, w = last)) = invariant.open(handle = fact);
     // The state is above zero: the subtract fits, and the state is .Open.
     handle_keeps_state_positive(last);

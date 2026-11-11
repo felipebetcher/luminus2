@@ -627,7 +627,7 @@ argument.
 Kind = free type { Number, Nested };
 Node: Type;
 MailOf = function (k: Kind) -> Type { match k { .Number { u64 } .Nested { Node } } };
-Node = type { Node(kind: Kind, box: Pointer(MailOf(kind))) };
+Node = type { (kind: Kind, box: Pointer(MailOf(kind))) };
 ```
 
 **Through a definition that calls itself.** A call of a definition is opened

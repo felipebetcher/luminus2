@@ -498,7 +498,7 @@ public tag_past_last = function (t: u8, above: 255 <= t, other: t != 255) -> Emp
 // checker fills a hole of it: it reads the value off the bytes and writes
 // each proof.
 public Valid = ghost type (T: Type, bytes: List(Content(Byte))) {
-    public Valid(
+    public (
         value: T,
         whole: whole(layout(T)) == .Yes,
         long: length(bytes) == size(T),
@@ -2711,7 +2711,7 @@ public read_cells_make_valid_array = function (
     f2: Filled(value) = filled;
     b2: Bounded(value) = bounded;
     r2: Reads(layout(Array(T, n)), rep(value), bytes, 0) = (transitivity(rep_cells_keeps_length(cells), long), read);
-    .Valid(value, keeps, bytes_long, f2, b2, r2)
+    .(value, keeps, bytes_long, f2, b2, r2)
 };
 
 // An array of a type every list of whose numbers is a value of it is such a

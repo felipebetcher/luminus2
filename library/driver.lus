@@ -38,27 +38,27 @@ system = std.system;
 // a waiter sleeps on it; `waiter` is where a loop that does not sleep on the
 // word leaves the header of the task that waits.
 
-public Bell = type { public Bell(state: u32, pad: u32, waiter: u64) };
+public Bell = type { public (state: u32, pad: u32, waiter: u64) };
 
 // The two tokens of a bell. Listen is the right to wait on it; Ring is the
 // right to ring it, and holds the access to its cell, so the cell is whole
 // again only when both come back.
 public Listen = tracked type (ev: Pointer(Bell)) { Listen };
-public Ring = tracked type (ev: Pointer(Bell)) { Ring(state: ghost Bell = _, access: Access(ev, state) = _) };
+public Ring = tracked type (ev: Pointer(Bell)) { (state: ghost Bell = _, access: Access(ev, state) = _) };
 
 // The bell rang: a fact, which only a wait gives. Its constructor is private.
 public Rung = ghost type (ev: Pointer(Bell)) { Rung };
 
 // Made and ended here, since the constructors are this file's (lang.md 2.9).
-public make_bell = tracked function (ev: Pointer(Bell), access: Access(ev, .Bell(state = 0, pad = 0, waiter = 0)) = _)
+public make_bell = tracked function (ev: Pointer(Bell), access: Access(ev, .(state = 0, pad = 0, waiter = 0)) = _)
     -> (listen: Listen(ev), ring: Ring(ev)) {
-    (listen = .Listen, ring = .Ring)
+    (listen = .Listen, ring = .())
 };
 
 public end_bell = tracked function (ev: Pointer(Bell), listen: Listen(ev), ring: Ring(ev))
     -> (state: ghost Bell = _, access: Access(ev, state)) {
     .Listen = listen;
-    .Ring(access = word) = ring;
+    .(access = word) = ring;
     (access = word)
 };
 
@@ -130,13 +130,13 @@ public Shielded = free type { public Yes, public No };
 // absolute count of nanoseconds, and whether a stop reaches it. A request
 // that reaches `until` ends `.TimedOut`, but a sleep, whose deadline is its
 // end, ends `.Ok`.
-public Bound = type { public Bound(until: Instant, shielded: Shielded) };
+public Bound = type { public (until: Instant, shielded: Shielded) };
 
 // No deadline, and a stop reaches it.
-public no_bound: Bound = .Bound(until = never, shielded = .No);
+public no_bound: Bound = .(until = never, shielded = .No);
 
 // No deadline, and no stop reaches it: a request that only its own end ends.
-public forever: Bound = .Bound(until = never, shielded = .Yes);
+public forever: Bound = .(until = never, shielded = .Yes);
 
 // ---- Where a spawned task is ------------------------------------------------
 // The tokens of a spawned task are in an invariant whose content names the
@@ -159,10 +159,10 @@ public Where = ghost type {
 
 // The two halves of a mirror, two variables of one state machine: the
 // record's and the driver's.
-public Halves = ghost type { public Halves(record: logical.Variable(Where), driver: logical.Variable(Where)) };
+public Halves = ghost type { public (record: logical.Variable(Where), driver: logical.Variable(Where)) };
 
 halves_join = function (a: Halves, b: Halves) -> Halves {
-    .Halves(logical.variable_join(a.record, b.record), logical.variable_join(a.driver, b.driver))
+    .(logical.variable_join(a.record, b.record), logical.variable_join(a.driver, b.driver))
 };
 
 halves_join_is_associative = function (a: Halves, b: Halves, c: Halves)
@@ -178,9 +178,9 @@ halves_join_is_commutative = function (a: Halves, b: Halves) -> halves_join(a, b
     _
 };
 
-no_halves_are_unit_of_join = function (a: Halves = _) -> halves_join(.Halves(.Free, .Free), a) == a {
+no_halves_are_unit_of_join = function (a: Halves = _) -> halves_join(.(.Free, .Free), a) == a {
     match a {
-        .Halves(_, _) { .Reflexivity }
+        .(_, _) { .Reflexivity }
     }
 };
 
@@ -207,7 +207,7 @@ Agree = function (state: Halves) -> ghost Type {
 
 // The one transition: the holder of both halves gives them a new value.
 Moves = ghost type (from: Halves, to: Halves) {
-    Move(old: Where = _, new: Where = _): Self(.Halves(.Held(old), .Held(old)), .Halves(.Held(new), .Held(new))),
+    Move(old: Where = _, new: Where = _): Self(.(.Held(old), .Held(old)), .(.Held(new), .Held(new))),
 };
 
 // Both halves are held, so the rest holds neither, and the two agree after.
@@ -221,7 +221,7 @@ move_keeps_agreement = function (
     match step {
         .Move {
             match rest {
-                .Halves(record, driver) {
+                .(record, driver) {
                     match record {
                         .Free {
                             match driver {
@@ -239,9 +239,9 @@ move_keeps_agreement = function (
     }
 };
 
-mirror_law: logical.Law(Halves) = .Law(
+mirror_law: logical.Law(Halves) = .(
     halves_join,
-    .Halves(.Free, .Free),
+    .(.Free, .Free),
     Agree,
     Moves,
     _,
@@ -253,20 +253,20 @@ mirror_law: logical.Law(Halves) = .Law(
 
 // The record's half and the driver's half of the mirror `mirror`.
 public RecordHalf = function (mirror: Name, where: Where) -> tracked Type {
-    logical.Token(mirror_law, mirror, .Halves(.Held(where), .Free))
+    logical.Token(mirror_law, mirror, .(.Held(where), .Free))
 };
 
 public DriverHalf = function (mirror: Name, where: Where) -> tracked Type {
-    logical.Token(mirror_law, mirror, .Halves(.Free, .Held(where)))
+    logical.Token(mirror_law, mirror, .(.Free, .Held(where)))
 };
 
 // Two halves that are valid together hold one value: the rest of the state
 // holds neither.
-valid_halves_agree = function (mine: Where = _, theirs: Where = _, fits: logical.Admits(mirror_law, .Halves(.Held(mine), .Held(theirs))))
+valid_halves_agree = function (mine: Where = _, theirs: Where = _, fits: logical.Admits(mirror_law, .(.Held(mine), .Held(theirs))))
     -> mine == theirs {
-    .Admits(rest, holds) = fits;
+    .(rest, holds) = fits;
     match rest {
-        .Halves(record, driver) {
+        .(record, driver) {
             match record {
                 .Free {
                     match driver {
@@ -284,8 +284,8 @@ valid_halves_agree = function (mine: Where = _, theirs: Where = _, fits: logical
 
 // A new mirror at `where`, and its two halves.
 mirror_new = tracked function (where: Where) -> (mirror: Name, record: RecordHalf(mirror, where) = _, driver: DriverHalf(mirror, where) = _) {
-    (name = made) = logical.start(law = mirror_law, state = .Halves(.Held(where), .Held(where)));
-    logical.cut(algebra = logical.algebra(mirror_law), a = .Halves(.Held(where), .Free), b = .Halves(.Free, .Held(where)));
+    (name = made) = logical.start(law = mirror_law, state = .(.Held(where), .Held(where)));
+    logical.cut(algebra = logical.algebra(mirror_law), a = .(.Held(where), .Free), b = .(.Free, .Held(where)));
     (mirror = made)
 };
 
@@ -300,7 +300,7 @@ public mirror_agree = tracked function (
     (own = joined) = logical.join(left = record, right = driver);
     (fact = fits) = logical.valid(own = joined);
     same = valid_halves_agree(fits);
-    logical.cut(algebra = logical.algebra(mirror_law), a = .Halves(.Held(mine), .Free), b = .Halves(.Free, .Held(theirs)));
+    logical.cut(algebra = logical.algebra(mirror_law), a = .(.Held(mine), .Free), b = .(.Free, .Held(theirs)));
     (same)
 };
 
@@ -317,7 +317,7 @@ public mirror_set = tracked function (
     .Reflexivity = e;
     logical.join(left = kept, right = held);
     logical.step(law = mirror_law, by = .Move(old = mine, new = new));
-    logical.cut(algebra = logical.algebra(mirror_law), a = .Halves(.Held(new), .Free), b = .Halves(.Free, .Held(new)));
+    logical.cut(algebra = logical.algebra(mirror_law), a = .(.Held(new), .Free), b = .(.Free, .Held(new)));
 };
 
 // The ended cell of a spawned task: the invariant `m` that holds it, its
@@ -334,7 +334,7 @@ public Joinable = function (mirror: Name) -> tracked Type {
 // the task, and the end word, which says whether it ended, whether it is
 // stopped and who waits for its end. The program allocates the cell and never
 // reads the header (lang.md 4.11).
-public Header = type { public Header(link: u64, run: u64, waiter: u64) };
+public Header = type { public (link: u64, run: u64, waiter: u64) };
 
 // The phase of each value of the `link` word while `prepare` and the spawn
 // hold it: it is written once, by `prepare`, which makes it atomic, and never
@@ -469,7 +469,7 @@ public Ends = function (
 // What the side that ends a task holds of the promise, from the spawn to the
 // end: the names, its ticket, its half of the word's Seen, and the facts.
 public Ender = tracked type (mirror: Name, word: Pointer(u64)) {
-    public Ender(
+    public (
         id: Name,
         parent: Name,
         child: Name,
@@ -483,7 +483,7 @@ public Ender = tracked type (mirror: Name, word: Pointer(u64)) {
 
 // What the side that waits holds: the same, with its own ticket.
 public Waiter = tracked type (mirror: Name, word: Pointer(u64)) {
-    public Waiter(
+    public (
         id: Name,
         parent: Name,
         child: Name,
@@ -499,7 +499,7 @@ public Waiter = tracked type (mirror: Name, word: Pointer(u64)) {
 // and that the thread has seen it. A join gives it, and `ended` takes the
 // cell with it.
 public Over = ghost type (word: Pointer(u64), id: Name) {
-    public Over(r: Write = _, wrote: atomic.Wrote(id, r, 1), saw: In(view(r)) = _),
+    public (r: Write = _, wrote: atomic.Wrote(id, r, 1), saw: In(view(r)) = _),
 };
 
 // Makes the promise of a task's end from the whole access to its word, which
@@ -543,8 +543,8 @@ public promise = tracked function (
     lasts = invariant.make_permanent();
     (left = mine, right = yours) = atomic.split_seen(at = word, p = 1/2, q = 1/2, seen = whole);
     (
-        ender = .Ender(id, parent, child, m, ticket = ours, seen = mine, fact, lasts),
-        waiter = .Waiter(id, parent, child, m, ticket = theirs, seen = yours, fact, lasts),
+        ender = .(id, parent, child, m, ticket = ours, seen = mine, fact, lasts),
+        waiter = .(id, parent, child, m, ticket = theirs, seen = yours, fact, lasts),
     )
 };
 
@@ -552,7 +552,7 @@ public promise = tracked function (
 twice = tracked function (book: Name = _, one: Tickets(book, 1, 1), other: Tickets(book, 1, 1)) -> Empty {
     (own = joined) = logical.join(left = one, right = other);
     (fact = fits) = logical.valid(own = joined);
-    .Admits(rest, holds) = fits;
+    .(rest, holds) = fits;
     match absurd(T = Empty) { }
 };
 
@@ -757,7 +757,7 @@ public finish = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (root: Mask(thread, .Top) = _, old: u64) {
-    .Ender(id = id, parent = parent, child = child, ticket = mine, seen = whole, fact = fact, lasts = lasts) = ender;
+    .(id = id, parent = parent, child = child, ticket = mine, seen = whole, fact = fact, lasts = lasts) = ender;
     loop (
         expected: u64 = 0,
         other: expected != 1 = zero_differs_from_one(.Reflexivity),
@@ -908,7 +908,7 @@ public meet = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (waiter: Waiter(mirror, word), root: Mask(thread, .Top) = _, met: Met(word, waiter.id)) {
-    .Waiter(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = waiter;
+    .(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = waiter;
     atomic.in_none();
     atomic.released_none(thread);
     (inside = found_inside) = invariant.open_permanent(handle = fact, permanent = lasts);
@@ -940,7 +940,7 @@ public meet = function (
     );
     invariant.close(handle = fact, inside = .Live(state = s, w = written, cell = c, held = after));
     (held = back) = atomic.at_elimination(kept = lent);
-    waiter_back: Waiter(mirror, word) = .Waiter(
+    waiter_back: Waiter(mirror, word) = .(
         id,
         parent,
         child,
@@ -957,7 +957,7 @@ public meet = function (
             match found == 1 {
                 .Yes(proof = is_one) {
                     .Reflexivity = is_one;
-                    .Over(over = .Over(wrote))
+                    .Over(over = .(wrote))
                 }
                 .No { .Other(found) }
             }
@@ -993,8 +993,8 @@ public collect = tracked function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (task: Joinable(mirror), access: Access(word, 1), root: Mask(thread, .Top) = _) {
-    .Waiter(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = waiter;
-    .Over(wrote, r = r, saw = seen_r) = over;
+    .(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = waiter;
+    .(wrote, r = r, saw = seen_r) = over;
     (inside = found_inside) = invariant.open_permanent(handle = fact, permanent = lasts);
     (ticket = k, w = last, cell = c, held = h) = live_waiting(word, ticket = mine, inside = found_inside);
     (cell = c_last, fact = last_of) = atomic.wrote_last(at = word, r = r, got = 1, cell = c, wrote = wrote);
@@ -1062,9 +1062,9 @@ public stopped = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (ender: Ender(mirror, word), root: Mask(thread, .Top) = _, stop: Stop) {
-    .Ender(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = ender;
+    .(id = id, parent = parent, child = child, m = m, ticket = mine, seen = half, fact = fact, lasts = lasts) = ender;
     (stop, ticket = k, seen = back) = peek(word, id, parent, child, m, ticket = mine, seen = half, fact, lasts);
-    (ender = .Ender(id, parent, child, m, ticket = k, seen = back, fact, lasts), stop)
+    (ender = .(id, parent, child, m, ticket = k, seen = back, fact, lasts), stop)
 };
 
 // Stops a task, from the side that waits: one compare and exchange of the end
@@ -1113,7 +1113,7 @@ public halt = function (
 // The end word of a spawned task, as the driver that performs its requests
 // reads its stop: the address, and the names of the word and of the child's
 // ticket, which the tokens it lends name.
-public StopAt = type { public StopAt(word: Pointer(u64), id: Name, child: Name) };
+public StopAt = type { public (word: Pointer(u64), id: Name, child: Name) };
 
 // What that driver holds to read the stop: of the root, which no one holds a
 // Task of and so no one stops, nothing; of a spawned task, what the side of
@@ -1143,7 +1143,7 @@ look = function (stop: Option(StopAt), shielded: Shielded, stopper: Stopper(stop
     match stop {
         .None { (stopper, found = .Go) }
         .Some(value = at) {
-            .StopAt(word, id = id, child = child) = at;
+            .(word, id = id, child = child) = at;
             match shielded {
                 .Yes { (stopper, found = .Go) }
                 .No {
@@ -1178,7 +1178,7 @@ public Plain = function (value: u64) -> ghost Type { value == value };
 // from the spawn to the join, so a driver writes these words while the task
 // runs (lang.md 4.11).
 public Promised = tracked type (mirror: Name, head: Pointer(Header)) {
-    public Promised(
+    public (
         lane: ghost Lane = _,
         link: Access(bytes.value_at(T = Lane, raw = bytes.bytes_of(at = head.link.pointer)), .Initialized(lane)) = _,
         waiter: Waiter(mirror, head.waiter.pointer),
@@ -1189,7 +1189,7 @@ public Promised = tracked type (mirror: Name, head: Pointer(Header)) {
 // program holds. A request carries the two words and the tokens apart
 // (lang.md 4.11).
 public Child = type (mirror: Name, head: Pointer(Header)) {
-    public Child(place: Pointer(Header), here: Equal(place, head), key: u64, held: Promised(mirror, head)),
+    public (place: Pointer(Header), here: Equal(place, head), key: u64, held: Promised(mirror, head)),
 };
 
 // The header's words that a spawn hands its driver empty: none. The `link`
@@ -1199,13 +1199,13 @@ public Child = type (mirror: Name, head: Pointer(Header)) {
 // the mirror's name, so that a program that names the words reaches it: the
 // request carries the half, at its own `mirror`.
 public Words = tracked type (head: Pointer(Header)) {
-    public Words(mirror: Name, fresh: DriverHalf(mirror, .Fresh)),
+    public (mirror: Name, fresh: DriverHalf(mirror, .Fresh)),
 };
 
 // What a join that ended gives: the word was met at 1, and no thread is left
 // to join, so the cell is whole again once the parent takes it (`ended`).
 public Joined = ghost type (head: Pointer(Header), id: Name, lane: Lane) {
-    public Joined(over: Over(head.waiter.pointer, id), alone: lane == .None),
+    public (over: Over(head.waiter.pointer, id), alone: lane == .None),
 };
 
 // Whether a join can give up at its bound: where neither a deadline nor a
@@ -1307,7 +1307,7 @@ public Spawning = free type { public Here, public Apart };
 // the seat the next answer looks from, the number of seats, the number of
 // members where the masks have more than one word, and the first word of
 // `live` that may have a free seat (`GroupCell`, below).
-public GroupHead = type { public GroupHead(waiter: u64, start: u32, count: u32, held: u32, low: u32) };
+public GroupHead = type { public (waiter: u64, start: u32, count: u32, held: u32, low: u32) };
 
 // `waiter` in an invariant of its own: one sequential cell, of a shape that
 // names no size, so a driver opens it at a wait whatever the group.
@@ -1321,7 +1321,7 @@ public waiter_level: Natural = 1;
 // `waiter`, so the driver writes its own key there as it parks the wait,
 // and a member that ends reads whom to wake (lang.md 4.11).
 public WaiterLoan = tracked type (head: Pointer(GroupHead), wg: Name, wid: Name, part: Part) {
-    public WaiterLoan(
+    public (
         fact: Invariant(wg, WaiterWord(head, wid), .Atomic, waiter_level),
         stake: Stake(wg, part),
         seen: Seen(head.waiter.pointer, wid, part),
@@ -1726,7 +1726,7 @@ public Parking = type (
     mirror: Name,
     thread: ThreadId,
 ) {
-    public Parking(
+    public (
         s: Name,
         wake: Name,
         fill: Name,
@@ -1937,7 +1937,7 @@ public Operation = type {
 
 // What a task waits on: one operation, with its bound. A program builds it
 // and awaits it; the step writes it into the mail of its kind (`ask`).
-public Request = type { public Request(operation: Operation, bound: Bound) };
+public Request = type { public (operation: Operation, bound: Bound) };
 
 // ---- The kinds of the operations -------------------------------------------
 // Outside the cycle, the types of each kind are reached through its kind, so
@@ -2043,7 +2043,7 @@ public RepliedOf = function (kind: OperationKind, operation: OperationOf(kind), 
 // What a task waits on, erased: the kind of the operation, the operation,
 // its bound, and the mail it lies in. The families of a machine and the
 // facts of a driver name a stop by it.
-public Asking = ghost type { public Asking(kind: OperationKind, operation: OperationOf(kind), bound: Bound, box: Pointer(MailOf(kind))) };
+public Asking = ghost type { public (kind: OperationKind, operation: OperationOf(kind), bound: Bound, box: Pointer(MailOf(kind))) };
 
 // The answer at what a state awaits: at its request, or none where it
 // awaits nothing. A spawned task keeps the fact of its answer at this.
@@ -2075,7 +2075,7 @@ public kind_of = ghost function (want: ghost Request) -> OperationKind {
 };
 
 public operation_of = ghost function (want: ghost Request) -> OperationOf(kind_of(want)) {
-    .Request(operation) = want;
+    .(operation) = want;
     match operation {
         .Read(file, buffer, size, waits = waits, open = open, nonblocking = nonblocking, n = n, before = before, access = access, whole = whole, full = full) { .Read(file, waits, open, nonblocking, n, buffer, before, access, size, whole, full) }
         .Write(file, buffer, count, waits = waits, open = open, nonblocking = nonblocking, n = n, cells = cells, access = access, within = within, full = full) { .Write(file, waits, open, nonblocking, n, buffer, cells, access, count, within, full) }
@@ -2099,16 +2099,16 @@ public Reply = function (want: ghost Request) -> Type { ReplyOf(kind_of(want), o
 
 // The stop of a request that lies in `box`.
 public asking = function (want: ghost Request, box: ghost Pointer(MailOf(kind_of(want)))) -> Asking {
-    .Asking(kind_of(want), operation_of(want), want.bound, box)
+    .(kind_of(want), operation_of(want), want.bound, box)
 };
 
 // A request by its kind: the kind, the operation as the record of that kind,
 // and the bound. A stop whose request's operation the code does not show
 // keeps it so, with the kind in the program and the equation to the request
 // (lang.md 2.5).
-public Kinded = ghost type { public Kinded(kind: OperationKind, operation: OperationOf(kind), bound: Bound) };
+public Kinded = ghost type { public (kind: OperationKind, operation: OperationOf(kind), bound: Bound) };
 
-public kinded = function (want: ghost Request) -> Kinded { .Kinded(kind_of(want), operation_of(want), want.bound) };
+public kinded = function (want: ghost Request) -> Kinded { .(kind_of(want), operation_of(want), want.bound) };
 
 // The reply to a request kept by its kind.
 public ReplyKinded = function (asked: Kinded) -> Type { ReplyOf(asked.kind, asked.operation, asked.bound) };
@@ -2158,8 +2158,8 @@ public reply_emptied = tracked function (
 // equation of its parts to its kind: a branch on the operation makes that the
 // kind of the branch, whatever names the request (lang.md 2.5).
 public split_request = function (want: Request)
-    -> (operation: Operation, bound: Bound, same: kinded(.Request(operation, bound)) == kinded(want)) {
-    .Request(operation, bound) = want;
+    -> (operation: Operation, bound: Bound, same: kinded(.(operation, bound)) == kinded(want)) {
+    .(operation, bound) = want;
     (operation, bound, same = .Reflexivity)
 };
 
@@ -2167,7 +2167,7 @@ public split_request = function (want: Request)
 // (lang.md 2.5): its tag and the fields of its operation, and its bound.
 public ask = function (want: Request, box: Pointer(MailOf(kind_of(want))), empty: Access(box, .Uninitialized))
     -> (access: Access(box, AskedOf(kind_of(want), operation_of(want), want.bound))) {
-    .Request(operation, bound) = want;
+    .(operation, bound) = want;
     match operation {
         .Read(file, buffer, size, waits = waits, open = open, nonblocking = nonblocking, n = n, before = before, access = access, whole = whole, full = full) {
             (access = asked) = memory.write(at = box, value = .Asked(operation = .Read(file, waits, open, nonblocking, n, buffer, before, access, size, whole, full), bound), access = empty);
@@ -2241,7 +2241,7 @@ public operation_at = ghost function (K: OperationKind = _, want: ghost Request,
 // one kind, and its layout is known there (lang.md 5).
 public asked = function (K: constant OperationKind, want: Request, is: kind_of(want) == K)
     -> (mail: MailOf(K), same: AskedOf(K, operation_at(want, is), want.bound) == .Initialized(mail)) {
-    .Request(operation, bound) = want;
+    .(operation, bound) = want;
     constant match K {
         .Read {
             match operation {
@@ -2554,49 +2554,49 @@ public stated = tracked function (T: Type, at: Pointer(T), content: Content(T), 
 // request and the equation to the request it is, which `await` reads, so
 // that the reply names what was asked (lang.md 2.6).
 public sleep_until = function (until: Instant)
-    -> (want: Request, same: want == .Request(operation = .Sleep, bound = .Bound(until, shielded = .No))) {
-    (want = .Request(operation = .Sleep, bound = .Bound(until, shielded = .No)), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Sleep, bound = .(until, shielded = .No))) {
+    (want = .(operation = .Sleep, bound = .(until, shielded = .No)), same = .Reflexivity)
 };
 
 // Whether the loop has a seat free for a spawn: `.Free` where a spawn the task
 // asks next finds one at once, `.Full` where it would wait for a task of the
 // loop to end (lang.md 4.11). A program that must not wait asks it before it
 // prepares the task, and keeps its future where the loop is full.
-public room = function () -> (want: Request, same: want == .Request(operation = .Room, bound = no_bound)) {
-    (want = .Request(operation = .Room, bound = no_bound), same = .Reflexivity)
+public room = function () -> (want: Request, same: want == .(operation = .Room, bound = no_bound)) {
+    (want = .(operation = .Room, bound = no_bound), same = .Reflexivity)
 };
 
-public yield_now = function () -> (want: Request, same: want == .Request(operation = .Yield, bound = no_bound)) {
-    (want = .Request(operation = .Yield, bound = no_bound), same = .Reflexivity)
+public yield_now = function () -> (want: Request, same: want == .(operation = .Yield, bound = no_bound)) {
+    (want = .(operation = .Yield, bound = no_bound), same = .Reflexivity)
 };
 
 // The wait on a bell, until another rings it: `.Ok` with the fact that it
 // rang, and the Listen back.
 public notify = function (ev: Pointer(Bell), listen: Listen(ev), bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .Notify(ev, listen), bound)) {
-    (want = .Request(operation = .Notify(ev, listen), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Notify(ev, listen), bound)) {
+    (want = .(operation = .Notify(ev, listen), bound), same = .Reflexivity)
 };
 
 // A connection on the listening socket `file`, at `.NonBlocking`, so that it
 // is the descriptor of the next request.
 public accept = function (file: Descriptor, open: Open(file, .NonBlocking), bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .Accept(file, open), bound)) {
-    (want = .Request(operation = .Accept(file, open), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Accept(file, open), bound)) {
+    (want = .(operation = .Accept(file, open), bound), same = .Reflexivity)
 };
 
 // A connection of the socket `file` to `to`: `.Ok` once the peer answered.
 // The socket is one of `system.socket_tcp` at `.NonBlocking`.
 public connect = function (file: Descriptor, open: Open(file, .NonBlocking), to: Endpoint, bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .Connect(file, open, to), bound)) {
-    (want = .Request(operation = .Connect(file, open, to), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Connect(file, open, to), bound)) {
+    (want = .(operation = .Connect(file, open, to), bound), same = .Reflexivity)
 };
 
 // The wait until `file` is ready for `interest`, with no call made: the
 // program makes the call, and it says what happened, since a descriptor
 // whose peer closed or that failed is ready too (lang.md 4.11).
 public ready = function (file: Descriptor, waits: Waits, open: Open(file, waits), nonblocking: Free(waits) = _, interest: Interest, bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .Ready(file, waits, open, nonblocking, interest), bound)) {
-    (want = .Request(operation = .Ready(file, waits, open, nonblocking, interest), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Ready(file, waits, open, nonblocking, interest), bound)) {
+    (want = .(operation = .Ready(file, waits, open, nonblocking, interest), bound), same = .Reflexivity)
 };
 
 // ---- Lemmas of the loops ----------------------------------------------------
@@ -2827,7 +2827,7 @@ public woken_as = function (asked: Option(Asking) = _, want: Option(Asking) = _,
 // The frame of a task: its state and the slots of the children it awaits.
 // A child awaited in place holds a frame; a spawned task holds one inside
 // its TaskCell, beside its result and the driver's header.
-public Frame = type (S: Type, C: Type) { public Frame(state: S, slots: C) };
+public Frame = type (S: Type, C: Type) { public (state: S, slots: C) };
 
 // The slots of a task that awaits no child: none.
 public NoSlots = free type { public NoSlots };
@@ -2879,7 +2879,7 @@ public AfterOf = function (
                 filled: Filled(after),
                 result: Access(out, .Uninitialized),
                 slots: SlotAccess(arguments, at, after),
-                asks: Awaiting(arguments, at, after) == .Some(value = .Asking(kind, operation, bound, box)),
+                asks: Awaiting(arguments, at, after) == .Some(value = .(kind, operation, bound, box)),
             )
         }
         .Done {
@@ -2912,7 +2912,7 @@ public AfterOf = function (
 // `Effects`: `done` is everything the task did before it.
 
 public Machine = free type {
-    public Machine(
+    public (
         Arguments: Type,
         Output: function (arguments: ghost Arguments) -> Type,
         State: function (arguments: ghost Arguments) -> Type,
@@ -3038,7 +3038,7 @@ public step_machine = function (
 // `Slot(F = F)` holds a child at any arguments, and an empty one is taken at
 // the arguments of the child started in it (lang.md 2.3, 2.10).
 public Slot = type (F: Machine, arguments: ghost F.Arguments) {
-    public Slot(result: F.Output(arguments), frame: Frame(F.State(arguments), F.Slots(arguments))),
+    public (result: F.Output(arguments), frame: Frame(F.State(arguments), F.Slots(arguments))),
 };
 
 // The slots of a task once a child ended, asked whole and empty: the checker
@@ -3053,9 +3053,9 @@ public emptied = tracked function (T: Type = _, at: Pointer(T), access: Access(a
 // arguments, and the equation that they are `first` (lang.md 2.5). It is a
 // `linear type`, so a future left on the floor is the usage error of a value used
 // once (LUS4001): await it or spawn it. On an error path it is taken apart as
-// any record is, `.Future(arguments = a) = fut;`, which leaves what `a` holds.
+// any record is, `.(arguments = a) = fut;`, which leaves what `a` holds.
 public Future = linear type (F: Machine, first: ghost F.Arguments) {
-    public Future(arguments: F.Arguments, same: arguments == first),
+    public (arguments: F.Arguments, same: arguments == first),
 };
 
 // ---- Spawned tasks ---------------------------------------------------------
@@ -3065,7 +3065,7 @@ public Future = linear type (F: Machine, first: ghost F.Arguments) {
 // child's cell, and names none (lang.md 4.11). The request of the task lies
 // in its frame, in the mail of the stop it waits at.
 public TaskCell = type (F: Machine, arguments: ghost F.Arguments) {
-    public TaskCell(header: Header, result: F.Output(arguments), frame: Frame(F.State(arguments), F.Slots(arguments))),
+    public (header: Header, result: F.Output(arguments), frame: Frame(F.State(arguments), F.Slots(arguments))),
 };
 
 // The level of the invariants that carry a task's tokens: above what its
@@ -3078,7 +3078,7 @@ public level_of = function (F: Machine, arguments: ghost F.Arguments) -> Natural
 // by field, the frame's state written, the result empty, and the task's own
 // `Effects`.
 public Fresh = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments))) {
-    public Fresh(
+    public (
         shell: Shell(at, .Uninitialized) = _,
         header: Access(at.header.pointer, .Uninitialized) = _,
         frame: Shell(at.frame.pointer, .Uninitialized) = _,
@@ -3092,7 +3092,7 @@ public Fresh = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, a
 // What it holds at its end: its result, its state and slots gone, and the
 // trace of the task.
 public Ended = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments))) {
-    public Ended(
+    public (
         shell: Shell(at, .Uninitialized),
         header: Access(at.header.pointer, .Uninitialized),
         frame: Shell(at.frame.pointer, .Uninitialized),
@@ -3112,7 +3112,7 @@ public Ended = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, a
 // there, which may be an address of any type: a group leaves its own there
 // for the member's end (lang.md 2.10).
 public Started = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments))) {
-    public Started(
+    public (
         shell: Shell(at, .Uninitialized) = _,
         header: Shell(at.header.pointer, .Uninitialized) = _,
         bits: ghost Array(Byte, size(u64)),
@@ -3128,7 +3128,7 @@ public Started = tracked type (F: Machine = _, arguments: ghost F.Arguments = _,
 
 // What it holds at its end, the same way.
 public Closed = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments))) {
-    public Closed(
+    public (
         shell: Shell(at, .Uninitialized) = _,
         header: Shell(at.header.pointer, .Uninitialized) = _,
         bits: ghost Array(Byte, size(u64)) = _,
@@ -3150,7 +3150,7 @@ public Closed = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, 
 // answer. The other half is the driver's, which fills the answer. The
 // request is read off the state and is no field (lang.md 4.11).
 public Asleep = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments)), s: Name, wake: Name, thread: ThreadId) {
-    public Asleep(
+    public (
         shell: Shell(at, .Uninitialized) = _,
         header: Shell(at.header.pointer, .Uninitialized) = _,
         bits: ghost Array(Byte, size(u64)) = _,
@@ -3184,7 +3184,7 @@ public TaskHolds = function (F: Machine = _, arguments: ghost F.Arguments = _, a
 // takes it back reads where the task is in the record (`where_from`), and
 // moves it on with both halves (`moved_record`).
 public TaskRecord = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments)), mirror: Name) {
-    public TaskRecord(where: Where, half: RecordHalf(mirror, where), fact: TaskHolds(at, where)),
+    public (where: Where, half: RecordHalf(mirror, where), fact: TaskHolds(at, where)),
 };
 
 // The level of a record: it holds facts and a ghost token, which reach
@@ -3202,10 +3202,10 @@ public where_from = tracked function (
     half: DriverHalf(mirror, where),
     inside: TaskRecord(at, mirror),
 ) -> (half: DriverHalf(mirror, where), inside: TaskRecord(at, mirror), fact: TaskHolds(at, where)) {
-    .TaskRecord(where = found, half = theirs, fact = given) = inside;
+    .(where = found, half = theirs, fact = given) = inside;
     (record = back, driver = mine, same = e) = mirror_agree(record = theirs, driver = half);
     .Reflexivity = e;
-    (half = mine, inside = .TaskRecord(where = found, half = back, fact = given), fact = given)
+    (half = mine, inside = .(where = found, half = back, fact = given), fact = given)
 };
 
 // The record moved to `next`, with the driver's half: the record holds the
@@ -3221,9 +3221,9 @@ public moved_record = tracked function (
     inside: TaskRecord(at, mirror),
     fact: TaskHolds(at, next),
 ) -> (half: DriverHalf(mirror, next), inside: TaskRecord(at, mirror)) {
-    .TaskRecord(half = theirs) = inside;
+    .(half = theirs) = inside;
     (record = back, driver = mine) = mirror_set(new = next, record = theirs, driver = half);
-    (half = mine, inside = .TaskRecord(where = next, half = back, fact))
+    (half = mine, inside = .(where = next, half = back, fact))
 };
 
 // A task that was spawned, at the cell it runs in: the promise of its end,
@@ -3347,14 +3347,14 @@ public join_ended = function (
     root: Mask(thread, .Top) = _,
 ) -> (root: Mask(thread, .Top) = _, held: Promised(mirror, head), result: Result(Joined(head, held.waiter.id, held.lane), Stopped)) {
     .Reflexivity = here;
-    .Promised(lane = old, waiter = waits) = held;
+    .(lane = old, waiter = waits) = held;
     lane = bytes.value_at(T = Lane, raw = bytes.bytes_of(at = place.link.pointer));
     (got = handle, same = was) = memory.move_out(at = lane);
     .None = handle else {
         .Some(value = thread_made) {
             mutable lane.dereference = .Some(value = thread_made);
             .Reflexivity = equal_contents_hold_equal_values(was);
-            (held = .Promised(waiter = waits, lane = old), result = .Error(reason = .Failed(error = .InvalidArgument)))
+            (held = .(waiter = waits, lane = old), result = .Error(reason = .Failed(error = .InvalidArgument)))
         }
     };
     mutable lane.dereference = .None;
@@ -3362,14 +3362,14 @@ public join_ended = function (
     (met, waiter = back) = meet(word = place.waiter.pointer, waiter = waits, expected = 0, desired = 2, was_open = zero_differs_from_one(.Reflexivity), open = two_differs_from_one(.Reflexivity));
     match met {
         .Over(over = ended) {
-            (held = .Promised(waiter = back, lane = .None), result = .Ok(value = .Joined(ended, .Reflexivity)))
+            (held = .(waiter = back, lane = .None), result = .Ok(value = .(ended, .Reflexivity)))
         }
         .Waiting {
             (met = undone, waiter = again) = meet(word = place.waiter.pointer, waiter = back, expected = 2, desired = 0, was_open = two_differs_from_one(.Reflexivity), open = zero_differs_from_one(.Reflexivity));
-            (held = .Promised(waiter = again, lane = .None), result = .Error(reason = .Failed(error = .InvalidArgument)))
+            (held = .(waiter = again, lane = .None), result = .Error(reason = .Failed(error = .InvalidArgument)))
         }
         .Other {
-            (held = .Promised(waiter = back, lane = .None), result = .Error(reason = .Failed(error = .InvalidArgument)))
+            (held = .(waiter = back, lane = .None), result = .Error(reason = .Failed(error = .InvalidArgument)))
         }
     }
 };
@@ -3421,7 +3421,7 @@ public joining = function (
 // ends the task. The state of a thread moves once, through its start, which
 // synchronizes (lang.md 4.2), so nothing here need be objective.
 Job = type {
-    Job(
+    (
         size: Natural,
         n: Name,
         v: View,
@@ -3443,7 +3443,7 @@ Job = type {
 // is woken at the end.
 work = function (job: Job, thread: ThreadId, done: List(Event) = _, effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
     -> (effects: Effects(append(_, done)) = _, root: Mask(thread, .Top) = _, may: Blocking = _, result: Exits) {
-    .Job(cell, run, head, stake = whole, saw = seen, ender = ends, fresh = half) = job;
+    .(cell, run, head, stake = whole, saw = seen, ender = ends, fresh = half) = job;
     (aside = mine) = set_aside(effects);
     .Ok(value = (aside = back, ender = left, task = ended_task)) =
         run(at = cell, same = .Reflexivity, spawning = .Apart, stop = head.waiter.pointer, thread = thread, saw = seen, stake = whole, aside = mine, ender = ends, fresh = half) else {
@@ -3559,17 +3559,17 @@ join_thread = function (
     Exited,
 ) {
     .Reflexivity = here;
-    .Promised(lane = old, waiter = waits) = held;
+    .(lane = old, waiter = waits) = held;
     (probed = seen, waiter = looked) = waited(word = place.waiter.pointer, waiter = waits, until);
     .Ended = seen else {
-        .Running { .Ok(value = (held = .Promised(waiter = looked, lane = old), result = .Error(reason = .TimedOut))) }
+        .Running { .Ok(value = (held = .(waiter = looked, lane = old), result = .Error(reason = .TimedOut))) }
     };
     lane = bytes.value_at(T = Lane, raw = bytes.bytes_of(at = place.link.pointer));
     (got = handle, same = was) = memory.move_out(at = lane);
     (result = exits) = join_worker(handle);
     .Ok = exits else { .Error(reason) { .Error(reason) } };
     mutable lane.dereference = .None;
-    (result, held = back) = join_ended(place, here = .Reflexivity, held = .Promised(waiter = looked, lane = .None));
+    (result, held = back) = join_ended(place, here = .Reflexivity, held = .(waiter = looked, lane = .None));
     .Ok(value = (held = back, result))
 };
 
@@ -3596,7 +3596,7 @@ join_thread = function (
 // trace.
 
 // The timeout of the futex, a `timespec`.
-Span = type { Span(seconds: i64, nanoseconds: i64) };
+Span = type { (seconds: i64, nanoseconds: i64) };
 
 // `syscall(SYS_futex, word, FUTEX_WAIT_PRIVATE, 1, span, 0, 0)` on Linux:
 // the kernel sleeps while the word holds `value`, up to the span it loads,
@@ -3691,7 +3691,7 @@ sleep_on_group = function (word: Pointer(u64), until: Instant, done: List(Event)
         .X86_64Linux {
             // The rest is below a second, so it fits the nanoseconds.
             (to = nanos) = wrapping_convert(sign = .Signed, width = .Bits64, x = rest);
-            span: Span = .Span(seconds = 0, nanoseconds = nanos);
+            span: Span = .(seconds = 0, nanoseconds = nanos);
             futex_wait(
                 number = call_futex,
                 word = memory.address(at = word),
@@ -3852,10 +3852,10 @@ public perform = function (
                     // Nobody waits yet: the spawn has not been answered.
                     finish(word = head.waiter.pointer, ender = ends, task = ended_task);
                     (link = laid) = no_thread(head, link);
-                    .Ok(value = (reply = .Spawn(key = 0, held = .Promised(waiter, link = laid)), aside = back))
+                    .Ok(value = (reply = .Spawn(key = 0, held = .(waiter, link = laid)), aside = back))
                 }
                 .Apart {
-                    job: Job = .Job(size, n, v = view(first), mirror, cell, run, stake = whole, head, ender, fresh = half, saw = saw);
+                    job: Job = .(size, n, v = view(first), mirror, cell, run, stake = whole, head, ender, fresh = half, saw = saw);
                     (effects = mine) = take_back(aside);
                     (running, effects = after) = threads.start(
                         state = job,
@@ -3867,14 +3867,14 @@ public perform = function (
                     match running {
                         .Started(thread = made) {
                             (link = laid) = lay(head, link, handle = .Some(value = made));
-                            .Ok(value = (reply = .Spawn(key = 0, held = .Promised(waiter, link = laid)), aside = back))
+                            .Ok(value = (reply = .Spawn(key = 0, held = .(waiter, link = laid)), aside = back))
                         }
                         .Done(result = here) {
                             // No thread could be made, and the task ran to its
                             // end here, as `threads.start` does (lang.md 4.2).
                             .Ok = here else { .Error(reason) { .Error(reason) } };
                             (link = laid) = no_thread(head, link);
-                            .Ok(value = (reply = .Spawn(key = 0, held = .Promised(waiter, link = laid)), aside = back))
+                            .Ok(value = (reply = .Spawn(key = 0, held = .(waiter, link = laid)), aside = back))
                         }
                     }
                 }
@@ -3899,9 +3899,9 @@ public perform = function (
         .Cancel {
             .Cancel(place, key, mirror = mirror, head = head, here = here, held = held) = operation;
             .Reflexivity = here;
-            .Promised(lane = old, waiter = waits) = held;
+            .(lane = old, waiter = waits) = held;
             (waiter = stopping) = halt(word = place.waiter.pointer, waiter = waits);
-            .Ok(value = (reply = .Cancel(key, held = .Promised(waiter = stopping, lane = old)), stopper = looked))
+            .Ok(value = (reply = .Cancel(key, held = .(waiter = stopping, lane = old)), stopper = looked))
         }
         .JoinNext {
             .JoinNext(group, wg = wg, wid = wid, part = part, loan = loan) = operation;
@@ -4523,7 +4523,7 @@ public drive = function (
                     .Error(reason) { .Error(reason) }
                 };
                 self(
-                    got = .Replied(want = .Asking(kind, operation, bound, box), same = told, access = replied),
+                    got = .Replied(want = .(kind, operation, bound, box), same = told, access = replied),
                     current = after,
                     own = (slots = k, filled = f, result = r),
                     aside = back,
@@ -4551,7 +4551,7 @@ public drive_root = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> Result((root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)), ended: Ended(at)), Exited) {
-    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, effects = child) = fresh;
+    .(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, effects = child) = fresh;
     (aside = mine) = set_aside(effects);
     .Ok(value = (aside = back, stopper = unstopped, effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
@@ -4571,7 +4571,7 @@ public drive_root = function (
     };
     .Unstopped = unstopped;
     (effects = again) = take_back(aside = back);
-    .Ok(value = (effects = again, ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, effects = ran)))
+    .Ok(value = (effects = again, ended = .(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, effects = ran)))
 };
 
 // Runs a spawned task to its end: takes the cell's typed tokens out of the
@@ -4613,9 +4613,9 @@ run_task = function (
     e = task_cell_from_bytes_is_itself(same);
     (inside = packed) = invariant.cancel(handle = fact, stake = stake);
     (held = mine) = atomic.at_elimination(saw = saw, kept = packed);
-    (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
+    (held = .(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
         started_at(at, back = cell, is = e, held = mine);
-    .Ender(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
+    .(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
     .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
         arguments,
@@ -4626,18 +4626,18 @@ run_task = function (
         fresh = none,
         spawning,
         aside,
-        stop = .Some(value = .StopAt(word = stop, id, child = kid)),
-        stopper = .Lent(at = .StopAt(word = stop, id, child = kid), mirror, parent, m = m_end, ticket, seen = half, fact = ends_fact, lasts = ends_lasts),
+        stop = .Some(value = .(word = stop, id, child = kid)),
+        stopper = .Lent(at = .(word = stop, id, child = kid), mirror, parent, m = m_end, ticket, seen = half, fact = ends_fact, lasts = ends_lasts),
         effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
-    ends: Ender(mirror, stop) = .Ender(id, parent, child = kid, m = m_end, ticket = ticket_back, seen = half_back, fact = ends_fact, lasts = ends_lasts);
+    ends: Ender(mirror, stop) = .(id, parent, child = kid, m = m_end, ticket = ticket_back, seen = half_back, fact = ends_fact, lasts = ends_lasts);
     (held = over) = closed_at(
         at,
         back = cell,
         is = e,
-        held = .Closed(state = gone, slots = empty, value = got, result = filled, effects = ran, shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr),
+        held = .(state = gone, slots = empty, value = got, result = filled, effects = ran, shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr),
     );
     (v = w, saw = seen, kept = back) = atomic.at_introduction(P = Closed(at), held = over);
     (name = m, handle = ended, left = again) = invariant.create(
@@ -4907,7 +4907,7 @@ stepped_from = function (
                 at,
                 back = cell,
                 is,
-                held = .Closed(state = gone, slots = empty, value, result = filled, effects = ran),
+                held = .(state = gone, slots = empty, value, result = filled, effects = ran),
             );
             (v = w, saw = seen, kept = back) = atomic.at_introduction(P = Closed(at), held = over);
             (name = m, handle = ended, left = again) = invariant.create(
@@ -4944,7 +4944,7 @@ stepped_from = function (
                 s,
                 wake,
                 is,
-                held = .Asleep(state = later, own = (slots = k, filled = f, result = r), fill, answer = kept_answer, effects = ran),
+                held = .(state = later, own = (slots = k, filled = f, result = r), fill, answer = kept_answer, effects = ran),
             );
             (name = m, handle = parked, left = again) = invariant.create(
                 P = function (name) { Asleep(at, s, wake, thread) },
@@ -4966,7 +4966,7 @@ stepped_from = function (
                 bound,
                 box,
                 access = asked,
-                parking = .Parking(s, wake, fill, answer, ticket = filling, m, parked = asleep_half, stake = again),
+                parking = .(s, wake, fill, answer, ticket = filling, m, parked = asleep_half, stake = again),
             )))
         }
     }
@@ -5007,7 +5007,7 @@ step_task = function (
         .First(saw = first_saw, stake = whole, fresh = given) {
             (inside = packed) = invariant.cancel(handle = fact, stake = whole);
             (held = mine) = atomic.at_elimination(saw = first_saw, kept = packed);
-            (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
+            (held = .(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
                 started_at(at, back = cell, is = e, held = mine);
             stepped_from(
                 at,
@@ -5037,7 +5037,7 @@ step_task = function (
             (half = kept_half, inside = back, fact = kept_fact) = where_from(half = asleep_half, inside = here);
             invariant.close(handle = record, inside = back);
             (inside = kept) = invariant.cancel(handle = kept_fact, stake = whole);
-            (held = .Asleep(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = now, own = tokens, answer = answer, half = mine, did = did, effects = child)) =
+            (held = .(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = now, own = tokens, answer = answer, half = mine, did = did, effects = child)) =
                 asleep_at(at, back = cell, is = e, held = kept);
             (inside = at_state) = invariant.cancel(handle = answer);
             (asked, told) = asked_of(at_state);
@@ -5166,7 +5166,7 @@ public prepare = function (
     ender: Ender(words.mirror, at.header.waiter.pointer),
     waiter: Waiter(words.mirror, at.header.waiter.pointer),
 ) {
-    .Future(arguments = values, same = e) = fut;
+    .(arguments = values, same = e) = fut;
     (state = initial, filled = full, fresh = none, slots = held) = start_at(F, arguments, values, at = at.frame.pointer, same = e);
     mutable at.header.waiter = 0;
     mutable at.header.link = 0;
@@ -5185,14 +5185,14 @@ public prepare = function (
         at = at.header.link.pointer,
         rule = start_rule,
         P = Started(at),
-        publish = .Started(bits = bytes.content_bytes(.Uninitialized, T = u64), run = run_bytes, aligned = run_aligned, state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs),
+        publish = .(bits = bytes.content_bytes(.Uninitialized, T = u64), run = run_bytes, aligned = run_aligned, state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs),
     );
     (n = n, fact = sealed) = seal(F, at, v = view(first), kept, deep);
     (name = h, handle = recorded, left = record_stake) = invariant.create(
         P = function (name) { TaskRecord(at, made) },
         Left = function (name) { Stake(name, 1) },
         kind = .Atomic,
-        fill = function (kept = (half = r)) { (inside = .TaskRecord(where = .Fresh, half = r, fact = .Unit)) },
+        fill = function (kept = (half = r)) { (inside = .(where = .Fresh, half = r, fact = .Unit)) },
         Kept = (half: RecordHalf(made, .Fresh)),
         level = record_level,
         deep = function (name) { _ },
@@ -5207,7 +5207,7 @@ public prepare = function (
         begun,
         seen = whole,
         n,
-        words = .Words(mirror = made, fresh = driver_half),
+        words = .(mirror = made, fresh = driver_half),
         fact = (h, recorded, lasts),
         run = make_run(at, fact = sealed, record = recorded, lasts),
         step = make_step(at, fact = sealed, asleep, record = recorded, lasts),
@@ -5238,7 +5238,7 @@ public spawn = function (
     named: words.mirror == mirror = _,
 ) -> (
     want: Request,
-    same: want == .Request(
+    same: want == .(
         operation = .Spawn(
             size = size(TaskCell(F, arguments)),
             n,
@@ -5260,7 +5260,7 @@ public spawn = function (
     ),
 ) {
     (
-        want = .Request(
+        want = .(
             operation = .Spawn(
                 size = size(TaskCell(F, arguments)),
                 n,
@@ -5294,7 +5294,7 @@ public spawned = function (
     key: u64,
     held: Promised(mirror, at.header.pointer),
 ) -> (task: Task(at, mirror)) {
-    (task = .Child(place = at.header.pointer, here = .Reflexivity, key, held))
+    (task = .(place = at.header.pointer, here = .Reflexivity, key, held))
 };
 
 // Asks for a task's end, within `bound`: a `.Join` request, whose reply
@@ -5303,18 +5303,18 @@ public spawned = function (
 // at the mirror of the reply that gave it, so what a state keeps of the task
 // is the request's as it is.
 public join = function (mirror: Name = _, head: ghost Pointer(Header) = _, task: Child(mirror, head), bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .Join(mirror, head, place = task.place, here = task.here, key = task.key, held = task.held), bound)) {
-    .Child(place, key, here = here, held = held) = task;
-    (want = .Request(operation = .Join(mirror, head, place, here, key, held), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Join(mirror, head, place = task.place, here = task.here, key = task.key, held = task.held), bound)) {
+    .(place, key, here = here, held = held) = task;
+    (want = .(operation = .Join(mirror, head, place, here, key, held), bound), same = .Reflexivity)
 };
 
 // Stops a task: a `.Cancel` request, whose reply gives the Task back. The
 // task's request in flight, or its next one, ends `.Cancelled` unless it is
 // shielded; the task unwinds by its own code and ends, and is joined.
 public cancel = function (mirror: Name = _, head: ghost Pointer(Header) = _, task: Child(mirror, head))
-    -> (want: Request, same: want == .Request(operation = .Cancel(mirror, head, place = task.place, here = task.here, key = task.key, held = task.held), bound = no_bound)) {
-    .Child(place, key, here = here, held = held) = task;
-    (want = .Request(operation = .Cancel(mirror, head, place, here, key, held), bound = no_bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .Cancel(mirror, head, place = task.place, here = task.here, key = task.key, held = task.held), bound = no_bound)) {
+    .(place, key, here = here, held = held) = task;
+    (want = .(operation = .Cancel(mirror, head, place, here, key, held), bound = no_bound), same = .Reflexivity)
 };
 
 // An empty cell at an address equal to another is the empty cell there.
@@ -5354,8 +5354,8 @@ public ended = function (
     value: ghost F.Output(arguments),
     result: Access(at.result.pointer, .Initialized(value)) = _,
 ) {
-    .Promised(link = laid, waiter = waits) = held;
-    .Joined(met, none) = joined;
+    .(link = laid, waiter = waits) = held;
+    .(met, none) = joined;
     .Reflexivity = none;
     (link = word_link) = unlaid(head = at.header.pointer, link = laid);
     (task = ended_task, access = end_word) = collect(word = at.header.waiter.pointer, waiter = waits, over = met);
@@ -5368,7 +5368,7 @@ public ended = function (
     invariant.close(handle = recorded, inside = back);
     logical.forget(own = gone_half);
     (inside = packed) = invariant.cancel(handle = cell_fact, stake = whole);
-    (held = .Closed(run = word_run, aligned = run_aligned, value = got, did = did, effects = theirs)) = atomic.at_elimination(saw = seen, kept = packed);
+    (held = .(run = word_run, aligned = run_aligned, value = got, did = did, effects = theirs)) = atomic.at_elimination(saw = seen, kept = packed);
     // The bytes of `run` are a u64 again, empty: what the program wrote
     // there needs nothing to end (lang.md 2.10).
     (access = blank) = memory.forget(at = bytes.bytes_of(at = at.header.run.pointer), access = word_run);
@@ -6151,7 +6151,7 @@ free_prefix_moves_to_equal_count = function (A: Type = _, l: List(Option(A)), a:
 
 // What a word of the array `live` holds: the mask of the seats of word `j`.
 public LiveWord = ghost type (A: Type = _, c: Content(u64), l: List(Option(A)), j: Natural) {
-    public LiveWord(m: u64 = _, at: c == .Initialized(m), worth: m == taken_mask(chunk(l, j))),
+    public (m: u64 = _, at: c == .Initialized(m), worth: m == taken_mask(chunk(l, j))),
 };
 
 // The words of `live` from word `j` on, each the mask of its seats. The
@@ -6193,7 +6193,7 @@ zero_words_mask_free_seats = function (A: Type = _, w: Natural, l: List(Option(A
     match w {
         .Zero { .NoWord }
         .Successor(w1) {
-            word: LiveWord(.Initialized(no_bits), l, j) = .LiveWord(
+            word: LiveWord(.Initialized(no_bits), l, j) = .(
                 .Reflexivity,
                 symmetry(free_seats_have_zero_mask(chunk(l, j), take_of_free_seats_is_free(drop(j * 64, l), 64, drop_of_free_seats_is_free(l, j * 64, empty)))),
             );
@@ -6209,8 +6209,8 @@ reseat_before_words_keeps_them_masked = function (A: Type = _, cells: List(Conte
         .NoWord { .NoWord }
         .Word(next, first, more, rest = rest, k = k) {
             .Reflexivity = next;
-            .LiveWord(at, worth, m = m) = first;
-            .Word(.Reflexivity, .LiveWord(at, transitivity(worth, symmetry(congruence(function (y) { taken_mask(y) }, word_after_changed_seat_is_unchanged(l, j, s, x, before))))), self(s, x, more, _))
+            .(at, worth, m = m) = first;
+            .Word(.Reflexivity, .(at, transitivity(worth, symmetry(congruence(function (y) { taken_mask(y) }, word_after_changed_seat_is_unchanged(l, j, s, x, before))))), self(s, x, more, _))
         }
     }
 };
@@ -6236,13 +6236,13 @@ rewritten_word_keeps_masked_past_offset = function (
         .NoWord { absurd() }
         .Word(next, first, more, rest = rest, k = k) {
             .Reflexivity = next;
-            .LiveWord(at, old, m = m) = first;
+            .(at, old, m = m) = first;
             match i {
-                .Zero { .Word(.Reflexivity, .LiveWord(.Reflexivity, worth), reseat_before_words_keeps_them_masked(s, x, more, _)) }
+                .Zero { .Word(.Reflexivity, .(.Reflexivity, worth), reseat_before_words_keeps_them_masked(s, x, more, _)) }
                 .Successor(i1) {
                     kept: m == taken_mask(chunk(reseat(l, s, x), j)) = transitivity(old, symmetry(congruence(function (y) { taken_mask(y) }, word_before_changed_seat_is_unchanged(l, j, s, x, _))));
                     moved = word_mask_moves_to_equal_index(v, reseat(l, s, x), i + j, _, worth, b = i1 + .Successor(j));
-                    .Word(.Reflexivity, .LiveWord(at, kept), self(i1, more, _, s, _, _, x, v, moved))
+                    .Word(.Reflexivity, .(at, kept), self(i1, more, _, s, _, _, x, v, moved))
                 }
             }
         }
@@ -6254,15 +6254,15 @@ rewritten_word_keeps_masked_past_offset = function (
 // holds its address and what it holds of its words whatever the type of its
 // own result (lang.md 4.11).
 public GroupFront = type (n: Natural) {
-    public GroupFront(head: GroupHead, live: Array(u64, group_words(n)), ended: Array(u64, end_words(n))),
+    public (head: GroupHead, live: Array(u64, group_words(n)), ended: Array(u64, end_words(n))),
 };
 
 public GroupCell = type (F: Machine, n: Natural) {
-    public GroupCell(front: GroupFront(n), seats: Array(TaskCell(F = F), n)),
+    public (front: GroupFront(n), seats: Array(TaskCell(F = F), n)),
 };
 
 // The names of a group's invariant, of each word of `ended` and of `waiter`.
-public GroupIds = ghost type { public GroupIds(g: Name, eids: List(Name), wg: Name, wid: Name) };
+public GroupIds = ghost type { public (g: Name, eids: List(Name), wg: Name, wid: Name) };
 
 // ---- The parts of the members ----------------------------------------------
 // Each member holds a part of the right to the group's words, half of what
@@ -6272,7 +6272,7 @@ public GroupIds = ghost type { public GroupIds(g: Name, eids: List(Name), wg: Na
 
 // What a seat holds, as the group keeps it: the member's arguments, its part,
 // and the names of its mirror and its record.
-public Member = ghost type (A: Type) { public Member(arguments: A, part: Part, capturable: Capturable(A), mirror: Name, h: Name) };
+public Member = ghost type (A: Type) { public (arguments: A, part: Part, capturable: Capturable(A), mirror: Name, h: Name) };
 
 // A list whose tail is equal is equal.
 equal_tails_give_equal_lists = function (A: Type = _, head: A = _, a: List(A) = _, b: List(A) = _, same: a == b) -> Equal(.Prepend(head, a), .Prepend(head, b), T = List(A)) {
@@ -6846,7 +6846,7 @@ public run_slot = function (n: Natural, h: Pointer(Header)) -> Pointer(Pointer(G
 // run word holding the address of the group's front, and its part of the right
 // to the group's two cells.
 public MemberStarted = tracked type (F: Machine, capacity: Natural = _, arguments: ghost F.Arguments, cell: Pointer(TaskCell(F = F)), front: Pointer(GroupFront(capacity)), ids: GroupIds, part: Part) {
-    public MemberStarted(
+    public (
         shell: Shell(cell, .Uninitialized, T = TaskCell(F, arguments)) = _,
         header: Shell(cell.header.pointer, .Uninitialized) = _,
         run: Access(run_slot(n = capacity, h = cell.header.pointer), .Initialized(front)) = _,
@@ -6863,7 +6863,7 @@ public MemberStarted = tracked type (F: Machine, capacity: Natural = _, argument
 // What it holds at its end: what `Closed` holds, and its part of the right,
 // which goes back to the group with the cell.
 public MemberClosed = tracked type (F: Machine, capacity: Natural = _, arguments: ghost F.Arguments, cell: Pointer(TaskCell(F = F)), front: Pointer(GroupFront(capacity)), ids: GroupIds, part: Part) {
-    public MemberClosed(
+    public (
         shell: Shell(cell, .Uninitialized, T = TaskCell(F, arguments)),
         header: Shell(cell.header.pointer, .Uninitialized),
         run: Access(run_slot(n = capacity, h = cell.header.pointer), .Initialized(front)),
@@ -6893,7 +6893,7 @@ public MemberAsleep = tracked type (
     wake: Name,
     thread: ThreadId,
 ) {
-    public MemberAsleep(
+    public (
         shell: Shell(cell, .Uninitialized, T = TaskCell(F, arguments)),
         header: Shell(cell.header.pointer, .Uninitialized),
         run: Access(run_slot(n = capacity, h = cell.header.pointer), .Initialized(front)),
@@ -6939,7 +6939,7 @@ public MemberRecord = tracked type (
     part: Part,
     mirror: Name,
 ) {
-    public MemberRecord(where: Where, half: RecordHalf(mirror, where), fact: MemberHolds(F, arguments, cell, front, ids, part, where)),
+    public (where: Where, half: RecordHalf(mirror, where), fact: MemberHolds(F, arguments, cell, front, ids, part, where)),
 };
 
 // The fact of a member's record, with the fact that it is permanent.
@@ -6971,10 +6971,10 @@ public member_where_from = tracked function (
     half: DriverHalf(mirror, where),
     inside: MemberRecord(F, arguments, cell, front, ids, part, mirror),
 ) -> (half: DriverHalf(mirror, where), inside: MemberRecord(F, arguments, cell, front, ids, part, mirror), fact: MemberHolds(F, arguments, cell, front, ids, part, where)) {
-    .MemberRecord(where = found, half = theirs, fact = given) = inside;
+    .(where = found, half = theirs, fact = given) = inside;
     (record = back, driver = mine, same = e) = mirror_agree(record = theirs, driver = half);
     .Reflexivity = e;
-    (half = mine, inside = .MemberRecord(where = found, half = back, fact = given), fact = given)
+    (half = mine, inside = .(where = found, half = back, fact = given), fact = given)
 };
 
 // A member's record moved on, as `moved_record`.
@@ -6993,9 +6993,9 @@ public member_moved_record = tracked function (
     inside: MemberRecord(F, arguments, cell, front, ids, part, mirror),
     fact: MemberHolds(F, arguments, cell, front, ids, part, next),
 ) -> (half: DriverHalf(mirror, next), inside: MemberRecord(F, arguments, cell, front, ids, part, mirror)) {
-    .MemberRecord(half = theirs) = inside;
+    .(half = theirs) = inside;
     (record = back, driver = mine) = mirror_set(new = next, record = theirs, driver = half);
-    (half = mine, inside = .MemberRecord(where = next, half = back, fact))
+    (half = mine, inside = .(where = next, half = back, fact))
 };
 
 // What a seat holds: its empty cell, or what the group holds of its member,
@@ -7245,7 +7245,7 @@ gather_seats = tracked function (
 // shells, the words of its head that are its own, and `live`, each word of
 // which is the mask of its seats in `slots` (lang.md 4.11).
 public Front = tracked type (F: Machine, n: Natural = _, at: Pointer(GroupCell(F, n)), slots: List(Option(Member(F.Arguments)))) {
-    Front(
+    (
         shell: Shell(at, .Uninitialized) = _,
         fshell: Shell(at.front.pointer, .Uninitialized) = _,
         hshell: Shell(at.front.head.pointer, .Uninitialized) = _,
@@ -7269,7 +7269,7 @@ public Front = tracked type (F: Machine, n: Natural = _, at: Pointer(GroupCell(F
 // word of its front and to its free seats. It is used once, so a group ends
 // at `close_group`, and each member is joined before it (lang.md 4.11).
 public Group = tracked type (F: Machine = _, n: Natural = _, at: Pointer(GroupCell(F, n)), members: List(Option(F.Arguments))) {
-    Group(
+    (
         slots: ghost List(Option(Member(F.Arguments))),
         front: Front(F, at, slots, n = n),
         ids: GroupIds,
@@ -7369,14 +7369,14 @@ public open_group = function (
         fill = function () { },
         level = waiter_level,
     );
-    ids: GroupIds = .GroupIds(g, eids, wg, wid);
+    ids: GroupIds = .(g, eids, wg, wid);
     shared: WordsFact(at.front.pointer, ids) = (ends_fact, waits_fact);
     (seats = empty) = free_seats(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer);
     none = empty_seats(n, A = Member(F.Arguments));
     (
-        group = .Group(
+        group = .(
             slots = none,
-            front = .Front(
+            front = .(
                 cells = replicate(group_words(n), Content.Initialized(no_bits)),
                 masked = zero_words_mask_free_seats(group_words(n), empty_seats_are_free(Member(F.Arguments), n)),
                 length_field_counts_items,
@@ -7408,8 +7408,8 @@ public close_group = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (root: Mask(thread, .Top) = _, cell: Access(at, .Uninitialized) = _) {
-    .Group(slots = slots, front = front, ids = ids, words = shared, kept = kept, right = (stake = whole, ended = seens, wstake = wwhole, waiter = waiting), named = named, long = long, sum = sum, seats = seats) = group;
-    .Front(live = live) = front;
+    .(slots = slots, front = front, ids = ids, words = shared, kept = kept, right = (stake = whole, ended = seens, wstake = wwhole, waiter = waiting), named = named, long = long, sum = sum, seats = seats) = group;
+    .(live = live) = front;
     .Reflexivity = named;
     vacant = free_arguments_give_free_seats(slots, empty);
     back: kept == 1 = transitivity(symmetry(total_over_free_seats_is_start(slots, vacant)), sum);
@@ -7574,7 +7574,7 @@ find_free = function (
     loop (j: u64 = from, live: Access(place, cells) = live) {
         .Yes = j < words else { .No { (found = .Nowhere, live) } };
         within: j < w = _;
-        .LiveWord(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
+        .(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
         (got = word, same = got_is, access = live_back) = memory.read_at(at = place, i = j, access = live, inside = within);
         same_word = read_word_is_held_word(got_is, is);
         (result = free_bits, same = flipped) = not(a = word);
@@ -7893,7 +7893,7 @@ pick_marked = function (
                 }
             }
         };
-        .LiveWord(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
+        .(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
         (got = current, same = got_is, access = live_back) = memory.read_at(at = at.front.live.pointer, i = j, access = live, inside = inside);
         (result = ready, same = ready_is) = and(a = ended_now, b = current);
         (result = pick, same = pick_is) = and(a = ready, b = narrow);
@@ -8012,7 +8012,7 @@ find_ended = function (
     (got = ended_first, right = loaded) = load_ended(front = at.front.pointer, ids, part, j = first, words = shared, right);
     counted = array_length(cells);
     first_inside: first < length(cells) = _;
-    .LiveWord(is_first, worth_first, m = m_first) = masked_cell_is_live_word(masked, first_inside);
+    .(is_first, worth_first, m = m_first) = masked_cell_is_live_word(masked, first_inside);
     (got = current_first, same = got_first, access = live_first) = memory.read_at(at = at.front.live.pointer, i = first, access = live);
     first_word = transitivity(read_word_is_held_word(got_first, is_first), worth_first);
     (result = ready_first, same = ready_first_is) = and(a = ended_first, b = current_first);
@@ -8062,7 +8062,7 @@ any_ended = function (
     (got = ended_first, right = loaded) = load_ended(front = at.front.pointer, ids, part, j = first, words = shared, right);
     counted = array_length(cells);
     first_inside: first < length(cells) = _;
-    .LiveWord(is_first, worth_first, m = m_first) = masked_cell_is_live_word(masked, first_inside);
+    .(is_first, worth_first, m = m_first) = masked_cell_is_live_word(masked, first_inside);
     (got = current_first, access = live_first) = memory.read_at(at = at.front.live.pointer, i = first, access = live);
     (result = ready_first) = and(a = ended_first, b = current_first);
     // Every bit, built from a word read here: a closed `2^64 - 1` in a type
@@ -8101,7 +8101,7 @@ drained = function (
     loop (j: u64 = 0, empty: AllFree(take(j * 64, l)) = .Unit, live: Access(place, cells) = live) {
         .Yes = j < words else { .No { (drain = .Empty(empty = free_prefix_past_length_frees_all(l, j * 64, empty, _)), live) } };
         within: j < w = _;
-        .LiveWord(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
+        .(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
         (got = word, same = got_is, access = live_back) = memory.read_at(at = place, i = j, access = live, inside = within);
         .Yes = word == 0 else { .No { (drain = .Busy, live = live_back) } };
         word_is = transitivity(read_word_is_held_word(got_is, is), worth);
@@ -8129,7 +8129,7 @@ find_live = function (
     loop (j: u64 = from / 64, low: u64 = from % 64, low_ok: natural(low) < 64, live: Access(place, cells) = live) {
         .Yes = j < words else { .No { (found = .Nowhere, live) } };
         within: j < w = _;
-        .LiveWord(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
+        .(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
         (got = word, same = got_is, access = live_back) = memory.read_at(at = place, i = j, access = live, inside = within);
         same_word = read_word_is_held_word(got_is, is);
         (difference = above) = wrapping_difference(a = 0, b = shift_left(a = 1, b = low).result);
@@ -8419,9 +8419,9 @@ run_member = function (
     e = seat_cell_from_bytes_is_itself(same);
     (inside = packed) = invariant.cancel(handle = fact, stake = stake);
     (held = mine) = atomic.at_elimination(saw = saw, kept = packed);
-    (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
+    (held = .(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
         member_started_at(cell, back = seat, is = e, held = mine);
-    .Ender(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
+    .(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
     .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
         arguments,
@@ -8432,9 +8432,9 @@ run_member = function (
         fresh = none,
         spawning,
         aside,
-        stop = .Some(value = .StopAt(word = stop, id, child = kid)),
+        stop = .Some(value = .(word = stop, id, child = kid)),
         stopper = .Lent(
-            at = .StopAt(word = stop, id, child = kid),
+            at = .(word = stop, id, child = kid),
             mirror,
             parent,
             m = m_end,
@@ -8448,14 +8448,14 @@ run_member = function (
         .Error(reason) { .Error(reason) }
     };
     ends: Ender(mirror, stop) =
-        .Ender(id, parent, child = kid, m = m_end, ticket = ticket_back, seen = half_back, fact = ends_fact, lasts = ends_lasts);
+        .(id, parent, child = kid, m = m_end, ticket = ticket_back, seen = half_back, fact = ends_fact, lasts = ends_lasts);
     // A driver that runs a member to its end has nothing to wake by it.
     (wake = unused, run = slot_back, right = right_back) = member_end(seat, spawning, front, ids, part, run = slot, words = shared, right = part_right);
     (held = over) = member_closed_at(
         cell,
         back = seat,
         is = e,
-        held = .MemberClosed(
+        held = .(
             shell = sh,
             header = hd,
             run = slot_back,
@@ -8601,7 +8601,7 @@ member_stepped_from = function (
                 cell,
                 back = seat,
                 is,
-                held = .MemberClosed(
+                held = .(
                     shell,
                     header,
                     run = slot_back,
@@ -8649,7 +8649,7 @@ member_stepped_from = function (
                 s,
                 wake,
                 is,
-                held = .MemberAsleep(
+                held = .(
                     shell,
                     header,
                     run,
@@ -8683,7 +8683,7 @@ member_stepped_from = function (
                 bound,
                 box,
                 access = asked,
-                parking = .Parking(s, wake, fill, answer, ticket = filling, m, parked = asleep_half, stake = again),
+                parking = .(s, wake, fill, answer, ticket = filling, m, parked = asleep_half, stake = again),
             )))
         }
     }
@@ -8726,7 +8726,7 @@ step_member = function (
         .First(saw = first_saw, stake = whole, fresh = given) {
             (inside = packed) = invariant.cancel(handle = fact, stake = whole);
             (held = mine) = atomic.at_elimination(saw = first_saw, kept = packed);
-            (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
+            (held = .(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
                 member_started_at(cell, back = seat, is = e, held = mine);
             member_stepped_from(
                 cell,
@@ -8760,7 +8760,7 @@ step_member = function (
             (half = kept_half, inside = back, fact = kept_fact) = member_where_from(half = asleep_half, inside = here);
             invariant.close(handle = record, inside = back);
             (inside = kept) = invariant.cancel(handle = kept_fact, stake = whole);
-            (held = .MemberAsleep(
+            (held = .(
                 shell = sh,
                 header = hd,
                 run = slot,
@@ -8898,7 +8898,7 @@ member_prepare = function (
     ender: Ender(words.mirror, cell.header.waiter.pointer),
     waiter: Waiter(words.mirror, cell.header.waiter.pointer),
 ) {
-    .Future(arguments = values, same = e) = fut;
+    .(arguments = values, same = e) = fut;
     seat_full(F, arguments, at = cell);
     (state = initial, filled = full, fresh = none, slots = held) = start_at(F, arguments, values, at = cell.frame.pointer, same = e);
     mutable cell.header.waiter = 0;
@@ -8922,7 +8922,7 @@ member_prepare = function (
         at = cell.header.link.pointer,
         rule = start_rule,
         P = MemberStarted(F, arguments, cell, front, ids, part),
-        publish = .MemberStarted(state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs, words, right),
+        publish = .(state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs, words, right),
     );
     (name = n, handle = fact, left = stake) = invariant.create(
         P = function (name) { At(MemberStarted(F, arguments, cell, front, ids, part), view(first)) },
@@ -8936,7 +8936,7 @@ member_prepare = function (
         P = function (name) { MemberRecord(F, arguments, cell, front, ids, part, made) },
         Left = function (name) { Stake(name, 1) },
         kind = .Atomic,
-        fill = function (kept = (half = r)) { (inside = .MemberRecord(where = .Fresh, half = r, fact = .Unit)) },
+        fill = function (kept = (half = r)) { (inside = .(where = .Fresh, half = r, fact = .Unit)) },
         Kept = (half: RecordHalf(made, .Fresh)),
         level = record_level,
         deep = function (name) { _ },
@@ -8952,7 +8952,7 @@ member_prepare = function (
         seen = whole,
         n,
         stake,
-        words = .Words(mirror = made, fresh = driver_half),
+        words = .(mirror = made, fresh = driver_half),
         h,
         kept = (recorded, lasts),
         run = make_member_run(cell, front, ids, part, capturable, fact, record = recorded, lasts),
@@ -9000,7 +9000,7 @@ public member_spawn = function (
     named: words.mirror == mirror = _,
 ) -> (
     want: Request,
-    same: want == .Request(
+    same: want == .(
         operation = .Spawn(
             size = size(TaskCell(F = F)),
             n,
@@ -9022,7 +9022,7 @@ public member_spawn = function (
     ),
 ) {
     (
-        want = .Request(
+        want = .(
             operation = .Spawn(
                 size = size(TaskCell(F = F)),
                 n,
@@ -9120,7 +9120,7 @@ public Placing = tracked type (
     cell: Pointer(TaskCell(F = F)),
     mirror: Name,
 ) {
-    Placing(
+    (
         h: Name,
         record: MemberKept(F, arguments, cell, at.front.pointer, ids, part_half(kept), mirror, h),
         slots: ghost List(Option(Member(F.Arguments))),
@@ -9200,7 +9200,7 @@ public place = function (
         (fut: Future(F, arguments), group: Group(at, members)),
     ),
 ) {
-    .Group(
+    .(
         slots = l,
         front = front,
         ids = ids,
@@ -9212,7 +9212,7 @@ public place = function (
         sum = sum,
         seats = seats,
     ) = group;
-    .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+    .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     (to = limit) = convert(x = at.front.head.count, sign = .Unsigned, width = .Bits64);
     (to = low_word) = convert(x = at.front.head.low, sign = .Unsigned, width = .Bits64);
     counted_limit: limit == n = _;
@@ -9229,9 +9229,9 @@ public place = function (
                 placed = .Error(
                     reason = (
                         fut,
-                        group = .Group(
+                        group = .(
                             slots = l,
-                            front = .Front(cells, masked, length_field_counts_items, some, live = looked),
+                            front = .(cells, masked, length_field_counts_items, some, live = looked),
                             ids,
                             words = shared,
                             kept,
@@ -9299,11 +9299,11 @@ public place = function (
                         step,
                         ender,
                         waiter,
-                        placing = .Placing(
+                        placing = .(
                             h,
                             record = recorded,
                             slots = l,
-                            front = .Front(cells, masked, length_field_counts_items, some, live = looked),
+                            front = .(cells, masked, length_field_counts_items, some, live = looked),
                             words = shared,
                             right = (ended = ended_mine, waiter = waiter_mine, stake = mine, wstake = wstake_mine),
                             named,
@@ -9340,7 +9340,7 @@ public placed = function (
     placing: Placing(F, at, members, arguments, capturable, s, ids, kept, cell, mirror, n = n),
     held: Promised(mirror, cell.header.pointer),
 ) -> (group: Group(at, reseat(members, s, .Some(value = arguments)))) {
-    .Placing(
+    .(
         h = h,
         record = recorded,
         slots = l,
@@ -9355,9 +9355,9 @@ public placed = function (
         none = none,
         rest = others,
     ) = placing;
-    .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+    .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     half = part_half(kept);
-    joined: Member(F.Arguments) = .Member(arguments, half, capturable, mirror, h);
+    joined: Member(F.Arguments) = .(arguments, half, capturable, mirror, h);
     (seat = back) = seat_moved(
         F,
         front = at.front.pointer,
@@ -9374,7 +9374,7 @@ public placed = function (
     b = s % 64;
     small: natural(b) < 64 = _;
     within: j < group_words(n) = _;
-    .LiveWord(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
+    .(is, worth, m = m) = masked_cell_is_live_word(masked, _, i = j);
     (got = current, same = got_is, access = read_back) = memory.read_at(at = at.front.live.pointer, i = j, access = live);
     same_word = read_word_is_held_word(got_is, is);
     (bit, worth = bit_worth) = seat_bit(s = b, below = small);
@@ -9400,9 +9400,9 @@ public placed = function (
     shifted = part_added_to_start_adds_to_total(half, half, l);
     whole_back: total(half + half, l) == total(kept, l) = congruence(function (p) { total(p, l) }, two_halves_sum_to_whole());
     (
-        group = .Group(
+        group = .(
             slots = reseat(l, s, .Some(value = joined)),
-            front = .Front(
+            front = .(
                 cells = update(cells, j, .Initialized(fresh)),
                 masked = rewritten_word_keeps_masked(masked, j, _, s, _, _, .Some(value = joined), fresh, new_worth),
                 length_field_counts_items,
@@ -9493,7 +9493,7 @@ public Joining = tracked type (
     cell: Pointer(TaskCell(F = F)),
     arguments: F.Arguments,
 ) {
-    Joining(
+    (
         slots: ghost List(Option(Member(F.Arguments))),
         front: Front(F, at, slots, n = n),
         ids: GroupIds,
@@ -9529,7 +9529,7 @@ public Away = tracked type (
     ids: GroupIds,
     m: Member(F.Arguments),
 ) {
-    Away(
+    (
         slots: ghost List(Option(Member(F.Arguments))),
         front: Front(F, at, slots, n = n),
         words: WordsFact(at.front.pointer, ids),
@@ -9623,7 +9623,7 @@ public rejoined = function (
     away: Away(F, at, members, s, cell, ids, m, n = n),
     held: Promised(m.mirror, cell.header.pointer),
 ) -> (group: Group(at, members)) {
-    .Away(
+    .(
         slots = l,
         front = front,
         words = words,
@@ -9642,7 +9642,7 @@ public rejoined = function (
     (seat = home) = seat_moved(F, front = at.front.pointer, ids, from = cell, to = memory.at_cell(at.seats.pointer, s), m = seat_at(l, s), same = at_seat, seat = still);
     (seats = put) = put_seat(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, l, s, x = seat_at(l, s), rest = others, seat = home);
     (seats = again) = seats_at(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, from = reseat(l, s, seat_at(l, s)), to = l, same = reseating_own_value_changes_nothing(s), seats = put);
-    (group = .Group(slots = l, front, ids, words, kept, right, named, long, seats = again, sum = sum))
+    (group = .(slots = l, front, ids, words, kept, right, named, long, seats = again, sum = sum))
 };
 
 // A member that did not end goes back to its seat, and the group to the
@@ -9676,7 +9676,7 @@ unjoined = function (
     (seat = home) = seat_moved(F, front = at.front.pointer, ids, from = cell, to = memory.at_cell(at.seats.pointer, s), m = seat_at(l, s), same = at_seat, seat = still);
     (seats = put) = put_seat(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, l, s, x = seat_at(l, s), rest, seat = home);
     (seats = again) = seats_at(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, from = reseat(l, s, seat_at(l, s)), to = l, same = reseating_own_value_changes_nothing(s), seats = put);
-    (next = .NotYet(group = .Group(slots = l, front, ids, words, kept, right, named, long, seats = again, sum = sum)))
+    (next = .NotYet(group = .(slots = l, front, ids, words, kept, right, named, long, seats = again, sum = sum)))
 };
 
 // The seat a look starts from, as its word and bit: `start`, in the last
@@ -9711,8 +9711,8 @@ public next = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> (effects: Effects(append(_, done)) = _, root: Mask(thread, .Top) = _, next: Next(F, at, members, n = n)) {
-    .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
-    .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+    .(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
+    .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     (words) = words_of(n);
     (ends) = ends_of(n);
     (word = first, low, within = within, small = small) = start_of(start = at.front.head.start, words);
@@ -9742,9 +9742,9 @@ public next = function (
                 .Busy {
                     (
                         next = .NotYet(
-                            group = .Group(
+                            group = .(
                                 slots = l,
-                                front = .Front(cells, masked, length_field_counts_items, some, live = scanned),
+                                front = .(cells, masked, length_field_counts_items, some, live = scanned),
                                 ids,
                                 words = shared,
                                 kept,
@@ -9761,9 +9761,9 @@ public next = function (
             .Reflexivity = named;
             (
                 next = .Drained(
-                    group = .Group(
+                    group = .(
                         slots = l,
-                        front = .Front(cells, masked, length_field_counts_items, some, live = scanned),
+                        front = .(cells, masked, length_field_counts_items, some, live = scanned),
                         ids,
                         words = shared,
                         kept,
@@ -9778,7 +9778,7 @@ public next = function (
             )
         }
     };
-            front_back: Front(F, at, l, n = n) = .Front(cells, masked, length_field_counts_items, some, live = still);
+            front_back: Front(F, at, l, n = n) = .(cells, masked, length_field_counts_items, some, live = still);
             (in_list, held) = live_seat_is_inside_and_held(l, s, read_word_bit_is_seat_taken);
             (value = m, is = is) = live_seat_holds_value(held);
             (seat = here, rest = others) = take_seat(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, l, s, seats);
@@ -9794,7 +9794,7 @@ public next = function (
                 seat = here,
             );
             (seat = promised, kept = member_kept) = seat_held(F, front = at.front.pointer, ids, cell, m = seat_at(l, s), held = m, is, seat = moved_here);
-            .Promised(lane = old_lane, link = laid, waiter = waits) = promised;
+            .(lane = old_lane, link = laid, waiter = waits) = promised;
             // A member that runs on a thread of its own is the driver's to
             // join, ended or not: its promise goes to the program as a task,
             // which the driver's `.Join` takes. One that set its bit and has
@@ -9815,13 +9815,13 @@ public next = function (
                             cell,
                             ids,
                             m,
-                            task = .Child(
+                            task = .(
                                 place = cell.header.pointer,
                                 here = .Reflexivity,
                                 key = 0,
-                                held = .Promised(waiter = waits, lane = old_lane),
+                                held = .(waiter = waits, lane = old_lane),
                             ),
-                            away = .Away(
+                            away = .(
                                 slots = l,
                                 front = front_back,
                                 words = shared,
@@ -9883,7 +9883,7 @@ public next = function (
                         cell,
                         at_seat,
                         rest = others,
-                        promised = .Promised(waiter = undone, lane = old_lane),
+                        promised = .(waiter = undone, lane = old_lane),
                         facts = member_kept,
                     );
                     (next = waiting)
@@ -9909,7 +9909,7 @@ public next = function (
                         cell,
                         at_seat,
                         rest = others,
-                        promised = .Promised(waiter = waits_after, lane = old_lane),
+                        promised = .(waiter = waits_after, lane = old_lane),
                         facts = member_kept,
                     );
                     (next = waiting)
@@ -9929,7 +9929,7 @@ public next = function (
             logical.forget(own = gone_half);
             (inside = packed) = invariant.cancel(handle = cell_fact, stake = cell_stake);
             (
-                held = .MemberClosed(
+                held = .(
                     run = slot,
                     value = got_value,
                     result = got_result,
@@ -9982,9 +9982,9 @@ public next = function (
                     there,
                     value = got_value,
                     result = got_result,
-                    joining = .Joining(
+                    joining = .(
                         slots = l,
-                        front = .Front(cells, masked, length_field_counts_items, some),
+                        front = .(cells, masked, length_field_counts_items, some),
                         ids,
                         words = shared,
                         old = kept,
@@ -10017,7 +10017,7 @@ public release = function (
     joining: Joining(F, at, members, s, cell, arguments, n = n),
     result: Access(cell.result.pointer, .Uninitialized, T = F.Output(arguments)),
 ) -> (group: Group(at, reseat(members, s, .None))) {
-    .Joining(
+    .(
         slots = l,
         front = front,
         ids = ids,
@@ -10034,7 +10034,7 @@ public release = function (
         at_seat = at_seat,
         rest = others,
     ) = joining;
-    .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+    .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     .Reflexivity = same_arguments;
     // The cell, mended empty, is the seat's empty cell again.
     seat_full(F, arguments = m.arguments, at = cell);
@@ -10055,7 +10055,7 @@ public release = function (
     small: natural(b) < 64 = _;
     within: j < group_words(n) = _;
     split: s == j * 64 + b = _;
-    .LiveWord(is_word, worth, m = word) = masked_cell_is_live_word(masked, _, i = j);
+    .(is_word, worth, m = word) = masked_cell_is_live_word(masked, _, i = j);
     (got = current, same = got_is, access = read_back) = memory.read_at(at = at.front.live.pointer, i = j, access = live);
     same_word = read_word_is_held_word(got_is, is_word);
     (bit, worth = bit_worth) = seat_bit(s = b, below = small);
@@ -10089,9 +10089,9 @@ public release = function (
     gone = freeing_seat_removes_its_part_from_total(old, l, s, is);
     shifted = part_added_to_start_adds_to_total(m.part, old, reseat(l, s, .None));
     (
-        group = .Group(
+        group = .(
             slots = reseat(l, s, .None),
-            front = .Front(
+            front = .(
                 cells = update(cells, j, .Initialized(fresh)),
                 masked = rewritten_word_keeps_masked(masked, j, _, s, _, _, .None, fresh, new_worth),
                 length_field_counts_items,
@@ -10122,8 +10122,8 @@ public ended_mask = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (mask: u64, live: u64, root: Mask(thread, .Top) = _, group: Group(at, members)) {
-    .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
-    .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+    .(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
+    .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     (words) = words_of(n);
     (ends) = ends_of(n);
     (word = first, within = within) = start_of(start = at.front.head.start, words);
@@ -10144,7 +10144,7 @@ public ended_mask = function (
         live,
     );
     // Whether a seat holds a member: the one word of `live`, or the count.
-    .LiveWord(is_zero, worth_zero, m = m_zero) = masked_cell_is_live_word(masked, _, i = 0);
+    .(is_zero, worth_zero, m = m_zero) = masked_cell_is_live_word(masked, _, i = 0);
     (got = word_zero, access = still) = memory.read_at(at = at.front.live.pointer, i = 0, access = looked_live);
     (to = counted_members) = convert(x = at.front.head.held, sign = .Unsigned, width = .Bits64);
     members_now: u64 = match words == 1 {
@@ -10154,9 +10154,9 @@ public ended_mask = function (
     (
         mask,
         live = members_now,
-        group = .Group(
+        group = .(
             slots = l,
-            front = .Front(cells, masked, length_field_counts_items, some, live = still),
+            front = .(cells, masked, length_field_counts_items, some, live = still),
             ids,
             words = shared,
             kept,
@@ -10187,7 +10187,7 @@ public armed_mask = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (mask: u64, root: Mask(thread, .Top) = _, group: Group(at, members)) {
-    .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
+    .(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
     (stake = whole, ended = seens, wstake = wwhole, waiter = waiting) = right;
     (saw = nothing) = atomic.in_none();
     (inside = (waiter = word_waiter), stake = whole_seen) = invariant.open(handle = shared.waits, stake = wwhole);
@@ -10208,7 +10208,7 @@ public armed_mask = function (
         F,
         at,
         members,
-        group = .Group(slots = l, front, ids, words = shared, kept, right = (ended = seens, waiter = waiter_set), named, long, seats, sum = sum),
+        group = .(slots = l, front, ids, words = shared, kept, right = (ended = seens, waiter = waiter_set), named, long, seats, sum = sum),
     );
     (mask = ready, group = looked)
 };
@@ -10223,13 +10223,13 @@ public armed_mask = function (
 // of which: `next` looks again. A program that asks with `until` at 0 does
 // not wait, and asks nothing.
 public wait_next = function (head: Pointer(GroupHead), wg: Name, wid: Name, part: Part, loan: WaiterLoan(head, wg, wid, part), bound: Bound)
-    -> (want: Request, same: want == .Request(operation = .JoinNext(group = head, wg, wid, part, loan), bound)) {
-    (want = .Request(operation = .JoinNext(group = head, wg, wid, part, loan), bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .JoinNext(group = head, wg, wid, part, loan), bound)) {
+    (want = .(operation = .JoinNext(group = head, wg, wid, part, loan), bound), same = .Reflexivity)
 };
 
 // A group whose right to `waiter` is lent to a driver for a wait.
 public Lent = tracked type (F: Machine, n: Natural = _, at: Pointer(GroupCell(F, n)), members: List(Option(F.Arguments)), ids: GroupIds, kept: Part) {
-    Lent(
+    (
         slots: ghost List(Option(Member(F.Arguments))),
         front: Front(F, at, slots, n = n),
         words: WordsFact(at.front.pointer, ids),
@@ -10245,8 +10245,8 @@ public Lent = tracked type (F: Machine, n: Natural = _, at: Pointer(GroupCell(F,
 // Takes the right to `waiter` out of the group, for `wait_next`.
 public lend_waiter = function (F: constant Machine, n: constant Natural, at: Pointer(GroupCell(F, n)), members: ghost List(Option(F.Arguments)), group: Group(at, members))
     -> (ids: GroupIds, kept: Part, loan: WaiterLoan(at.front.head.pointer, ids.wg, ids.wid, kept), lent: Lent(F, at, members, ids, kept, n = n)) {
-    .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = (stake = whole, ended = seens, wstake = wwhole, waiter = waiting), named = named, long = long, sum = sum, seats = seats) = group;
-    (ids, kept, loan = .WaiterLoan(fact = shared.waits, stake = wwhole, seen = waiting), lent = .Lent(slots = l, front, words = shared, stake = whole, ended = seens, named, long, sum, seats))
+    .(slots = l, front = front, ids = ids, words = shared, kept = kept, right = (stake = whole, ended = seens, wstake = wwhole, waiter = waiting), named = named, long = long, sum = sum, seats = seats) = group;
+    (ids, kept, loan = .(fact = shared.waits, stake = wwhole, seen = waiting), lent = .(slots = l, front, words = shared, stake = whole, ended = seens, named, long, sum, seats))
 };
 
 // Puts it back, as the reply of the wait gives it.
@@ -10260,9 +10260,9 @@ public unlend_waiter = function (
     lent: Lent(F, at, members, ids, kept, n = n),
     loan: WaiterLoan(at.front.head.pointer, ids.wg, ids.wid, kept),
 ) -> (group: Group(at, members)) {
-    .Lent(slots = l, front = front, words = shared, stake = whole, ended = seens, named = named, long = long, sum = sum, seats = seats) = lent;
-    .WaiterLoan(stake = wwhole, seen = waiting) = loan;
-    (group = .Group(slots = l, front, ids, words = shared, kept, right = (ended = seens, waiter = waiting, stake = whole, wstake = wwhole), named, long, seats, sum = sum))
+    .(slots = l, front = front, words = shared, stake = whole, ended = seens, named = named, long = long, sum = sum, seats = seats) = lent;
+    .(stake = wwhole, seen = waiting) = loan;
+    (group = .(slots = l, front, ids, words = shared, kept, right = (ended = seens, waiter = waiting, stake = whole, wstake = wwhole), named, long, seats, sum = sum))
 };
 
 // A driver's side of a wait for a group, as it parks it: `key` written in
@@ -10279,7 +10279,7 @@ public park_waiter = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
 ) -> (parked: u64, root: Mask(thread, .Top) = _, loan: WaiterLoan(head, wg, wid, part)) {
-    .WaiterLoan(fact = fact, stake = whole, seen = waiting) = loan;
+    .(fact = fact, stake = whole, seen = waiting) = loan;
     (saw = nothing) = atomic.in_none();
     (inside = (waiter = word), stake = back) = invariant.open(handle = fact, stake = whole);
     (ok = swapped, seen = lent, saw = here) = atomic.sequential_compare_exchange(at = head.waiter.pointer, expected = sleeper, desired = key, cell = word, seen = waiting, saw = nothing);
@@ -10289,7 +10289,7 @@ public park_waiter = function (
         .Yes { 1 }
         .No { 0 }
     };
-    (parked, loan = .WaiterLoan(fact, stake = back, seen = seen_back))
+    (parked, loan = .(fact, stake = back, seen = seen_back))
 };
 
 // Stops every live member of the group: the stop bit set in each live
@@ -10310,15 +10310,15 @@ public stop_all = function (
     root: Mask(thread, .Top) = _,
 ) -> (root: Mask(thread, .Top) = _, group: Group(at, members)) {
     loop (from: u64 = 0, group: Group(at, members) = group, root: Mask(thread, .Top)) unbounded {
-        .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
-        .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
+        .(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
+        .(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
         (to = limit) = convert(x = at.front.head.count, sign = .Unsigned, width = .Bits64);
         (words) = words_of(n);
         (found, live = still) = find_live(place = at.front.live.pointer, masked, words, from, live);
-        front_back: Front(F, at, l, n = n) = .Front(cells, masked, length_field_counts_items, some, live = still);
+        front_back: Front(F, at, l, n = n) = .(cells, masked, length_field_counts_items, some, live = still);
         .Seat(s, inside = inside, bit = live_one) = found else {
             .Nowhere {
-                (group = .Group(slots = l, front = front_back, ids, words = shared, kept, right, named, long, seats, sum = sum))
+                (group = .(slots = l, front = front_back, ids, words = shared, kept, right, named, long, seats, sum = sum))
             }
         };
         (in_list, held) = live_seat_is_inside_and_held(l, s, live_one);
@@ -10336,7 +10336,7 @@ public stop_all = function (
             seat = here,
         );
         (seat = promised, kept = member_kept) = seat_held(F, front = at.front.pointer, ids, cell, m = seat_at(l, s), held = m, is, seat = moved_here);
-        .Promised(lane = lane, link = laid, waiter = waits) = promised;
+        .(lane = lane, link = laid, waiter = waits) = promised;
         (waiter = stopped) = halt(word = cell.header.waiter.pointer, waiter = waits);
         (seat = still_held) = seat_back(
             F,
@@ -10346,7 +10346,7 @@ public stop_all = function (
             m = seat_at(l, s),
             held = m,
             is,
-            seat = .Promised(waiter = stopped, lane = lane, link = laid),
+            seat = .(waiter = stopped, lane = lane, link = laid),
             kept = member_kept,
         );
         (seat = home) = seat_moved(F, front = at.front.pointer, ids, from = cell, to = memory.at_cell(at.seats.pointer, s), m = seat_at(l, s), same = at_seat, seat = still_held);
@@ -10354,7 +10354,7 @@ public stop_all = function (
         (seats = again) = seats_at(F, front = at.front.pointer, ids, count = n, base = at.seats.pointer, from = reseat(l, s, seat_at(l, s)), to = l, same = reseating_own_value_changes_nothing(s), seats = put);
         self(
             from = s + 1,
-            group = .Group(slots = l, front = front_back, ids, words = shared, kept, right, named, long, seats = again, sum = sum),
+            group = .(slots = l, front = front_back, ids, words = shared, kept, right, named, long, seats = again, sum = sum),
         )
     }
 };
@@ -10364,8 +10364,8 @@ public stop_all = function (
 // the stopped members. On a driver that parks nothing it is answered at
 // once.
 public cancel_all = function (head: Pointer(GroupHead))
-    -> (want: Request, same: want == .Request(operation = .CancelAll(group = head), bound = no_bound)) {
-    (want = .Request(operation = .CancelAll(group = head), bound = no_bound), same = .Reflexivity)
+    -> (want: Request, same: want == .(operation = .CancelAll(group = head), bound = no_bound)) {
+    (want = .(operation = .CancelAll(group = head), bound = no_bound), same = .Reflexivity)
 };
 
 // ---- The record ------------------------------------------------------------
@@ -10386,7 +10386,7 @@ public cancel_all = function (head: Pointer(GroupHead))
 // through it is direct.
 
 public Driver = free type {
-    public Driver(
+    public (
         Loop: function (instance: Name, home: ThreadId) -> Type,
         Send: function (S: Type) -> ghost Type,
         open: function (instance: Name, thread: ThreadId = _, root: Mask(thread, .Top) = _, may: Blocking = _, heap: Heap = _, tasks: u64, done: List(Event) = _, effects: Effects(done) = _)
@@ -10415,12 +10415,12 @@ public Driver = free type {
 // The loop behind a declared former with `D` as an argument, so a call finds
 // `D` through the type of what it holds: no projection is solved for
 // (lang.md 2.3).
-public Loop = type (D: Driver, instance: Name, home: ThreadId) { public Loop(inner: D.Loop(instance, home)) };
+public Loop = type (D: Driver, instance: Name, home: ThreadId) { public (inner: D.Loop(instance, home)) };
 
 // A ghost state of nothing, whose names name loops.
 unit_join = function (a: Unit, b: Unit) -> Unit { .Unit };
 
-names: Algebra(Unit) = .Algebra(
+names: Algebra(Unit) = .(
     unit_join,
     function (a) { Unit },
     function (a) { .Unit },
@@ -10455,7 +10455,7 @@ public open = function (
     (name = instance, own = held) = logical.make(algebra = names);
     logical.forget(own = held);
     .Some(value = state) = D.open(instance, tasks).made else { .None { (made = .None) } };
-    (made = .Some(value = (instance, rt = .Loop(inner = state))))
+    (made = .Some(value = (instance, rt = .(inner = state))))
 };
 
 // Closes it. Every Task is linear and `block_on` returns once its root has
@@ -10463,7 +10463,7 @@ public open = function (
 // descriptor of the system, which a call with the `Effects` closes.
 public close = function (D: constant Driver = _, instance: Name = _, thread: ThreadId = _, rt: Loop(D, instance, thread), heap: Heap = _, done: List(Event) = _, effects: Effects(done) = _)
     -> (heap = _, effects: Effects(append(_, done)) = _) {
-    .Loop(inner = state) = rt;
+    .(inner = state) = rt;
     D.close(rt = state);
 };
 
@@ -10504,21 +10504,21 @@ public block_on = function (
     ),
     Exited,
 ) {
-    .Loop(inner = state) = rt;
-    .Future(arguments = values, same = e) = fut;
+    .(inner = state) = rt;
+    .(arguments = values, same = e) = fut;
     (state = first, filled = full, fresh = none, slots = held) = start_at(F, arguments, values, at = at.frame.pointer, same = e);
     (effects = mine, child = theirs) = fork_effects();
-    .Ok(value = (rt = again, effects = after, ended = .Ended(value = got, did = did, effects = ran))) = D.block_on(
+    .Ok(value = (rt = again, effects = after, ended = .(value = got, did = did, effects = ran))) = D.block_on(
         F,
         arguments,
         at,
         rt = state,
-        fresh = .Fresh(state = first, own = (slots = held, filled = full), fresh = none, effects = theirs),
+        fresh = .(state = first, own = (slots = held, filled = full), fresh = none, effects = theirs),
         send,
         effects = mine,
     ) else {
         .Error(reason) { .Error(reason) }
     };
     join_effects(child = ran, effects = after);
-    .Ok(value = (rt = .Loop(inner = again), value = got))
+    .Ok(value = (rt = .(inner = again), value = got))
 };
