@@ -26,9 +26,9 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_kernel::{Check, Limits, Region, Value, Wrong};
+use luminus_kernel::{Check, Limits, RecordError, Region, Value, Wrong};
 use luminus_syntax::{BinderForm, Expression, Mark, Node, Statement, StatementForm, Token};
-use luminus_terms::{Declaration, Kind, Member, Read, Term, Unknown};
+use luminus_terms::{Declaration, Kind, Member, Read, Site, Term, Unknown};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
@@ -39,7 +39,7 @@ use crate::expression::{
     as_written, binders_to, check_against, class_of, function, infer, not_read, own, type_,
     write_back,
 };
-use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, ReadOf};
+use crate::names::{At, Constructor, Elaborated, Export, Names, NotChecked, Place, ReadOf};
 use crate::unify::finish;
 
 /// Elaborates one block of a file, given the statements of the file and
@@ -147,8 +147,27 @@ fn elaborate_once<'s>(
     let block = if run.places.is_empty() {
         None
     } else {
-        match run.builder.freeze() {
-            Ok(block) => Some(Arc::new(block)),
+        match run.builder.freeze_with_sites() {
+            Ok((mut block, sites)) => {
+                // The levels of a block that stands so far are recorded
+                // by the kernel's own driver over the finished block, so
+                // what the block states is what the kernel asks.
+                if whole {
+                    let mut kernel_region = Region::new();
+                    let recorded =
+                        luminus_kernel::record_levels(&mut block, &mut kernel_region, limits);
+                    if let Err(refused) = recorded {
+                        whole = false;
+                        diagnostics.extend(levels_refused(
+                            refused,
+                            &run.places,
+                            &run.site_places,
+                            &sites,
+                        ));
+                    }
+                }
+                Some(Arc::new(block))
+            }
             Err(_) => {
                 whole = false;
                 diagnostics.push(Diagnostic::new(
@@ -170,6 +189,58 @@ fn elaborate_once<'s>(
         reads,
     };
     (Ok(elaborated), region)
+}
+
+/// What is said where the levels of a block are not recorded: a cycle of
+/// levels at the site that closes it, or at the member whose typing asked
+/// it; and any other refusal of the kernel's rules as the kernel would
+/// say it.
+fn levels_refused(
+    refused: RecordError,
+    places: &[Place],
+    site_places: &[(Site, Place)],
+    sites: &[Option<Site>],
+) -> Option<Diagnostic<Place>> {
+    let of_member = |member: Option<Member>| match member {
+        Some(member) => places.get(member.index()),
+        None => places.first(),
+    };
+    match refused {
+        RecordError::Cycle { member, site } => {
+            // The site of the block, back to the site the walk wrote.
+            let written = site.and_then(|site| {
+                let index = sites.iter().position(|copy| *copy == Some(site))?;
+                site_places
+                    .iter()
+                    .find(|(written, _)| written.index() == index)
+            });
+            let place = match written {
+                Some((_, place)) => *place,
+                None => *of_member(member)?,
+            };
+            Some(Diagnostic::new(
+                Code::UniverseCycle,
+                place,
+                Message::new(""),
+            ))
+        }
+        RecordError::Refused(refused) => {
+            let place = *of_member(refused.member)?;
+            Some(match refused.reason {
+                Wrong::Bound => Diagnostic::new(
+                    Code::BudgetPassed,
+                    place,
+                    Message::new("the kernel's rules passed their bound of depth or of steps"),
+                ),
+                reason => Diagnostic::new(
+                    Code::KernelRefuses,
+                    place,
+                    Message::new("the kernel says: {reason}")
+                        .with("reason", Named::Text(format!("{reason:?}"))),
+                ),
+            })
+        }
+    }
 }
 
 /// Says what a member is by its type, as soon as it has one: an action
@@ -540,9 +611,9 @@ fn type_definition(
     check.declaring(true);
     let parameters: Vec<Node> = parameters.into_iter().flatten().collect();
     let sort = |check: &mut Ck<'_>| {
-        let builder = &mut check.run_mut().builder;
-        let site = builder.site();
-        Ok((builder.sort(class, site), Value::Sort(None)))
+        let run = check.run_mut();
+        let site = run.site();
+        Ok((run.builder.sort(class, site), Value::sort(None)))
     };
     let former_type = if parameters.is_empty() {
         sort(check)?.0

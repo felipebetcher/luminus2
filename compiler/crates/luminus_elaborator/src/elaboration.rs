@@ -43,7 +43,7 @@ use luminus_kernel::{
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
-    Binder, Block, Branch, Class, Import, Member, Read, Target, Term, TermBuilder, Unknown,
+    Binder, Block, Branch, Class, Import, Member, Read, Site, Target, Term, TermBuilder, Unknown,
     Variable,
 };
 
@@ -248,6 +248,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) diagnostics: Vec<Diagnostic<Place>>,
     pub(crate) not_checked: Vec<NotChecked>,
     pub(crate) places: Vec<Place>,
+    /// Where each site was written, for what its levels refuse.
+    pub(crate) site_places: Vec<(Site, Place)>,
 
     reads: RefCell<Reads<'s>>,
 
@@ -323,6 +325,7 @@ impl<'s> Elaboration<'s> {
             diagnostics: Vec::new(),
             not_checked: Vec::new(),
             places: Vec::new(),
+            site_places: Vec::new(),
             reads: RefCell::default(),
             fronts: Vec::new(),
             proposal: None,
@@ -342,6 +345,13 @@ impl<'s> Elaboration<'s> {
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
+    }
+
+    /// A site for a sort or a mention written where the walk stands.
+    pub(crate) fn site(&mut self) -> Site {
+        let site = self.builder.site();
+        self.site_places.push((site, self.place(self.standing_at)));
+        site
     }
 
     pub(crate) fn place(&self, at: At) -> Place {
@@ -573,7 +583,7 @@ impl<'s> Elaboration<'s> {
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Made,
-            type_: Value::Sort(None),
+            type_: Value::sort(None),
             home: self.environment,
             made,
             top: self.here(),
@@ -790,6 +800,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 "the check passed its bound of depth or of steps",
             ),
             Wrong::Mismatch => (Code::TypeMismatch, ""),
+            Wrong::Level => (Code::UniverseCycle, ""),
             Wrong::NotAType => (Code::TypeMismatch, "a type is expected here"),
             Wrong::FunctionUnexpected => (
                 Code::TypeMismatch,

@@ -82,11 +82,14 @@ fn what_a_block_read_of_another_is_told_by_its_part() {
 
 #[test]
 fn a_type_written_back_keeps_the_site_it_was_read_at() {
-    // The type of `same` is the `Natural` that the type of `two` mentions:
-    // a site of the block of `two`, read under the mention of `two`.
+    // The type of `same` is the `Word` that the type of `word` mentions:
+    // a site of the block of `word`, read under the mention of `word`. A
+    // type with no level, as `Natural`, is written back with no site.
     let text = format!(
-        "{NATURALS}identity = function (T: Type, value: T) -> T {{ value }};
-same = identity(_, two);"
+        "{NATURALS}external Word: free Type;
+external word: Word;
+identity = function (T: Type, value: T) -> T {{ value }};
+same = identity(_, word);"
     );
     let all = elaborated(&text);
     let block = all.last().unwrap().block.clone().unwrap();
@@ -315,4 +318,296 @@ step0: function (word: Word) -> Word;
         .collect();
     let expected: Vec<u32> = (1..=MEMBERS as u32).collect();
     assert_eq!(ranks, expected);
+}
+
+/// Categories, functors and containers of types, for programs shaped like
+/// mathematics: structures that hold types and functions between them,
+/// used at several levels at once.
+const STRUCTURES: &str = "
+Natural = type { Zero, Successor(predecessor: Self) };
+List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+Pack = ghost type { Pack(T: Type, value: T) };
+Category = ghost type {
+    Category(
+        Object: Type,
+        Arrow: ghost function (from: Object, to: Object) -> Type,
+        identity: ghost function (at: Object) -> Arrow(at, at),
+    ),
+};
+Functor = ghost type (C: Category, D: Category) {
+    Functor(
+        object: ghost function (at: C.Object) -> D.Object,
+        map: ghost function (from: C.Object, to: C.Object, arrow: C.Arrow(from, to))
+            -> D.Arrow(object(from), object(to)),
+    ),
+};
+identity_functor = function (C: Category) -> Functor(C, C) {
+    .Functor(function (at) { at }, function (from, to, arrow) { arrow })
+};
+types: Category = .Category(
+    Type,
+    function (from, to) { function (value: from) -> to },
+    function (at) { function (value) { value } },
+);
+categories: Category = .Category(
+    Category,
+    function (C, D) { Functor(C, D) },
+    function (C) { identity_functor(C) },
+);
+S0 = ghost type (T: Type) { S0(operation: ghost function (a: T, b: T) -> T) };
+i0: S0(Natural) = .S0(function (a, b) { a });
+";
+
+/// The families of the earlier repository's `scale/math_corpus.py`, in
+/// the language of today and without what later phases read (equality,
+/// modules): each is a program of a size `n`.
+fn family(name: &str, n: usize) -> String {
+    let mut text = String::from(STRUCTURES);
+    let mut line = |written: String| {
+        text.push_str(&written);
+        text.push('\n');
+    };
+    let category = "Category.Category(Category, function (C, D) { Functor(C, D) }, \
+                    function (C) { identity_functor(C) })";
+    match name {
+        // One definition whose body climbs `n` universes: each step is a
+        // category of categories built in place, with the step below as
+        // an object of it.
+        "climb in one body" => {
+            line("tower = function () -> Category {".into());
+            line("    c0: Category = types;".into());
+            for k in 1..=n {
+                line(format!("    c{k} = {category};"));
+                line(format!("    in{k}: c{k}.Object = c{};", k - 1));
+            }
+            line(format!("    c{n}\n}};"));
+        }
+        // The same climb, one definition for each step: each is a block,
+        // polymorphic in its levels.
+        "climb across definitions" => {
+            line("c0: Category = types;".into());
+            for k in 1..=n {
+                line(format!("c{k}: Category = categories;"));
+                line(format!("in{k}: c{k}.Object = c{};", k - 1));
+            }
+        }
+        // A tower of `n` structures on one carrier, each holding the one
+        // below, with an instance at each height and a use through the
+        // fields.
+        "tower of structures" => {
+            for k in 1..=n {
+                line(format!(
+                    "S{k} = ghost type (T: Type) {{ S{k}(base: S{}(T), \
+                     operation: ghost function (a: T, b: T) -> T) }};",
+                    k - 1
+                ));
+                line(format!(
+                    "i{k}: S{k}(Natural) = .S{k}(i{}, function (a, b) {{ a }});",
+                    k - 1
+                ));
+                line(format!("use{k} = i{k}.base.operation(.Zero, .Zero);"));
+            }
+        }
+        // Containers of types `n` deep in one body: each pack holds the
+        // pack below one level up, beside a list of types.
+        "packs in one body" => {
+            line("climb = function () -> Pack {".into());
+            line("    p0: Pack = .Pack(Natural, .Zero);".into());
+            for k in 1..=n {
+                line(format!("    p{k} = Pack.Pack(Pack, p{});", k - 1));
+                line(format!(
+                    "    l{k}: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));"
+                ));
+            }
+            line(format!("    p{n}\n}};"));
+        }
+        // `n` independent uses of the structures, each at instances of
+        // its own.
+        "independent uses" => {
+            for k in 0..n {
+                line(format!("a{k}: Category = categories;"));
+                line(format!("b{k}: a{k}.Object = types;"));
+                line(format!(
+                    "f{k}: Functor(a{k}, a{k}) = identity_functor(a{k});"
+                ));
+                line(format!("p{k}: Pack = .Pack(Category, a{k});"));
+                line(format!(
+                    "l{k}: List(Type) = .Prepend(Pack, .Prepend(Category, .Nil));"
+                ));
+            }
+        }
+        _ => panic!("no such family"),
+    }
+    text
+}
+
+/// What the blocks of a program state of their levels, summed.
+#[derive(Debug, Default, Clone, Copy)]
+struct Stated {
+    sites: usize,
+    edges: usize,
+    ranks: usize,
+    ones: usize,
+    mentions: usize,
+    targets: usize,
+}
+
+/// The mention nodes of a block, and how many there would be if a site
+/// were no part of a mention.
+fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = std::collections::HashSet::new();
+    let mut work = Vec::new();
+    for member in block.members() {
+        match block.declaration(member).unwrap() {
+            Declaration::Definition { type_, body } => work.extend([type_, body]),
+            other => work.push(other.type_()),
+        }
+    }
+    while let Some(term) = work.pop() {
+        if !seen.insert(term) {
+            continue;
+        }
+        let binders = |binders: luminus_terms::Binders<'_>, work: &mut Vec<_>| {
+            for position in 0..binders.len() {
+                let binder = binders.get(position);
+                work.push(binder.type_);
+                if let luminus_terms::Default::Given(default) = binder.default {
+                    work.push(default);
+                }
+            }
+        };
+        match block.form(term) {
+            Form::Mention(target, site) => {
+                found.insert((format!("{target:?}"), site));
+            }
+            Form::Variable(_) | Form::Sort(..) | Form::Unknown { .. } => {}
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                work.push(function);
+                work.extend(arguments.iter());
+            }
+            Form::FunctionType {
+                binders: written,
+                result: under,
+                ..
+            }
+            | Form::Function {
+                binders: written,
+                body: under,
+                ..
+            } => {
+                binders(written, &mut work);
+                work.push(under);
+            }
+            Form::TupleType { binders: written } => binders(written, &mut work),
+            Form::Tuple { fields } => work.extend(fields.iter()),
+            Form::Projection { value, .. } => work.push(value),
+            Form::Match {
+                scrutinee,
+                motive,
+                branches,
+            } => {
+                work.push(scrutinee);
+                work.push(block.branch_form(motive).body);
+                for number in 0..branches.len() {
+                    if let Some(branch) = branches.get(number) {
+                        work.push(block.branch_form(branch).body);
+                    }
+                }
+            }
+            Form::Sequence { statements, result } => {
+                for statement in statements.iter() {
+                    match statement {
+                        SequenceStatement::Bind { type_, value, .. } => {
+                            work.extend([type_, value]);
+                        }
+                        SequenceStatement::Open { value, .. } => work.push(value),
+                    }
+                }
+                work.push(result);
+            }
+        }
+    }
+    let targets: std::collections::HashSet<_> = found.iter().map(|(target, _)| target).collect();
+    (found.len(), targets.len())
+}
+
+fn stated(text: &str) -> (Stated, std::time::Duration) {
+    let start = std::time::Instant::now();
+    let all = elaborated(text);
+    let spent = start.elapsed();
+    let mut stated = Stated::default();
+    for elaborated in &all {
+        let block = elaborated.block.as_ref().unwrap();
+        let levels = block.levels();
+        let (nodes, targets) = mentions(block);
+        stated.sites += block.sites() as usize;
+        stated.edges += levels.edges().len();
+        stated.ranks += levels.ranks().len();
+        stated.ones += levels.links().len();
+        stated.mentions += nodes;
+        stated.targets += targets;
+    }
+    (stated, spent)
+}
+
+#[test]
+fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
+    // Each family at a size and at twice it: what the size adds is what
+    // the block states for it, and doubling the size adds it twice. The
+    // kernel admits every block. Run with `--nocapture` for the table.
+    let families = [
+        "climb in one body",
+        "climb across definitions",
+        "tower of structures",
+        "packs in one body",
+        "independent uses",
+    ];
+    let base = stated(STRUCTURES).0;
+    println!("family | n | sites | edges | ranks | pairs | mentions | apart by site only | ms");
+    for name in families {
+        let mut grown = Vec::new();
+        for n in [8, 16, 32] {
+            let (all, spent) = stated(&family(name, n));
+            let own = Stated {
+                sites: all.sites - base.sites,
+                edges: all.edges - base.edges,
+                ranks: all.ranks - base.ranks,
+                ones: all.ones - base.ones,
+                mentions: all.mentions - base.mentions,
+                targets: all.targets - base.targets,
+            };
+            println!(
+                "{name} | {n} | {} | {} | {} | {} | {} | {:.1}% | {}",
+                own.sites,
+                own.edges,
+                own.ranks,
+                own.ones,
+                own.mentions,
+                100.0 * (own.mentions - own.targets) as f64 / own.mentions.max(1) as f64,
+                spent.as_millis(),
+            );
+            grown.push(own);
+        }
+        // What doubling adds, once and again: no more the second time than
+        // twice the first, with a step of slack for what does not repeat.
+        for stated in [
+            |stated: &Stated| stated.sites,
+            |stated: &Stated| stated.edges,
+            |stated: &Stated| stated.ranks,
+            |stated: &Stated| stated.ones,
+        ] {
+            let (first, second) = (
+                stated(&grown[1]) - stated(&grown[0]),
+                stated(&grown[2]) - stated(&grown[1]),
+            );
+            assert!(
+                second <= 2 * first + 8,
+                "{name}: doubling adds {first}, then {second}"
+            );
+        }
+    }
 }

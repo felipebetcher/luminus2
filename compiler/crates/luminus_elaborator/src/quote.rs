@@ -194,10 +194,23 @@ impl Quote {
     fn shape<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
         let (shape, value) = check.shape(value)?;
         match shape {
-            Shape::Sort(class) => {
-                let builder = &mut check.run_mut().builder;
-                let site = builder.site();
-                Ok(builder.sort(class, site))
+            Shape::Sort(class, level) => {
+                // A sort at one level is written at that level: the site
+                // of the sort where it is of the block in work, its path
+                // where it is read under a mention. A sort at a `max`
+                // gets a new site, and the rule of its place says what
+                // the new level is above.
+                let written = check
+                    .one_level(level)
+                    .and_then(|level| check.level_sites(level));
+                let run = check.run_mut();
+                let site = match written.as_deref() {
+                    Some([first, rest @ ..]) => rest
+                        .iter()
+                        .fold(*first, |parent, inner| run.builder.path(parent, *inner)),
+                    _ => run.site(),
+                };
+                Ok(run.builder.sort(class, site))
             }
             Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
             Shape::Function => self.binders(check, value, Binders::Function),
@@ -394,7 +407,16 @@ impl Quote {
     }
 
     fn mention<'s>(&mut self, check: &mut Ck<'s>, mentioned: Mentioned<'s>) -> Term {
-        let site = Self::site(check, mentioned.at, mentioned.site);
+        // A mention with no site stands at the levels of its reading
+        // where it is of the block read, and reads no level otherwise.
+        let own = mentioned
+            .block
+            .is_some_and(|block| check.reads(mentioned.at, block));
+        let site = if mentioned.site.is_some() || own {
+            Self::site(check, mentioned.at, mentioned.site)
+        } else {
+            None
+        };
         let run = check.run_mut();
         let target = match mentioned.block {
             None => Mention::Own(mentioned.member),
@@ -516,7 +538,7 @@ impl Quote {
             Some(EliminationShape::Match(closure)) => {
                 // The variables of a branch are read by no rule here, so
                 // their type is not asked: a sort stands for it.
-                let placeholder = Value::Sort(None);
+                let placeholder = Value::sort(None);
                 let bound = self.bound.len();
                 let variable = |quote: &mut Self, check: &mut Ck<'s>| {
                     let local = check.variable(placeholder);

@@ -101,7 +101,7 @@ pub(crate) fn class_of(mark: Mark) -> Class {
 
 /// Writes a type as a term of the scope as it is now.
 pub(crate) fn write_back(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Term> {
-    write_back_of(check, value, Value::Sort(None))
+    write_back_of(check, value, Value::sort(None))
 }
 
 /// Writes a value of a type as a term of the scope as it is now. Where
@@ -181,7 +181,7 @@ pub(crate) fn check_against<'s>(
 fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
     if let Expression::Hole = check.run().statement.expression(node) {
         stand_at(check, at_node(node));
-        return hole(check, node, Some(Value::Sort(None)));
+        return hole(check, node, Some(Value::sort(None)));
     }
     infer(check, node)
 }
@@ -244,7 +244,7 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)
             scrutinee,
             branches,
         } => {
-            let (_, motive) = unknown(check, Value::Sort(None), node)?;
+            let (_, motive) = unknown(check, Value::sort(None), node)?;
             let term = match_(check, node, scrutinee, branches, motive)?;
             Ok((term, motive))
         }
@@ -348,7 +348,7 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         _ => {
             let (term, found) = infer(check, node)?;
             let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
-            if let (Value::Sort(_), Value::Sort(_)) = sorts {
+            if let (Value::Sort(..), Value::Sort(..)) = sorts {
                 // A type belongs to a marked sort by its class.
                 stand_at(check, at_node(node));
                 check.has_type(found, expected, |check| {
@@ -423,9 +423,9 @@ fn lifted_function(
 }
 
 fn sort(check: &mut Ck<'_>, class: Option<Class>) -> (Term, Value<Unknown>) {
-    let builder = &mut check.run_mut().builder;
-    let site = builder.site();
-    (builder.sort(class, site), Value::Sort(None))
+    let run = check.run_mut();
+    let site = run.site();
+    (run.builder.sort(class, site), Value::sort(None))
 }
 
 /// A mention of a member of the block in work.
@@ -473,9 +473,11 @@ fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<(Term, Value<Unknown>)> 
         Some(named) => match &named.member {
             Some((block, member)) => {
                 let target = run.import(block, *member);
-                let site = run.builder.site();
-                let term = run.builder.mention(target, Some(site));
-                Ok((term, check.mention_type(target, Some(site))?))
+                // A mention of a block with no level reads none, and
+                // writes no site.
+                let site = block.has_levels().then(|| run.site());
+                let term = run.builder.mention(target, site);
+                Ok((term, check.mention_type(target, site)?))
             }
             None => Err(untyped(run)),
         },
@@ -569,7 +571,7 @@ fn with_its_type(check: &mut Ck<'_>, term: Term, type_: Value<Unknown>) -> Elab<
 /// Anything else is a value, and the dot reads a field of it.
 fn stands_for_a_type(check: &mut Ck<'_>, term: Term, type_: Value<Unknown>) -> Elab<bool> {
     let weak_type = check.weak_head(type_)?;
-    if let (Shape::Sort(_), _) = check.shape(weak_type)? {
+    if let (Shape::Sort(..), _) = check.shape(weak_type)? {
         return Ok(true);
     }
     let environment = check.run().environment;
@@ -785,7 +787,7 @@ fn construct<'s>(
         None => (Target::Own(constructor.member), None),
         Some(block) => (
             run.import(block, constructor.member),
-            Some(run.builder.site()),
+            block.has_levels().then(|| run.site()),
         ),
     };
     let head = run.builder.mention(target, site);
@@ -992,13 +994,13 @@ impl<'a> SourceBinders<'a> {
             Item::Hole(hole) => {
                 // Its type is what the walk of the binder after it asks of
                 // the `_`.
-                let (type_term, type_value) = unknown(check, Value::Sort(None), hole)?;
+                let (type_term, type_value) = unknown(check, Value::sort(None), hole)?;
                 self.written.set(WrittenBinder {
                     type_: Some(type_term),
                     mark: None,
                     default: None,
                 });
-                return Ok((None, (Value::Sort(None), type_value)));
+                return Ok((None, (Value::sort(None), type_value)));
             }
         };
         let (mark, type_term, sort, type_value) = match statement.binder(binder) {
@@ -1031,7 +1033,7 @@ impl<'a> SourceBinders<'a> {
                 let type_value = check.local_type(local);
                 let type_term = write_back(check, type_value)?;
                 stand_at(check, at_token(name));
-                (mark, type_term, Value::Sort(None), type_value)
+                (mark, type_term, Value::sort(None), type_value)
             }
             _ => return Err(not_read(check, binder, "this binder")),
         };
@@ -1337,7 +1339,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
                     default: Default::Written,
                 },
             ));
-            Ok::<_, Stop>((None, (Value::Sort(None), type_value)))
+            Ok::<_, Stop>((None, (Value::sort(None), type_value)))
         },
         |_, _, _, _| Ok(Default::Written),
         |check, position, local| {
@@ -1417,7 +1419,7 @@ impl<'s> Writing<'s> {
         let binding = check.bind_statement(
             &mut self.sequence,
             None,
-            |_, _| Ok::<_, Stop>(Some((Value::Sort(None), type_))),
+            |_, _| Ok::<_, Stop>(Some((Value::sort(None), type_))),
             |check, inside, _| Ok((check.argument(term, inside)?, type_)),
         )?;
         self.statements.push(Bound::Bind {
@@ -1933,7 +1935,7 @@ pub(crate) fn function<'s>(
             // A function with no `->` gives nothing.
             None => {
                 let builder = &mut check.run_mut().builder;
-                Ok((builder.tuple_type(&[]), Value::Sort(None)))
+                Ok((builder.tuple_type(&[]), Value::sort(None)))
             }
         },
     )?;
@@ -2296,7 +2298,7 @@ pub(crate) fn match_on<'s>(
         subject,
         environment,
         complete.len(),
-        |_, _, _| Ok::<_, Stop>(Value::Sort(None)),
+        |_, _, _| Ok::<_, Stop>(Value::sort(None)),
         |_, _| Ok(expected),
         |check, number, telescope| {
             let signs = match telescope {

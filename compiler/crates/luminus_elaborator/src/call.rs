@@ -292,7 +292,7 @@ pub(crate) fn hole(
     let type_ = match expected {
         Some(expected) => expected,
         None => {
-            let (_, term) = run.unknown(Value::Sort(None), place, Role::Made);
+            let (_, term) = run.unknown(Value::sort(None), place, Role::Made);
             check.evaluate(term, environment)?
         }
     };

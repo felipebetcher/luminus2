@@ -116,7 +116,7 @@ pub(crate) fn postpone<'s>(
     let type_ = match type_ {
         Some(type_) => type_,
         None => {
-            let (_, term) = run.unknown(Value::Sort(None), place, Role::Made);
+            let (_, term) = run.unknown(Value::sort(None), place, Role::Made);
             check.evaluate(term, environment)?
         }
     };
