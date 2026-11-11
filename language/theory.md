@@ -48,7 +48,11 @@ into a binder held `free` counts `*`, many ([Blocks](syntax.md#blocks)). The
 result of a function, and each field of the tuple written as its result, is a
 use that counts 1 ([Where marks are written](#where-marks-are-written)). Counts
 add across the body (`0 + x` is `x`, any other sum `*`) and multiply by the
-position (`0 x` is 0, `1 x` is `x`, `* *` is `*`). A variable held `free`
+position (`0 x` is 0, `1 x` is `x`, `* *` is `*`). A position multiplies
+what flows into it: a variable, a path, or the value a block or a branch ends
+in. An argument of a call or of a constructor that stands there counts by its
+own binder, since the call runs once: in `y: u64 = take(token)` the token is
+used once, and `y` is copied. A variable held `free`
 allows any count, one held `linear` or `tracked` exactly 1, one held `ghost` 0.
 Anything else, not used, used twice or used by one branch and not another, is
 LUS4001: "usage of `vector` does not match its type, which is used once". A
@@ -190,7 +194,7 @@ mentioned in erased positions only (LUS4002).
    such a type, as `(a: T, access: Access(at, value))` is; it counts as
    `linear`. A type that counts as `tracked` is read as known to be used once
    wherever a binder or a result decides an action or a kind of function (rule
-   [System library](library.md),
+   6, [System library](library.md),
    [Where marks are written](#where-marks-are-written)). The classes of
    `Pointer(T)` and `Array(T, n)` are in [Cells and paths](memory.md), those of
    the tokens of the library in their declarations and
