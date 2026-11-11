@@ -21,21 +21,47 @@ You are the session of one phase. The first message names it.
    that is: papers, provers, compilers, databases, build systems, solvers,
    any code. Read the source or the paper itself for what you rely on. The
    pointers a phase gives are places to start, not the limit.
-3. **Answer with a plan** and end your turn. The plan is short, at most
-   about a hundred lines: the public types, the main functions, the
-   algorithm of each part with its cost in time and in space and where it
-   comes from, what you weighed against it, and how it joins the crates
-   that exist and the phases to come. Say which of what you cite you read
-   and which you only recalled. Where what is settled in
-   `scratchpad/foundation/README.md` or in a crate looks worse than what
-   you found, say so with the argument.
-4. **Build** once the coordinator agrees. Then report, in at most about
-   forty lines: what exists now, what you left out and why, what the next
+3. **Answer with a plan** and end your turn. The plan is short, about a
+   hundred lines: the public types, the main functions, the algorithm of
+   each part with its cost in time and in space and where it comes from,
+   what you weighed against it, and how it joins the crates that exist and
+   the phases to come. Say which of what you cite you read and which you
+   only recalled. The plan states what you decided and why. It is not a
+   list of questions: the coordinator reads it for a wrong direction, and
+   answers "build" otherwise.
+4. **Build**, then report in about forty lines: what exists now, what you
+   decided on the way and why, what you left out and why, what the next
    phases should know.
 
+**The decisions are yours.** This codebase is yours, and so is the design
+of your phase. Where you have the argument, decide: a layout, an
+algorithm, a name, a change to what an earlier phase built, a rule of
+`language/` whose right reading is clear, a line of
+`scratchpad/foundation/README.md`, `cache.md` or `levels.md` that what you
+found shows to be worse. Write the decision and its reason where it
+belongs and go on. Bring to the coordinator only what changes which
+programs the language accepts with no clear right answer, or what
+contradicts something the user said (`README.md`, `CLAUDE.md`, the "What
+the user asked" parts of the notes). When the coordinator raises a point,
+weigh it as you would your own: take it, or say why not and go on.
+
+**Finish the phase.** Do not stop while work of the phase is still owed.
+A status note is welcome, but carry on without waiting for an answer to
+it. If you notice yourself offering to wait or asking whether to go on, go
+on to the next part. An error, a timeout, a failing tool or an empty
+result is an ordinary obstacle: find its cause and work through it. Stop
+early only where the phase cannot move without the user, and say plainly
+what is missing.
+
+**Write for a reader who was not there.** The plan and the report are read
+by someone who saw none of your tool calls. Put what matters first, in
+whole plain sentences, with one name for each thing and no name you made
+up during the work left unexplained.
+
 You do the work yourself. For exploring code or for research you may start
-Board sessions on Sonnet or Haiku (`start_session`), never an in-process
-agent; check at the source what they bring before you rely on it.
+Board sessions on Sonnet or Haiku (`start_session`), not in-process
+agents: the user follows Board sessions. Check at the source what they
+bring before you rely on it.
 
 What is asked of the code:
 
@@ -53,8 +79,7 @@ What is asked of the code:
   of each algorithm with its source, the `CLAUDE.md` of a crate says what
   the crate is for, `compiler/architecture.md` what spans crates.
 - A rule you find wrong, missing or ambiguous in `language/`: fix the text
-  where the right reading is clear and you can argue it, and list it in
-  your report; otherwise say it in the plan or the report.
+  and list it in your report.
 - When your phase builds what `scratchpad/foundation/README.md` lists as
   settled and not built, or closes what it lists as open, edit that file.
 
