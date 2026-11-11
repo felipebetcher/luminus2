@@ -25,7 +25,9 @@ a piece of a file, where `..` or `...` stands for what is left out.
 **Grounds.** A rule refuses a program only for the soundness of what the
 checker guarantees, for what is read to be what runs at no hidden cost, or
 so that checking ends. Two spellings of one thing are both accepted, and
-nothing is said of either: there are no warnings.
+nothing is said of either. A warning says where what is written reads
+otherwise than it means, and its fix writes what it means
+([Errors](errors.md)).
 
 ## Principle
 

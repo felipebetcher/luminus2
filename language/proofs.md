@@ -225,9 +225,9 @@ the hypotheses and break the goal (LUS3001). With a product there is a third
 outcome, not decided (LUS3008). A goal outside the fragment, a fact about
 `List`, is proved by a lemma. The procedure always ends; each
 `truncated_difference`, minimum, maximum or difference in play may be two
-cases, so the repair for a slow goal is a lemma. The compiler's budget of
-work, 100,000,000 facts read over the integers or 10,000,000 over the
-rationals, is a limit of the compiler (LUS9003), and says nothing of the
+cases, so the repair for a slow goal is a lemma. The facts it reads, over the
+integers and over the rationals, are a budget of the run
+([Errors](errors.md)); passing it is LUS9003, and says nothing of the
 program. Atoms are opaque: with `Equal(items, .Prepend(item, tail))` in scope
 a counterexample may give `length(items)` and `length(tail)` numbers no list
 has, and the missing fact is a lemma. The error names each hypothesis it read,
@@ -469,7 +469,8 @@ hypotheses that wait on `s` reduce. The number of splits is a limit of the
 compiler. An equality is not split.
 
 A contradiction decides goals only. A branch whose hypotheses contradict still
-gives a value of its type: `match h { }`, or `none: Empty = _; match none { }`.
+gives a value of its type: `absurd()`, `match h { }`, or a body left empty,
+which is `absurd()` ([Blocks](syntax.md#blocks)).
 
 The outcome is a proof or LUS3002, which shows the two normal forms and the
 first place where they differ. The proof is a chain of `transitivity`,
@@ -837,8 +838,8 @@ checker computes it from `P`:
   differ only in which binders inside the type they name. At other parameters
   it is read again where it stands: with `Step(back: Trade(P, Q, bound = n),
   other: Self(9))`, `Far(3)` reaches 3 and then 9. A reach that does not end
-  stops at a limit of the compiler, 256 formers nested and 10,000 in all, a
-  `type` read again at the same parameters not counted (LUS9002). A bound that
+  stops at a budget of the run, of formers nested and in all, a `type` read
+  again at the same parameters not counted (LUS9002). A bound that
   names a binder inside the type is never below a level;
 - a `match` that does not reduce reaches what its branches reach. Met again on
   the same terms, or on pieces its branches bound (a variable a branch bound in

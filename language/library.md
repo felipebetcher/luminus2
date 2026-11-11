@@ -106,8 +106,6 @@ an `ArrayList`, is bound to an erased local with no name, which every later
 term writes in its place. Every reader reads the local as the index it
 stands for.
 
-A `match` on an `Exited` of `effects.lus` is LUS2042.
-
 ## The stack
 
 A call of `alloca` of `memory.lus` in code that runs is the cell of a local

@@ -159,8 +159,8 @@ in a `ghost` or `tracked` field, is a cell in the frame:
   may leave, but an access to it cannot: it is LUS4018.
 
 Any other local has no address; `mutable x = e;` rebinds it, and `x` takes
-the type of the new value, which must equal its type up to erased value
-parameters (LUS4016).
+the type of the new value, whatever it is: a local with no address is a value,
+with no cell to fit.
 
 **Records.** For a type with one constructor and for a tuple, `v.field` names a
 field, at any depth, where the constructor is visible
@@ -354,8 +354,12 @@ the niche shape or for a record), and leaves
   what the cells hold, or `.Uninitialized` if all are empty; an empty cell
   beside a full one is LUS4005. A record and a local
   (`m: Message = .Page(bytes = .Uninitialized);`) are started the same way.
-  An erased or `tracked` field is not written there, and a field that is an
-  array is given whole (LUS4002).
+  An erased or `tracked` field given there has no cell: its value comes into
+  scope with no name, and the mend offers it first for that field, checked
+  against the fields as they are then. A cell of an array is started the same
+  way, `mutable a[i] = .D(f = .Uninitialized);`: the access to the array is
+  cut at that cell (below), and mended with `update(cells, i, c)` once that
+  cell is mended.
 - A `match` on the address reads the tag through `Shell(p, .Initialized(v))`,
   at any part, where no access at `p` is in scope and the known layout has
   the tag shape (tag bytes at offset 0 that no field covers) or no tag. With

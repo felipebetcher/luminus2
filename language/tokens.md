@@ -108,15 +108,16 @@ address chooses the candidate, and the rest is found from it. For each
 candidate the checker asks whether its address is the same as the one asked or
 apart from it ([Decided equality](proofs.md#decided-equality)):
 
-- one proved the same answers, whatever is known of the others;
+- a candidate that a budget of
+  [Decided arithmetic](proofs.md#decided-arithmetic) or
+  [Decided equality](proofs.md#decided-equality) keeps from being decided
+  keeps the request from being answered (LUS9002), whatever is known of the
+  others, so a larger budget never changes the answer;
+- otherwise one proved the same answers, whatever is known of the others;
 - one proved apart does not;
 - where none is proved the same, one neither proved the same nor apart is
   LUS4008, with the counterexample of
-  [Decided arithmetic](proofs.md#decided-arithmetic). A question that a limit
-  of [Decided arithmetic](proofs.md#decided-arithmetic) or
-  [Decided equality](proofs.md#decided-equality) keeps from being decided
-  leaves its candidate undecided, and is the error (LUS9002) only where no
-  other candidate is proved the same;
+  [Decided arithmetic](proofs.md#decided-arithmetic);
 - where all are proved apart, there is no access (LUS4018).
 
 A request that fixes the content, as `deallocate` asks `.Uninitialized`,

@@ -13,17 +13,20 @@ level)`, is decided by [Depth](proofs.md#depth).
 
 **An atomic invariant.** While the `Opened` of an `.Atomic` or a `.Sequential`
 invariant, or of a kind not known, is held, nothing runs but one atomic
-instruction ([Atomics](#atomics)), `prophecy.resolve`, and these, which are no
-instruction: calls of tracked and erased functions, constructors, statements on
-erased or tracked values, a binding with a pattern that one constructor fits, a
-list literal, and the address of a local or of a field. Any other call that
-runs, a `match` on a value in the program, a loop, a read or a write of a cell,
-the frame of a local cell, and a machine operation, `old + 1`, are LUS4024,
-which names the statement and where the `Opened` held there was given. The rule
-holds from the call that gives the `Opened` to the call that takes it, at each
-statement.
+instruction ([Atomics](#atomics)), `prophecy.resolve`, what is no instruction,
+and steps that touch no memory and no token. What is no instruction is calls
+of tracked and erased functions, constructors, statements on erased or tracked
+values, a binding with a pattern that one constructor fits, a list literal, and
+the address of a local or of a field. A step that touches no memory and no
+token is a machine operation on values, `old + 1`, and a `match` on a value in
+the program: it commutes with the open and the close, which emit no code, so
+the machine code is that of the step written outside. Any other call that
+runs, a loop, a read or a write of a cell, and the frame of a local cell are
+LUS4024, which names the statement and where the `Opened` held there was
+given. The rule holds from the call that gives the `Opened` to the call that
+takes it, at each statement.
 
-One count of instructions covers every such `Opened` held, nested ones
+One count of atomic instructions covers every such `Opened` held, nested ones
 included. Only tracked functions pass one on: a call that runs and takes or
 gives one, and the declaration of such a function, are LUS4024.
 
@@ -31,7 +34,8 @@ gives one, and the declaration of such a function, are LUS4024.
 invariant is held, its one instruction is `sequential_load`,
 `sequential_store`, `sequential_compare_exchange` or
 `sequential_read_modify_write` at an `at` that is one of `cells` by reduction,
-and of each such `Opened` held. Any other instruction there is LUS4029. A kind
+and of each such `Opened` held. Any other instruction on memory there is
+LUS4029. A kind
 that is not written `.Sequential(cells)` follows the rule of `.Atomic`. The
 `Opened` of a `.Local` invariant asks nothing of what runs.
 

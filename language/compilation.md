@@ -32,8 +32,8 @@ value ([Constants and keys](values.md#constants-and-keys)).
     the word, whatever their types name.
   - `Array(T, n)` is `n` times `T`, aligned as `T`.
   - `Unaligned(T)` is `T` at alignment 1.
-  - `Text` has no size of its own. No other declared type of class `free` or
-    `linear` has a layout (LUS6009).
+  - `Text` has no size of its own, and neither has any other declared type
+    of class `free` or `linear` ([Definitions](syntax.md#definitions)).
 - A type of one constructor is its record, with no tag.
 - A type of several constructors in which every constructor but one has a
   field of a type of no constructor is laid out as that one alone. The others
@@ -85,8 +85,10 @@ a type stuck on an erased value; a field whose type mentions a `Type` the
 same constructor or tuple binds; an `Array(T, n)` held by value whose `n` is
 not closed; a type that holds itself, or a type of its cycle of forward
 declarations, at the same or a larger type, in a field not behind a
-`Pointer`; and a type of `2^64` bytes or more. Such a type is refused wherever
-the build lays it out, behind a `Pointer` too.
+`Pointer`; `Text` and any other declared type with no size; and a type of
+`2^64` bytes or more. Such a type is refused wherever the build lays it out,
+behind a `Pointer` too, and so is a call that needs its size, as `index`,
+`slice`, `allocate_array`, `move_array` or `size_word` of `memory.lus` at it.
 
 **Instances.** Every `Type` binder, every key
 ([Constants and keys](values.md#constants-and-keys)) and every binder whose
@@ -206,8 +208,11 @@ a `Byte` `unsigned char`, an `f32` `float` and an `f64` `double`, a
 be, and a `Pointer(Text)` `char *`; an `Unaligned(T)` is `T`,
 and a record with such a field the packed C struct; a tuple or a variant is
 the C struct of its layout, and a value held in memory inside it crosses as
-its bytes. An array (LUS6010), a code address (LUS6011) and a vector
-(LUS6015) do not cross by value. The symbol is the name written after `=` in
+its bytes. A vector of 8 or 16 bytes crosses, alone or in a struct, as the C
+of the target passes one of that size: `uint32x2_t` and `uint32x4_t` on
+`arm64-apple`, `__m64` and `__m128i` on `x86_64-linux`. An array (LUS6010), a
+code address (LUS6011) and a vector of any other size (LUS6015) do not cross
+by value. The symbol is the name written after `=` in
 the declaration, or else the name of the `external`, and it has one C type
 (LUS6006). A declared function is called, and never used as a function
 value (LUS6014).

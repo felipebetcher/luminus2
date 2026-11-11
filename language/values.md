@@ -740,11 +740,11 @@ with no equation", "stuck at `spin`, which may not end", "stuck at
 `fixed_integer_sum`, whose result does not fit". That is the one error: the
 hole of the operation is not reported beside it.
 
-Evaluation is bounded, a limit of the compiler and not of the language
-(LUS9005, naming the limit): 10,000,000 steps, 2,000 calls nested that are not
-in tail position, a depth of 10,000, and 2^24 cells and elements in the
-checker's memory (below). The checker and the kernel that checks it again
-(LUS7001) count the same steps. A step is a call of a function, a loop, a
+Evaluation works within budgets of the run ([Errors](errors.md)): of steps,
+of calls nested that are not in tail position, of depth, and of cells and
+elements in the checker's memory (below). Passing one cuts it short, LUS9005,
+naming the budget. The checker and the kernel that checks it again (LUS7001)
+count the same steps. A step is a call of a function, a loop, a
 global unfolded, a `match` that takes a branch, a projection; a call of an
 `external` with an equation; each cell an array literal builds or a read, a
 write or `move_array` moves; and a cell of a local made or ended. Building a
@@ -780,12 +780,6 @@ is a new value with no `Frozen`: the program carries the `Frozen` of each entry
 as a fact beside the table. The name of a cell of static memory, or of a
 declared value of type `Pointer(T)`, is the address; `.pointer` of it is the
 address of a word of static data holding that address.
-
-**A closed computation** is a maximal subterm of code that runs, of class
-`linear` or `free` in a position that runs, that is closed and is no value form,
-no call that reaches an `external` with no equation or a definition that may
-not end, and no call that is no term. It runs where it stands, as any call
-does, unless written under `constant`.
 
 **Keys.** A binder `name: constant T` of a function that runs is a **key**,
 written at a call as any binder is ([Application](syntax.md#application)).
@@ -871,8 +865,8 @@ addresses and tokens, at the layouts of the target
   and `slice` have equations there, so an allocator written in Luminus runs
   there unchanged. `memory.checker_heap` gives the `Heap` of the checker's
   `malloc`, and `memory.close_checker_heap` takes it back.
-- An allocation never fails: past the bound of the memory the evaluation is cut
-  short (LUS9005). A cell ends where the program ends it.
+- An allocation never fails: past the budget of the memory the evaluation is
+  cut short (LUS9005). A cell ends where the program ends it.
 - An `external` with no equation is stuck there, and so is `address` or
   `expose` of an address of the checker's memory. Such an address, and its
   token, stand only in what the checker runs (LUS2035).

@@ -90,15 +90,19 @@ holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of class
 the instance is left out of the call, and a result field of type `Unit` is not
 given: the checker builds the value ([Application](syntax.md#application)).
 
-A mark that changes nothing has no effect: `tracked Heap`, `free u64`, `ghost
-Natural`, `linear` on a `linear` type or on one of a class not known that is
-known to be used once, `ghost` on `constant T`.
-`tracked` on a `free` type means `ghost`. A mark the type cannot have is
+A mark that changes nothing has no effect, wherever it stands: `tracked
+Heap`, `free u64`, `ghost Natural`, `linear` on a `linear` type or on one of a
+class not known that is known to be used once, `ghost` on `constant T`,
+`Option(ghost Natural)`, `-> free u64`. `tracked` on a type known to be `free`
+means `ghost`: the binder only mentions the value, and nothing counts it. It is
+a warning (LUS2057), whose fix writes `ghost`. A mark the type cannot have is
 LUS2018: `free` on a type not known to be `free`, and `linear` on a type of
-class `tracked` or `ghost`. A mark stands at the head of the type of a binder
-or of a field of a result tuple. Inside a larger type, or at the head of a
-result, it is LUS2018: `ghost function` and `tracked function` say the
-latter.
+class `tracked` or `ghost`. A mark that changes a class stands at the head of
+the type of a binder or of a field of a result tuple. Inside a larger type, or
+at the head of a result, it is LUS2018: `Option(ghost u64)` would run its
+payload or make `ghost u64` a type, and `-> ghost T` would leave unsaid whether
+the body runs. `ghost function` and `tracked function` state the kind of a
+function, and a result tuple marks a field, `-> (out: linear u64)`.
 
 The fields of the tuple a body ends in stand where the result stands, and what
 the result holds is the caller's
@@ -111,9 +115,13 @@ LUS4001.
 
 A mark before `Type` selects a set of types (rule 2 of [Rules](#rules)), before
 `type` states its class ([Inductive types](syntax.md#inductive-types)), and
-before `function` states its kind (below). `proposition` stands before `Type`
-and `type` only. On a binder it is LUS2018: a binder holds a proof as the class
-of its type says.
+before `function` states its kind (below). `proposition` before the type of a
+binder changes nothing where the type is a proposition (rule 4 of
+[Rules](#rules)), and has no effect. Before any other type, one whose class is
+not known included, it is LUS2018: conversion skips arguments held as proofs
+([Conversion and equality](#conversion-and-equality)), so with `id = function
+(a: proposition Natural) -> Natural { a }`, `id(0)` and `id(1)` would convert
+and prove `Equal(0, 1)`.
 
 **Three kinds of function.** A binder is **declared** of the class its type
 and its mark give. A function:
@@ -123,7 +131,9 @@ and its mark give. A function:
   class `ghost` and no binder is declared of a type known to be used once (rule
   2 of [Rules](#rules)). A binder of a class not known, `a: T` with `T: Type`,
   does not make it run: `symmetry` of the prelude is erased. An erased function
-  counts nothing: every binder is held `ghost`.
+  counts nothing: every binder is held `ghost`. In a `ghost function`, a binder
+  of a type known to be used once that writes no mark is a warning (LUS2057),
+  whose fix writes `ghost`: the call does not take it.
 - **is tracked** when it is written `tracked function`. It emits no code and
   counts its tokens. Its binders, the fields of its result and every binder of
   its body are held as the fields of a value held `tracked`
