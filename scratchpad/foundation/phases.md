@@ -576,6 +576,26 @@ What phase 11 leaves to those after it:
     come out as two blocks in the wrong order, and an unmarked `type`
     declared ahead read as possibly used once before its constructors.
 
+12c. The costs block 2 left, each measured before and after on programs
+    that grow and on the largest piece of `library/` that checks by then,
+    with the earlier compiler's time on the same piece beside it:
+    - **Sharing.** A site is a field of a mention, so in a body that
+      writes one mention many times 88% to 98% of mention nodes differ
+      only by their site (phase 8's measure). Phase 1 named this as what
+      would reopen its choice: the structure stored once with the sites
+      beside it, the user's "skeleton" (`cache.md`).
+    - **Three typings of a block.** The elaborator's walk, the run of the
+      kernel's driver that records the facts about levels (phase 8), and
+      the kernel's own. Whether the recording run can be folded into
+      another without the kernel making what it checks.
+    - **Answers forgotten.** The kernel forgets what it kept at each
+      member of a block (phase 10), and at the end of each refinement
+      (phase 9): what that costs and what can be kept soundly.
+    - **The space of one check**, which grows with the steps of
+      evaluation until the block ends (phase 1).
+    - Whatever else a profile of those programs shows to grow faster
+      than what is written.
+
 ### Block 3: the surface
 
 13. Literals, numbers in binary, fixed integers and operators.
