@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Arm, Shape, Subject, Value, Wrong};
+use luminus_kernel::{Arm, Hypothesis, Offer, Shape, Subject, Value, Wrong};
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::{Bound, Branch, Term, Unknown};
 
@@ -655,18 +655,11 @@ impl Rows {
                         }
                         _ => Ok(expected),
                     },
+                    |check, hypothesis| stated(check, node, &hypothesis),
                     |check, offer| {
                         check.run_mut().environment = offer.inside;
                         sync_refinement(check);
-                        let branch = self.branch(
-                            check,
-                            &rows,
-                            &numbers,
-                            place,
-                            offer.arm,
-                            offer.fields,
-                            offer.expected,
-                        );
+                        let branch = self.branch(check, &rows, &numbers, place, &offer);
                         self.places.truncate(places);
                         let run = check.run_mut();
                         run.leave(depth);
@@ -757,27 +750,35 @@ impl Rows {
     }
 
     /// The branch of an arm of a split: the rows it holds, as a tree
-    /// under the fields it binds.
-    #[expect(clippy::too_many_arguments, reason = "what a branch is written from")]
+    /// under the fields it binds and then its hypotheses, which are
+    /// names of the scope that the source cannot write.
     fn branch<'s>(
         &mut self,
         check: &mut Ck<'s>,
         rows: &[Row],
         numbers: &[Option<u32>],
         place: usize,
-        arm: Arm,
-        fields: &[Value<Unknown>],
-        expected: Value<Unknown>,
+        offer: &Offer<'_, Unknown>,
     ) -> Elab<Branch> {
-        let held = Self::held(rows, numbers, arm);
-        let (inner, bound) = match arm {
-            Arm::Constructor(number) => self.enter_fields(check, &held, place, number, fields)?,
+        let held = Self::held(rows, numbers, offer.arm);
+        let (inner, mut bound) = match offer.arm {
+            Arm::Constructor(number) => {
+                self.enter_fields(check, &held, place, number, offer.fields)?
+            }
             Arm::Default | Arm::Motive => (held, Vec::new()),
         };
+        let mut types = Vec::with_capacity(offer.hypotheses.len());
+        for hypothesis in offer.hypotheses {
+            types.push(hypothesis_type(check, *hypothesis)?);
+            let run = check.run_mut();
+            bound.push((run.builder.bind(), None));
+            run.enter(None, *hypothesis);
+        }
+        let expected = offer.expected;
         let body = front::body(check, |check| {
             check.nested(|check| self.tree(check, inner, expected))
         })?;
-        Ok(check.run_mut().builder.branch(&bound, body))
+        Ok(check.run_mut().builder.branch_with(&bound, &types, body))
     }
 
     /// The row taken: each name it bound that is not the name of its
@@ -899,6 +900,8 @@ impl Rows {
                         }
                         None => Vec::new(),
                     };
+                    // Whether the statement has hypotheses is known with
+                    // its unification: their names are added as they come.
                     writing.reserve(check, signs.len());
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let taking = check.take_statement(
@@ -911,18 +914,11 @@ impl Rows {
                         default,
                         expected,
                         |_, _, binding| bindings.push(binding),
+                        |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
                             check.run_mut().environment = offer.inside;
                             sync_refinement(check);
-                            let branch = self.branch(
-                                check,
-                                others,
-                                &numbers,
-                                place,
-                                offer.arm,
-                                offer.fields,
-                                offer.expected,
-                            );
+                            let branch = self.branch(check, others, &numbers, place, &offer);
                             self.places.truncate(places);
                             let run = check.run_mut();
                             run.leave(depth);
@@ -939,18 +935,14 @@ impl Rows {
                     // What the statement learned holds for the rest of
                     // the block.
                     sync_refinement(check);
-                    writing.statements.push(Bound::Take {
-                        value: term,
-                        constructor: taken,
-                        count: bindings.len() as u32,
-                        others: written,
-                        default: otherwise,
-                    });
-                    // The fields are names of the sequence.
+                    // The fields are names of the sequence, and the
+                    // hypotheses after them, which have no name.
                     let first = self.places.len();
                     let held = Self::held(&rows, &all, Arm::Constructor(taken));
                     let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
+                    let hypotheses = bindings.split_off(signs.len());
                     let names = Self::field_names(check, &split, first, bindings.len());
+                    let count = (bindings.len() + hypotheses.len()) as u32;
                     for (binding, name) in bindings.into_iter().zip(names) {
                         let level = writing.name(check, name, binding)?;
                         let type_ = match binding {
@@ -963,11 +955,64 @@ impl Rows {
                             value: binding,
                         });
                     }
+                    let mut types = Vec::with_capacity(hypotheses.len());
+                    for hypothesis in hypotheses {
+                        types.push(hypothesis_type(check, hypothesis)?);
+                        writing.name(check, None, hypothesis)?;
+                    }
+                    writing.statements.push(Bound::Take {
+                        value: term,
+                        constructor: taken,
+                        count,
+                        hypotheses: types,
+                        others: written,
+                        default: otherwise,
+                    });
                     rows = split;
                 }
             }
         }
     }
+}
+
+/// The type a branch states for a hypothesis the rule asks of: the
+/// `Equal` in scope at the type and the two sides of its equation
+/// (`language/syntax.md`, The hypothesis of a branch). It is made as a
+/// value: the names the branch binds are not open in the builder yet, and
+/// `hypothesis_type` writes it once they are.
+fn stated(
+    check: &mut Ck<'_>,
+    node: Node,
+    hypothesis: &Hypothesis<'_, Unknown>,
+) -> Elab<Value<Unknown>> {
+    let equation = hypothesis.equation;
+    let sides = [equation.left_type, equation.left, equation.right];
+    let equal = match crate::expression::named_in_file(check, "Equal")? {
+        Some((former, _)) => {
+            let former = check.evaluate(former, luminus_kernel::Environment::EMPTY)?;
+            check.equal(former, sides)?
+        }
+        None => None,
+    };
+    equal.ok_or_else(|| {
+        check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "a branch here has a hypothesis, which is an `Equal`: declare `Equal`, with `Unit` and `Empty`, before it",
+            ),
+        )
+    })
+}
+
+/// The type of a hypothesis of a branch, written under the names bound
+/// before it.
+fn hypothesis_type(check: &mut Ck<'_>, hypothesis: Value<Unknown>) -> Elab<Term> {
+    let Value::Local(local) = hypothesis else {
+        return Err(Wrong::Malformed.into());
+    };
+    let type_ = check.local_type(local);
+    crate::expression::write_back(check, type_)
 }
 
 /// Checks a pattern that opens a record against its type: a tuple

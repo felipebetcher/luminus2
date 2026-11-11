@@ -276,6 +276,11 @@ pub enum Form<'t, U> {
         /// The branch of every constructor that has none of its own. It
         /// binds no name.
         default: Option<Branch>,
+        /// For a `match` on a class of a quotient whose type is no
+        /// proposition: the proof that related values give one value,
+        /// under three names, two values and the proof that they are
+        /// related.
+        respects: Option<Branch>,
     },
     /// Statements that each bind names for those after them, then a
     /// result under all of them.
@@ -360,11 +365,13 @@ impl<'t, U> Form<'t, U> {
                 motive,
                 branches,
                 default,
+                respects,
             } => Form::Match {
                 scrutinee,
                 motive,
                 branches,
                 default,
+                respects,
             },
             Self::Sequence { statements, result } => Form::Sequence { statements, result },
             Self::TupleType { binders } => Form::TupleType { binders },
@@ -403,9 +410,33 @@ impl<'t, U> Form<'t, U> {
 /// A branch, one level deep.
 #[derive(Clone, Copy, Debug)]
 pub struct BranchForm<'t> {
+    /// The fields of the constructor, then the hypotheses.
     pub names: BranchNames<'t>,
+    /// The type of each hypothesis, the last names of the branch, under
+    /// the names before it.
+    pub hypotheses: Terms<'t>,
     /// Under every name.
     pub body: Term,
+}
+
+impl<'t> BranchForm<'t> {
+    /// How many fields the branch binds: its names that are no
+    /// hypotheses.
+    #[must_use]
+    pub fn fields(self) -> usize {
+        self.names.len() - self.hypotheses.len()
+    }
+
+    /// The terms the branch holds, each with how many of its names it
+    /// stands under: the type of each hypothesis, then the body.
+    pub fn parts(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
+        let fields = self.fields() as u32;
+        self.hypotheses
+            .iter()
+            .enumerate()
+            .map(move |(position, type_)| (type_, fields + position as u32))
+            .chain(std::iter::once((self.body, self.names.len() as u32)))
+    }
 }
 
 /// The arguments of an application.
@@ -414,7 +445,7 @@ pub struct Terms<'t> {
     pub(crate) words: &'t [u32],
 }
 
-impl Terms<'_> {
+impl<'t> Terms<'t> {
     #[must_use]
     pub fn len(self) -> usize {
         self.words.len()
@@ -430,7 +461,7 @@ impl Terms<'_> {
         Term(Id::from_word(self.words[index]).expect("an argument is a term"))
     }
 
-    pub fn iter(self) -> impl Iterator<Item = Term> {
+    pub fn iter(self) -> impl Iterator<Item = Term> + use<'t> {
         (0..self.len()).map(move |index| self.get(index))
     }
 }
@@ -457,12 +488,32 @@ pub enum SequenceStatement<'t> {
         value: Term,
         constructor: u32,
         names: BranchNames<'t>,
+        /// The type of each hypothesis, the last of the names, under the
+        /// names before it.
+        hypotheses: Terms<'t>,
         others: Branches<'t>,
         default: Option<Branch>,
     },
 }
 
-impl SequenceStatement<'_> {
+impl<'t> SequenceStatement<'t> {
+    /// The type of each hypothesis of a statement that takes a value
+    /// apart, with how many of the names of the statement it stands
+    /// under.
+    pub fn stated(self) -> impl Iterator<Item = (Term, u32)> + use<'t> {
+        let (names, hypotheses) = match self {
+            Self::Take {
+                names, hypotheses, ..
+            } => (names.len(), hypotheses),
+            Self::Bind { .. } | Self::Open { .. } => (0, Terms { words: &[] }),
+        };
+        let fields = (names - hypotheses.len()) as u32;
+        hypotheses
+            .iter()
+            .enumerate()
+            .map(move |(position, type_)| (type_, fields + position as u32))
+    }
+
     /// How many names the statement binds.
     #[must_use]
     pub fn slots(&self) -> u32 {
@@ -552,8 +603,9 @@ impl<'t> Statements<'t> {
             }
             _ => {
                 let count = (head >> 2) as usize;
-                let others = 2 * self.words[at + 4] as usize;
-                let names = at + 5 + others;
+                let hypotheses = self.words[at + 4] as usize;
+                let others = 2 * self.words[at + 5] as usize;
+                let names = at + 6 + others;
                 Some((
                     SequenceStatement::Take {
                         value: term(self.words[at + 1]),
@@ -561,12 +613,15 @@ impl<'t> Statements<'t> {
                         names: BranchNames {
                             words: &self.words[names..names + count],
                         },
+                        hypotheses: Terms {
+                            words: &self.words[names + count..names + count + hypotheses],
+                        },
                         others: Branches {
-                            words: &self.words[at + 5..names],
+                            words: &self.words[at + 6..names],
                         },
                         default: Id::from_word(self.words[at + 3]).map(Branch),
                     },
-                    StatementCursor((names + count) as u32),
+                    StatementCursor((names + count + hypotheses) as u32),
                 ))
             }
         }

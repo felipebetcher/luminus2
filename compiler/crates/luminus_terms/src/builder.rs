@@ -55,12 +55,14 @@ pub enum Bound {
     /// Binds `count` names, one for each field of a value.
     Open { value: Term, count: u32 },
     /// Binds `count` names, one for each field of the constructor of
-    /// that number, where the value is of it; `others` and `default` are
-    /// the branches of the other constructors, as in a `match`.
+    /// that number, where the value is of it, then one for each
+    /// hypothesis, whose types are `hypotheses`; `others` and `default`
+    /// are the branches of the other constructors, as in a `match`.
     Take {
         value: Term,
         constructor: u32,
         count: u32,
+        hypotheses: Vec<Term>,
         others: Vec<(u32, Branch)>,
         default: Option<Branch>,
     },
@@ -597,6 +599,7 @@ impl TermBuilder {
                     value,
                     constructor,
                     count: fields,
+                    ref hypotheses,
                     ref others,
                     default,
                 } => {
@@ -606,6 +609,7 @@ impl TermBuilder {
                         value.0.word(),
                         constructor,
                         default.map_or(0, |branch| branch.0.word()),
+                        count(hypotheses.len()),
                     ]);
                     if let Some(default) = default {
                         range = range.max(self.branch_under(default, before));
@@ -613,6 +617,11 @@ impl TermBuilder {
                     range = range.max(self.branches(others, before));
                     for (_, name) in &names[before..before + fields as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
+                    }
+                    let first = before + fields as usize - hypotheses.len();
+                    for (position, type_) in hypotheses.iter().enumerate() {
+                        range = range.max(self.under(*type_, first + position));
+                        self.store.extra.push(type_.0.word());
                     }
                     before += fields as usize;
                 }
@@ -683,13 +692,37 @@ impl TermBuilder {
     /// A branch of a `match` or its motive, which closes the binders of its
     /// names.
     pub fn branch(&mut self, names: &[(Variable, Option<Name>)], body: Term) -> Branch {
+        self.branch_with(names, &[], body)
+    }
+
+    /// A branch whose last names are hypotheses: `hypotheses` holds the
+    /// type of each, under the names before it.
+    ///
+    /// # Panics
+    ///
+    /// When there are more hypotheses than names.
+    pub fn branch_with(
+        &mut self,
+        names: &[(Variable, Option<Name>)],
+        hypotheses: &[Term],
+        body: Term,
+    ) -> Branch {
         self.close(names.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
-        let range = self.under(body, names.len());
-        self.store.extra.push(count(names.len()));
-        self.store.extra.push(body.0.word());
+        let mut range = self.under(body, names.len());
+        let fields = names
+            .len()
+            .checked_sub(hypotheses.len())
+            .expect("the hypotheses are among the names");
+        self.store
+            .extra
+            .extend([count(names.len()), count(hypotheses.len()), body.0.word()]);
         for (_, name) in names {
             self.store.extra.push(name.map_or(0, Id::word));
+        }
+        for (position, type_) in hypotheses.iter().enumerate() {
+            range = range.max(self.under(*type_, fields + position));
+            self.store.extra.push(type_.0.word());
         }
         Branch(self.large(BRANCH, range, start))
     }
@@ -708,6 +741,23 @@ impl TermBuilder {
         branches: &[(u32, Branch)],
         default: Option<Branch>,
     ) -> Term {
+        self.match_respecting(scrutinee, motive, branches, default, None)
+    }
+
+    /// A `match` on a class of a quotient, with the proof that its branch
+    /// gives one value for related values: a branch under three names.
+    ///
+    /// # Panics
+    ///
+    /// When two branches are of one constructor.
+    pub fn match_respecting(
+        &mut self,
+        scrutinee: Term,
+        motive: Branch,
+        branches: &[(u32, Branch)],
+        default: Option<Branch>,
+        respects: Option<Branch>,
+    ) -> Term {
         let start = self.store.extra.len();
         let mut range = self
             .store
@@ -717,9 +767,10 @@ impl TermBuilder {
             scrutinee.0.word(),
             motive.0.word(),
             default.map_or(0, |branch| branch.0.word()),
+            respects.map_or(0, |branch| branch.0.word()),
         ]);
-        if let Some(default) = default {
-            range = range.max(self.store.free_range(default.0));
+        for branch in [default, respects].into_iter().flatten() {
+            range = range.max(self.store.free_range(branch.0));
         }
         range = range.max(self.branches(branches, 0));
         Term(self.large(MATCH, range, start))

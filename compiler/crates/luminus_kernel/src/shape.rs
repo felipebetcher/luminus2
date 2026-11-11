@@ -36,6 +36,9 @@ pub struct Mentioned<'s> {
     pub site: Option<Site>,
 }
 
+/// The body of a branch, and the variables of its hypotheses.
+pub type BranchBody<U> = (Body, Vec<Value<U>>);
+
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
 pub enum Shape<'s, U> {
@@ -158,6 +161,8 @@ pub enum StatementShape<U> {
         constructor: u32,
         names: Vec<Option<String>>,
         bindings: Vec<Value<U>>,
+        /// How many of the last names are hypotheses.
+        hypotheses: usize,
         /// The other constructors that have a branch, each with how many
         /// fields its branch binds, in order.
         others: Vec<(u32, usize)>,
@@ -592,8 +597,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
-    /// An arm of the `match` of an elimination at values for the names
-    /// it binds, not evaluated.
+    /// An arm of the `match` of an elimination at values for the fields
+    /// it binds, not evaluated, and a new variable for each hypothesis it
+    /// binds after them.
     ///
     /// # Errors
     ///
@@ -604,13 +610,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         closure: Closure,
         arm: Arm,
         values: &[Value<R::Unknown>],
-    ) -> Result<Body, Wrong> {
+    ) -> Result<BranchBody<R::Unknown>, Wrong> {
         let node = self.match_of(closure);
-        Ok(Body(self.state.branch_body(&self.run, node, arm, values)?))
+        let body = self.state.branch_body(&self.run, node, arm, values)?;
+        let hypotheses = self.after(body.environment, values.len())?;
+        Ok((Body(body), hypotheses))
+    }
+
+    /// The values an environment shows of its frame after the first
+    /// `fields`: the hypotheses of a branch.
+    fn after(
+        &self,
+        environment: Environment,
+        fields: usize,
+    ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
+        let Some(frame) = environment.frame else {
+            return Ok(Vec::new());
+        };
+        let start = self.state.region.frames[frame.0].start;
+        (fields as u32..environment.visible)
+            .map(|at| self.state.region.value(start + at).ok_or(Wrong::Malformed))
+            .collect()
     }
 
     /// Another branch of a statement that takes a value apart, at values
-    /// for the names it binds, not evaluated.
+    /// for the fields it binds, not evaluated, and a new variable for
+    /// each hypothesis it binds after them.
     ///
     /// # Errors
     ///
@@ -620,7 +645,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         arms: &Arms,
         arm: Arm,
         values: &[Value<R::Unknown>],
-    ) -> Result<Body, Wrong> {
+    ) -> Result<BranchBody<R::Unknown>, Wrong> {
         let sequence = arms.sequence;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.run, sequence.instance, sequence.term)
@@ -646,22 +671,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             sequence.instance,
             branch.ok_or(Wrong::Malformed)?,
         );
-        if form.names.len() != values.len() {
+        if form.fields() != values.len() {
             return Err(Wrong::Malformed);
         }
-        let body = form.body;
         let given = self.state.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.state
                 .region
                 .give(given.start + position as u32, *value);
         }
-        let frame = self.state.region.frame_over(arms.inside, given.start);
-        Ok(Body(ClosureNode {
+        let environment =
+            self.state
+                .under_names(&self.run, sequence.instance, arms.inside, given.start, form)?;
+        let hypotheses = self.after(environment, values.len())?;
+        let body = Body(ClosureNode {
             instance: sequence.instance,
-            term: body,
-            environment: Environment::of(arms.inside, frame, given.count),
-        }))
+            term: form.body,
+            environment,
+        });
+        Ok((body, hypotheses))
     }
 
     /// A sequence that stopped at a statement, to read from that
@@ -821,17 +849,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 value,
                 constructor,
                 names,
+                hypotheses,
                 others,
                 default,
             } => {
                 let names: Vec<Option<String>> = (0..names.len())
                     .map(|at| text(self, names.get(at)))
                     .collect();
+                let hypotheses: Vec<luminus_terms::Term> = hypotheses.iter().collect();
                 let others: Vec<(u32, usize)> = others
                     .iter()
                     .map(|(number, branch)| {
                         let form = self.state.branch_form(&self.run, closure.instance, branch);
-                        (number, form.names.len())
+                        (number, form.fields())
                     })
                     .collect();
                 let arms = Arms {
@@ -864,16 +894,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             .collect::<Option<_>>()
                             .ok_or(Wrong::Malformed)?;
                         return Ok(Some(StatementShape::Other(
-                            self.other_branch(&arms, arm.0, &values)?,
+                            self.other_branch(&arms, arm.0, &values)?.0,
                         )));
                     }
                     let parameters = (given.count as usize)
-                        .checked_sub(names.len())
+                        .checked_sub(names.len() - hypotheses.len())
                         .ok_or(Wrong::Malformed)?;
                     for field in parameters as u32..given.count {
                         let field = self.state.region.value(given.start + field);
                         self.give_value(&mut reader.sequence, field.ok_or(Wrong::Malformed)?)?;
                     }
+                    self.stated_hypotheses(closure.instance, &hypotheses, &mut reader.sequence)?;
                     return Ok(Some(StatementShape::Fields));
                 }
                 // The fields of the constructor at the type of the value,
@@ -899,7 +930,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None => None,
                 };
                 let mut bindings = Vec::with_capacity(names.len());
-                for _ in 0..names.len() {
+                for _ in 0..names.len() - hypotheses.len() {
                     let type_ = match &telescope {
                         Some(telescope) => self.parameter(telescope)?,
                         None => Value::sort(None),
@@ -911,17 +942,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     bindings.push(variable);
                 }
+                bindings.extend(self.stated_hypotheses(
+                    closure.instance,
+                    &hypotheses,
+                    &mut reader.sequence,
+                )?);
                 Ok(Some(StatementShape::Take {
                     value,
                     constructor,
                     names,
                     bindings,
+                    hypotheses: hypotheses.len(),
                     others,
                     default: default.is_some(),
                     arms,
                 }))
             }
         }
+    }
+
+    /// Gives a sequence a new variable for each hypothesis a statement
+    /// states, of the type stated for it under the names before it.
+    fn stated_hypotheses(
+        &mut self,
+        instance: Instance,
+        types: &[luminus_terms::Term],
+        sequence: &mut crate::typing::Sequence,
+    ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
+        let mut variables = Vec::with_capacity(types.len());
+        for &type_ in types {
+            let inside = sequence.inside();
+            let type_ = self.state.argument(&self.run, instance, type_, inside)?;
+            let variable = self.state.region.local(type_);
+            self.give_value(sequence, variable)?;
+            variables.push(variable);
+        }
+        Ok(variables)
     }
 
     /// The result of a sequence whose statements were all read, not

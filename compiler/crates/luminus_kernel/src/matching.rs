@@ -37,6 +37,18 @@
 //! no code: it is checked where nothing is counted, with its fields as
 //! variables and nothing refined, and is no path of the `match`.
 //!
+//! **The hypotheses of a branch.** A branch binds its fields, then one
+//! erased variable for each equation its unification left, of type
+//! `Equal(T, left, right)`: the scrutinee against the constructor is the
+//! last equation, so it is among them where the scrutinee is no variable
+//! the branch could define. An equation whose two sides have two types is
+//! no hypothesis. A branch for a constructor that does not fit binds the
+//! equations its unification began with, which contradict. The term
+//! states the type of each hypothesis, since the rules reach `Equal` only
+//! through a mention; the rule checks that what is stated is the known
+//! `Equal` at the type and the sides of its own equation, so a term binds
+//! no hypothesis the unification does not give.
+//!
 //! **Taking apart in a sequence.** `pattern = e else { ... };` is a
 //! `match` whose branch for the pattern is the rest of the block. Its
 //! statement binds the fields as names of the sequence and leaves the
@@ -56,7 +68,7 @@ use crate::check::Check;
 use crate::count::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::mentions::{Mentions, Met, Walk};
-use crate::run::{Part, Refusal, Run, Wrong};
+use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::typing::{Sequence, Telescope};
 use crate::unify::{Equation, Fit};
 use crate::value::{Arguments, Environment, Global, Refinement, RigidNode, Value};
@@ -66,19 +78,38 @@ use crate::value::{Arguments, Environment, Global, Refinement, RigidNode, Value}
 pub struct Offer<'a, U> {
     /// The constructor of the branch, or the default branch.
     pub arm: Arm,
-    /// The environment of the branch: its fields inside that of the
-    /// `match`.
+    /// The environment of the branch: its fields, then its hypotheses,
+    /// inside that of the `match`.
     pub inside: Environment,
     /// The fields the branch binds, each a variable, or what the
     /// unification defined it as.
     pub fields: &'a [Value<U>],
+    /// The hypotheses the branch binds after its fields, each a
+    /// variable whose type is an `Equal`: one for each equation the
+    /// unification left, or, for a constructor that does not fit, for
+    /// each equation it began with.
+    pub hypotheses: &'a [Value<U>],
     /// The type the branch has.
     pub expected: Value<U>,
-    /// The equations the unification left, in order.
-    pub left: &'a [Equation<U>],
     /// Whether the constructor does not fit, so that the branch is no
     /// code.
     pub dead: bool,
+}
+
+/// The environment of a branch with its hypotheses, and the hypotheses.
+type WithHypotheses<U> = (Environment, Vec<Value<U>>);
+
+/// A hypothesis a rule asks its driver the stated type of.
+#[derive(Debug)]
+pub struct Hypothesis<'a, U> {
+    /// The branch it is of.
+    pub arm: Arm,
+    /// Its number among the hypotheses of the branch.
+    pub position: usize,
+    /// The two values it says are equal, each with its type.
+    pub equation: &'a Equation<U>,
+    /// The environment of the names the branch binds before it.
+    pub inside: Environment,
 }
 
 /// A statement that took a value apart, until the end of its sequence
@@ -87,6 +118,28 @@ pub struct Offer<'a, U> {
 #[must_use]
 pub struct Taking<U> {
     before: Option<Refinement<U>>,
+}
+
+/// A constructor of a split whose branch a rule is about to offer.
+struct Entered<U> {
+    /// The refinements in force before the constructor was tried.
+    before: Option<Refinement<U>>,
+    inside: Environment,
+    fields: Vec<Value<U>>,
+    hypotheses: Vec<Value<U>>,
+    /// The value the motive is read at: the constructor where it is
+    /// known to have the type of the scrutinee, else the scrutinee.
+    at: Value<U>,
+    dead: bool,
+}
+
+/// What a rule does with a constructor of a split.
+enum Entry<U> {
+    /// It does not fit and has no branch.
+    Omitted,
+    /// It fits and has no branch.
+    Missing,
+    Branch(Entered<U>),
 }
 
 /// A constructor that fits the type of a scrutinee.
@@ -124,8 +177,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the scrutinee, and the `match` has the motive at the scrutinee.
     /// `motive_sort` is given the environment with the variable and the
     /// variable, and answers the type of the motive; `motive` answers the
-    /// motive at a value; `branch` checks a branch offered; `missing`
-    /// answers the error for a constructor that fits and has no branch.
+    /// motive at a value; `hypothesis` answers the type a branch states
+    /// for one of its hypotheses; `branch` checks a branch offered;
+    /// `missing` answers the error for a constructor that fits and has no
+    /// branch.
     ///
     /// The scrutinee is what the driver walked as `subject`. A `match` on
     /// a value in the program is one use of it; one that runs looks at a
@@ -154,6 +209,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value<R::Unknown>,
         ) -> Result<Value<R::Unknown>, E>,
         mut motive: impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        mut hypothesis: impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Value<R::Unknown>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
     ) -> Result<Value<R::Unknown>, E> {
@@ -200,100 +259,293 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 source: former.global.source,
                 member: constructors[number as usize],
             };
-            let before = self.state.region.refined();
-            let fits = self.fit(former, global, scrutinee_type, scrutinee, environment)?;
-            let Some(Fitted {
-                constructed,
-                left,
-                defined,
-                typed,
-            }) = fits
-            else {
-                if has_branch {
-                    // No value of the constructor is at this type: its
-                    // branch is no code and no path.
-                    let constructed = self
-                        .constructed(former, global, environment)
-                        .map_err(refusal)?;
-                    let expected = motive(self, scrutinee)?;
-                    let fields: Vec<_> = constructed.fields.iter().map(|field| field.0).collect();
-                    self.enter_erased();
-                    let checked = branch(
-                        self,
-                        Offer {
-                            arm: Arm::Constructor(number),
-                            inside: constructed.inside,
-                            fields: &fields,
-                            expected,
-                            left: &[],
-                            dead: true,
-                        },
-                    );
-                    self.leave();
-                    checked?;
-                }
-                continue;
+            let subject = (scrutinee_type, scrutinee, taken);
+            let entered = match self.enter_constructor(
+                former,
+                (global, number),
+                has_branch,
+                subject,
+                environment,
+                &mut hypothesis,
+            )? {
+                Entry::Omitted => continue,
+                Entry::Missing => return Err(missing(self, number)),
+                Entry::Branch(entered) => entered,
             };
-            fitting += 1;
-            if !has_branch {
-                self.state.region.restore(before);
-                return Err(missing(self, number));
-            }
-            self.branch_begins();
-            for (local, value) in defined {
-                self.refined(local, value);
-            }
-            let mut fields = Vec::with_capacity(constructed.fields.len());
-            for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-                self.bound(*variable, *mark, taken, field as u32);
-                self.taken_from(*variable, scrutinee);
-                fields.push(*variable);
-            }
-            let at = if typed { constructed.value } else { scrutinee };
-            let checked = motive(self, at).and_then(|expected| {
+            fitting += usize::from(!entered.dead);
+            let checked = motive(self, entered.at).and_then(|expected| {
                 branch(
                     self,
                     Offer {
                         arm: Arm::Constructor(number),
-                        inside: constructed.inside,
-                        fields: &fields,
+                        inside: entered.inside,
+                        fields: &entered.fields,
+                        hypotheses: &entered.hypotheses,
                         expected,
-                        left: &left,
-                        dead: false,
+                        dead: entered.dead,
                     },
                 )
             });
-            self.state.region.restore(before);
+            self.leave_constructor(&entered);
             checked?;
-            self.branch_ends();
         }
         if default {
             let expected = motive(self, scrutinee)?;
-            let offer = |dead| Offer {
-                arm: Arm::Default,
-                inside: environment,
-                fields: &[],
+            fitting += self.default_branch(
+                environment,
                 expected,
-                left: &[],
-                dead,
-            };
-            if own.len() < constructors.len() {
-                // Which of the constructors left fit is not asked: each
-                // counts as one that does.
-                fitting += constructors.len() - own.len();
-                self.branch_begins();
-                branch(self, offer(false))?;
-                self.branch_ends();
-            } else {
-                self.enter_erased();
-                let checked = branch(self, offer(true));
-                self.leave();
-                checked?;
-            }
+                constructors.len() - own.len(),
+                &mut branch,
+            )?;
         }
         self.branches_end();
         self.subject_fits(taken, fitting as u32);
         motive(self, scrutinee)
+    }
+
+    /// Tries a constructor of a split. Where it fits and has a branch,
+    /// the variables its unification defined are in force, its fields
+    /// and its hypotheses are bound, and a branch of the count is begun.
+    /// Where it does not fit and has a branch, the branch stands where
+    /// nothing is counted, with nothing refined. `subject` is the type of
+    /// the value taken apart, the value, and its subject in the count.
+    fn enter_constructor<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        former: RigidNode,
+        (constructor, number): (Global, u32),
+        has_branch: bool,
+        (scrutinee_type, scrutinee, taken): (Value<R::Unknown>, Value<R::Unknown>, Option<u32>),
+        environment: Environment,
+        hypothesis: &mut impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<Entry<R::Unknown>, E> {
+        let arm = Arm::Constructor(number);
+        let before = self.state.region.refined();
+        let fits = self.fit(former, constructor, scrutinee_type, scrutinee, environment)?;
+        let Some(Fitted {
+            constructed,
+            left,
+            defined,
+            typed,
+        }) = fits
+        else {
+            if !has_branch {
+                return Ok(Entry::Omitted);
+            }
+            // No value of the constructor is at this type: its branch is
+            // no code and no path, and its hypotheses contradict.
+            let constructed = self
+                .constructed(former, constructor, environment)
+                .map_err(refusal)?;
+            let mut equations = self
+                .index_equations(former, constructed.type_)
+                .map_err(refusal)?;
+            equations.push(Equation {
+                left: scrutinee,
+                right: constructed.value,
+                left_type: scrutinee_type,
+                right_type: constructed.type_,
+            });
+            self.enter_erased();
+            let bound =
+                self.bind_hypotheses(arm, &constructed, environment, &equations, hypothesis);
+            let (inside, hypotheses) = match bound {
+                Ok(bound) => bound,
+                Err(refused) => {
+                    self.leave();
+                    return Err(refused);
+                }
+            };
+            return Ok(Entry::Branch(Entered {
+                before,
+                inside,
+                fields: constructed.fields.iter().map(|field| field.0).collect(),
+                hypotheses,
+                at: scrutinee,
+                dead: true,
+            }));
+        };
+        if !has_branch {
+            self.state.region.restore(before);
+            return Ok(Entry::Missing);
+        }
+        self.branch_begins();
+        for (local, value) in defined {
+            self.refined(local, value);
+        }
+        let mut fields = Vec::with_capacity(constructed.fields.len());
+        for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
+            self.bound(*variable, *mark, taken, field as u32);
+            self.taken_from(*variable, scrutinee);
+            fields.push(*variable);
+        }
+        let (inside, hypotheses) =
+            self.bind_hypotheses(arm, &constructed, environment, &left, hypothesis)?;
+        Ok(Entry::Branch(Entered {
+            before,
+            inside,
+            fields,
+            hypotheses,
+            at: if typed { constructed.value } else { scrutinee },
+            dead: false,
+        }))
+    }
+
+    /// The end of the branch of a constructor entered.
+    fn leave_constructor(&mut self, entered: &Entered<R::Unknown>) {
+        if entered.dead {
+            self.leave();
+        } else {
+            self.state.region.restore(entered.before);
+            self.branch_ends();
+        }
+    }
+
+    /// The branch of every constructor that has none of its own, where
+    /// `others` have none. It binds nothing and refines nothing. Which of
+    /// those constructors fit is not asked: each counts as one that does,
+    /// and the answer is how many. With none left the branch is no code.
+    fn default_branch<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        environment: Environment,
+        expected: Value<R::Unknown>,
+        others: usize,
+        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
+    ) -> Result<usize, E> {
+        let offer = |dead| Offer {
+            arm: Arm::Default,
+            inside: environment,
+            fields: &[],
+            hypotheses: &[],
+            expected,
+            dead,
+        };
+        if others > 0 {
+            self.branch_begins();
+            branch(self, offer(false))?;
+            self.branch_ends();
+        } else {
+            self.enter_erased();
+            let checked = branch(self, offer(true));
+            self.leave();
+            checked?;
+        }
+        Ok(others)
+    }
+
+    /// The equations that are hypotheses: those whose two sides have one
+    /// type, as the types stand.
+    fn one_typed(
+        &mut self,
+        equations: &[Equation<R::Unknown>],
+    ) -> Result<Vec<Equation<R::Unknown>>, Wrong> {
+        let mut kept = Vec::with_capacity(equations.len());
+        for equation in equations {
+            let (left, right) = (equation.left_type, equation.right_type);
+            if self.levels_aside(|check| check.converts_as_it_stands(left, right))? {
+                kept.push(*equation);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The environment of a branch with its hypotheses, and the
+    /// hypotheses: a variable for each equation that is one, after the
+    /// fields. With none, the environment is that of the fields.
+    /// O(the fields and the equations).
+    fn bind_hypotheses<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        arm: Arm,
+        constructed: &Constructed<R::Unknown>,
+        environment: Environment,
+        equations: &[Equation<R::Unknown>],
+        hypothesis: &mut impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<WithHypotheses<R::Unknown>, E> {
+        let equations = self.one_typed(equations).map_err(refusal)?;
+        if equations.is_empty() {
+            return Ok((constructed.inside, Vec::new()));
+        }
+        let fields = constructed.fields.len() as u32;
+        let names = fields + equations.len() as u32;
+        let frame = self.state.region.frame(environment, names as usize);
+        let start = self.state.region.frames[frame.0].start;
+        for (field, (variable, _)) in constructed.fields.iter().enumerate() {
+            self.state.region.give(start + field as u32, *variable);
+        }
+        let mut hypotheses = Vec::with_capacity(equations.len());
+        for (position, equation) in equations.iter().enumerate() {
+            let at = fields + position as u32;
+            let inside = Environment::of(environment, frame, at);
+            let variable = self.hypothesis_of(arm, position, equation, inside, hypothesis)?;
+            self.state.region.give(start + at, variable);
+            hypotheses.push(variable);
+        }
+        Ok((Environment::of(environment, frame, names), hypotheses))
+    }
+
+    /// One hypothesis of a branch as a variable: the type the driver
+    /// answers for it is the known `Equal` at the type and the two sides
+    /// of the equation, and the variable is erased.
+    fn hypothesis_of<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        arm: Arm,
+        position: usize,
+        equation: &Equation<R::Unknown>,
+        inside: Environment,
+        hypothesis: &mut impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.enter_erased();
+        let stated = hypothesis(
+            self,
+            Hypothesis {
+                arm,
+                position,
+                equation,
+                inside,
+            },
+        );
+        self.leave();
+        let stated = stated?;
+        self.states_equation(stated, equation)?;
+        let variable = self.state.region.local(stated);
+        self.bound(variable, Some(Class::Ghost), None, 0);
+        Ok(variable)
+    }
+
+    /// Refuses unless a type is the known `Equal` at the type and the two
+    /// sides of an equation, levels aside: an equality is at every level.
+    fn states_equation(
+        &mut self,
+        stated: Value<R::Unknown>,
+        equation: &Equation<R::Unknown>,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        if let Some(unknown) = self.waits_on(stated)? {
+            return Err(Refusal::Stuck(unknown));
+        }
+        let Some(equality) = self.equality(stated)? else {
+            return Err(Wrong::HypothesisType.into());
+        };
+        let mut answer = Conversion::Equal;
+        for (stated, of) in [
+            (equality.of, equation.left_type),
+            (equality.left, equation.left),
+            (equality.right, equation.right),
+        ] {
+            answer = answer.and(self.levels_aside(|check| check.convert(stated, of))?);
+        }
+        match answer {
+            Conversion::Equal => Ok(()),
+            Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
+            Conversion::Different => Err(Wrong::HypothesisType.into()),
+        }
     }
 
     /// The `type` a value taken apart is of, and its constructors: a
@@ -642,11 +894,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a statement that takes a value apart by the
     /// constructor of a number: each field is a name of the sequence from
-    /// the next statement on, and what the unification defines stays in
-    /// force to the end of the sequence. `own` and `default` say which
+    /// the next statement on, then each hypothesis, and what the
+    /// unification defines stays in force to the end of the sequence. `own` and `default` say which
     /// other constructors have a branch, as for a `match`; such a branch
     /// gives the value of the sequence, of the type `expected`. `bound` is
-    /// told each field; `branch` and `missing` are those of `eliminate`.
+    /// told each field and then each hypothesis; `hypothesis`, `branch`
+    /// and `missing` are those of `eliminate`.
     /// The driver gives the answer back at the end of the sequence
     /// (`take_ends`), the last taken first.
     ///
@@ -666,6 +919,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         default: bool,
         expected: Value<R::Unknown>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+        mut hypothesis: impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Value<R::Unknown>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
     ) -> Result<Taking<R::Unknown>, E> {
@@ -695,107 +952,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             (0..constructors.len() as u32).collect()
         };
+        let global = |number: u32| Global {
+            source: former.global.source,
+            member: constructors[number as usize],
+        };
+        let subject = (value_type, value, taken);
         for number in numbers {
             if number == constructor {
                 continue;
             }
             let has_branch = own.binary_search(&number).is_ok();
-            let global = Global {
-                source: former.global.source,
-                member: constructors[number as usize],
+            let entered = match self.enter_constructor(
+                former,
+                (global(number), number),
+                has_branch,
+                subject,
+                environment,
+                &mut hypothesis,
+            )? {
+                Entry::Omitted => continue,
+                Entry::Missing => return Err(missing(self, number)),
+                Entry::Branch(entered) => entered,
             };
-            let before = self.state.region.refined();
-            let Some(Fitted {
-                constructed,
-                left,
-                defined,
-                ..
-            }) = self.fit(former, global, value_type, value, environment)?
-            else {
-                if has_branch {
-                    let constructed = self
-                        .constructed(former, global, environment)
-                        .map_err(refusal)?;
-                    let fields: Vec<_> = constructed.fields.iter().map(|field| field.0).collect();
-                    self.enter_erased();
-                    let checked = branch(
-                        self,
-                        Offer {
-                            arm: Arm::Constructor(number),
-                            inside: constructed.inside,
-                            fields: &fields,
-                            expected,
-                            left: &[],
-                            dead: true,
-                        },
-                    );
-                    self.leave();
-                    checked?;
-                }
-                continue;
-            };
-            fitting += 1;
-            if !has_branch {
-                self.state.region.restore(before);
-                return Err(missing(self, number));
-            }
-            self.branch_begins();
-            for (local, value) in defined {
-                self.refined(local, value);
-            }
-            let mut fields = Vec::with_capacity(constructed.fields.len());
-            for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-                self.bound(*variable, *mark, taken, field as u32);
-                self.taken_from(*variable, value);
-                fields.push(*variable);
-            }
+            fitting += usize::from(!entered.dead);
             let checked = branch(
                 self,
                 Offer {
                     arm: Arm::Constructor(number),
-                    inside: constructed.inside,
-                    fields: &fields,
+                    inside: entered.inside,
+                    fields: &entered.fields,
+                    hypotheses: &entered.hypotheses,
                     expected,
-                    left: &left,
-                    dead: false,
+                    dead: entered.dead,
                 },
             );
-            self.state.region.restore(before);
+            self.leave_constructor(&entered);
             checked?;
-            self.branch_ends();
         }
         if default {
-            let offer = |dead| Offer {
-                arm: Arm::Default,
-                inside: environment,
-                fields: &[],
+            fitting += self.default_branch(
+                environment,
                 expected,
-                left: &[],
-                dead,
-            };
-            if own.len() + 1 < constructors.len() {
-                fitting += constructors.len() - own.len() - 1;
-                self.branch_begins();
-                branch(self, offer(false))?;
-                self.branch_ends();
-            } else {
-                self.enter_erased();
-                let checked = branch(self, offer(true));
-                self.leave();
-                checked?;
-            }
+                constructors.len() - own.len() - 1,
+                &mut branch,
+            )?;
         }
         // The branch of the constructor is the rest of the sequence.
-        let global = Global {
-            source: former.global.source,
-            member: constructors[constructor as usize],
-        };
         let before = self.state.region.refined();
         let Some(Fitted {
             constructed,
+            left,
             defined,
             ..
-        }) = self.fit(former, global, value_type, value, environment)?
+        }) = self.fit(former, global(constructor), value_type, value, environment)?
         else {
             return Err(refusal(Wrong::NeverFits));
         };
@@ -809,6 +1018,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             bound(self, field, *variable);
             self.bound(*variable, *mark, taken, field as u32);
             self.taken_from(*variable, value);
+        }
+        let fields = constructed.fields.len();
+        for (position, equation) in self.one_typed(&left).map_err(refusal)?.iter().enumerate() {
+            let inside = sequence.inside();
+            let variable = self.hypothesis_of(
+                Arm::Constructor(constructor),
+                position,
+                equation,
+                inside,
+                &mut hypothesis,
+            )?;
+            self.give_value(sequence, variable).map_err(refusal)?;
+            bound(self, fields + position, variable);
         }
         Ok(Taking { before })
     }

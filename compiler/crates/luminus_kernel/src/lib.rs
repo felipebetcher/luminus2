@@ -31,7 +31,7 @@ pub use class::{Answer, Held, TypeClass};
 pub use count::{Fault, FaultKind, Faults, Later, Raised, Standing, Subject};
 pub use evaluate::Arm;
 pub use level::{Found, Level};
-pub use matching::{Offer, Taking};
+pub use matching::{Hypothesis, Offer, Taking};
 pub use record::{RecordError, record_levels};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{

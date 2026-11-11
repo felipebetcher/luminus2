@@ -371,6 +371,28 @@ impl Quote {
         (local, variable)
     }
 
+    /// The hypotheses of a branch, bound in the builder after its
+    /// fields: the type of each, written under the names before it.
+    fn hypotheses(
+        &mut self,
+        check: &mut Ck<'_>,
+        hypotheses: &[Value<Unknown>],
+        names: &mut Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
+    ) -> Result<Vec<Term>, Escape> {
+        let mut types = Vec::with_capacity(hypotheses.len());
+        for hypothesis in hypotheses {
+            let Value::Local(local) = *hypothesis else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            let type_ = check.local_type(local);
+            types.push(self.value(check, type_)?);
+            let builder = &mut check.run_mut().builder;
+            names.push((builder.bind(), None));
+            self.bound.push((local, builder.depth() - 1));
+        }
+        Ok(types)
+    }
+
     /// The statements of a sequence from where its reader stands, in a
     /// loop, then its result.
     fn sequence<'s>(
@@ -408,8 +430,9 @@ impl Quote {
                 StatementShape::Take {
                     value,
                     constructor,
-                    names,
+                    names: taken_names,
                     bindings,
+                    hypotheses,
                     others,
                     default,
                     arms,
@@ -420,29 +443,45 @@ impl Quote {
                     for (number, fields) in others {
                         let (locals, variables): (Vec<_>, Vec<_>) =
                             (0..fields).map(|_| self.variable(check)).unzip();
-                        let body = check.other_branch(&arms, Arm::Constructor(number), &locals)?;
+                        let (body, stated) =
+                            check.other_branch(&arms, Arm::Constructor(number), &locals)?;
+                        let mut bound: Vec<_> =
+                            variables.into_iter().map(|bound| (bound, None)).collect();
+                        let types = self.hypotheses(check, &stated, &mut bound)?;
                         let body = check.nested(|check| self.body(check, body))?;
                         self.bound.truncate(inside);
-                        let bound: Vec<_> =
-                            variables.into_iter().map(|bound| (bound, None)).collect();
-                        written.push((number, check.run_mut().builder.branch(&bound, body)));
+                        let branch = check.run_mut().builder.branch_with(&bound, &types, body);
+                        written.push((number, branch));
                     }
                     let default = match default {
                         true => {
-                            let body = check.other_branch(&arms, Arm::Default, &[])?;
+                            let (body, _) = check.other_branch(&arms, Arm::Default, &[])?;
                             let body = check.nested(|check| self.body(check, body))?;
                             Some(check.run_mut().builder.branch(&[], body))
                         }
                         false => None,
                     };
-                    let taken = Bound::Take {
+                    // The type of a hypothesis stands under the fields:
+                    // the names of this statement are bound here.
+                    let fields = bindings.len() - hypotheses;
+                    let builder = &mut check.run_mut().builder;
+                    for (name, binding) in taken_names.iter().zip(&bindings).take(fields) {
+                        let variable = builder.bind();
+                        if let Value::Local(local) = *binding {
+                            self.bound.push((local, builder.depth() - 1));
+                        }
+                        names.push((variable, name.as_ref().map(|name| builder.name(name))));
+                    }
+                    let types = self.hypotheses(check, &bindings[fields..], &mut names)?;
+                    statements.push(Bound::Take {
                         value,
                         constructor,
                         count: bindings.len() as u32,
+                        hypotheses: types,
                         others: written,
                         default,
-                    };
-                    (taken, names.into_iter().zip(bindings).collect())
+                    });
+                    continue;
                 }
                 StatementShape::Fields => continue,
                 StatementShape::Other(body) => {
@@ -672,7 +711,7 @@ impl Quote {
             Some(EliminationShape::Match(closure)) => {
                 let bound = self.bound.len();
                 let (local, bound_variable) = self.variable(check);
-                let motive = check.branch_body(closure, Arm::Motive, &[local])?;
+                let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
                 let motive = self.body(check, motive)?;
                 self.bound.truncate(bound);
                 let motive = check
@@ -684,15 +723,19 @@ impl Quote {
                 for (number, fields) in written {
                     let (locals, variables): (Vec<_>, Vec<_>) =
                         (0..fields).map(|_| self.variable(check)).unzip();
-                    let body = check.branch_body(closure, Arm::Constructor(number), &locals)?;
+                    let (body, stated) =
+                        check.branch_body(closure, Arm::Constructor(number), &locals)?;
+                    let mut names: Vec<_> =
+                        variables.into_iter().map(|bound| (bound, None)).collect();
+                    let types = self.hypotheses(check, &stated, &mut names)?;
                     let body = self.body(check, body)?;
                     self.bound.truncate(bound);
-                    let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
-                    branches.push((number, check.run_mut().builder.branch(&names, body)));
+                    let branch = check.run_mut().builder.branch_with(&names, &types, body);
+                    branches.push((number, branch));
                 }
                 let default = match default {
                     true => {
-                        let body = check.branch_body(closure, Arm::Default, &[])?;
+                        let (body, _) = check.branch_body(closure, Arm::Default, &[])?;
                         let body = self.body(check, body)?;
                         Some(check.run_mut().builder.branch(&[], body))
                     }

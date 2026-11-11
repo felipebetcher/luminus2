@@ -223,6 +223,9 @@ pub enum Wrong {
     BranchCount,
     /// A constructor that fits the type of the scrutinee has no branch.
     MissingBranch,
+    /// The type a branch states for a hypothesis is not the `Equal` of
+    /// the equation its unification left.
+    HypothesisType,
     /// The constructor of a statement that takes a value apart does not
     /// fit the type of the value.
     NeverFits,

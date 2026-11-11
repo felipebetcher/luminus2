@@ -390,12 +390,21 @@ impl Freezer<'_> {
                 }
                 word(extra[1], count);
             }
-            BRANCH => word(extra[1], extra[0]),
+            BRANCH => {
+                let (names, hypotheses) = (extra[0], extra[1]);
+                let types = 3 + names as usize;
+                for (position, &type_) in
+                    extra[types..types + hypotheses as usize].iter().enumerate()
+                {
+                    word(type_, names - hypotheses + position as u32);
+                }
+                word(extra[2], names);
+            }
             MATCH => {
-                word(extra[0], 0);
-                word(extra[1], 0);
-                word(extra[2], 0);
-                for pair in extra[4..4 + 2 * extra[3] as usize].chunks(2) {
+                for &part in &extra[..4] {
+                    word(part, 0);
+                }
+                for pair in extra[5..5 + 2 * extra[4] as usize].chunks(2) {
                     word(pair[1], 0);
                 }
             }
@@ -416,11 +425,18 @@ impl Freezer<'_> {
                         _ => {
                             word(extra[at + 1], before);
                             word(extra[at + 3], before);
-                            let others = 2 * extra[at + 4] as usize;
-                            for pair in extra[at + 5..at + 5 + others].chunks(2) {
+                            let hypotheses = extra[at + 4];
+                            let others = 2 * extra[at + 5] as usize;
+                            for pair in extra[at + 6..at + 6 + others].chunks(2) {
                                 word(pair[1], before);
                             }
-                            (at, before) = (at + 5 + others + names as usize, before + names);
+                            let types = at + 6 + others + names as usize;
+                            for (position, &type_) in
+                                extra[types..types + hypotheses as usize].iter().enumerate()
+                            {
+                                word(type_, before + names - hypotheses + position as u32);
+                            }
+                            (at, before) = (types + hypotheses as usize, before + names);
                         }
                     }
                 }
@@ -531,12 +547,23 @@ impl Freezer<'_> {
                 Node::new(tag, range, start as u32)
             }
             BRANCH => {
-                let body = self.copied(piece, extra[1], extra[0]);
-                (height, range) = (self.height(body), self.range(body, extra[0]));
-                self.to.extra.extend([extra[0], body]);
-                for &name in &extra[2..2 + extra[0] as usize] {
+                let (names, hypotheses) = (extra[0], extra[1]);
+                let body = self.copied(piece, extra[2], names);
+                (height, range) = (self.height(body), self.range(body, names));
+                self.to.extra.extend([names, hypotheses, body]);
+                for &name in &extra[3..3 + names as usize] {
                     let name = self.name(name);
                     self.to.extra.push(name);
+                }
+                let types = 3 + names as usize;
+                for (position, &type_) in
+                    extra[types..types + hypotheses as usize].iter().enumerate()
+                {
+                    let under = names - hypotheses + position as u32;
+                    let type_ = self.copied(piece, type_, under);
+                    height = height.max(self.height(type_));
+                    range = range.max(self.range(type_, under));
+                    self.to.extra.push(type_);
                 }
                 Node::new(BRANCH, range, start as u32)
             }
@@ -546,10 +573,15 @@ impl Freezer<'_> {
                 height = self.height(scrutinee).max(self.height(motive));
                 range = self.range(scrutinee, 0).max(self.range(motive, 0));
                 let default = self.copied(piece, extra[2], 0);
-                height = height.max(self.height(default));
-                range = range.max(self.range(default, 0));
-                self.to.extra.extend([scrutinee, motive, default, extra[3]]);
-                for pair in extra[4..4 + 2 * extra[3] as usize].chunks(2) {
+                let respects = self.copied(piece, extra[3], 0);
+                height = height.max(self.height(default)).max(self.height(respects));
+                range = range
+                    .max(self.range(default, 0))
+                    .max(self.range(respects, 0));
+                self.to
+                    .extra
+                    .extend([scrutinee, motive, default, respects, extra[4]]);
+                for pair in extra[5..5 + 2 * extra[4] as usize].chunks(2) {
                     let branch = self.copied(piece, pair[1], 0);
                     height = height.max(self.height(branch));
                     range = range.max(self.range(branch, 0));
@@ -570,7 +602,7 @@ impl Freezer<'_> {
                         copy
                     };
                     let names = extra[at] >> 2;
-                    let first_name = match extra[at] & 3 {
+                    let (first_name, hypotheses) = match extra[at] & 3 {
                         BIND => {
                             let type_ = part(self, extra[at + 1]);
                             let value = part(self, extra[at + 4]);
@@ -582,7 +614,7 @@ impl Freezer<'_> {
                         OPEN => {
                             let value = part(self, extra[at + 1]);
                             self.to.extra.extend([extra[at], value]);
-                            at + 2
+                            (at + 2, 0)
                         }
                         _ => {
                             let value = part(self, extra[at + 1]);
@@ -593,20 +625,32 @@ impl Freezer<'_> {
                                 extra[at + 2],
                                 default,
                                 extra[at + 4],
+                                extra[at + 5],
                             ]);
-                            let others = 2 * extra[at + 4] as usize;
-                            for pair in extra[at + 5..at + 5 + others].chunks(2) {
+                            let others = 2 * extra[at + 5] as usize;
+                            for pair in extra[at + 6..at + 6 + others].chunks(2) {
                                 let branch = part(self, pair[1]);
                                 self.to.extra.extend([pair[0], branch]);
                             }
-                            at + 5 + others
+                            (at + 6 + others, extra[at + 4])
                         }
                     };
                     for &name in &extra[first_name..first_name + names as usize] {
                         let name = self.name(name);
                         self.to.extra.push(name);
                     }
-                    (at, before) = (first_name + names as usize, before + names);
+                    // The types of the hypotheses follow the names.
+                    let types = first_name + names as usize;
+                    for (position, &type_) in
+                        extra[types..types + hypotheses as usize].iter().enumerate()
+                    {
+                        let under = before + names - hypotheses + position as u32;
+                        let copy = self.copied(piece, type_, under);
+                        height = height.max(self.height(copy));
+                        range = range.max(self.range(copy, under));
+                        self.to.extra.push(copy);
+                    }
+                    (at, before) = (types + hypotheses as usize, before + names);
                 }
                 Node::new(SEQUENCE, range, start as u32)
             }

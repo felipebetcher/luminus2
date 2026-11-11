@@ -614,14 +614,17 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
                 motive,
                 branches,
                 default,
+                respects,
             } => {
                 part(scrutinee, 0);
                 let arms = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default);
+                    .chain(default)
+                    .chain(respects);
                 for branch in arms {
-                    let form = reader.branch_form(branch);
-                    part(form.body, form.names.len() as u32);
+                    for (term, under) in reader.branch_form(branch).parts() {
+                        part(term, under);
+                    }
                 }
             }
             Form::Sequence { statements, result } => {
@@ -645,9 +648,13 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
                             ..
                         } => {
                             part(value, names);
+                            for (type_, under) in statement.stated() {
+                                part(type_, names + under);
+                            }
                             for branch in others.iter().map(|(_, branch)| branch).chain(default) {
-                                let form = reader.branch_form(branch);
-                                part(form.body, names + form.names.len() as u32);
+                                for (term, under) in reader.branch_form(branch).parts() {
+                                    part(term, names + under);
+                                }
                             }
                             names += more.len() as u32;
                         }

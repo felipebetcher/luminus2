@@ -522,6 +522,41 @@ fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<(Term, Value<Unknown>)> 
     }
 }
 
+/// A name of the file that a statement before this one declared, or of
+/// the block in work, as the checker mentions it for a term it writes
+/// itself; none where no such name is declared.
+pub(crate) fn named_in_file(
+    check: &mut Ck<'_>,
+    written: &str,
+) -> Elab<Option<(Term, Value<Unknown>)>> {
+    let run = check.run_mut();
+    let now = run.statement_index;
+    if let Some(found) = run
+        .own
+        .get(written)
+        .copied()
+        .filter(|own| own.statement < now)
+    {
+        return match found.member {
+            Some(member) => own(check, member).map(Some),
+            None => Ok(None),
+        };
+    }
+    let names = run.names;
+    let Some((block, member)) = names
+        .entries
+        .get(written)
+        .filter(|named| named.statement < now)
+        .and_then(|named| named.member.as_ref())
+    else {
+        return Ok(None);
+    };
+    let target = run.import(block, *member);
+    let site = block.has_levels().then(|| run.site());
+    let term = run.builder.mention(target, site);
+    Ok(Some((term, check.mention_type(target, site)?)))
+}
+
 /// A primary and what follows it: calls, and a constructor after the type
 /// that gives it.
 fn operand<'s>(

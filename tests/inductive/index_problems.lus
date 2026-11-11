@@ -1,15 +1,22 @@
 // The index problems the unification decides, and those it leaves as
 // equations: one program for each.
 
+// A branch states what its unification left as an `Equal`.
+Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
 Natural = type { Zero, Successor(predecessor: Self) };
-Unit = type { () };
+Single = type { () };
 
 Vector = ghost type (T: ghost Type, length: Natural) {
     Nil: Self(T, .Zero),
     Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
 };
 
-Equal = ghost type (T: ghost Type, a: T, b: T) {
+Same = ghost type (T: ghost Type, a: T, b: T) {
     Same: Self(T, a, a),
 };
 
@@ -47,12 +54,12 @@ conflict = function (T: ghost Type, v: Vector(T, .Zero)) -> Natural {
 };
 
 // Decided, conflict for every constructor: the `match` has no branch.
-no_constructor = function (e: Equal(Natural, .Zero, .Successor(.Zero))) -> Natural {
+no_constructor = function (e: Same(Natural, .Zero, .Successor(.Zero))) -> Natural {
     match e { }
 };
 
 // Decided, cycle: `n` against `.Successor(n)`. No value is its own part.
-cycle = function (n: Natural, e: Equal(Natural, n, .Successor(n))) -> Natural {
+cycle = function (n: Natural, e: Same(Natural, n, .Successor(n))) -> Natural {
     match e { }
 };
 
@@ -97,7 +104,7 @@ stuck_call = function (T: ghost Type, a: Natural, v: Vector(T, double(a))) -> Na
 
 // Left as an equation: a variable that the other side mentions under a
 // call. The branch is asked, and `n` stays a variable in it.
-under_a_call = function (n: Natural, e: Equal(Natural, n, double(n))) -> Natural {
+under_a_call = function (n: Natural, e: Same(Natural, n, double(n))) -> Natural {
     match e {
         .Same { n }
     }

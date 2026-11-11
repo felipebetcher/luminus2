@@ -321,8 +321,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The branches of the `match` of a closure: the number of the
-    /// constructor of each and how many fields it binds, in the order of
-    /// the numbers, and whether there is a default one.
+    /// constructor of each and how many fields it binds, its hypotheses
+    /// aside, in the order of the numbers, and whether there is a default
+    /// one.
     pub(crate) fn match_branches<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
@@ -338,7 +339,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .iter()
             .map(|(number, branch)| {
                 let form = self.branch_form(run, closure.instance, branch);
-                (number, form.names.len())
+                (number, form.names.len() - form.hypotheses.len())
             })
             .collect();
         Ok((written, default.is_some()))
@@ -358,7 +359,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The body of an arm of the `match` of a closure, with the
-    /// environment of values for the names it binds, not evaluated.
+    /// environment of values for the fields it binds and of new
+    /// variables for its hypotheses, not evaluated.
     pub(crate) fn branch_body<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
@@ -367,20 +369,81 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         values: &[Value<U>],
     ) -> Result<ClosureNode, Wrong> {
         let form = self.branch(run, closure, arm)?;
-        if form.names.len() != values.len() {
+        if form.names.len() - form.hypotheses.len() != values.len() {
             return Err(Wrong::Malformed);
         }
-        let body = form.body;
         let given = self.region.reserve(values.len());
         for (position, value) in values.iter().enumerate() {
             self.region.give(given.start + position as u32, *value);
         }
-        let frame = self.region.frame_over(closure.environment, given.start);
+        let environment = self.under_names(
+            run,
+            closure.instance,
+            closure.environment,
+            given.start,
+            form,
+        )?;
         Ok(ClosureNode {
             instance: closure.instance,
-            term: body,
-            environment: Environment::of(closure.environment, frame, given.count),
+            term: form.body,
+            environment,
         })
+    }
+
+    /// The environment of the body of a branch: its fields, which are in
+    /// the region from `fields` on, then its hypotheses. A branch with no
+    /// hypothesis has its frame over the fields where they are. One with
+    /// some has a frame of its own: the fields copied, then for each
+    /// hypothesis a new variable of the type the branch states, which is
+    /// evaluated only where a rule asks it. A hypothesis is a proof, so
+    /// which variable stands for it changes no comparison.
+    ///
+    /// Time and space: O(1) with no hypothesis, else O(the names).
+    pub(crate) fn under_names<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        outside: Environment,
+        fields: u32,
+        form: luminus_terms::BranchForm<'_>,
+    ) -> Result<Environment, Wrong> {
+        let names = form.names.len() as u32;
+        let count = names - form.hypotheses.len() as u32;
+        if form.hypotheses.is_empty() {
+            let frame = self.region.frame_over(outside, fields);
+            return Ok(Environment::of(outside, frame, count));
+        }
+        let frame = self.region.frame(outside, names as usize);
+        let start = self.region.frames[frame.0].start;
+        for field in 0..count {
+            let value = self.region.value(fields + field).ok_or(Wrong::Malformed)?;
+            self.region.give(start + field, value);
+        }
+        self.hypotheses(run, instance, outside, frame, count, form.hypotheses)?;
+        Ok(Environment::of(outside, frame, names))
+    }
+
+    /// Gives the values of a frame after its first `before` a new
+    /// variable for each hypothesis, of the type stated for it under the
+    /// values before it.
+    pub(crate) fn hypotheses<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        outside: Environment,
+        frame: crate::value::Frame,
+        before: u32,
+        types: luminus_terms::Terms<'_>,
+    ) -> Result<(), Wrong> {
+        let start = self.region.frames[frame.0].start;
+        for (position, type_) in types.iter().enumerate() {
+            let at = before + position as u32;
+            let inside = Environment::of(outside, frame, at);
+            let type_ = self.argument(run, instance, type_, inside)?;
+            let variable = self.region.local(type_);
+            self.region.give(start + at, variable);
+        }
+        Ok(())
     }
 
     /// The free range of the term of a closure.
@@ -714,11 +777,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 SequenceStatement::Take {
                     constructor,
                     names,
+                    hypotheses,
                     others,
                     default,
                     ..
                 } => {
-                    let fields = names.len() as u32;
+                    let fields = (names.len() - hypotheses.len()) as u32;
                     let rigid = match self.force(run, value)? {
                         Value::Rigid(rigid) => self.region.rigids[rigid.0],
                         stuck => {
@@ -740,13 +804,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     if number != constructor {
                         let branch = others.get(number).or(default).ok_or(Wrong::Malformed)?;
                         let form = self.branch_form(run, instance, branch);
-                        return Ok(Step::Enter(self.under_fields(
-                            instance,
-                            form.body,
-                            inside,
-                            arguments,
-                            form.names.len() as u32,
-                        )?));
+                        return Ok(Step::Enter(
+                            self.under_fields(run, instance, form, inside, arguments)?,
+                        ));
                     }
                     // The fields are the last arguments: the parameters
                     // of the type come before them.
@@ -760,6 +820,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             .give(start + given + field, value.ok_or(Wrong::Malformed)?);
                     }
                     given += fields;
+                    self.hypotheses(run, instance, environment, frame, given, hypotheses)?;
+                    given += hypotheses.len() as u32;
                 }
             }
             cursor = next;
@@ -854,27 +916,32 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// The body of a branch that binds the last `fields` of some
-    /// arguments, inside an environment.
-    fn under_fields(
+    /// The body of a branch on a value written with a constructor: its
+    /// fields are the last arguments, the parameters of the type coming
+    /// before them.
+    fn under_fields<R: Run<'s, Unknown = U>>(
         &mut self,
+        run: &R,
         instance: Instance,
-        body: Term,
+        form: luminus_terms::BranchForm<'_>,
         environment: Environment,
         arguments: Arguments,
-        fields: u32,
     ) -> Result<ClosureNode, Wrong> {
+        let fields = (form.names.len() - form.hypotheses.len()) as u32;
         let parameters = arguments
             .count
             .checked_sub(fields)
             .ok_or(Wrong::Malformed)?;
-        let frame = self
-            .region
-            .frame_over(environment, arguments.start + parameters);
         Ok(ClosureNode {
             instance,
-            term: body,
-            environment: Environment::of(environment, frame, fields),
+            term: form.body,
+            environment: self.under_names(
+                run,
+                instance,
+                environment,
+                arguments.start + parameters,
+                form,
+            )?,
         })
     }
 
@@ -1061,16 +1128,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     return Err(Wrong::Malformed);
                 };
                 let branch = self.branch(run, closure, Arm::Constructor(number))?;
-                let (body, fields) = (branch.body, branch.names.len() as u32);
                 let given = rigid.arguments.unwrap_or(Arguments::NONE);
-                // The fields are the last arguments: the parameters of the
-                // type come before them. The default branch binds none.
+                // The default branch binds no field.
                 Ok(Step::Enter(self.under_fields(
+                    run,
                     closure.instance,
-                    body,
+                    branch,
                     closure.environment,
                     given,
-                    fields,
                 )?))
             }
             stuck => {

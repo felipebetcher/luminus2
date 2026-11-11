@@ -1,8 +1,15 @@
 // Some value of a type: a `type` written with its value parameters left
 // out is the tuple of those parameters and the value.
 
+// A branch states what its unification left as an `Equal`.
+Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
 Natural = type { Zero, Successor(predecessor: Self) };
-Unit = type { () };
+Single = type { () };
 Vector = ghost type (T: ghost Type, length: Natural) {
     Nil: Self(T, .Zero),
     Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
@@ -11,23 +18,23 @@ Counted = ghost type (count: Natural) { (first: Natural, second: Natural) };
 
 // A value of the full type is packed where some value is expected, and
 // the parameter left out is found from its type.
-any: Vector(Unit) = Vector(Unit, .Zero).Nil;
-pack = function (n: Natural, v: Vector(Unit, n)) -> Vector(Unit) { v };
+any: Vector(Single) = Vector(Single, .Zero).Nil;
+pack = function (n: Natural, v: Vector(Single, n)) -> Vector(Single) { v };
 
 // A bare former leaves out every value parameter.
 bare = function (n: Natural, c: Counted(n)) -> Counted { c };
 
 // A constructor goes through to the value.
-built: Vector(Unit) = .Prepend(.Zero, .(), .Nil);
+built: Vector(Single) = .Prepend(.Zero, .(), .Nil);
 
 // A parameter left out is reached by its name, as a field is, and a
 // field is reached through the some-type.
-size = function (v: Vector(Unit)) -> Natural { v.length };
+size = function (v: Vector(Single)) -> Natural { v.length };
 which = function (c: Counted) -> Natural { c.count };
 first = function (c: Counted) -> Natural { c.first };
 
 // A pattern goes through to the value, in a `match` and in a binding.
-is_empty = function (v: Vector(Unit)) -> Natural {
+is_empty = function (v: Vector(Single)) -> Natural {
     match v {
         .Nil { .Zero }
         .Prepend(m, h, rest) { .Successor(m) }
@@ -39,7 +46,7 @@ second = function (c: Counted) -> Natural {
 };
 
 // A some-type is a tuple type: a tuple pattern takes it apart.
-apart = function (v: Vector(Unit)) -> Natural {
+apart = function (v: Vector(Single)) -> Natural {
     (length, _) = v;
     length
 };

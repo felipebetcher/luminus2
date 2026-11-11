@@ -1156,13 +1156,25 @@ pub fn places(block: &Block) -> Vec<Place> {
                 motive,
                 branches,
                 default,
+                respects,
             } => {
                 work.push((scrutinee, inside, false));
                 let arms = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
                     .chain(default);
                 for branch in arms {
-                    work.push((block.branch_form(branch).body, inside, false));
+                    let form = block.branch_form(branch);
+                    work.push((form.body, inside, false));
+                    // The type of a hypothesis is the type of a proof.
+                    work.extend(
+                        form.hypotheses
+                            .iter()
+                            .map(|type_| (type_, Standing::Irrelevant, false)),
+                    );
+                }
+                if let Some(respects) = respects {
+                    let proof = block.branch_form(respects).body;
+                    work.push((proof, Standing::Irrelevant, false));
                 }
             }
             Form::Sequence { statements, result } => {
@@ -1182,8 +1194,19 @@ pub fn places(block: &Block) -> Vec<Place> {
                             ..
                         } => {
                             work.push((value, inside, false));
+                            work.extend(
+                                statement
+                                    .stated()
+                                    .map(|(type_, _)| (type_, Standing::Irrelevant, false)),
+                            );
                             for branch in others.iter().map(|(_, branch)| branch).chain(default) {
-                                work.push((block.branch_form(branch).body, inside, false));
+                                let form = block.branch_form(branch);
+                                work.push((form.body, inside, false));
+                                work.extend(
+                                    form.hypotheses
+                                        .iter()
+                                        .map(|type_| (type_, Standing::Irrelevant, false)),
+                                );
                             }
                         }
                     }

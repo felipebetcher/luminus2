@@ -41,10 +41,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         term: Term,
         part: &mut dyn FnMut(Term, u32),
     ) {
-        let branch = |branch| {
-            let form = self.branch_form(run, instance, branch);
-            (form.body, form.names.len() as u32)
-        };
         match self.form(run, instance, term) {
             Form::Variable(_) | Form::Mention(..) | Form::Sort(..) | Form::Unknown { .. } => {}
             Form::FunctionType {
@@ -89,13 +85,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 motive,
                 branches,
                 default,
+                respects,
             } => {
                 part(scrutinee, 0);
                 let branches = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default);
-                for (body, names) in branches.map(branch) {
-                    part(body, names);
+                    .chain(default)
+                    .chain(respects);
+                for branch in branches {
+                    for (term, under) in self.branch_form(run, instance, branch).parts() {
+                        part(term, under);
+                    }
                 }
             }
             Form::Sequence { statements, result } => {
@@ -114,9 +114,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             ..
                         } => {
                             part(value, before);
-                            let others = others.iter().map(|(_, other)| other).chain(default);
-                            for (body, names) in others.map(branch) {
-                                part(body, before + names);
+                            for (type_, under) in statement.stated() {
+                                part(type_, before + under);
+                            }
+                            for other in others.iter().map(|(_, other)| other).chain(default) {
+                                for (term, under) in self.branch_form(run, instance, other).parts()
+                                {
+                                    part(term, before + under);
+                                }
                             }
                         }
                     }

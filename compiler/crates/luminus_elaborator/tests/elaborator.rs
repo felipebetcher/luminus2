@@ -715,12 +715,16 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                 motive,
                 branches,
                 default,
+                respects,
             } => {
                 work.push(scrutinee);
                 let arms = std::iter::once(motive)
                     .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default);
-                work.extend(arms.map(|branch| block.branch_form(branch).body));
+                    .chain(default)
+                    .chain(respects);
+                for branch in arms {
+                    work.extend(block.branch_form(branch).parts().map(|(term, _)| term));
+                }
             }
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
@@ -736,8 +740,12 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                             ..
                         } => {
                             work.push(value);
-                            let arms = others.iter().map(|(_, branch)| branch).chain(default);
-                            work.extend(arms.map(|branch| block.branch_form(branch).body));
+                            work.extend(statement.stated().map(|(term, _)| term));
+                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
+                                work.extend(
+                                    block.branch_form(branch).parts().map(|(term, _)| term),
+                                );
+                            }
                         }
                     }
                 }

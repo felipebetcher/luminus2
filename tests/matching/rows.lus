@@ -1,10 +1,17 @@
 // The rows of a `match`: patterns that nest, or-patterns, `as`, a row
 // that takes any value, and a `match` with no row.
 
+// A branch states what its unification left as an `Equal`.
+Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
 Color = free type { Red, Green, Blue };
 Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
 Option = free type (T: free Type) { None, Some(value: T) };
-Empty = type { };
+Never = type { };
 
 // A pattern inside a pattern.
 inner = function (option: Option(Option(Color))) -> Color {
@@ -67,6 +74,6 @@ covered = function (color: Color) -> Color {
 };
 
 // A `match` with no row, on a type with no constructor.
-never = function (empty: Empty) -> Color {
+never = function (empty: Never) -> Color {
     match empty { }
 };

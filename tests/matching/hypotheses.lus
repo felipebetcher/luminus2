@@ -1,0 +1,101 @@
+// The hypotheses of a branch: what the unification of a branch left is
+// in scope as an erased proof with no name.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(predecessor = p) { .Successor(.Successor(self(p))) }
+    }
+};
+
+absurd = function (T: Type = _, e: Empty = _) -> T { match e { } };
+
+is_zero = function (n: Natural, proof: Equal(double(n), Natural.Zero) = _) -> Natural { n };
+
+// A scrutinee that is no name is not refined: the branch has the proof
+// that it is the constructor.
+of_a_call = function (a: Natural) -> Natural {
+    match double(a) {
+        .Zero { is_zero(a) }
+        .Successor(predecessor = p) { a }
+    }
+};
+
+// The other branch has another proof, which does not answer.
+of_the_other = function (a: Natural) -> Natural {
+    match double(a) {
+        .Zero { a }
+        .Successor(predecessor = p) {
+            is_zero(a) //~ ERROR LUS2002
+        }
+    }
+};
+
+// A name is refined, and conversion answers: no proof is bound, and none
+// is needed.
+same = function (n: Natural, proof: Equal(n, Natural.Zero) = _) -> Natural { n };
+
+of_a_name = function (a: Natural) -> Natural {
+    match a {
+        .Zero { same(a, proof = .Reflexivity) }
+        .Successor(predecessor = p) { a }
+    }
+};
+
+// An index the unification cannot solve is left as a proof.
+length_is = function (n: Natural, proof: Equal(double(n), Natural.Successor(Natural.Zero)) = _) -> Natural { n };
+
+of_an_index = ghost function (n: Natural, v: Vector(Natural, double(n))) -> Natural {
+    match v {
+        .Nil { n }
+        .Prepend(n = m, head = h, rest = r) {
+            match m {
+                .Zero { length_is(n) }
+                .Successor(predecessor = k) { n }
+            }
+        }
+    }
+};
+
+// A branch for a constructor that does not fit has the equations that
+// contradict, and `absurd()` closes it.
+never = ghost function (v: Vector(Natural, Natural.Zero)) -> Natural {
+    match v {
+        .Nil { .Zero }
+        .Prepend(n = m, head = h, rest = r) { absurd() }
+    }
+};
+
+// A branch that fits has no contradiction to close it with.
+fits = ghost function (v: Vector(Natural, Natural.Zero)) -> Natural {
+    match v {
+        .Nil {
+            absurd() //~ ERROR LUS2002
+        }
+    }
+};
+
+// A statement that takes a value apart leaves its proof for the rest of
+// the block.
+in_a_block = function (a: Natural) -> Natural {
+    .Zero = double(a) else { _ { a } };
+    is_zero(a)
+};

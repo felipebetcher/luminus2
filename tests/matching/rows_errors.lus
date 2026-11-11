@@ -1,5 +1,12 @@
 // What is refused of the rows of a `match`.
 
+// A branch states what its unification left as an `Equal`.
+Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
 Color = free type { Red, Green, Blue };
 Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
 Option = free type (T: free Type) { None, Some(value: T) };

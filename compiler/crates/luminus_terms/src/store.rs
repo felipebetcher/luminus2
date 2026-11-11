@@ -15,8 +15,8 @@
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
-//! | branch | free range | start | count, body, names |
-//! | `match` | free range | start | scrutinee, motive, default branch or zero, count, then the number of a constructor and its branch for each |
+//! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
+//! | `match` | free range | start | scrutinee, motive, default branch or zero, the branch of the proof a quotient asks or zero, count, then the number of a constructor and its branch for each |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
@@ -30,8 +30,11 @@
 //! names above the two bits, the value, then the names. One that takes a
 //! value apart by a constructor is the count of its names above the two
 //! bits, the value, the number of the constructor, the default branch or
-//! zero, the count of the other branches, those branches as in a `match`,
-//! then the names. So a sequence of n statements is one node and O(n)
+//! zero, the count of its hypotheses, the count of the other branches,
+//! those branches as in a `match`, the names, then the type of each
+//! hypothesis. The last names of a branch, and of such a statement, are
+//! its hypotheses, and the type of each stands under the names before
+//! it. So a sequence of n statements is one node and O(n)
 //! words beside the other branches, and its statements are read in order,
 //! each in O(1).
 //!
@@ -273,16 +276,17 @@ impl Store {
                 }
             }
             MATCH => {
-                let count = self.extra[start + 3] as usize;
+                let count = self.extra[start + 4] as usize;
                 Form::Match {
                     scrutinee: term_at(0),
                     motive: Branch(
                         Id::from_word(self.extra[start + 1]).expect("a match has a motive"),
                     ),
                     branches: Branches {
-                        words: &self.extra[start + 4..start + 4 + 2 * count],
+                        words: &self.extra[start + 5..start + 5 + 2 * count],
                     },
                     default: Id::from_word(self.extra[start + 2]).map(Branch),
+                    respects: Id::from_word(self.extra[start + 3]).map(Branch),
                 }
             }
             SEQUENCE => Form::Sequence {
@@ -332,11 +336,15 @@ impl Store {
     pub(crate) fn branch(&self, branch: Branch) -> BranchForm<'_> {
         let start = self.nodes[branch.0].payload as usize;
         let count = self.extra[start] as usize;
+        let hypotheses = self.extra[start + 1] as usize;
         BranchForm {
             names: BranchNames {
-                words: &self.extra[start + 2..start + 2 + count],
+                words: &self.extra[start + 3..start + 3 + count],
             },
-            body: Term(Id::from_word(self.extra[start + 1]).expect("a branch has a body")),
+            hypotheses: Terms {
+                words: &self.extra[start + 3 + count..start + 3 + count + hypotheses],
+            },
+            body: Term(Id::from_word(self.extra[start + 2]).expect("a branch has a body")),
         }
     }
 

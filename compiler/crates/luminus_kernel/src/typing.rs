@@ -84,7 +84,7 @@ use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::level::Found;
-use crate::matching::{Offer, Taking};
+use crate::matching::{Hypothesis, Offer, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -1764,6 +1764,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             motive,
             branches,
             default,
+            ..
         } = self.run.root().form(term)
         else {
             return Err(Wrong::Malformed.into());
@@ -1789,6 +1790,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             default,
             |check, inside, _| check.infer(motive, inside),
             |check, value| Ok(check.under(motive, environment, value)?),
+            |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
             |check, offer| check.branch(term, None, &offer),
             |_, _| Wrong::MissingBranch.into(),
         )
@@ -1860,15 +1862,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )
     }
 
-    /// A branch a rule offers, of a `match` of a finished term or of the
-    /// statement at a cursor of a sequence of one: it binds the fields
-    /// offered, and its body has the type expected.
-    fn branch(
-        &mut self,
+    /// The branch of an arm of a `match` of a finished term, or of the
+    /// statement at a cursor of a sequence of one; none where the arm
+    /// has no branch.
+    fn branch_of(
+        &self,
         term: Term,
         statement: Option<StatementCursor>,
-        offer: &Offer<'_, R::Unknown>,
-    ) -> Rule<'s, (), R> {
+        arm: Arm,
+    ) -> Result<Option<luminus_terms::Branch>, Wrong> {
         let (branches, default) = match (self.run.root().form(term), statement) {
             (
                 Form::Match {
@@ -1883,24 +1885,78 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     },
                     _,
                 )) => (others, default),
-                _ => return Err(Wrong::Malformed.into()),
+                _ => return Err(Wrong::Malformed),
             },
-            _ => return Err(Wrong::Malformed.into()),
+            _ => return Err(Wrong::Malformed),
         };
-        let branch = match offer.arm {
+        Ok(match arm {
             Arm::Constructor(number) => branches.get(number),
             Arm::Default => default,
             Arm::Motive => None,
-        };
+        })
+    }
+
+    /// A branch a rule offers, of a `match` of a finished term or of the
+    /// statement at a cursor of a sequence of one: it binds the fields
+    /// and the hypotheses offered, and its body has the type expected.
+    fn branch(
+        &mut self,
+        term: Term,
+        statement: Option<StatementCursor>,
+        offer: &Offer<'_, R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        let branch = self.branch_of(term, statement, offer.arm)?;
         let form = self
             .run
             .root()
             .branch_form(branch.ok_or(Wrong::MissingBranch)?);
-        if form.names.len() != offer.fields.len() {
+        if form.names.len() != offer.fields.len() + offer.hypotheses.len()
+            || form.hypotheses.len() != offer.hypotheses.len()
+        {
             return Err(Wrong::FieldCount.into());
         }
         let body = form.body;
         self.check(body, offer.inside, offer.expected)
+    }
+
+    /// The type a finished term states for a hypothesis a rule asks of:
+    /// the branch of the arm states it, or, for the constructor a
+    /// statement takes a value apart by, the statement.
+    fn stated_hypothesis(
+        &mut self,
+        term: Term,
+        statement: Option<StatementCursor>,
+        hypothesis: &Hypothesis<'_, R::Unknown>,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        let taken = match (self.run.root().form(term), statement) {
+            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
+                Some((
+                    SequenceStatement::Take {
+                        constructor,
+                        hypotheses,
+                        ..
+                    },
+                    _,
+                )) if hypothesis.arm == Arm::Constructor(constructor) => Some(hypotheses),
+                _ => None,
+            },
+            _ => None,
+        };
+        let stated = match taken {
+            Some(stated) => stated,
+            None => {
+                let branch = self.branch_of(term, statement, hypothesis.arm)?;
+                self.run
+                    .root()
+                    .branch_form(branch.ok_or(Wrong::MissingBranch)?)
+                    .hypotheses
+            }
+        };
+        if hypothesis.position >= stated.len() {
+            return Err(Wrong::FieldCount.into());
+        }
+        let type_ = stated.get(hypothesis.position);
+        Ok(self.evaluate(type_, hypothesis.inside)?)
     }
 
     /// The rule of a function type over a finished term. The kind the
@@ -1993,6 +2049,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 names,
                                 others,
                                 default,
+                                ..
                             } => Statement::Take {
                                 value,
                                 constructor,
@@ -2069,6 +2126,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         default,
                         expected,
                         |_, _, _| fields += 1,
+                        |check, hypothesis| {
+                            check.stated_hypothesis(term, Some(cursor), &hypothesis)
+                        },
                         |check, offer| check.branch(term, Some(cursor), &offer),
                         |_, _| Wrong::MissingBranch.into(),
                     );
