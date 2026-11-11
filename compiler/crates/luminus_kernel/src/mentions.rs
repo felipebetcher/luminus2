@@ -133,6 +133,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.mentions(&mut walk, value, false)? != Mentions::No)
     }
 
+    /// Whether a value holds an unknown that has no solution, at any
+    /// depth, as written.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn holds_unknown(&mut self, value: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let mut sought = |_: Met<R::Unknown>| false;
+        let mut walk = Walk::new(&mut sought);
+        Ok(matches!(
+            self.mentions(&mut walk, value, false)?,
+            Mentions::Waits(_)
+        ))
+    }
+
     /// Every member a value mentions, as written, once for each place.
     pub(crate) fn mentioned_globals(
         &mut self,

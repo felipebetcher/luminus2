@@ -1,0 +1,89 @@
+// A value of a type that stands where another is expected, the two one
+// former at arguments a proof in scope shows equal, is cast.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+Box = ghost type (T: ghost Type) {
+    Box(held: T),
+};
+
+external Array: function (T: Type, length: Natural) -> free Type;
+
+external Grid: function (rows: Natural, columns: Natural) -> free Type;
+
+// One argument, with the proof in scope.
+along = ghost function (n: Natural, m: Natural, same: Equal(n, m), v: Vector(Natural, n)) -> Vector(Natural, m) {
+    v
+};
+
+// The proof states its sides in either order.
+back = ghost function (n: Natural, m: Natural, same: Equal(m, n), v: Vector(Natural, n)) -> Vector(Natural, m) {
+    v
+};
+
+// A declared former.
+arrays = function (n: Natural, m: Natural, same: Equal(n, m), a: Array(Natural, n)) -> Array(Natural, m) {
+    a
+};
+
+// Two arguments, left to right, each along its proof.
+grids = function (
+    a: Natural,
+    b: Natural,
+    c: Natural,
+    d: Natural,
+    rows: Equal(a, c),
+    columns: Equal(b, d),
+    grid: Grid(a, b),
+) -> Grid(c, d) {
+    grid
+};
+
+// A pair inside an argument that is a type.
+inside = ghost function (n: Natural, m: Natural, same: Equal(n, m), box: Box(Vector(Natural, n))) -> Box(Vector(Natural, m)) {
+    box
+};
+
+// A hypothesis of a branch is such a proof.
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(predecessor = p) { .Successor(.Successor(self(p))) }
+    }
+};
+
+by_a_branch = ghost function (n: Natural, v: Vector(Natural, double(n))) -> Vector(Natural, Natural.Zero) {
+    match double(n) {
+        .Zero { v }
+        .Successor(predecessor = p) { .Nil }
+    }
+};
+
+// Between two types that convert the cast is its value.
+closed: Equal(along(Natural.Zero, Natural.Zero, .Reflexivity, .Nil), Vector(Natural, Natural.Zero).Nil) = .Reflexivity;
+
+// With no proof in scope it is the mismatch.
+unproved = ghost function (n: Natural, m: Natural, v: Vector(Natural, n)) -> Vector(Natural, m) {
+    v //~ ERROR LUS2001
+};
+
+// A proof of another pair does not answer.
+another = ghost function (n: Natural, m: Natural, k: Natural, same: Equal(n, k), v: Vector(Natural, n)) -> Vector(Natural, m) {
+    v //~ ERROR LUS2001
+};

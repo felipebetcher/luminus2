@@ -1,0 +1,53 @@
+// A tuple with no type to take, where two fields hold one local that a
+// later type names: the type names the first of them, and states after
+// the last that the other equals it.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Sized = type (size: Natural) {
+    Make,
+};
+
+twice = function (n: Natural, held: Sized(n)) -> Natural {
+    made = (first = n, second = n, held = held);
+    made.second
+};
+
+// The type it makes is the one written out.
+written = function (n: Natural, held: Sized(n)) -> Natural {
+    made = (first = n, second = n, held = held);
+    typed: (first: Natural, second: Natural, same: Equal(second, first), held: Sized(first)) = made;
+    typed.first
+};
+
+// Three fields hold it: each other one equals the first.
+thrice = function (n: Natural, held: Sized(n)) -> Natural {
+    made = (first = n, second = n, third = n, held = held);
+    typed: (
+        first: Natural,
+        second: Natural,
+        third: Natural,
+        one: Equal(second, first),
+        other: Equal(third, first),
+        held: Sized(first),
+    ) = made;
+    typed.third
+};
+
+// Where no later type names the local, the type states nothing more.
+unnamed = function (n: Natural) -> Natural {
+    made = (first = n, second = n);
+    typed: (first: Natural, second: Natural) = made;
+    typed.second
+};

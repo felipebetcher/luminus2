@@ -613,6 +613,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
+    /// A former or a constructor applied, with the argument at a path
+    /// replaced: each number of the path is a position among the
+    /// arguments of the application reached so far. A driver that casts
+    /// along one argument of a type asks it. O(the arguments on the
+    /// path).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the path leaves the applications.
+    pub fn replaced(
+        &mut self,
+        value: Value<R::Unknown>,
+        path: &[u32],
+        new: Value<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let Some((&position, rest)) = path.split_first() else {
+            return Ok(new);
+        };
+        let Value::Rigid(rigid) = self.weak_head(value)? else {
+            return Err(Wrong::Malformed);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let given = node.arguments.ok_or(Wrong::Malformed)?;
+        let mut values = (0..given.count)
+            .map(|at| self.state.region.value(given.start + at))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Wrong::Malformed)?;
+        let at = values.get_mut(position as usize).ok_or(Wrong::Malformed)?;
+        *at = self.nested(|check| check.replaced(*at, rest, new))?;
+        let arguments = self.values(&values);
+        Ok(self.state.region.rigid(crate::value::RigidNode {
+            arguments: Some(arguments),
+            ..node
+        }))
+    }
+
     /// The value of a branch of the block in work at values for its
     /// fields: what a driver answers where a rule asks a branch at a
     /// value.

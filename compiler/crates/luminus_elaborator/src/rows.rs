@@ -1007,26 +1007,10 @@ impl Rows {
     }
 }
 
-/// The `Equal` in scope at the type and the two sides of an equation;
-/// an error that names the declaration where none is in scope.
+/// The `Equal` in scope at the type and the two sides of an equation.
 fn equal_of(check: &mut Ck<'_>, node: Node, equation: &Equation<Unknown>) -> Elab<Value<Unknown>> {
     let sides = [equation.left_type, equation.left, equation.right];
-    let equal = match crate::expression::named_in_file(check, "Equal")? {
-        Some((former, _)) => {
-            let former = check.evaluate(former, luminus_kernel::Environment::EMPTY)?;
-            check.equal(former, sides)?
-        }
-        None => None,
-    };
-    equal.ok_or_else(|| {
-        check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new(
-                "a branch here has a hypothesis, which is an `Equal`: declare `Equal`, with `Unit` and `Empty`, before it",
-            ),
-        )
-    })
+    crate::expression::equal_in_file(check, node, sides)
 }
 
 /// The proof a `match` on a class of a quotient owes, that its branch

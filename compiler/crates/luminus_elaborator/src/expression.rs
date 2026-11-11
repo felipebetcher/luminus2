@@ -346,8 +346,16 @@ fn check_inferred(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> E
         // A value of the full type where some value of the type
         // is expected.
         return Ok(packed);
-    } else {
-        fits(check, found, expected, at_node(node))?;
+    } else if crate::unify::differs(check, found, expected, at_node(node))? {
+        // Two types that differ: one former at arguments proved equal
+        // is a cast, and any other pair the mismatch.
+        return match cast_where_equal(check, node, term, found, expected)? {
+            Some(cast) => Ok(cast),
+            None => {
+                fits(check, found, expected, at_node(node))?;
+                Ok(term)
+            }
+        };
     }
     Ok(term)
 }
@@ -1392,8 +1400,12 @@ fn tuple<'s>(
 /// A tuple with no type to take: it makes its own from its fields, each
 /// `name = e` or a bare local. A field's type is the type of its value,
 /// and where that type names a local an earlier field holds bare, it
-/// names that field (`language/syntax.md`, Tuple types). O(the fields and
-/// the types written).
+/// names that field. Where several fields hold the local, it names the
+/// first, and the type gains, after the last of them, an erased field
+/// with no name for each other one, stating that it equals the first
+/// (`language/syntax.md`, Tuple types). O(the fields and the types
+/// written), beside one read of each later type for each local held
+/// twice.
 pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -1439,54 +1451,93 @@ pub(crate) fn tuple_of_its_fields<'s>(
         fields.push((statement.token_text(name), term, type_, value, held, depth));
     }
     let environment = check.run().environment;
+    // A local that several fields hold, and that the type of a field
+    // after the first of them names, is named by the first: after the
+    // last, a field states that each other one equals the first.
+    // `equal_to` holds, for such a field, the two fields it is about.
+    let mut equal_to: Vec<Option<(usize, usize)>> = vec![None; fields.len()];
+    let mut at = 0;
+    while at < fields.len() {
+        let position = at;
+        at += 1;
+        let Some(held) = fields[position].4 else {
+            continue;
+        };
+        let holds = |field: &Field<'s>| field.4 == Some(held);
+        if fields[..position].iter().any(holds) {
+            continue;
+        }
+        let others: Vec<usize> = (position + 1..fields.len())
+            .filter(|other| holds(&fields[*other]))
+            .collect();
+        let Some(&last) = others.last() else {
+            continue;
+        };
+        let mut names_it = false;
+        for later in &fields[position + 1..] {
+            if check.names_local(later.2, held)? {
+                names_it = true;
+                break;
+            }
+        }
+        if !names_it {
+            continue;
+        }
+        let (_, _, of, value, _, _) = fields[position];
+        let (stated, proof) = reflexivity(check, node, of, value)?;
+        let depth = check.run().builder.depth();
+        let proved = check.argument(proof, environment)?;
+        for (added, other) in others.iter().enumerate() {
+            let after = last + 1 + added;
+            fields.insert(after, ("", proof, stated, proved, None, depth));
+            equal_to.insert(after, Some((position, *other)));
+        }
+    }
     let run = check.run_mut();
     let depth = run.scope.len();
     let written = run.written_binders.len();
-    // A local that two fields hold is named by the first, and the type
-    // then states that the two are equal, which it cannot yet.
-    let twice: Vec<_> = fields
-        .iter()
-        .enumerate()
-        .filter_map(|(position, field)| {
-            let held = field.4?;
-            fields[..position]
-                .iter()
-                .any(|earlier| earlier.4 == Some(held))
-                .then_some(held)
-        })
-        .collect();
     let naming = std::cell::RefCell::new(Vec::new());
     let mut named = Vec::new();
+    // The variable and the type of each field of the type written so far.
+    let binders: std::cell::RefCell<Vec<Value<Unknown>>> = std::cell::RefCell::new(Vec::new());
+    let mut types: Vec<Value<Unknown>> = Vec::new();
     let sort = check.tuple_type(
         environment,
         fields.len(),
         |check, position, inside| {
             check.run_mut().environment = inside;
             let (name, _, type_, _, _, _) = fields[position];
-            let type_term = quote_naming(
-                check,
-                type_,
-                QuoteTarget::Here,
-                &naming.borrow(),
-                &mut named,
-            )
-            .map_err(escaped)?;
-            if named.iter().any(|local| twice.contains(local)) {
-                return Err(not_read(
+            let type_term = match equal_to[position] {
+                // The other field equals the first, at the type of the
+                // first.
+                Some((first, other)) => {
+                    let sides = [
+                        types[first],
+                        binders.borrow()[other],
+                        binders.borrow()[first],
+                    ];
+                    let stated = equal_in_file(check, node, sides)?;
+                    write_back(check, stated)?
+                }
+                None => quote_naming(
                     check,
-                    node,
-                    "a tuple with no type to take whose type names a local that two fields hold",
-                ));
-            }
+                    type_,
+                    QuoteTarget::Here,
+                    &naming.borrow(),
+                    &mut named,
+                )
+                .map_err(escaped)?,
+            };
             let type_value = check.evaluate(type_term, inside)?;
+            types.push(type_value);
             let run = check.run_mut();
             let variable = run.builder.bind();
-            let name = run.builder.name(name);
+            let name = equal_to[position].is_none().then(|| run.builder.name(name));
             run.written_binders.push((
                 variable,
                 Binder {
                     type_: type_term,
-                    name: Some(name),
+                    name,
                     mark: None,
                     default: Default::Written,
                 },
@@ -1495,6 +1546,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         },
         |_, _, _, _| Ok(Default::Written),
         |check, position, local| {
+            binders.borrow_mut().push(local);
             let run = check.run_mut();
             if let Some(held) = fields[position].4
                 && !naming.borrow().iter().any(|(named, _)| *named == held)
@@ -1522,6 +1574,77 @@ pub(crate) fn tuple_of_its_fields<'s>(
         .map(|field| run.raised(field.1, field.5))
         .collect();
     Ok((run.builder.tuple(&terms), type_))
+}
+
+/// The `Equal` declared in the file at a type and two sides; an error
+/// that names the declaration where there is none.
+pub(crate) fn equal_in_file(
+    check: &mut Ck<'_>,
+    node: Node,
+    sides: [Value<Unknown>; 3],
+) -> Elab<Value<Unknown>> {
+    let equal = match named_in_file(check, "Equal")? {
+        Some((former, _)) => {
+            let former = check.evaluate(former, luminus_kernel::Environment::EMPTY)?;
+            check.equal(former, sides)?
+        }
+        None => None,
+    };
+    equal.ok_or_else(|| {
+        check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "the checker states an `Equal` here: declare `Equal`, with `Unit` and `Empty`, before it",
+            ),
+        )
+    })
+}
+
+/// The proof that a value of a type equals itself: the type
+/// `Equal(of, value, value)` and the one constructor of `Equal` at it.
+fn reflexivity(
+    check: &mut Ck<'_>,
+    node: Node,
+    of: Value<Unknown>,
+    value: Value<Unknown>,
+) -> Elab<(Value<Unknown>, Term)> {
+    let stated = equal_in_file(check, node, [of, value, value])?;
+    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(stated)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let Some(constructor) = check
+        .run()
+        .constructors(mentioned.block, mentioned.member)
+        .and_then(|constructors| constructors.first())
+        .map(|constructor| constructor.member)
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    // The constructor takes the parameters of the type: its type and
+    // its first side.
+    let count = check
+        .fields_at(stated, 0)?
+        .map_or(0, |telescope| telescope.given() as usize);
+    let mut given = Vec::with_capacity(count);
+    for position in 0..count {
+        let parameter = check.argument_at(arguments, position)?;
+        given.push(write_back(check, parameter)?);
+    }
+    let run = check.run_mut();
+    let (target, site) = match mentioned.block {
+        None => (Target::Own(constructor), None),
+        Some(block) => (
+            run.import(block, constructor),
+            block.has_levels().then(|| run.site()),
+        ),
+    };
+    let head = run.builder.mention(target, site);
+    let proof = match given.is_empty() {
+        true => head,
+        false => run.builder.application(head, &given),
+    };
+    Ok((stated, proof))
 }
 
 /// The statements of a block being written as one sequence, and the frame
@@ -2244,14 +2367,39 @@ fn transport<'s>(
         }
     }
     check.subject_is_proof(subject, scrutinee_type);
+    let variable = Value::Local(variable);
+    let (cast, _) = cast_over(
+        check,
+        of,
+        (other, variable),
+        (expected, variable),
+        (scrutinee_term, scrutinee_type),
+        |check, expected| check_against(check, *body, expected),
+    )?;
+    Ok(Some(cast))
+}
+
+/// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
+/// the family `F` is the type `whole` over each value in it that converts
+/// with `leaf`, which is `from` or `to` and is a variable or a value that
+/// waits (`language/theory.md`, Cast, Ap). `of` is the type of the two
+/// sides, and the proof is of their `Equal`, in either order. `value` is
+/// given the type `F(from)` and answers the value cast. The answer is the
+/// cast and the type `F(to)` it is of.
+fn cast_over<'s>(
+    check: &mut Ck<'s>,
+    of: Value<Unknown>,
+    (from_side, to_side): (Value<Unknown>, Value<Unknown>),
+    (whole, leaf): (Value<Unknown>, Value<Unknown>),
+    (proof_term, proof_type): (Term, Value<Unknown>),
+    value: impl FnOnce(&mut Ck<'s>, Value<Unknown>) -> Elab<Term>,
+) -> Elab<(Term, Value<Unknown>)> {
     let environment = check.run().environment;
-    let (of_term, other_term) = (write_back(check, of)?, write_back(check, other)?);
-    let variable_term = write_back(check, Value::Local(variable))?;
-    // The family: the type expected, over the variable.
+    let of_term = write_back(check, of)?;
+    let (from_term, to_term) = (write_back(check, from_side)?, write_back(check, to_side)?);
     let bound = check.run_mut().builder.bind();
     let level = check.run().builder.depth() - 1;
-    let over = match crate::quote::quote_abstracting(check, expected, Value::Local(variable), level)
-    {
+    let over = match crate::quote::quote_abstracting(check, whole, leaf, level) {
         Ok(over) => over,
         Err(escape) => {
             check.run_mut().builder.abandon(level);
@@ -2277,35 +2425,203 @@ fn transport<'s>(
     let family_type = check.evaluate(family_type, environment)?;
     let family = with_its_type(check, family, family_type)?;
     let run = check.run_mut();
-    let from = run.builder.application(family, &[other_term]);
-    let to = run.builder.application(family, &[variable_term]);
-    let proof = run
-        .builder
-        .ap(family, other_term, variable_term, scrutinee_term);
-    let from_value = check.evaluate(from, environment)?;
+    let from = run.builder.application(family, &[from_term]);
+    let to = run.builder.application(family, &[to_term]);
+    let proof = run.builder.ap(family, from_term, to_term, proof_term);
+    let (from_value, to_value) = (
+        check.evaluate(from, environment)?,
+        check.evaluate(to, environment)?,
+    );
     let proved = check.ap(
         |check| {
             let type_ = check.infer(family, environment)?;
             Ok::<_, Stop>((check.argument(family, environment)?, type_))
         },
-        |_, _| Ok(other),
-        |_, _| Ok(Value::Local(variable)),
-        |_| Ok(scrutinee_type),
+        |_, _| Ok(from_side),
+        |_, _| Ok(to_side),
+        |_| Ok(proof_type),
     )?;
-    let mut branch = None;
+    let mut cast = None;
     check.cast(
         |_| Ok::<_, Stop>((from_value, Value::sort(None))),
-        |_| Ok((expected, Value::sort(None))),
+        |_| Ok((to_value, Value::sort(None))),
         |_| Ok(proved),
         |check, expected| {
-            branch = Some(check_against(check, *body, expected)?);
+            cast = Some(value(check, expected)?);
             Ok(())
         },
     )?;
-    let Some(branch) = branch else {
+    let Some(cast) = cast else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok(Some(check.run_mut().builder.cast(from, to, proof, branch)))
+    let cast = check.run_mut().builder.cast(from, to, proof, cast);
+    Ok((cast, to_value))
+}
+
+/// A proof in scope that two values are equal, in either order: the
+/// innermost variable whose type is the `Equal` of the two, with that
+/// type and the type of the two sides. O(the scope) comparisons.
+fn equation_in_scope(
+    check: &mut Ck<'_>,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Elab<Option<[Value<Unknown>; 3]>> {
+    for entry in (0..check.run().scope.len()).rev() {
+        let candidate = check.run().scope[entry].local;
+        let Value::Local(local) = candidate else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        let Some([of, left, right]) = check.equal_sides(type_)? else {
+            continue;
+        };
+        for (first, second) in [(left, right), (right, left)] {
+            if check.converts_as_it_stands(first, one)?
+                && check.converts_as_it_stands(second, other)?
+            {
+                return Ok(Some([candidate, type_, of]));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A former applied: the address of its block with its member, which tell
+/// two formers apart, and its arguments.
+type Applied = ((usize, Member), Vec<Value<Unknown>>);
+
+/// The arguments of a former applied, with what tells two formers apart;
+/// none for any other value.
+fn applied_former(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Applied>> {
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let block = mentioned
+        .block
+        .map_or(0, |block| std::sync::Arc::as_ptr(block) as usize);
+    let values = (0..arguments.count())
+        .map(|position| check.argument_at(arguments, position))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(((block, mentioned.member), values)))
+}
+
+/// Where two types are one former at arguments that differ, the paths to
+/// the pairs that differ, each with a proof in scope that the two are
+/// equal, in reading order. A pair with no proof that is again one former
+/// at two runs of arguments is read by its arguments. False where a pair
+/// has neither.
+fn differing(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+    path: &mut Vec<u32>,
+    pairs: &mut Vec<(Vec<u32>, [Value<Unknown>; 3])>,
+) -> Elab<bool> {
+    if check.converts_as_it_stands(found, expected)? {
+        return Ok(true);
+    }
+    if let Some(proof) = equation_in_scope(check, found, expected)? {
+        pairs.push((path.clone(), proof));
+        return Ok(true);
+    }
+    let (Some((one, given)), Some((other, asked))) = (
+        applied_former(check, found)?,
+        applied_former(check, expected)?,
+    ) else {
+        return Ok(false);
+    };
+    if one != other || given.len() != asked.len() {
+        return Ok(false);
+    }
+    for (position, (given, asked)) in given.into_iter().zip(asked).enumerate() {
+        path.push(position as u32);
+        let proved = check.nested(|check| differing(check, given, asked, path, pairs))?;
+        path.pop();
+        if !proved {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The argument of a former applied at a path.
+fn argument_on(check: &mut Ck<'_>, type_: Value<Unknown>, path: &[u32]) -> Elab<Value<Unknown>> {
+    let mut at = type_;
+    for position in path {
+        let Some((_, mut arguments)) = applied_former(check, at)? else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        at = arguments.swap_remove(*position as usize);
+    }
+    Ok(at)
+}
+
+/// A value of a type that stands where another type is expected, the two
+/// one former at arguments that a proof in scope shows equal: the value
+/// cast along each proof in turn, left to right
+/// (`language/proofs.md`, Equal types). The family of a cast is the type
+/// so far over the argument cast, so it takes every place the argument
+/// stands at. None where the two types hold an unknown, are no such
+/// pair, a pair has no proof in scope, or neither side of a pair is a
+/// variable or a value that waits, which a family is written over.
+///
+/// O(the arguments) comparisons, each with O(the scope) for its proof.
+fn cast_where_equal(
+    check: &mut Ck<'_>,
+    node: Node,
+    term: Term,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<Option<Term>> {
+    if check.holds_unknown(found)? || check.holds_unknown(expected)? {
+        return Ok(None);
+    }
+    let mut pairs = Vec::new();
+    if !differing(check, found, expected, &mut Vec::new(), &mut pairs)? {
+        return Ok(None);
+    }
+    let (mut term, mut current) = (term, found);
+    for (path, [proof, proof_type, of]) in pairs {
+        let from_side = argument_on(check, current, &path)?;
+        let to_side = argument_on(check, expected, &path)?;
+        // An earlier cast took every place its argument stood at.
+        if check.converts_as_it_stands(from_side, to_side)? {
+            continue;
+        }
+        let next = check.replaced(current, &path, to_side)?;
+        let waits = |check: &mut Ck<'_>, side| {
+            Ok::<_, Stop>(matches!(
+                check.force(side)?,
+                Value::Local(_) | Value::Neutral(_)
+            ))
+        };
+        let family = if waits(check, from_side)? {
+            (current, from_side)
+        } else if waits(check, to_side)? {
+            (next, to_side)
+        } else {
+            return Ok(None);
+        };
+        let proof_term = write_back(check, proof)?;
+        let (value, has) = (term, current);
+        let (cast, to) = cast_over(
+            check,
+            of,
+            (from_side, to_side),
+            family,
+            (proof_term, proof_type),
+            |check, from| {
+                fits(check, has, from, at_node(node))?;
+                Ok(value)
+            },
+        )?;
+        (term, current) = (cast, to);
+    }
+    if !check.converts_as_it_stands(current, expected)? {
+        return Ok(None);
+    }
+    Ok(Some(term))
 }
 
 /// The rule of a `match` over the branches of the source. The motive is
