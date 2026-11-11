@@ -1,5 +1,5 @@
-// A function with no `->` gives nothing: it runs, its body has no value,
-// and a call of it is a statement.
+// A function with no `->` gives a `Unit` and runs: its body has no value,
+// and a call of it is a statement or the value of a `Unit`.
 
 external Resource: linear Type;
 external Word: free Type;
@@ -25,8 +25,42 @@ valued = function (word: Word) {
 none = function (word: Word) -> Word { //~ ERROR LUS2012
     word;
 };
+// What it gives is a `Unit`, which a binding may name.
 bound = function (resource: Resource) {
-    gone = give_back(resource); //~ ERROR LUS2027
+    gone = give_back(resource);
+    also: Unit = gone;
 };
 leak = function (resource: Resource) { //~ ERROR LUS4001
 };
+
+// A block with no value is, where a type is expected, the value of that
+// type with every entry left out: `.()` of `Unit`, the one constructor
+// of a `type` that has one and no field to give.
+unit = function (resource: Resource) -> Unit {
+    give_back(resource);
+};
+empty = function (word: Word) -> Unit { };
+Done = type { Finished };
+done = function (resource: Resource) -> Done {
+    give_back(resource);
+};
+Holds = type { (word: Word) };
+holds = function (word: Word) -> Holds { //~ ERROR LUS2008
+};
+
+// With a binder used once, a function type with no `->` and one that
+// gives a `Unit` are one type: both run and give a `Unit`.
+written: function (resource: Resource) -> Unit = function (resource: Resource) {
+    give_back(resource);
+};
+each = function (act: function (resource: Resource) -> Unit, resource: Resource) {
+    act(resource);
+};
+uses = function (resource: Resource) {
+    each(act = give_back, resource = resource);
+};
+
+// With none, the one with no `->` runs and the other is erased: two
+// kinds, and two types.
+external note: function (word: Word);
+erased: function (word: Word) -> Unit = note; //~ ERROR LUS2001

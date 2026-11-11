@@ -665,7 +665,8 @@ accepted.
   which `self` names in its body.
 - `function name(binders) -> T { body }` also binds the label `name`
   ([Definitions](#definitions)).
-- `function (binders) { body }` with no `->` is a function with no value.
+- `function (binders) { body }` with no `->` is a function with no value:
+  it gives a `Unit`, and runs.
 - `function (patterns) { body }` is a lambda, whose types come from the
   expected type.
 - `function (binders) -> T` with no body is a function type.
@@ -714,9 +715,15 @@ where it ends: here `same` and `read`. Where the result is a tuple type of
 class `tracked`, the body has no value and the result is found at each exit;
 a call of such a function is a statement ([Blocks](#blocks)).
 
-**A function with no value**, without `->`, gives nothing back: it runs, its
-body has no value, a call of it is a statement, and a token it takes does
-not come back. Binding its result is LUS2027.
+**A function with no value**, without `->`, gives the prelude's `Unit` and
+states that it runs, whatever its binders: its body has no value, a call of
+it is a statement, and a token it takes does not come back. What a call
+gives is a `Unit`, as a binding of it is. So `function (r: Resource)` and
+`function (r: Resource) -> Unit` are one type, since the second runs too,
+and `function (n: u64)` and `function (n: u64) -> Unit` are two: the second
+is erased ([Where marks are written](theory.md#where-marks-are-written)). A
+run with no prelude has no `Unit`, and a function with no `->` is LUS1004
+there ([Modules and visibility](#modules-and-visibility)).
 
 **Lambdas.** A lambda takes its type, and whether it has a value, from context.
 Its parameter list is positional: each entry is a name or an irrefutable
@@ -1023,11 +1030,18 @@ have none, a call of a function without `->`, a call of a loop) needs no `;`. A
 `match` used as a value has a value in every branch, and they agree; a `match`
 with no branches agrees with both uses, as does a branch that ends in a call
 of a loop ([`loop`](values.md#loop)). A block with no value where a `T` is
-expected is LUS2012 (drop the `;`, or add one), except at a tuple type of class
-`tracked`, whose fields are found there ([Functions](#functions)), and where
-the hypotheses in scope contradict, where it is `absurd()` ([`match`](#match)).
-A block with a value where none is expected is LUS2027 (add a `;`, or
-`-> T`).
+expected is the value of `T` with every entry left out
+([Application](#application)): the tuple of a tuple type, or the one
+constructor of a `type` that has one, `.()` of `Unit`, each field found as a
+binder left out is. So the body of a function `-> Unit` ends with `;`, and a
+body whose result is a tuple type of class `tracked` has its fields found
+there ([Functions](#functions)). A type with no such value, one with several
+constructors or none, a function type, a type not known, is LUS2012 (drop the
+`;`, or add one), except where the hypotheses in scope contradict, where the
+block is `absurd()` ([`match`](#match)). Where nothing is expected, a block
+with no value is the value of `Unit`. A block with a value that is no `Unit`,
+where the `Unit` of a function with no `->` is expected, is LUS2027 (add a
+`;`, or `-> T`).
 
 `{ x = e; rest }` binds `x` for the rest of the block. Evaluation is in textual
 order, the only sequencing construct. The binding is transparent: the checker
@@ -1265,7 +1279,8 @@ is the root at the head of a path and the prelude's name elsewhere.
 A name no scope binds is LUS1004, with up to three close names. `self` outside
 a `function`, and `Self` outside a `type`, are unknown there. So is
 a name of the library that a form of the language stands for, where the run
-does not have it, and the error names the form: the external of an operator and
+does not have it, and the error names the form: the `Unit` of a function with
+no `->` and of a block with no value, the external of an operator and
 the fuel of a recursion (the prelude and `fixed_integers.lus`), `Pointer` of
 `memory.lus` for `.pointer` and a write through an index, `List` of the prelude
 for a list or array literal, and `cast` of the prelude for a token found by a

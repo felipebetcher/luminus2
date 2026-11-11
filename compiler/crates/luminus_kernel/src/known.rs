@@ -30,6 +30,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// Whether a type is the `Unit` the rules know: what a function with
+    /// no `->` gives, and the type of a block with no value where
+    /// nothing is expected of it (`language/syntax.md`, Functions,
+    /// Blocks). O(1) past the head of the type.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound of the check.
+    pub fn is_the_unit(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        match self.weak_head(type_)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                Ok(self.known_name(node.global) == Some(Known::Unit))
+            }
+            other => match self.state.flexible(other) {
+                Some(unknown) => Err(Refusal::Stuck(unknown)),
+                None => Ok(false),
+            },
+        }
+    }
+
     /// Whether a member is stated to be `known`, companions aside.
     pub(crate) fn is_known(&self, global: Global, known: fn(Known) -> bool) -> bool {
         self.known_name(global).is_some_and(known)

@@ -42,8 +42,9 @@ could stand here.
   has what to write; the kernel's reads none of it. A default is checked
   against its binder by the rules of a function type and of a tuple
   type.
-- A function with no value has for result the tuple type of no field,
-  and runs.
+- A function type holds its kind, and the rules read it as stated. A
+  function with no `->` is written with the known `Unit` for result and
+  the kind that runs (`known.rs`, `is_the_unit`).
 - `class.rs` finds the class of a type, on its value and so after
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the

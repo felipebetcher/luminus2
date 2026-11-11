@@ -305,9 +305,11 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             lifted_function(check, node, operand, mark, expected)
         }
         Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
-        Expression::Constructor { name } => construct(check, node, expected, Some(name), None),
+        Expression::Constructor { name } => {
+            construct(check, node, expected, Which::Name(Some(name)), None)
+        }
         Expression::UnnamedConstructor { entries } => {
-            construct(check, node, expected, None, Some(entries))
+            construct(check, node, expected, Which::Name(None), Some(entries))
         }
         Expression::Operand { primary, .. }
             if matches!(
@@ -379,9 +381,13 @@ fn construct_called(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) ->
         postfixes.next().map(|node| statement.postfix(node)),
         postfixes.next(),
     ) {
-        (Some(Postfix::Call(entries)), None) => {
-            construct(check, node, expected, Some(name), Some(entries))
-        }
+        (Some(Postfix::Call(entries)), None) => construct(
+            check,
+            node,
+            expected,
+            Which::Name(Some(name)),
+            Some(entries),
+        ),
         _ => Err(not_read(check, node, "what follows this constructor")),
     }
 }
@@ -655,7 +661,7 @@ fn operand<'s>(
         };
         // What stands before the dot is the type of the constructor.
         type_ = former_applied(check, primary, term, type_)?;
-        term = construct(check, node, type_, name, entries)?;
+        term = construct(check, node, type_, Which::Name(name), entries)?;
     }
     Ok((term, type_))
 }
@@ -914,7 +920,7 @@ fn construct<'s>(
     check: &mut Ck<'s>,
     node: Node,
     expected: Value<Unknown>,
-    name: Option<Token>,
+    name: Which,
     entries: Option<Children<'s>>,
 ) -> Elab<Term> {
     // A some-type is the one tuple type a constructor goes through.
@@ -988,6 +994,15 @@ pub(crate) fn address(block: Option<&std::sync::Arc<luminus_terms::Block>>) -> O
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
 }
 
+/// Which constructor of the type expected a value is written with.
+#[derive(Clone, Copy)]
+enum Which {
+    /// The one of that name, or the one with no name.
+    Name(Option<Token>),
+    /// The only one the type has: what a block with no value gives.
+    Only,
+}
+
 /// The constructor a value is written with, found in the type expected.
 struct Constructing {
     /// The mention of the constructor.
@@ -1009,10 +1024,13 @@ fn constructing(
     check: &mut Ck<'_>,
     node: Node,
     expected: Value<Unknown>,
-    name: Option<Token>,
+    which: Which,
 ) -> Elab<Constructing> {
     let statement = check.run().statement;
-    let written = name.map(|name| statement.token_text(name));
+    let written = match which {
+        Which::Name(name) => name.map(|name| statement.token_text(name)),
+        Which::Only => None,
+    };
     let weak = check.weak_head(expected)?;
     let (shape, _) = check.shape(weak)?;
     let (mentioned, parameters) = match shape {
@@ -1033,11 +1051,17 @@ fn constructing(
     else {
         return Err(unknown_constructor(check, node, written, &[]));
     };
-    let Some(number) = constructors
-        .iter()
-        .position(|constructor| constructor.name.as_deref() == written)
-    else {
-        return Err(unknown_constructor(check, node, written, &constructors));
+    let number = match which {
+        Which::Name(_) => constructors
+            .iter()
+            .position(|constructor| constructor.name.as_deref() == written),
+        Which::Only => (constructors.len() == 1).then_some(0),
+    };
+    let Some(number) = number else {
+        return Err(match which {
+            Which::Name(_) => unknown_constructor(check, node, written, &constructors),
+            Which::Only => no_value(check, node),
+        });
     };
     let constructor = &constructors[number];
     check
@@ -1982,25 +2006,31 @@ fn writing<'s>(check: &mut Ck<'s>) -> Elab<Writing<'s>> {
     front::take(check).ok_or_else(|| luminus_kernel::Wrong::Malformed.into())
 }
 
-/// The term and the type of what a block ends in: its value, or nothing
-/// where it has none (`language/syntax.md`, Blocks). A block with no value
-/// stands only where nothing is expected, and one with a value stands
-/// there only where its value gives nothing itself.
+/// The term and the type of what a block ends in (`language/syntax.md`,
+/// Blocks). A block with no value is, where a type is expected, the
+/// value of that type with every entry left out: the tuple, or the one
+/// constructor of a `type`, each field found as a binder left out is.
+/// Where nothing is expected it is the value of `Unit`. A value given
+/// where the `Unit` of a function with no `->` is expected, and that is
+/// no `Unit`, is LUS2027.
 fn block_value(
     check: &mut Ck<'_>,
     node: Node,
     value: Option<Node>,
     expected: Option<Value<Unknown>>,
 ) -> Elab<(Term, Value<Unknown>)> {
-    let nothing_expected = match expected {
-        Some(expected) => check.gives_nothing(expected),
-        None => Ok(false),
-    };
     match (value, expected) {
         (Some(value), Some(expected)) => {
-            if let Ok(true) = nothing_expected {
+            let statement = check.run().statement;
+            let takes_its_type = matches!(
+                statement.expression(value),
+                Expression::Constructor { .. }
+                    | Expression::UnnamedConstructor { .. }
+                    | Expression::Hole
+            );
+            if !takes_its_type && matches!(check.is_the_unit(expected), Ok(true)) {
                 let (term, found) = infer(check, value)?;
-                if let Ok(false) = check.gives_nothing(found) {
+                if !matches!(check.is_the_unit(found), Ok(true) | Err(_)) {
                     return Err(check.run_mut().error(
                         Code::BlockHasValue,
                         at_node(value),
@@ -2013,39 +2043,55 @@ fn block_value(
             Ok((check_against(check, value, expected)?, expected))
         }
         (Some(value), None) => infer(check, value),
-        (None, expected) => {
-            let (term, nothing) = nothing(check)?;
-            match (expected, nothing_expected) {
-                (None, _) => return Ok((term, nothing)),
-                (Some(_), Ok(true)) => {}
-                (Some(expected), Ok(false)) => {
-                    // A body that ends with no value leaves every field
-                    // of a result tuple out.
-                    let weak = check.weak_head(expected)?;
-                    if let (Shape::TupleType, _) = check.shape(weak)? {
-                        let fields = tuple(check, node, std::iter::empty(), expected)?;
-                        return Ok((fields, expected));
-                    }
-                    return Err(check.run_mut().error(
-                        Code::BlockHasNoValue,
-                        at_node(node),
-                        Message::new(""),
-                    ));
+        (None, None) => unit(check, node),
+        (None, Some(expected)) => {
+            let weak = check.weak_head(expected)?;
+            let term = match check.shape(weak)? {
+                // A body that ends with no value leaves every field of a
+                // result tuple out.
+                (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected)?,
+                (Shape::Rigid(..), _) => construct(check, node, expected, Which::Only, None)?,
+                (Shape::Unknown { .. }, _) => {
+                    let (term, found) = unit(check, node)?;
+                    fits(check, found, expected, at_node(node))?;
+                    term
                 }
-                (Some(expected), Err(_)) => fits(check, nothing, expected, at_node(node))?,
-            }
-            Ok((term, expected.unwrap_or(nothing)))
+                _ => return Err(no_value(check, node)),
+            };
+            Ok((term, expected))
         }
     }
 }
 
-/// The value that holds nothing and its type, the tuple type of no field:
-/// what a block with no value and a function with no `->` give.
-fn nothing(check: &mut Ck<'_>) -> Elab<(Term, Value<Unknown>)> {
-    let run = check.run_mut();
-    let (term, type_term) = (run.builder.tuple(&[]), run.builder.tuple_type(&[]));
-    let environment = run.environment;
-    Ok((term, check.evaluate(type_term, environment)?))
+/// The error of a block with no value where the type expected has no
+/// value with every entry left out.
+fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
+    check
+        .run_mut()
+        .error(Code::BlockHasNoValue, at_node(node), Message::new(""))
+}
+
+/// The prelude's `Unit` as a type, with its term: what a function with
+/// no `->` gives. LUS1004, naming the form, where the run has none.
+pub(crate) fn unit_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
+    let Some((term, _)) = known_name(check, "Unit")? else {
+        return Err(check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "a function with no `->` and a block with no value give a `Unit`, which this run does not have: give the root `std` with its prelude",
+            ),
+        ));
+    };
+    let type_ = check.evaluate(term, luminus_kernel::Environment::EMPTY)?;
+    Ok((term, type_))
+}
+
+/// The value of `Unit` and its type: what a block with no value is where
+/// nothing is expected of it.
+fn unit(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
+    let (_, type_) = unit_type(check, node)?;
+    Ok((construct(check, node, type_, Which::Only, None)?, type_))
 }
 
 /// One statement of a block.
@@ -2208,17 +2254,7 @@ fn bind<'s>(
     run.statements_open.push(run.statements_made);
     let (term, type_) = match binding.declared() {
         Some(expected) => (check_against(check, value, expected)?, expected),
-        None => {
-            let (term, found) = infer(check, value)?;
-            if let (Some(name), Ok(true)) = (name, check.gives_nothing(found)) {
-                return Err(check.run_mut().error(
-                    Code::BlockHasValue,
-                    at_token(name),
-                    Message::new("this gives no value to bind"),
-                ));
-            }
-            (term, found)
-        }
+        None => infer(check, value)?,
     };
     let run = check.run_mut();
     run.statements_open.pop();
@@ -2304,6 +2340,8 @@ pub(crate) fn function<'s>(
     let stated = match mark {
         Some(Mark::Ghost) => Some(Kind::Erased),
         Some(Mark::Tracked) => Some(Kind::Tracked),
+        // A function with no `->` states that it runs.
+        _ if result.is_none() => Some(Kind::Runs),
         _ => None,
     };
     let binders: Vec<Node> = binders.collect();
@@ -2331,10 +2369,10 @@ pub(crate) fn function<'s>(
                 }
                 written_type(check, result)
             }
-            // A function with no `->` gives nothing.
+            // A function with no `->` gives a `Unit`.
             None => {
-                let builder = &mut check.run_mut().builder;
-                Ok((builder.tuple_type(&[]), Value::sort(None)))
+                let (term, _) = unit_type(check, node)?;
+                Ok((term, Value::sort(None)))
             }
         },
     )?;

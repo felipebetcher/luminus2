@@ -4,3 +4,7 @@
 (Natural) = lib.numbers;
 zero: Natural = .Zero;
 unit: Unit = .(); //~ ERROR LUS1004
+
+// A function with no `->` gives the prelude's `Unit`, which the run
+// lacks.
+nothing = function (n: Natural) { }; //~ ERROR LUS1004
