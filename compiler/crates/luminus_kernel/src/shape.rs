@@ -356,8 +356,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// What a binding is bound to; none for a variable.
     #[must_use]
-    pub fn local_value(&self, local: Local<R::Unknown>) -> Option<Value<R::Unknown>> {
-        self.state.region.locals[local.0].value
+    pub fn local_value(&mut self, local: Local<R::Unknown>) -> Option<Value<R::Unknown>> {
+        self.state.opened_local(local)
     }
 
     /// A new variable of a type.

@@ -229,16 +229,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let fields = self.state.region.tuples[tuple.0].fields;
                     return self.all_known(fields.start, fields.count, members);
                 }
-                Value::Local(local) => {
-                    let node = self.state.region.locals[local.0];
-                    match node.value {
-                        Some(bound) => {
-                            self.state.rely(local);
-                            value = self.state.force(&self.run, bound)?;
-                        }
-                        None => return self.variable_known(local),
+                Value::Local(local) => match self.state.opened_local(local) {
+                    Some(bound) => {
+                        value = self.state.force(&self.run, bound)?;
                     }
-                }
+                    None => return self.variable_known(local),
+                },
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
                     if let (Head::Definition { global, .. }, None) = (node.head, node.elimination) {

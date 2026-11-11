@@ -93,6 +93,7 @@ fn elaborate_once<'s>(
             }
         } else {
             check.discard_count();
+            check.take_reasons();
         }
         if let Err(stop) = outcome {
             whole = false;
@@ -107,7 +108,7 @@ fn elaborate_once<'s>(
     }
     whole &= undefined(&mut check);
     let errors = check.run().diagnostics.len();
-    if let Answer::Again(acts) = crate::actions::settle(&mut check) {
+    if let Answer::Again(acts) = crate::actions::settle(&mut check, whole) {
         return (Err(acts), check.finish().1);
     }
     whole &= check.run().diagnostics.len() == errors;

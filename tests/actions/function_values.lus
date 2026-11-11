@@ -1,0 +1,80 @@
+// A call through a function value: a term where the value is known, and
+// a new value where it is not, with the two exceptions.
+
+external Word: free Type;
+external Resource: linear Type;
+
+Same = ghost type (left: Word, right: Word) { Refl };
+
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external add: function (left: Word, right: Word) -> Word;
+external reflexive: function (word: ghost Word) -> Same(word, word);
+
+double = function (word: Word) -> Word { add(word, word) };
+fresh = function (word: Word) -> Word { eat(make(word)) };
+
+// A call through a parameter is no term: it is bound in front of its
+// statement, and the function is no action.
+twice = function (step: function (word: Word) -> Word, word: Word) -> Word { step(step(word)) };
+
+// Given a known function that is no action, the call is a term and
+// computes: a definition, and a function written in place.
+known = function (word: Word) -> Word {
+    value = twice(double, word);
+    proof: Same(value, double(double(word))) = reflexive(value);
+    value
+};
+in_place = function (word: Word) -> Word {
+    value = twice(function (inner) { add(inner, inner) }, word);
+    proof: Same(value, double(double(word))) = reflexive(value);
+    value
+};
+
+// Handing an action on makes an action, and the call a new value.
+handed = function (word: Word) -> Word { twice(fresh, word) };
+handed_in_place = function (word: Word) -> Word {
+    twice(function (inner) { fresh(inner) }, word)
+};
+
+// Handing on a function value that is not known gives a new value, and
+// makes no action.
+passed = function (step: function (word: Word) -> Word, word: Word) -> Word { twice(step, word) };
+passed_is_a_term = function (word: Word) -> Word {
+    value = passed(double, word);
+    proof: Same(value, double(double(word))) = reflexive(value);
+    value
+};
+
+// A function value held `ghost` is closed: a call through it is a term.
+congruence = ghost function (step: function (word: Word) -> Word, word: Word) -> Same(step(word), step(word)) {
+    reflexive(step(word))
+};
+erased_binder = function (step: ghost function (word: Word) -> Word, word: Word) -> Word {
+    proof: Same(step(word), step(word)) = reflexive(step(word));
+    word
+};
+
+// A binder that the type of its function calls through: a call through
+// it is a term in that type and in the body, and binding it gives the
+// call.
+apply = function (step: function (word: Word) -> Word, word: Word) -> (value: Word, same: Same(value, step(word))) {
+    value = step(word);
+    (value = value, same = reflexive(value))
+};
+applied = function (word: Word) -> Word {
+    result = apply(double, word);
+    proof: Same(result.value, double(word)) = result.same;
+    result.value
+};
+// Such a binder of its own is given on.
+again = function (step: function (word: Word) -> Word, word: Word) -> (value: Word, same: Same(value, step(word))) {
+    apply(step, word)
+};
+
+// A function written in place that runs an action: a call through it
+// gives a new value.
+local = function (word: Word) -> Word {
+    step = function (inner: Word) -> Word { fresh(inner) };
+    add(step(word), step(word))
+};

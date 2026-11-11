@@ -1,0 +1,99 @@
+// A definition is an action by its type, or by what its body mentions
+// where it runs, over a whole cycle at once.
+
+external Word: free Type;
+external Resource: linear Type;
+
+Natural = free type { Zero, Successor(predecessor: Self) };
+Same = ghost type (left: Word, right: Word) { Refl };
+
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external add: function (left: Word, right: Word) -> Word;
+external reflexive: function (word: ghost Word) -> Same(word, word);
+
+// An action by its body alone: nothing in its type shows it.
+fresh = function (word: Word) -> Word { eat(make(word)) };
+
+// What mentions it where it runs is an action too, and binds new values.
+again = function (word: Word) -> Word {
+    first = fresh(word);
+    second = fresh(word);
+    add(first, second)
+};
+
+// A definition that runs no action is a term: a binding of its call is
+// the call, and the call stands in a type.
+double = function (word: Word) -> Word { add(word, word) };
+term = function (word: Word) -> Word {
+    twice = double(word);
+    proof: Same(twice, double(word)) = reflexive(twice);
+    twice
+};
+
+// A cycle whose action is found late: `odd` is read before the body of
+// `even`, which is what makes both actions.
+even: function (n: Natural, word: Word) -> Word;
+odd = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { word }
+        .Successor(m) { even(m, word) }
+    }
+};
+even = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { fresh(word) }
+        .Successor(m) { odd(m, word) }
+    }
+};
+
+// A cycle that runs no action stays one of terms: a call of a member
+// stands in a type inside its own cycle.
+left: function (n: Natural, word: Word) -> Word;
+right = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { word }
+        .Successor(m) {
+            value = left(m, word);
+            proof: Same(value, left(m, word)) = reflexive(value);
+            value
+        }
+    }
+};
+left = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { double(word) }
+        .Successor(m) { right(m, word) }
+    }
+};
+
+// A function that calls itself and runs an action after the call.
+count: function (n: Natural, word: Word) -> Word;
+count = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { word }
+        .Successor(m) {
+            rest = count(m, word);
+            add(rest, fresh(word))
+        }
+    }
+};
+
+// The name of an action given as a field runs nothing: the record is no
+// action, its fields compute, and a call through the field is the call
+// of the action.
+Operations = type { (run: function (word: Word) -> Word, size: Natural) };
+SameNatural = ghost type (left: Natural, right: Natural) { ReflNatural };
+external reflexive_natural: function (n: ghost Natural) -> SameNatural(n, n);
+operations: Operations = .(run = fresh, size = .Zero);
+sized: SameNatural(operations.size, .Zero) = reflexive_natural(.Zero);
+through = function (word: Word) -> Word { operations.run(word) };
+
+// A mention in an erased position runs nothing.
+Kept = ghost type (step: function (word: Word) -> Word) { Keep };
+keeps = function (word: Word, kept: ghost Kept(fresh)) -> Word { double(word) };
+still_a_term = function (word: Word, kept: ghost Kept(fresh)) -> Word {
+    value = keeps(word, kept);
+    proof: Same(value, keeps(word, kept)) = reflexive(value);
+    value
+};

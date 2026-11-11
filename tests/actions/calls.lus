@@ -1,0 +1,62 @@
+// A call that is no term gives a new value, which a statement names: one
+// inside an expression is bound in front of its statement.
+
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Same = ghost type (left: Word, right: Word) { Refl };
+
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external pair: function (word: Word) -> (word: Word, resource: Resource);
+external words: function (resource: Resource) -> (first: Word, second: Word);
+external add: function (left: Word, right: Word) -> Word;
+
+// An action as an argument.
+argument = function (word: Word) -> Word { eat(make(word)) };
+
+// Two actions as arguments, bound left to right, after an argument that
+// is a term.
+both = function (word: Word) -> Word {
+    add(add(word, word), add(eat(make(word)), eat(make(word))))
+};
+
+// An action as the value a field is read of: its other fields stay with
+// the name.
+head = function (word: Word) -> Word {
+    first = words(make(word)).first;
+    first
+};
+
+// An action as the value a pattern opens.
+opened = function (word: Word) -> Word {
+    (word = inner, resource) = pair(word);
+    add(inner, eat(resource))
+};
+
+// An action as a scrutinee.
+Choice = free type { Left, Right };
+external choose: function (resource: Resource) -> Choice;
+scrutinee = function (word: Word) -> Word {
+    match choose(make(word)) {
+        .Left { word }
+        .Right { eat(make(word)) }
+    }
+};
+
+// A block that gives a new value, as an argument.
+block = function (word: Word) -> Word {
+    add(word, { resource = make(word); eat(resource) })
+};
+
+// A statement that binds an action binds a new value, and a call of a
+// function that is a term binds the call.
+external double: function (word: Word) -> Word;
+external same: function (word: ghost Word) -> Same(word, word);
+bound = function (word: Word) -> Word {
+    twice = double(word);
+    proof: Same(twice, double(word)) = same(twice);
+    twice
+};

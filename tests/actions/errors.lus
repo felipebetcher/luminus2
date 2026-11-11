@@ -1,0 +1,86 @@
+// What rule 6 refuses: a call that is no term where nothing runs, and a
+// new value taken for the call that gave it.
+
+external Word: free Type;
+external Token: tracked Type;
+external Resource: linear Type;
+
+Natural = free type { Zero, Successor(predecessor: Self) };
+Same = ghost type (left: Word, right: Word) { Refl };
+
+external make: function (word: Word) -> Resource;
+external eat: function (resource: Resource) -> Word;
+external add: function (left: Word, right: Word) -> Word;
+external reflexive: function (word: ghost Word) -> Same(word, word);
+
+double = function (word: Word) -> Word { add(word, word) };
+fresh = function (word: Word) -> Word { eat(make(word)) };
+
+// An action by its body in a type.
+a = function (word: Word) -> Word {
+    proof: Same(fresh(word), fresh(word)) = reflexive(fresh(word)); //~ ERROR LUS4021 //~ ERROR LUS4021 //~ ERROR LUS4021
+    word
+};
+
+// An action in a binding written `ghost`.
+b = function (word: Word) -> Word {
+    kept: ghost Word = fresh(word); //~ ERROR LUS4021
+    word
+};
+
+// Two calls of an action are two values.
+c = function (word: Word) -> Word {
+    first = fresh(word);
+    second = fresh(word);
+    proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
+    add(first, second)
+};
+
+// Nothing runs at the top level.
+external zero: Word;
+d: Word = fresh(zero); //~ ERROR LUS4021
+
+// A call through a function value that is not known, in a type.
+e = function (step: function (word: Word) -> Word, word: Word) -> Word {
+    proof: Same(step(word), step(word)) = reflexive(step(word)); //~ ERROR LUS4021 //~ ERROR LUS4021 //~ ERROR LUS4021
+    word
+};
+
+// What such a call gives is a new value each time.
+f = function (step: function (word: Word) -> Word, word: Word) -> Word {
+    first = step(word);
+    second = step(word);
+    proof: Same(first, second) = reflexive(first); //~ ERROR LUS2001
+    add(first, second)
+};
+
+// A binder the type calls through is given a function that is known.
+apply = function (step: function (word: Word) -> Word, word: Word) -> (value: Word, same: Same(value, step(word))) {
+    value = step(word);
+    (value = value, same = reflexive(value))
+};
+g = function (step: function (word: Word) -> Word, word: Word) -> Word {
+    apply(step, word).value //~ ERROR LUS4021
+};
+h = function (word: Word) -> Word { apply(fresh, word).value }; //~ ERROR LUS4021
+
+// A tracked function calls no action that runs.
+i = tracked function (token: Token, word: Word) -> Token {
+    other = fresh(word); //~ ERROR LUS4001 //~ ERROR LUS4021
+    token
+};
+
+// A member of a cycle that its body makes an action, where a proof read
+// the value of its call.
+count: function (n: Natural, word: Word) -> Word;
+count = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { word }
+        .Successor(m) {
+            rest = count(m, word);
+            other = count(m, word);
+            proof: Same(rest, other) = reflexive(rest); //~ ERROR LUS2001
+            add(rest, fresh(other))
+        }
+    }
+};

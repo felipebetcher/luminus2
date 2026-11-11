@@ -263,7 +263,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         match value {
-            Value::Local(local) => Ok(self.state.region.locals[local.0].value),
+            Value::Local(local) => Ok(self.state.opened_local(local)),
             Value::Neutral(neutral) => self.opened(neutral),
             _ => Ok(None),
         }

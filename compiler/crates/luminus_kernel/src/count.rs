@@ -1240,7 +1240,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.new_values = 0;
         self.count.undecided.clear();
         self.count.tracked = 0;
-        self.count.reasons.clear();
     }
 
     /// The reasons the replays since the last call found for the member

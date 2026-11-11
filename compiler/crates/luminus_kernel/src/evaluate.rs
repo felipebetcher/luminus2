@@ -138,13 +138,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .map(|block| &**block)
     }
 
-    /// Says that a rule read the value of a binding: where the binding
-    /// is provisional, what was typed leans on it.
-    pub(crate) fn rely(&mut self, local: crate::value::Local<U>) {
+    /// The value of a binding, for a rule that reads it: where the
+    /// binding is provisional, what is typed leans on it from here on.
+    /// None for a variable.
+    pub(crate) fn opened_local(&mut self, local: crate::value::Local<U>) -> Option<Value<U>> {
         let node = &mut self.region.locals[local.0];
         if node.provisional.is_some() {
             node.relied = true;
         }
+        node.value
     }
 
     /// Whether a definition is stated or known to be an action: one that
@@ -956,10 +958,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         let opened = match (node.of, node.head) {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
-            (None, Head::Local(local)) => {
-                self.rely(local);
-                self.region.locals[local.0].value
-            }
+            (None, Head::Local(local)) => self.opened_local(local),
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
@@ -1004,7 +1003,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             value = self.force(run, value)?;
             let opened = match value {
                 Value::Neutral(neutral) => self.unfolded(run, neutral)?,
-                Value::Local(local) => self.region.locals[local.0].value,
+                Value::Local(local) => self.opened_local(local),
                 _ => None,
             };
             match opened {

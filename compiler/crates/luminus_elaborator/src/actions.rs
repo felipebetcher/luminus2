@@ -47,7 +47,8 @@ pub(crate) enum Answer {
 
 /// States on each definition of the block whether it is an action, from
 /// the reasons its walk found, and answers whether the block stands.
-pub(crate) fn settle(check: &mut Ck<'_>) -> Answer {
+/// `whole` says every statement was elaborated.
+pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
     let run = check.run_mut();
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
@@ -87,8 +88,9 @@ pub(crate) fn settle(check: &mut Ck<'_>) -> Answer {
     let acts: Vec<bool> = rank.iter().map(|rank| *rank > 0).collect();
 
     if let Some(stated) = run.proposal.clone() {
-        // The second pass was written under the answer of the first.
-        for (index, found) in acts.iter().enumerate() {
+        // The second pass was written under the answer of the first. A
+        // statement that failed left no reason, and says why itself.
+        for (index, found) in acts.iter().enumerate().filter(|_| whole) {
             if stated.get(index) != Some(found) {
                 run.diagnostics.push(Diagnostic::new(
                     Code::CannotInfer,
