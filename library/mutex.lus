@@ -327,8 +327,7 @@ public lock = function (
 // Takes the mutex where it is free, for a ticket, with one compare and
 // exchange. `ok` says whether it did: then it gives what the mutex protects
 // and the guard, and otherwise the ticket back. It does not wait, so it asks
-// no Blocking: the step of a task takes it, which a thread that holds the
-// mutex for a few instructions leaves free again soon (lang.md 4.11).
+// no Blocking.
 public try_lock = function (
     P: tracked Type,
     flag: Pointer(u64),

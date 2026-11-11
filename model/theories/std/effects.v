@@ -5,7 +5,7 @@
     did, so it is any proposition, and each lemma holds whatever it is.
     [open_heap] and [close_heap] are in [heap.v].
 
-    [fork_effects] gives a thread or a task an [Effects] of its own, and
+    [fork_effects] gives a thread an [Effects] of its own, and
     [join_effects] takes it back. With no reading of [Effects] there is no
     trace to order, so what is left of each is a move of the [Effects]:
     [fork_effects] makes the child's from nothing, as [spawn_spec] of

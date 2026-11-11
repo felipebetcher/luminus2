@@ -178,7 +178,7 @@ public last_os_error = function (done: List(Event) = _, effects: Effects(done) =
 public Descriptor = type { (number: i32) };
 
 // The number of a descriptor, to name it to a call of the system that
-// another file declares (poller.lus). It gives no right to the descriptor:
+// another file declares. It gives no right to the descriptor:
 // that is its Open.
 public descriptor_number = function (file: Descriptor) -> i32 { file.number };
 
@@ -1216,7 +1216,7 @@ new_socket = function (done: List(Event) = _, effects: Effects(done) = _, mode: 
 };
 
 // A TCP socket at `mode` that is bound to nothing and connected to nothing.
-// A non-blocking one is the socket of a `connect` that a driver waits on.
+// A non-blocking one is the socket of a `connect` that does not wait.
 public socket_tcp = function (done: List(Event) = _, effects: Effects(done) = _, mode: constant Waits, peer: OnPeer(mode) = _)
     -> (effects: Effects(append(_, done)), result: Result(Opened(mode), Error)) {
     (result) = new_socket(mode, peer = peer);
@@ -1256,7 +1256,7 @@ public Connecting = free type { public Connected, public InProgress };
 
 // Starts a connection of the non-blocking `file` to `to`. Where it is
 // `.InProgress`, a wait until the socket is writable, then `pending_error`,
-// says how it ended: what a `.Connect` request of driver.lus does.
+// says how it ended.
 public begin_connect = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, open: Open(file, .NonBlocking) = _, to: Endpoint)
     -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Connecting, Error)) {
     address: InternetAddress = address_of(endpoint = to);

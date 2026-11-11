@@ -232,9 +232,9 @@ public external in_join: tracked function (a: View = _, b: View = _, left: In(a)
 
 // Sees(v) is In(v) held as a token: its thread has seen `v`. A fact is copied
 // to any thread with no synchronization, so `Capturable` refuses an In. A
-// token moves only with its holder, by a spawn, a driver's handoff or an
-// invariant, and each of those synchronizes. So a value that crosses to a
-// task keeps what its thread has seen in a Sees. It is not objective.
+// token moves only with its holder, by a spawn or an invariant, and each of
+// those synchronizes. So a value that crosses to another thread keeps what
+// its thread has seen in a Sees. It is not objective.
 public external Sees: function (v: View) -> tracked Type;
 public external sees_introduction: tracked function (v: View = _, saw: In(v) = _) -> (sees: Sees(v));
 public external sees_elimination: tracked function (v: View = _, sees: Sees(v)) -> (sees, saw: In(v));

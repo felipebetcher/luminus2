@@ -120,9 +120,8 @@ not lie apart. A value of the library is a value of its type, as
 - Liveness: that a loop ends, that a wait comes back. A wait on another
   agent is no step of the machine.
 - The system: no descriptor, no clock, no environment, no step the system
-  or the kernel takes. The externals of `system.lus`, `driver.lus`,
-  `poller.lus` and `uring.lus` have no lemma; their sections say what each
-  owes.
+  or the kernel takes. The externals of `system.lus` have no lemma; its
+  section says what each owes.
 - Choice of `classical.lus`.
 - A type that mentions itself through an invariant. `recursive.v` proves the
   reading of a type that mentions itself through a token, but a code of a
@@ -229,19 +228,16 @@ it agrees with the functions the library defines:
 | `simd.lus` | 39 | 2 | | 37 | 37 | | |
 | `prelude.lus` | 12 | 10 | | 2 | 2 | | |
 | `system.lus` | 27 | | | 27 | | | 27 |
-| `driver.lus` | 10 | | | 10 | | | 10 |
-| `poller.lus` | 10 | | | 10 | | | 10 |
-| `uring.lus` | 6 | | | 6 | | | 6 |
 | `classical.lus` | 1 | | | 1 | | | 1 |
-| all | 365 | 56 | 1 | 308 | 239 | 11 | 58 |
+| all | 339 | 56 | 1 | 282 | 239 | 11 | 32 |
 
 **Less:** `size_word` of `memory.lus`; `spawn` of `threads.lus`;
 `fork_effects` and `join_effects` of `effects.lus`; `float_sum`,
 `float_difference`, `float_product`, `float_quotient`, `square_root`,
 `fused_multiply_add` and `to_precision` of `floats.lus`. **None:** `decide_address_not_equal`;
 `decide_fixed_integer_less_or_equal` and `decide_fixed_integer_not_equal`;
-`decide_not_same`; `choice`; every external of `system.lus`, `driver.lus`,
-`poller.lus` and `uring.lus`. Each row below says why.
+`decide_not_same`; `choice`; every external of `system.lus`. Each row below
+says why.
 
 ## `memory.lus`
 
@@ -735,10 +731,10 @@ The key of `shuffle` is a constant of the program. The model reads a value
 as a well formed one, so the key has `count(out)` cells: the lemma takes it,
 and it is no premise of the external.
 
-## `system.lus`, `driver.lus`, `poller.lus`, `uring.lus`, `classical.lus`
+## `system.lus`, `classical.lus`
 
 No external of these files has a lemma: the model has no descriptor, no
-clock, no environment, no thread's `errno` cell, no poller, no ring, and the
+clock, no environment, no thread's `errno` cell, and the
 machine takes no step the system takes. What each owes is what its external
 says it does to memory.
 
@@ -751,16 +747,6 @@ says it does to memory.
 | `system.read`, `recv` | call to C | none |
 | `system.write`, `send` | call to C | none |
 | `fstat`, `clock_gettime`, `nanosleep`, `clock_nanosleep`, `accept`, `accept4`, `getsockname`, `getpeername`, `getsockopt`, `poll` | call to C | none |
-| `wait_bell`, `ring_bell` | call to C | none |
-| `take_ring`, `bell_rang`, `arm_bell`, `disarm_bell` | call to C | none |
-| `futex_wait`, `futex_wake`, `ulock_wait`, `ulock_wake` | call to C | none |
-| `epoll_create1`, `kqueue`, `poller.close`, `eventfd`, `eventfd_write` | call to C | none |
-| `epoll_ctl` | call to C | none |
-| `kevent`, `epoll_wait`, `epoll_pwait2` | call to C | none |
-| `eventfd_read` | call to C | none |
-| `setup`, `enter_ring` | call to C | none |
-| `map`, `unmap`, `uring.close` | call to C | none |
-| `landed` | move | none |
 | `choice` | fact | none |
 
 What each owes:
@@ -779,30 +765,6 @@ What each owes:
   literal is; `error_cell_of_macos` and `error_cell_of_linux` give an access
   to a cell of the thread, which `error_cell_done` ends; `close`, `socket`,
   `listen`, `fcntl` and `shutdown` touch no cell.
-- `driver.lus`: `wait_bell` loads `count` at `.Acquire` until it reads a value
-  that is not zero, and stores nothing; the futex waits on the low four
-  bytes of `count`. `ring_bell` adds one to `count` at `.Release` and wakes
-  every waiter. Neither touches `waiter`. `take_ring`, `bell_rang`,
-  `arm_bell` and `disarm_bell` wait for nothing: each reads or swaps the word
-  of the `Bell` and, for the last two, its `waiter`; `take_ring` gives `Rung`
-  only where it took a ring. `futex_wait` loads the span it is given, and
-  none of the four calls of the futex and of the ulock stores into a cell
-  the program holds an access to.
-- `poller.lus`: `epoll_ctl` loads the event it is given; `kevent` loads the
-  changes and stores some events into the first cells of the array and none
-  past them, so an array that was full stays full; `epoll_wait` does the same
-  with no changes, and `epoll_pwait2` too, after it loads its span;
-  `eventfd_read` stores some value into its cell; `epoll_create1`, `kqueue`,
-  `close`, `eventfd` and `eventfd_write` touch no cell.
-- `uring.lus`: `setup` loads the parameters and, where it makes the ring,
-  stores a whole value into each of their words; `enter_ring` loads the
-  argument and the span, and stores into no cell the program holds an access
-  to: the regions of the ring are a `Device`, and the buffer of a read is in
-  a request whose access no one uses until `landed`; `map` touches no cell,
-  and where it succeeds gives the number of a new mapping, exposed, half of
-  an empty access to it and its `Device`; `unmap` takes them back; `close`
-  touches no cell. `landed` is the statement of `read` of `system.lus`,
-  given the result the completion carried.
 - `classical.lus`: `choice` is erased and never runs. Its lemma would be
   Hilbert's choice over an inhabited type, which Rocq's `Coq.Logic.Epsilon`
   assumes. The model does not assume it.

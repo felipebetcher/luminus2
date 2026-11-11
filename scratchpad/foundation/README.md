@@ -26,7 +26,17 @@ built yet, and what is open.
   path under the site, made only where a rule reads it. A site a declared
   type writes is a level of the block; a site only a body writes is an
   instance the kernel reads through.
-- `async` and `await` leave the language.
+- `async` and `await` left the language and the library.
+- The compiler is written one phase at a time, by one session at a time.
+  The session that coordinates writes what the phase is to do. The session
+  of the phase reads how established compilers do it, with no subagent,
+  and answers with a short plan: the types, the functions, the cost in
+  time and space, and how it joins what exists. Once the plan is agreed it
+  writes the code, the coordinator reads the change and runs the build and
+  the tests, and only then the next session starts. Nothing is written in
+  parallel, so that each thing has one implementation.
+- The loops of the library wait for the compiler to read a `loop`, which
+  then checks their conversion.
 - `Blocking` leaves the language, and a wait on another thread is proved
   to end. One token, `Obligations(thread, owed)`, of its thread and never
   stored, holds the signals the thread owes; only `spawn` splits it. A
@@ -51,7 +61,7 @@ built yet, and what is open.
 
 ## To do, in rough order
 
-1. The loops of `library/` and `examples/` (236 lines in 25 files name
+1. The loops of `library/` and `examples/` (50 lines in 16 files name
    `loop`) take the form of [`loop`](../../language/values.md#loop): a name,
    the variables bound before the loop and written with `mutable`, the list
    holding only invariants, `name()` and `name.break(...)` for `self` and the
@@ -70,15 +80,13 @@ built yet, and what is open.
    and the file goes when that crate holds them.
 4. `language/` against the earlier compiler: write each rule that code
    has and the document lacks.
-5. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
-   `group`, `channel`). What else rests on them is not measured.
-6. The tests: the earlier repository has 4,141 programs, 126 of them with
+5. The tests: the earlier repository has 4,141 programs, 126 of them with
    `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
    what the earlier compiler answers for each.
-7. The interfaces: every crate with its public types and signatures, no
+6. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-8. The bodies.
-9. The model, from its review (Board file `f_otspzcv465`): a build in
+7. The bodies.
+8. The model, from its review (Board file `f_otspzcv465`): a build in
    continuous integration that fails on a warning and on a name Rocq
    made, with the output of the assumption files held against a reference;
    the test that holds the tables of `model/README.md` against the library
