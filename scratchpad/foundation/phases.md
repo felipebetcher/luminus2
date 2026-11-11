@@ -612,7 +612,7 @@ What phase 11a leaves to those after it:
     by modules, what is not checked, tests of several files. `syntax.md`:
     Modules and visibility; `errors.md`.
 
-11a. The rules of computation: a lemma whose type is a function to
+11a. Done. The rules of computation: a lemma whose type is a function to
     `Computes(lhs, rhs)` read as a rule where two values differ, the
     matcher, and what LUS2051 asks of it: that it ends, overlaps no other
     rule and joins the definitions. `theory.md`: Rules of computation;
