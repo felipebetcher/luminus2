@@ -6,6 +6,7 @@ mod intern;
 mod lines;
 mod memo;
 mod names;
+mod persistent;
 
 pub use hash::{WordBuildHasher, WordHasher, hash_words};
 pub use id::{Id, Table};
@@ -13,3 +14,4 @@ pub use intern::InternTable;
 pub use lines::{LineColumn, Lines, find_byte};
 pub use memo::Memo;
 pub use names::{Name, Names};
+pub use persistent::PersistentMap;

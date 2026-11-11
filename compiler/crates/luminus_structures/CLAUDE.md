@@ -9,6 +9,8 @@ uses it. Nothing here knows a term or a rule.
   holds. The caller gives the hash and says whether a candidate is the one.
 - `Names`: each text once, as a `Name`.
 - `Memo<K, V>`: a map of answers that forgets what was added since a mark.
+- `PersistentMap<K, V>`: a map that is never changed; adding a key gives
+  another map that shares all but one path with the first.
 - `Lines`: where each line of a text starts, to turn an offset into a line
   and a column. `find_byte` finds a byte eight bytes at a time.
 - `hash_words` and `WordHasher`: the hash of the tables of a run. A key
