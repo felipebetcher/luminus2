@@ -58,10 +58,15 @@ by someone who saw none of your tool calls. Put what matters first, in
 whole plain sentences, with one name for each thing and no name you made
 up during the work left unexplained.
 
-You do the work yourself. For exploring code or for research you may start
-Board sessions on Sonnet or Haiku (`start_session`), not in-process
-agents: the user follows Board sessions. Check at the source what they
-bring before you rely on it.
+You do the work yourself. For exploring code or for research you may use
+in-process agents (the `haiku`, `sonnet` and `opus` agents of the Agent
+tool), and you start no Board session for it: a research session went on
+to start agents of its own, on a larger model than itself, which is two
+hand-offs for one question. An agent you start does the reading itself
+and starts no agent; say so in its brief. Use the smallest model that can
+answer: `haiku` to find and fetch, `sonnet` to read and compare, `opus`
+where the question needs judgment. Check at the source what they bring
+before you rely on it.
 
 What is asked of the code:
 
