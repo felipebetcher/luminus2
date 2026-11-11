@@ -98,6 +98,9 @@ pub struct Telescope {
     frame: Frame,
     given: u32,
     count: u32,
+    /// Where the telescope shows the row of an `Equal`: what the row
+    /// adds to the binders (`equality.rs`).
+    row: Option<u32>,
 }
 
 impl Telescope {
@@ -265,7 +268,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check, and for a value no typed term has.
     pub fn weak_head(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
-        self.state.weak_head(&self.run, value)
+        let mut value = self.state.weak_head(&self.run, value)?;
+        // A cast at the head is opened by the rules of a cast, which
+        // compare (`cast.rs`).
+        while let Value::Neutral(neutral) = value {
+            match self.cast_step(neutral)? {
+                Some(stepped) => value = self.state.weak_head(&self.run, stepped)?,
+                None => break,
+            }
+        }
+        Ok(value)
     }
 
     /// The unknown a value waits on, where its head, with definitions
@@ -302,7 +314,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn telescope_or(&mut self, type_: Value<R::Unknown>, wrong: Wrong) -> Rule<'s, Telescope, R> {
         match self.weak_head(type_)? {
             Value::FunctionType(closure) => Ok(self.telescope_of(closure)?),
-            other => Err(self.refuse(other, wrong)),
+            other => match self.row_of_type(other)? {
+                // A proof of an equality of two functions is called.
+                Some(crate::equality::Row::Pointwise(telescope)) => Ok(telescope),
+                Some(crate::equality::Row::Type(type_)) => {
+                    self.nested(|check| check.telescope_or(type_, wrong))
+                }
+                _ => Err(self.refuse(other, wrong)),
+            },
         }
     }
 
@@ -320,6 +339,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
             _ => return Ok(None),
         };
+        // A proof of an equality is read by the fields of what the
+        // equality stands for.
+        if let Some(equality) = self.equality_of(former) {
+            return match self.row(equality)? {
+                Some(crate::equality::Row::Fields(telescope, parameters)) => Ok(Some(Record {
+                    telescope: Some(telescope),
+                    parameters,
+                    constructor: None,
+                })),
+                Some(crate::equality::Row::Type(type_)) => {
+                    self.nested(|check| check.record(type_))
+                }
+                _ => Ok(None),
+            };
+        }
         let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.run, former.global, Part::Kind)
         else {
@@ -366,7 +400,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame: self.state.region.frame(node.environment, count),
             given: 0,
             count: count as u32,
+            row: None,
         })
+    }
+
+    /// A telescope that shows a row of an `Equal` over its binders.
+    pub(crate) fn telescope_with_row(
+        &mut self,
+        mut telescope: Telescope,
+        row: crate::value::RowNode<R::Unknown>,
+    ) -> Telescope {
+        if matches!(row, crate::value::RowNode::Pointwise { .. }) {
+            // A proof of an equality of two functions is erased.
+            telescope.kind = Kind::Erased;
+        }
+        telescope.row = Some(self.state.region.rows.push(row).index() as u32);
+        telescope
+    }
+
+    fn row_of(&self, telescope: &Telescope) -> Option<crate::value::RowNode<R::Unknown>> {
+        let row = luminus_structures::Id::from_index(telescope.row? as usize);
+        Some(self.state.region.rows[row])
     }
 
     pub(crate) fn next_binder(&self, telescope: &Telescope) -> Result<Binder, Wrong> {
@@ -394,6 +448,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `ArgumentCount` where every binder has a value.
     pub fn parameter(&mut self, telescope: &Telescope) -> Result<Value<R::Unknown>, Wrong> {
+        if let Some(crate::value::RowNode::Fields { types, parameters }) = self.row_of(telescope) {
+            let field = telescope
+                .given
+                .checked_sub(parameters)
+                .filter(|field| *field < types.count)
+                .ok_or(Wrong::ArgumentCount)?;
+            return self
+                .state
+                .region
+                .value(types.start + field)
+                .ok_or(Wrong::Malformed);
+        }
         let binder = self.next_binder(telescope)?;
         let instance = self.state.region.closures[telescope.closure.0].instance;
         self.state
@@ -445,8 +511,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (_, _, Some(result)) = self.state.shape(&self.run, node)? else {
             return Err(Wrong::Malformed);
         };
-        self.state
-            .evaluate(&self.run, node.instance, result, Self::inside(telescope))
+        let result =
+            self.state
+                .evaluate(&self.run, node.instance, result, Self::inside(telescope))?;
+        match self.row_of(telescope) {
+            Some(crate::value::RowNode::Pointwise {
+                former,
+                left,
+                right,
+            }) => {
+                let given = self.given(telescope);
+                let left = self.state.applied(&self.run, left, given)?;
+                let right = self.state.applied(&self.run, right, given)?;
+                Ok(self.equal_at(former, result, left, right))
+            }
+            _ => Ok(result),
+        }
     }
 
     /// Refuses unless a type found fits the type expected: it is that
@@ -748,9 +828,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Value<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
-            other => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
+            // A proof of an equality that stands for a tuple of them.
+            other => match self.equality(other).map_err(refusal)? {
+                Some(_) => match self.record(other).map_err(refusal)? {
+                    Some(Record {
+                        telescope: Some(telescope),
+                        ..
+                    }) => telescope,
+                    _ => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
+                },
+                None => return Err(self.refuse(other, Wrong::TupleUnexpected).into()),
+            },
         };
-        if telescope.count as usize != count {
+        let skipped = telescope.given;
+        if (telescope.count - skipped) as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
         self.fill(
@@ -762,8 +853,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         )?;
         let start = self.state.region.frames[telescope.frame.0].start;
         Ok(self.state.region.tuple(Arguments {
-            start,
-            count: telescope.count,
+            start: start + skipped,
+            count: telescope.count - skipped,
         }))
     }
 
@@ -1464,6 +1555,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, Value<R::Unknown>, R> {
         let root = self.state.root;
         match self.run.root().form(term) {
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                let part = |check: &mut Self, term| {
+                    let type_ = check.infer(term, environment)?;
+                    let value = check.state.argument(&check.run, root, term, environment)?;
+                    Ok::<_, Refusal<R::Unknown>>((value, type_))
+                };
+                self.cast(
+                    |check| part(check, from),
+                    |check| part(check, to),
+                    |check| check.infer(proof, environment),
+                    |check, expected| check.check(value, environment, expected),
+                )
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                let argument = |check: &mut Self, term, expected| {
+                    check.check(term, environment, expected)?;
+                    Ok::<_, Refusal<R::Unknown>>(
+                        check.state.argument(&check.run, root, term, environment)?,
+                    )
+                };
+                self.ap(
+                    |check| {
+                        let type_ = check.infer(family, environment)?;
+                        let value = check.state.argument(&check.run, root, family, environment)?;
+                        Ok::<_, Refusal<R::Unknown>>((value, type_))
+                    },
+                    |check, expected| argument(check, left, expected),
+                    |check, expected| argument(check, right, expected),
+                    |check| check.infer(proof, environment),
+                )
+            }
             Form::Variable(index) => match self.state.lookup(environment, index)? {
                 Value::Local(local) => Ok(self.mention_local(local)),
                 _ => Err(Wrong::Malformed.into()),

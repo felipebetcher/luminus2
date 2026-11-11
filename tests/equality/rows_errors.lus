@@ -1,0 +1,38 @@
+// An equality stands for what its sides give, and for no more.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+// Two sides that wait at a type of two constructors: the equality stays.
+waits = function (n: Natural, m: Natural, same: Equal(n, m)) -> Empty { same }; //~ ERROR LUS2001
+
+// One constructor twice is no contradiction.
+one_constructor = function (
+    n: Natural,
+    m: Natural,
+    same: Equal(Natural.Successor(n), Natural.Successor(m)),
+) -> Empty { same }; //~ ERROR LUS2001
+
+// Equal at every point of another function.
+another = function (
+    f: function (n: Natural) -> Natural,
+    g: function (n: Natural) -> Natural,
+    h: function (n: Natural) -> Natural,
+    each: function (n: Natural) -> Equal(f(n), h(n)),
+) -> Equal(f, g) { each }; //~ ERROR LUS2001
+
+// Two sides that do not convert are not equal by reflexivity.
+not_reflexive = function (n: Natural, m: Natural) -> Equal(n, m) { .Reflexivity }; //~ ERROR LUS2001
+
+// Two types of one former stay as written.
+one_former = function (wrong: Equal(Natural, Natural)) -> Empty { wrong }; //~ ERROR LUS2001

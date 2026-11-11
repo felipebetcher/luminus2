@@ -173,7 +173,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The instance under a mention: one for each instance and site, and
     /// for a mention with no site one for each block. `Malformed` where
     /// one site names two blocks.
-    fn instance_under(
+    pub(crate) fn instance_under(
         &mut self,
         at: Instance,
         site: Option<Site>,
@@ -1014,7 +1014,14 @@ pub fn places(block: &Block) -> Vec<Place> {
                 };
                 function(type_, Standing::Invariant);
                 if let Declaration::Definition { body, .. } = declaration {
-                    function(body, Standing::Covariant);
+                    // A level only the body of a lemma names is the
+                    // block's to choose.
+                    let standing = if block.gives_proof(member) {
+                        Standing::Irrelevant
+                    } else {
+                        Standing::Covariant
+                    };
+                    function(body, standing);
                 }
             }
         }
@@ -1039,8 +1046,50 @@ pub fn places(block: &Block) -> Vec<Place> {
         if !seen.insert((term, standing, callee)) {
             continue;
         }
+        // What a member that gives a proof is called on, and a proof
+        // the checker wrote, name levels that are the block's to choose.
+        let gives_proof = |target| match target {
+            luminus_terms::Target::Own(member) => block.gives_proof(member),
+            luminus_terms::Target::Imported(import) => {
+                let (other, member) = block.imported(import);
+                other.gives_proof(member)
+            }
+        };
+        let proof = match block.form(term) {
+            Form::Ap { .. } => true,
+            Form::Application { function, .. } => {
+                matches!(block.form(function), Form::Mention(target, _) if gives_proof(target))
+            }
+            _ => false,
+        };
+        let standing = if proof {
+            Standing::Irrelevant
+        } else {
+            standing
+        };
         let inside = standing.inside();
         match block.form(term) {
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                work.push((from, inside, false));
+                work.push((to, inside, false));
+                work.push((proof, Standing::Irrelevant, false));
+                work.push((value, inside, false));
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                for part in [family, left, right, proof] {
+                    work.push((part, Standing::Irrelevant, false));
+                }
+            }
             Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}
             Form::Sort(_, site) => note(&mut places, site, standing, true),
             Form::Mention(_, Some(site)) => note(&mut places, site, standing, callee),

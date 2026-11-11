@@ -130,6 +130,26 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
             Form::Projection { value, .. } => part(value, 0),
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                for term in [from, to, proof, value] {
+                    part(term, 0);
+                }
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                for term in [family, left, right, proof] {
+                    part(term, 0);
+                }
+            }
         }
     }
 

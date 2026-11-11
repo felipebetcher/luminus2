@@ -25,6 +25,9 @@
 //! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened |
 //! | suspended | suspension | a closure and a cell for its value |
 //!
+//! A `cast` and an `ap` are neutrals whose head is the cast or the proof:
+//! a table of each holds their parts.
+//!
 //! A local is made once and never used again for another variable, which
 //! is what lets an answer about two values be kept (`convert`).
 //!
@@ -161,6 +164,14 @@ handle!(
     /// An unknown read in an environment.
     Flexible<U>, FlexibleNode
 );
+handle!(
+    /// A value seen at another type, with the two types.
+    Cast<U>, CastNode
+);
+handle!(
+    /// The proof that a family gives equal types at two equal values.
+    Ap<U>, ApNode
+);
 handle!(Frame, FrameNode);
 handle!(
     /// The variables defined on the way into a branch, the last of them.
@@ -296,6 +307,47 @@ pub(crate) enum Head<U> {
         at: Instance,
         site: Option<Site>,
     },
+    /// A `cast`, which computes by the heads of its two types
+    /// (`cast.rs`).
+    Cast(Cast<U>),
+    /// An `ap`: a proof, which nothing reads.
+    Ap(Ap<U>),
+}
+
+/// A value of the type `from` seen at the type `to`. The proof that the
+/// two are equal is kept for whoever writes the cast back as a term, and
+/// no rule reads it: a cast that a rule made on the way has none.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CastNode<U> {
+    pub(crate) from: Value<U>,
+    pub(crate) to: Value<U>,
+    pub(crate) value: Value<U>,
+    pub(crate) proof: Option<Value<U>>,
+}
+
+/// What a telescope that shows the row of an `Equal` adds to the
+/// binders it is over (`equality.rs`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RowNode<U> {
+    /// Over the binders of a function type: the result is the `Equal` of
+    /// the two sides called on the binders.
+    Pointwise {
+        former: RigidNode,
+        left: Value<U>,
+        right: Value<U>,
+    },
+    /// Over the fields of a tuple type or of a constructor, whose first
+    /// `parameters` binders are given: the type of each field is one of
+    /// a run of types found when the row was opened.
+    Fields { types: Arguments, parameters: u32 },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ApNode<U> {
+    pub(crate) family: Value<U>,
+    pub(crate) left: Value<U>,
+    pub(crate) right: Value<U>,
+    pub(crate) proof: Value<U>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -391,6 +443,9 @@ pub struct Region<U> {
     pub(crate) neutrals: Table<NeutralNode<U>>,
     pub(crate) suspensions: Table<SuspensionNode<U>>,
     pub(crate) flexibles: Table<FlexibleNode<U>>,
+    pub(crate) casts: Table<CastNode<U>>,
+    pub(crate) aps: Table<ApNode<U>>,
+    pub(crate) rows: Table<RowNode<U>>,
     pub(crate) frames: Table<FrameNode>,
     pub(crate) instances: Table<InstanceNode>,
     /// The instance of each path: the instance it stands under, the word
@@ -457,7 +512,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 18],
+    lengths: [usize; 21],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -476,6 +531,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             neutrals: Table::new(),
             suspensions: Table::new(),
             flexibles: Table::new(),
+            casts: Table::new(),
+            aps: Table::new(),
+            rows: Table::new(),
             frames: Table::new(),
             instances: Table::new(),
             instance_keys: Memo::new(),
@@ -508,7 +566,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 18]);
+        self.release(&[0; 21]);
         self.maxes.clear();
         self.atoms.clear();
         self.ran.clear();
@@ -527,7 +585,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 18] {
+    fn lengths(&self) -> [usize; 21] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -547,10 +605,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.instance_keys.len(),
             self.levels.len(),
             self.level_keys.len(),
+            self.casts.len(),
+            self.aps.len(),
+            self.rows.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 18]) {
+    fn release(&mut self, lengths: &[usize; 21]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -569,6 +630,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.instance_keys.truncate(lengths[15]);
         self.levels.truncate(lengths[16]);
         self.level_keys.truncate(lengths[17]);
+        self.casts.truncate(lengths[18]);
+        self.aps.truncate(lengths[19]);
+        self.rows.truncate(lengths[20]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -823,6 +887,21 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// A new binding: a local of a type that has a value.
     pub(crate) fn binding(&mut self, type_: Value<U>, value: Value<U>) -> Value<U> {
         self.new_local(type_, Some(value))
+    }
+
+    /// A value of the type `from` seen at the type `to`: the value itself
+    /// where the two types are one value of the region.
+    pub(crate) fn cast(&mut self, node: CastNode<U>) -> Value<U> {
+        if node.from == node.to {
+            return node.value;
+        }
+        let cast = Cast(self.casts.push(node));
+        self.neutral(Head::Cast(cast), None, None)
+    }
+
+    pub(crate) fn ap(&mut self, node: ApNode<U>) -> Value<U> {
+        let ap = Ap(self.aps.push(node));
+        self.neutral(Head::Ap(ap), None, None)
     }
 
     /// A tuple over a run of values.

@@ -2,10 +2,12 @@
 
 mod action;
 mod admit;
+mod cast;
 mod check;
 mod class;
 mod convert;
 mod count;
+mod equality;
 mod evaluate;
 mod known;
 mod level;

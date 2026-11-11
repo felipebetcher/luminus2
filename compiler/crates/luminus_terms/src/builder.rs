@@ -28,7 +28,7 @@ use crate::form::{
     Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
-    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN, PROJECTION,
+    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN, PROJECTION,
     SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class, pack_kind,
     pack_mark_and_default, pack_target, read_store,
 };
@@ -544,6 +544,27 @@ impl TermBuilder {
         let range = self.store.free_range(value.0);
         self.store.extra.extend([value.0.word(), field]);
         Term(self.large(PROJECTION, range, start))
+    }
+
+    /// A value of the type `from` seen at the type `to`, along a proof
+    /// that the two are equal.
+    pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {
+        Term(self.four(CAST, [from, to, proof, value]))
+    }
+
+    /// The proof that a family gives equal types at two equal values.
+    pub fn ap(&mut self, family: Term, left: Term, right: Term, proof: Term) -> Term {
+        Term(self.four(AP, [family, left, right, proof]))
+    }
+
+    fn four(&mut self, tag: u32, parts: [Term; 4]) -> Id<Node> {
+        let start = self.store.extra.len();
+        let mut range = 0;
+        for part in parts {
+            range = range.max(self.store.free_range(part.0));
+            self.store.extra.push(part.0.word());
+        }
+        self.large(tag, range, start)
     }
 
     /// A sequence, which closes the binders of its names. `names` holds

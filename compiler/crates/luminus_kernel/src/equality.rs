@@ -1,0 +1,720 @@
+//! `Equal`, `cast` and `ap` (`language/theory.md`, Conversion and
+//! equality): the rules of typing of a `cast` and of an `ap`, and what an
+//! `Equal` stands for by the head of the type of its two sides.
+//!
+//! `Equal(T, a, b)` is the former a block states to be `Equal`
+//! (`known.rs`), and stays that former as a value: a `match` on a proof
+//! of it refines as on any `type` with an index, and two equalities are
+//! compared as written first. Where a rule needs more, `row` opens it:
+//! the proposition it stands for by the head of `T`, as CIC^obs computes
+//! an equality (Pujet and Tabareau, POPL 2022, figure 4; TOPLAS 2025,
+//! section 4).
+
+//!
+//! | `T` | `Equal(a, b)` stands for |
+//! |---|---|
+//! | a proposition | `Unit` |
+//! | a function type | under its binders, the equality of `a` and `b` called on them |
+//! | a sort, `a` and `b` propositions | `(to: function (p: a) -> b, back: function (q: b) -> a)` |
+//! | a tuple type | the tuple of the equalities of the fields |
+//! | a `type`, both written with one constructor | the tuple of the equalities of its fields |
+//! | a `type` of one constructor | the same, a side not written read by its fields |
+//! | a `type`, written with two constructors | `Empty` |
+//! | a quotient, both written as classes | `Equivalent` of the two values |
+//! | a sort, two types of two heads | `Empty` |
+//!
+//! A field is equal to a field at the type it has under the fields of
+//! the second side: the field of the first side is cast there, and the
+//! cast is its value wherever the two types convert (`cast.rs`). Any
+//! other equality stays as written, and two such are compared by their
+//! arguments: one side that waits at a `type` of several constructors,
+//! two applications of one former, two function types or two tuple types
+//! of one shape. Where neither side of an equality at a `type` of one
+//! constructor is written and the type reaches itself through its
+//! fields, the row is not opened: it would open for ever, as eta for
+//! such a record would (Lean, `is_non_rec_structure`; Agda,
+//! `isSingletonRecord`).
+//!
+//! A row that is a type of its own is that type as a value. A row over
+//! the binders of the function type, or over the fields, is no value: it
+//! is a telescope over those binders that gives the types of the row
+//! (`RowNode`), so the rules of a call, of a function, of a tuple and of
+//! a field read a proof with nothing more, and conversion compares it
+//! binder by binder.
+//!
+//! Time: O(the binders or the fields of the head of `T`) for each
+//! opening. Space: one type for each field. What bounds it: a row holds
+//! equalities at the types of the parts of `T`, or of the fields of a
+//! side that is written.
+
+use std::sync::{Arc, OnceLock};
+
+use luminus_terms::{Binder, Block, Declaration, Default, Kind, Known, Read, Term, TermBuilder};
+
+use crate::check::Check;
+use crate::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::typing::Telescope;
+use crate::value::{Arguments, Environment, Global, RigidNode, RowNode, Value};
+
+type Answer<T> = Result<T, Wrong>;
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// A side of an equality at a record, read by its fields.
+#[derive(Clone, Copy, Debug)]
+enum Side<U> {
+    /// Written with the constructor: its arguments, the first so many
+    /// being the parameters of the type.
+    Written(Arguments, u32),
+    /// Read by its fields, from that one on.
+    Fields(Value<U>, u32),
+}
+
+/// The head of a type that is no proposition.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum TypeHead {
+    Function(Kind, usize),
+    Tuple(usize),
+    /// A former, by the address of its block, zero for the block in
+    /// work, and its member.
+    Former(usize, luminus_terms::Member),
+}
+
+/// An `Equal` taken apart: the former alone, as it was mentioned, the
+/// type of the two sides, and the two sides.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Equality<U> {
+    pub(crate) former: RigidNode,
+    pub(crate) of: Value<U>,
+    pub(crate) left: Value<U>,
+    pub(crate) right: Value<U>,
+}
+
+/// What an `Equal` stands for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Row<U> {
+    /// A type of its own.
+    Type(Value<U>),
+    /// Under the binders of a function type, an equality.
+    Pointwise(Telescope),
+    /// A tuple of equalities: its fields, after so many binders that are
+    /// given.
+    Fields(Telescope, u32),
+}
+
+/// The types the rows write that no block of a program holds: for two
+/// types `A` and `B`, `(to: function (p: A) -> B, back: function (q: B)
+/// -> A)`. One block for the process, made once.
+fn both_ways() -> &'static (Arc<Block>, Term) {
+    static BOTH_WAYS: OnceLock<(Arc<Block>, Term)> = OnceLock::new();
+    BOTH_WAYS.get_or_init(|| {
+        let mut builder = TermBuilder::new();
+        let nothing = builder.tuple_type(&[]);
+        let binder = |builder: &mut TermBuilder, name: &str, type_| Binder {
+            type_,
+            name: Some(builder.name(name)),
+            mark: None,
+            default: Default::Written,
+        };
+        let first = builder.bind();
+        let second = builder.bind();
+        let arrow = |builder: &mut TermBuilder, field: &str, name: &str, from, to| {
+            let from = builder.variable(from);
+            let variable = builder.bind();
+            let to = builder.variable(to);
+            let binder = binder(builder, name, from);
+            let arrow = builder.function_type(Kind::Erased, &[(variable, binder)], to);
+            binder_of(builder, field, arrow)
+        };
+        fn binder_of(builder: &mut TermBuilder, name: &str, type_: Term) -> Binder {
+            Binder {
+                type_,
+                name: Some(builder.name(name)),
+                mark: None,
+                default: Default::Written,
+            }
+        }
+        let to = arrow(&mut builder, "to", "p", first, second);
+        let to_field = builder.bind();
+        let back = arrow(&mut builder, "back", "q", second, first);
+        let back_field = builder.bind();
+        let both = builder.tuple_type(&[(to_field, to), (back_field, back)]);
+        let binders = [
+            (first, binder(&mut builder, "A", nothing)),
+            (second, binder(&mut builder, "B", nothing)),
+        ];
+        let function = builder.function(Kind::Erased, &binders, both);
+        let member = builder.reserve();
+        builder.define(member, nothing, function);
+        let block = builder
+            .freeze()
+            .expect("the block of the rows is closed and whole");
+        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+            unreachable!("the member was defined");
+        };
+        (Arc::new(block), body)
+    })
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// What a type that is an `Equal` stands for; none for any other
+    /// type, and for an equality that stays as written.
+    pub(crate) fn row_of_type(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        match self.equality(type_)? {
+            Some(equality) => self.row(equality),
+            None => Ok(None),
+        }
+    }
+
+    /// What an `Equal` stands for, by the head of the type of its sides.
+    pub(crate) fn row(
+        &mut self,
+        equality: Equality<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        self.nested(|check| check.row_by_head(equality))
+    }
+
+    fn row_by_head(&mut self, equality: Equality<R::Unknown>) -> Answer<Option<Row<R::Unknown>>> {
+        let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global) else {
+            return Err(Wrong::Malformed);
+        };
+        let known = |check: &mut Self, target| -> Answer<Value<R::Unknown>> {
+            let global = check.companion(equality.former.global, target)?;
+            Ok(check.known_value(global, equality.former.at))
+        };
+        let of = self.weak_head(equality.of)?;
+        if self.is_proposition(of)? {
+            return Ok(Some(Row::Type(known(self, unit)?)));
+        }
+        match of {
+            Value::FunctionType(over) => {
+                let telescope = self.telescope_of(over)?;
+                let row = RowNode::Pointwise {
+                    former: equality.former,
+                    left: equality.left,
+                    right: equality.right,
+                };
+                Ok(Some(Row::Pointwise(self.telescope_with_row(telescope, row))))
+            }
+            Value::Sort(..) => {
+                if self.is_proposition(equality.left)? && self.is_proposition(equality.right)? {
+                    return Ok(Some(Row::Type(
+                        self.both_ways(equality.left, equality.right)?,
+                    )));
+                }
+                let (left, right) = (self.type_head(equality.left)?, self.type_head(equality.right)?);
+                match (left, right) {
+                    (Some(left), Some(right)) if left != right => {
+                        Ok(Some(Row::Type(known(self, empty)?)))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            Value::TupleType(fields) => {
+                let count = self.telescope_of(fields)?.count();
+                let sides = [equality.left, equality.right].map(|side| Side::Fields(side, 0));
+                let telescopes = |check: &mut Self| check.telescope_of(fields);
+                self.fields_row(equality.former, telescopes, 0, count, sides)
+                    .map(Some)
+            }
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                self.row_at_type(equality, node, &known, empty)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The row of an equality at a `type`, by how its two sides are
+    /// written.
+    fn row_at_type(
+        &mut self,
+        equality: Equality<R::Unknown>,
+        type_: RigidNode,
+        known: &dyn Fn(&mut Self, luminus_terms::Target) -> Answer<Value<R::Unknown>>,
+        empty: luminus_terms::Target,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        let Some(Declaration::Former { parameters, .. }) =
+            self.state.declaration(&self.run, type_.global, Part::Kind)
+        else {
+            return Ok(None);
+        };
+        let written = |check: &mut Self, side| -> Answer<Option<(Global, Arguments)>> {
+            let Value::Rigid(rigid) = check.weak_head(side)? else {
+                return Ok(None);
+            };
+            let node = check.state.region.rigids[rigid.0];
+            Ok(matches!(
+                check.state.declaration(&check.run, node.global, Part::Kind),
+                Some(Declaration::Constructor { .. })
+            )
+            .then_some((node.global, node.arguments.unwrap_or(Arguments::NONE))))
+        };
+        let (left, right) = (written(self, equality.left)?, written(self, equality.right)?);
+        let constructors = self.state.constructors(&self.run, type_.global);
+        // Two classes of a quotient are equal where their values are
+        // equivalent; a class is no record, so nothing else is read of
+        // one.
+        if let Some(Known::Quotient { equivalent }) = self.known_name(type_.global) {
+            let (Some((_, left)), Some((_, right))) = (left, right) else {
+                return Ok(None);
+            };
+            let equivalent = self.companion(type_.global, equivalent)?;
+            let given = type_.arguments.unwrap_or(Arguments::NONE);
+            let value = |check: &Self, arguments: Arguments, position| {
+                check
+                    .state
+                    .region
+                    .value(arguments.start + position)
+                    .ok_or(Wrong::Malformed)
+            };
+            let arguments = [
+                value(self, given, 0)?,
+                value(self, given, 1)?,
+                value(self, given, 2)?,
+                value(self, left, parameters)?,
+                value(self, right, parameters)?,
+            ];
+            let arguments = self.values(&arguments);
+            return Ok(Some(Row::Type(self.state.region.rigid(RigidNode {
+                global: equivalent,
+                at: equality.former.at,
+                site: None,
+                arguments: Some(arguments),
+            }))));
+        }
+        let constructor = match (left, right) {
+            (Some((left, _)), Some((right, _))) => {
+                if !self.state.same_global(left, right) {
+                    return Ok(Some(Row::Type(known(self, empty)?)));
+                }
+                left
+            }
+            (one, other) => {
+                let [only] = constructors[..] else {
+                    return Ok(None);
+                };
+                // Neither side written: the row of a type that reaches
+                // itself would open for ever.
+                if one.is_none() && other.is_none() && self.reaches_itself(type_.global)? {
+                    return Ok(None);
+                }
+                Global {
+                    source: type_.global.source,
+                    member: only,
+                }
+            }
+        };
+        let side = |written: Option<(Global, Arguments)>, value| match written {
+            Some((_, arguments)) => Side::Written(arguments, parameters),
+            None => Side::Fields(value, 0),
+        };
+        let sides = [side(left, equality.left), side(right, equality.right)];
+        let Some(count) = self.fields_of(type_, constructor)?.0.map(|all| all.count()) else {
+            // A constructor with no field: the two sides are one.
+            let Some(Known::Equal { unit, .. }) = self.known_name(equality.former.global) else {
+                return Err(Wrong::Malformed);
+            };
+            return Ok(Some(Row::Type(known(self, unit)?)));
+        };
+        let telescopes = |check: &mut Self| {
+            check
+                .fields_of(type_, constructor)?
+                .0
+                .ok_or(Wrong::Malformed)
+        };
+        self.fields_row(equality.former, telescopes, parameters, count, sides)
+            .map(Some)
+    }
+
+    /// The row of the fields of a tuple type or of a constructor: for
+    /// each field, the `Equal`, at the type the field has under the
+    /// fields of the right side, of the field of the left side cast there
+    /// and of the field of the right side. `telescopes` gives the binders
+    /// of the fields anew, the first `parameters` given.
+    fn fields_row(
+        &mut self,
+        former: RigidNode,
+        telescopes: impl Fn(&mut Self) -> Answer<Telescope>,
+        parameters: u32,
+        count: u32,
+        sides: [Side<R::Unknown>; 2],
+    ) -> Answer<Row<R::Unknown>> {
+        let (mut left, mut right) = (telescopes(self)?, telescopes(self)?);
+        let fields = count - parameters;
+        let types = self.state.region.reserve(fields as usize);
+        for field in 0..fields {
+            let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
+            let one = self.field_of_side(sides[0], field)?;
+            let other = self.field_of_side(sides[1], field)?;
+            let seen = self.cast_value(before, after, one);
+            let equal = self.equal_at(former, after, seen, other);
+            self.state.region.give(types.start + field, equal);
+            self.give(&mut left, one)?;
+            self.give(&mut right, other)?;
+        }
+        let telescope = telescopes(self)?;
+        let row = RowNode::Fields { types, parameters };
+        Ok(Row::Fields(
+            self.telescope_with_row(telescope, row),
+            parameters,
+        ))
+    }
+
+    fn field_of_side(&mut self, side: Side<R::Unknown>, field: u32) -> Answer<Value<R::Unknown>> {
+        match side {
+            Side::Written(arguments, skipped) => self
+                .state
+                .region
+                .value(arguments.start + skipped + field)
+                .ok_or(Wrong::Malformed),
+            Side::Fields(value, skipped) => self.state.project(&self.run, value, skipped + field),
+        }
+    }
+
+    /// Whether a type is known to be a proposition; a value that is no
+    /// type is none.
+    pub(crate) fn is_proposition(&mut self, type_: Value<R::Unknown>) -> Answer<bool> {
+        match self.class_of(type_) {
+            Ok(class) => Ok(class.proposition),
+            Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(false),
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
+    /// The head of a type, for two types of two heads: none for a type
+    /// that waits, a sort, and a proposition.
+    fn type_head(&mut self, type_: Value<R::Unknown>) -> Answer<Option<TypeHead>> {
+        let type_ = self.weak_head(type_)?;
+        if self.is_proposition(type_)? {
+            return Ok(None);
+        }
+        Ok(match type_ {
+            Value::FunctionType(closure) => {
+                let node = self.state.region.closures[closure.0];
+                let (kind, count, _) = self.state.shape(&self.run, node)?;
+                Some(TypeHead::Function(kind, count))
+            }
+            Value::TupleType(closure) => {
+                let node = self.state.region.closures[closure.0];
+                Some(TypeHead::Tuple(self.state.shape(&self.run, node)?.1))
+            }
+            Value::Rigid(rigid) => {
+                let global = self.state.region.rigids[rigid.0].global;
+                let block = self
+                    .state
+                    .block_of(global)
+                    .map_or(0, |block| Arc::as_ptr(block) as usize);
+                Some(TypeHead::Former(block, global.member))
+            }
+            _ => None,
+        })
+    }
+
+    /// `(to: function (p: left) -> right, back: function (q: right) ->
+    /// left)`.
+    fn both_ways(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Answer<Value<R::Unknown>> {
+        let (block, function) = both_ways();
+        let instance = self.state.reading_of(block)?;
+        let function = self
+            .state
+            .evaluate(&self.run, instance, *function, Environment::EMPTY)?;
+        let given = self.values(&[left, right]);
+        self.state.applied(&self.run, function, given)
+    }
+
+    /// Whether a `type` reaches itself through the types of its fields.
+    /// O(the types its fields mention, each once).
+    fn reaches_itself(&mut self, former: Global) -> Answer<bool> {
+        let mut seen: Vec<Global> = Vec::new();
+        let mut work = vec![former];
+        while let Some(at) = work.pop() {
+            self.state.step()?;
+            let root = self.state.root;
+            for member in self.state.constructors(&self.run, at) {
+                let constructor = Global {
+                    source: at.source,
+                    member,
+                };
+                let declared = self.state.declared_type(&self.run, constructor, root, None)?;
+                let mut met = Vec::new();
+                self.mentioned_globals(declared, &mut met)?;
+                for global in met {
+                    if !matches!(
+                        self.state.declaration(&self.run, global, Part::Kind),
+                        Some(Declaration::Former { .. })
+                    ) {
+                        continue;
+                    }
+                    // The result of a constructor mentions its own type.
+                    if self.state.same_global(global, at) && !self.field_mentions(constructor, at)? {
+                        continue;
+                    }
+                    if self.state.same_global(global, former) {
+                        return Ok(true);
+                    }
+                    if !seen.iter().any(|other| self.state.same_global(*other, global)) {
+                        seen.push(global);
+                        work.push(global);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether the type of a field of a constructor mentions a member.
+    fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
+        let root = self.state.root;
+        let declared = self.state.declared_type(&self.run, constructor, root, None)?;
+        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        while telescope.given() < telescope.count() {
+            let type_ = self.parameter(&telescope)?;
+            let mut met = Vec::new();
+            self.mentioned_globals(type_, &mut met)?;
+            if met.iter().any(|global| self.state.same_global(*global, sought)) {
+                return Ok(true);
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(false)
+    }
+
+    /// Two telescopes that have as many binders left: the types of the
+    /// binders are one, each under the same new variable, and so are the
+    /// results where `results` says they have one.
+    pub(crate) fn telescopes_one(
+        &mut self,
+        mut left: Telescope,
+        mut right: Telescope,
+        results: bool,
+        compare: &mut dyn FnMut(
+            &mut Self,
+            Value<R::Unknown>,
+            Value<R::Unknown>,
+        ) -> Answer<Conversion<R::Unknown>>,
+    ) -> Answer<Conversion<R::Unknown>> {
+        if left.count() - left.given() != right.count() - right.given()
+            || (results && left.kind() != right.kind())
+        {
+            return Ok(Conversion::Different);
+        }
+        let mut answer = Conversion::Equal;
+        while left.given() < left.count() {
+            if self.next_binder(&left)?.mark != self.next_binder(&right)?.mark {
+                return Ok(Conversion::Different);
+            }
+            let (one, other) = (self.parameter(&left)?, self.parameter(&right)?);
+            answer = answer.and(compare(self, one, other)?);
+            if answer == Conversion::Different {
+                return Ok(answer);
+            }
+            let variable = self.state.region.local(one);
+            self.give(&mut left, variable)?;
+            self.give(&mut right, variable)?;
+        }
+        if results {
+            let (one, other) = (self.result(&left)?, self.result(&right)?);
+            answer = answer.and(compare(self, one, other)?);
+        }
+        Ok(answer)
+    }
+
+    /// A function type or a tuple type as the row it would be.
+    pub(crate) fn row_of_binders(&mut self, type_: Value<R::Unknown>) -> Answer<Option<Row<R::Unknown>>> {
+        Ok(match self.weak_head(type_)? {
+            Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
+            Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
+            _ => None,
+        })
+    }
+
+    /// The fields of a proof of an equality that stands for a tuple of
+    /// proofs: a telescope whose binders not given yet are those fields.
+    /// None for any other type. A tuple is checked against it as against
+    /// a tuple type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn proof_fields(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<Telescope>, R> {
+        if self.equality(type_)?.is_none() {
+            return Ok(None);
+        }
+        Ok(self.record(type_)?.and_then(|record| record.telescope))
+    }
+
+    /// A type as an `Equal` at all its arguments; none for any other.
+    /// O(1) beside bringing the type to its head.
+    pub(crate) fn equality(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Answer<Option<Equality<R::Unknown>>> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        Ok(self.equality_of(self.state.region.rigids[rigid.0]))
+    }
+
+    /// A former at its arguments as an `Equal`.
+    pub(crate) fn equality_of(&self, node: RigidNode) -> Option<Equality<R::Unknown>> {
+        let arguments = node.arguments.filter(|given| given.count == 3)?;
+        if !self.is_known(node.global, |known| matches!(known, Known::Equal { .. })) {
+            return None;
+        }
+        let value = |position| self.state.region.value(arguments.start + position);
+        Some(Equality {
+            former: RigidNode {
+                arguments: None,
+                ..node
+            },
+            of: value(0)?,
+            left: value(1)?,
+            right: value(2)?,
+        })
+    }
+
+    /// `Equal(of, left, right)`, of the former another equality is of.
+    pub(crate) fn equal_at(
+        &mut self,
+        former: RigidNode,
+        of: Value<R::Unknown>,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Value<R::Unknown> {
+        let arguments = self.values(&[of, left, right]);
+        self.state.region.rigid(RigidNode {
+            arguments: Some(arguments),
+            ..former
+        })
+    }
+
+    /// A run of values of the region.
+    pub(crate) fn values(&mut self, values: &[Value<R::Unknown>]) -> Arguments {
+        let run = self.state.region.reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.state.region.give(run.start + position as u32, *value);
+        }
+        run
+    }
+
+    /// The rule of a `cast`: `from` and `to` are types, the proof is of
+    /// an `Equal` of the two, and the value is of `from`. The cast is of
+    /// `to`. The three first stand where nothing is counted, and the
+    /// value where the cast stands: a cast compiles to its value. `from`
+    /// and `to` answer the value of the type and its type; `proof` the
+    /// type of the proof; `value` is given the type the value has.
+    ///
+    /// The levels of the equality add no fact: the proof is read for its
+    /// two sides, at whatever sort it states them.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, `Mismatch` where the proof is of another equality,
+    /// and what the parts refuse.
+    pub fn cast<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        from: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
+        to: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
+        proof: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
+        value: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<(), E>,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.enter_erased();
+        let types = (|| {
+            let (from, sort) = from(self)?;
+            self.is_sort(sort)?;
+            let (to, sort) = to(self)?;
+            self.is_sort(sort)?;
+            let proved = proof(self)?;
+            self.proves_equal(proved, from, to)?;
+            Ok::<_, E>((from, to))
+        })();
+        self.leave();
+        let (from, to) = types?;
+        value(self, from)?;
+        Ok(to)
+    }
+
+    /// Refuses unless a type is an `Equal` of two given sides.
+    fn proves_equal(
+        &mut self,
+        proved: Value<R::Unknown>,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        if let Some(unknown) = self.waits_on(proved)? {
+            return Err(Refusal::Stuck(unknown));
+        }
+        let Some(equality) = self.equality(proved)? else {
+            return Err(Wrong::Mismatch.into());
+        };
+        for (stated, side) in [(equality.left, left), (equality.right, right)] {
+            match self.convert(stated, side)? {
+                crate::run::Conversion::Equal => {}
+                crate::run::Conversion::Different => return Err(Wrong::Mismatch.into()),
+                crate::run::Conversion::Stuck(unknown) => return Err(Refusal::Stuck(unknown)),
+            }
+        }
+        Ok(())
+    }
+
+    /// The rule of an `ap`: `family` is a function of one binder to a
+    /// sort, `left` and `right` are of the type of that binder, and the
+    /// proof is of the `Equal` of the two. The `ap` proves the `Equal`,
+    /// at that sort, of the family at the one and at the other. Every
+    /// part stands where nothing is counted. It states no level of its
+    /// own: its type is made here and not typed.
+    ///
+    /// # Errors
+    ///
+    /// `NotAFunction`, `ArgumentCount`, `NotAType`, `Mismatch`, and what
+    /// the parts refuse.
+    pub fn ap<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        family: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
+        left: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        right: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        proof: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.enter_erased();
+        let proved = (|| {
+            let (family, type_) = family(self)?;
+            let mut telescope = self.telescope(type_)?;
+            if telescope.count() != 1 {
+                return Err(Refusal::from(Wrong::ArgumentCount).into());
+            }
+            let binder = self.parameter(&telescope).map_err(Refusal::from)?;
+            let left = left(self, binder)?;
+            let right = right(self, binder)?;
+            self.give(&mut telescope, left).map_err(Refusal::from)?;
+            let sort = self.result(&telescope).map_err(Refusal::from)?;
+            self.is_sort(sort)?;
+            let proved = proof(self)?;
+            self.proves_equal(proved, left, right)?;
+            let Some(equality) = self.equality(proved).map_err(Refusal::from)? else {
+                return Err(Refusal::from(Wrong::Mismatch).into());
+            };
+            let at = |check: &mut Self, value| {
+                let given = check.values(&[value]);
+                check.state.applied(&check.run, family, given)
+            };
+            let (one, other) = (
+                at(self, left).map_err(Refusal::from)?,
+                at(self, right).map_err(Refusal::from)?,
+            );
+            Ok::<_, E>(self.equal_at(equality.former, sort, one, other))
+        })();
+        self.leave();
+        proved
+    }
+
+}

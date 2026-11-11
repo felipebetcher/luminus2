@@ -634,6 +634,33 @@ impl Quote {
                     environment,
                 } => self.unknown(check, unknown, environment)?,
                 HeadShape::Definition(mentioned) => self.mention(check, mentioned),
+                HeadShape::Cast {
+                    from,
+                    to,
+                    value,
+                    proof,
+                } => {
+                    // A cast a rule made on the way holds no proof: no
+                    // term says it.
+                    let proof = proof.ok_or(Escape::OutOfScope)?;
+                    let mut part =
+                        |check: &mut Ck<'s>, value| check.nested(|check| self.value(check, value));
+                    let (from, to) = (part(check, from)?, part(check, to)?);
+                    let (proof, value) = (part(check, proof)?, part(check, value)?);
+                    check.run_mut().builder.cast(from, to, proof, value)
+                }
+                HeadShape::Ap {
+                    family,
+                    left,
+                    right,
+                    proof,
+                } => {
+                    let mut part =
+                        |check: &mut Ck<'s>, value| check.nested(|check| self.value(check, value));
+                    let (family, left) = (part(check, family)?, part(check, left)?);
+                    let (right, proof) = (part(check, right)?, part(check, proof)?);
+                    check.run_mut().builder.ap(family, left, right, proof)
+                }
             },
         };
         match shape.elimination {

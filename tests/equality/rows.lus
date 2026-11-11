@@ -1,0 +1,92 @@
+// What `Equal` stands for, by the type of its two sides.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Other = type {
+    One,
+};
+
+// Two sides that convert.
+reflexive: Equal(Natural.Zero, Natural.Zero) = .Reflexivity;
+
+// At a function type: equal at every point.
+extensional = function (
+    f: function (n: Natural) -> Natural,
+    g: function (n: Natural) -> Natural,
+    each: function (n: Natural) -> Equal(f(n), g(n)),
+) -> Equal(f, g) { each };
+
+by_lambda = function (
+    f: function (n: Natural) -> Natural,
+    g: function (n: Natural) -> Natural,
+    each: function (n: Natural) -> Equal(f(n), g(n)),
+) -> Equal(f, g) { function (n) { each(n) } };
+
+at_a_point = function (
+    f: function (n: Natural) -> Natural,
+    g: function (n: Natural) -> Natural,
+    same: Equal(f, g),
+    n: Natural,
+) -> Equal(f(n), g(n)) { same(n) };
+
+// At a proposition: `Unit`.
+of_proofs = function (P: proposition Type, p: P, q: P) -> Equal(p, q) { Unit.() };
+
+// Two propositions: each gives the other.
+both_ways = function (
+    P: proposition Type,
+    Q: proposition Type,
+    to: function (p: P) -> Q,
+    back: function (q: Q) -> P,
+) -> Equal(P, Q) { (to, back) };
+
+forth = function (P: proposition Type, Q: proposition Type, same: Equal(P, Q), p: P) -> Q {
+    same.to(p)
+};
+
+// Two constructors: `Empty`.
+no_confusion = function (n: Natural, wrong: Equal(Natural.Zero, Natural.Successor(n))) -> Empty {
+    wrong
+};
+
+// One constructor twice: the equalities of its fields.
+injective = function (
+    n: Natural,
+    m: Natural,
+    same: Equal(Natural.Successor(n), Natural.Successor(m)),
+) -> Equal(n, m) { same.predecessor };
+
+congruent = function (n: Natural, m: Natural, same: Equal(n, m)) -> Equal(Natural.Successor(n), Natural.Successor(m)) {
+    (same)
+};
+
+// A tuple type: the tuple of the equalities of the fields.
+Pair = (first: Natural, second: Natural);
+
+pairs = function (
+    a: Natural,
+    b: Natural,
+    c: Natural,
+    d: Natural,
+    first: Equal(a, c),
+    second: Equal(b, d),
+) -> Equal((a, b), (c, d), T = Pair) { (first, second) };
+
+// A side that is not written is read by its fields.
+by_fields = function (p: Pair, q: Pair, same: Equal(p, q)) -> Equal(p.second, q.second) {
+    same.second
+};
+
+// Two types of two heads: `Empty`.
+two_types = function (wrong: Equal(Natural, Other)) -> Empty { wrong };

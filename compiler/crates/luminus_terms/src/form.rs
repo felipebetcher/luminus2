@@ -297,6 +297,24 @@ pub enum Form<'t, U> {
         value: Term,
         field: u32,
     },
+    /// A value of the type `from` seen at the type `to`, along a proof
+    /// that the two types are equal (`language/theory.md`, Cast). Only
+    /// the checker writes one.
+    Cast {
+        from: Term,
+        to: Term,
+        proof: Term,
+        value: Term,
+    },
+    /// The proof that `family` gives equal types at two equal values:
+    /// `proof` is of the equality of `left` and `right`
+    /// (`language/theory.md`, Ap). Only the checker writes one.
+    Ap {
+        family: Term,
+        left: Term,
+        right: Term,
+        proof: Term,
+    },
     /// An unknown, read in the scope it was made in: `under` binders were
     /// opened since, and stand between that scope and this mention.
     Unknown {
@@ -352,6 +370,28 @@ impl<'t, U> Form<'t, U> {
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
+            Self::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            },
+            Self::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            },
             Self::Unknown { unknown, under } => Form::Unknown {
                 unknown: change(unknown),
                 under,

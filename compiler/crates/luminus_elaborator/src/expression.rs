@@ -1245,7 +1245,22 @@ fn tuple<'s>(
             fits(check, found, expected, at_node(node))?;
             return Ok(term);
         }
-        _ => return Err(luminus_kernel::Wrong::TupleUnexpected.into()),
+        // A proof of an equality that stands for a tuple of proofs: its
+        // fields have the names of the fields compared, and each is
+        // written.
+        _ => match check.proof_fields(weak)? {
+            Some(telescope) => check
+                .signature(&telescope)?
+                .into_iter()
+                .skip(telescope.given() as usize)
+                .map(|sign| Sign {
+                    mark: None,
+                    asked: Asked::Written,
+                    ..sign
+                })
+                .collect(),
+            None => return Err(luminus_kernel::Wrong::TupleUnexpected.into()),
+        },
     };
     let callee = builds(check, expected)?;
     let fields = read_entries(check, node, entries, &signs, callee, Entries::Values, true)?;

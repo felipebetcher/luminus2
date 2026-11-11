@@ -72,6 +72,22 @@ pub enum HeadShape<'s, U> {
         environment: Environment,
     },
     Definition(Mentioned<'s>),
+    /// A `cast`: its two types, its value, and its proof where it has
+    /// one. A cast a rule made on the way has none, and cannot be
+    /// written back.
+    Cast {
+        from: Value<U>,
+        to: Value<U>,
+        value: Value<U>,
+        proof: Option<Value<U>>,
+    },
+    /// An `ap`: the family, the two values and the proof.
+    Ap {
+        family: Value<U>,
+        left: Value<U>,
+        right: Value<U>,
+        proof: Value<U>,
+    },
 }
 
 /// A neutral, one elimination deep.
@@ -285,6 +301,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Head::Definition { global, at, site } => {
                     HeadShape::Definition(self.mentioned(global, at, site))
+                }
+                Head::Cast(cast) => {
+                    let cast = self.state.region.casts[cast.0];
+                    HeadShape::Cast {
+                        from: cast.from,
+                        to: cast.to,
+                        value: cast.value,
+                        proof: cast.proof,
+                    }
+                }
+                Head::Ap(ap) => {
+                    let ap = self.state.region.aps[ap.0];
+                    HeadShape::Ap {
+                        family: ap.family,
+                        left: ap.left,
+                        right: ap.right,
+                        proof: ap.proof,
+                    }
                 }
             },
             of: node.of,

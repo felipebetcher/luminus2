@@ -76,6 +76,9 @@ pub(crate) struct State<'s, U> {
     /// rules to solve it. The unification of indices solves none
     /// (`unify.rs`).
     pub(crate) solving: bool,
+    /// The source of the block of types the rules write themselves, once
+    /// it is read.
+    own_blocks: Option<Source>,
 }
 
 /// An arm of a `match`: its motive, the branch a constructor takes, or
@@ -111,6 +114,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             depth: limits.depth,
             at_last: false,
             solving: true,
+            own_blocks: None,
         }
     }
 
@@ -174,6 +178,26 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             None => run.root().gives_proof(global.member),
             Some(block) => block.gives_proof(global.member),
         }
+    }
+
+    /// A reading of a block that no block of the program imports: the
+    /// types the rules write themselves (`equality.rs`). The block is one
+    /// source of the check, however often it is asked.
+    pub(crate) fn reading_of(&mut self, block: &'s Arc<Block>) -> Result<Instance, Wrong> {
+        let source = match self.own_blocks {
+            Some(source) => source,
+            None => {
+                let source = Source(self.sources.len() as u32);
+                self.sources.push(SourceNode {
+                    block: Some(block),
+                    resolved: Vec::new(),
+                });
+                self.own_blocks = Some(source);
+                source
+            }
+        };
+        let root = self.root;
+        self.instance_under(root, None, source)
     }
 
     /// The block of a source; none for the block in work.
@@ -560,6 +584,34 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     let frame = self.region.frame(environment, statements.slots() as usize);
                     self.sequence_from(run, closure, frame, 0, statements.start(), None)?
                 }
+                Form::Cast {
+                    from,
+                    to,
+                    proof,
+                    value,
+                } => {
+                    let node = crate::value::CastNode {
+                        from: self.argument(run, instance, from, environment)?,
+                        to: self.argument(run, instance, to, environment)?,
+                        value: self.argument(run, instance, value, environment)?,
+                        proof: Some(self.argument(run, instance, proof, environment)?),
+                    };
+                    return Ok(self.region.cast(node));
+                }
+                Form::Ap {
+                    family,
+                    left,
+                    right,
+                    proof,
+                } => {
+                    let node = crate::value::ApNode {
+                        family: self.argument(run, instance, family, environment)?,
+                        left: self.argument(run, instance, left, environment)?,
+                        right: self.argument(run, instance, right, environment)?,
+                        proof: self.argument(run, instance, proof, environment)?,
+                    };
+                    return Ok(self.region.ap(node));
+                }
                 Form::Unknown { unknown, under } => {
                     let environment = self.outside(environment, under)?;
                     match run.solution(unknown) {
@@ -834,6 +886,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Application { .. }
             | Form::Match { .. }
             | Form::Projection { .. }
+            | Form::Cast { .. }
+            | Form::Ap { .. }
             | Form::Sequence { .. } => {
                 let suspension = self.region.suspensions.push(SuspensionNode {
                     closure: ClosureNode {
@@ -1129,6 +1183,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
             (None, Head::Local(local)) => self.opened_local(local),
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
+            // A cast computes by rules that compare (`cast.rs`), which
+            // keep what they find in this cell.
+            (None, Head::Cast(_) | Head::Ap(_)) => None,
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => None,
             // Nor does a lemma: what uses it depends on its type alone.

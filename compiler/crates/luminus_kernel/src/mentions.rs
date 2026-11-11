@@ -118,6 +118,23 @@ impl<U> Walk<'_, U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Every member a value mentions, as written, once for each place.
+    pub(crate) fn mentioned_globals(
+        &mut self,
+        value: Value<R::Unknown>,
+        met: &mut Vec<Global>,
+    ) -> Result<(), Wrong> {
+        let mut sought = |found: Met<R::Unknown>| {
+            if let Met::Global(global) = found {
+                met.push(global);
+            }
+            false
+        };
+        let mut walk = Walk::new(&mut sought);
+        self.mentions(&mut walk, value, false)?;
+        Ok(())
+    }
+
     /// How a value mentions what a walk looks for. `under_constructors`
     /// says the value stands under constructors and tuples only.
     pub(crate) fn mentions(
@@ -193,6 +210,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             } else {
                                 Mentions::No
                             }
+                        }
+                        Head::Cast(cast) => {
+                            let cast = check.state.region.casts[cast.0];
+                            let mut mentions = Mentions::No;
+                            for part in [Some(cast.from), Some(cast.to), Some(cast.value), cast.proof]
+                                .into_iter()
+                                .flatten()
+                            {
+                                mentions = mentions.and(check.mentions(walk, part, false)?);
+                            }
+                            mentions
+                        }
+                        Head::Ap(ap) => {
+                            let ap = check.state.region.aps[ap.0];
+                            let mut mentions = Mentions::No;
+                            for part in [ap.family, ap.left, ap.right, ap.proof] {
+                                mentions = mentions.and(check.mentions(walk, part, false)?);
+                            }
+                            mentions
                         }
                     },
                 };

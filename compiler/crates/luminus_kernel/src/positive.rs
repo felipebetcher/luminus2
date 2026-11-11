@@ -430,6 +430,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None => Ok(!self.occurs(reading, whole, false)?),
                 }
             }
+            // A cast, or a proof the checker wrote: a type of the block
+            // stands nowhere in it.
+            Head::Cast(_) | Head::Ap(_) => Ok(!self.occurs(reading, whole, false)?),
             Head::Local(local) => {
                 if self.state.region.locals[local.0].value.is_some()
                     && let Some(opened) = self.state.unfolded(&self.run, neutral)?

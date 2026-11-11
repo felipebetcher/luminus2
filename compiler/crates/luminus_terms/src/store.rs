@@ -21,6 +21,8 @@
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
 //! | projection | free range | start | value, field |
+//! | cast | free range | start | from, to, proof, value |
+//! | ap | free range | start | family, left, right, proof |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -37,8 +39,8 @@
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
 //! `src/Lean/Expr.lean`). Reading a form is O(1), and so is its free range.
 //!
-//! A literal, `cast`, `ap` and the forms of memory are new tags, and change
-//! none of these.
+//! A literal and the forms of memory are new tags, and change none of
+//! these.
 
 use std::sync::Arc;
 
@@ -70,6 +72,8 @@ pub(crate) const SEQUENCE: u32 = 9;
 pub(crate) const TUPLE_TYPE: u32 = 10;
 pub(crate) const TUPLE: u32 = 11;
 pub(crate) const PROJECTION: u32 = 12;
+pub(crate) const CAST: u32 = 13;
+pub(crate) const AP: u32 = 14;
 
 /// The low two bits of the first word of a statement of a sequence.
 pub(crate) const BIND: u32 = 0;
@@ -308,6 +312,18 @@ impl Store {
             PROJECTION => Form::Projection {
                 value: term_at(0),
                 field: self.extra[start + 1],
+            },
+            CAST => Form::Cast {
+                from: term_at(0),
+                to: term_at(1),
+                proof: term_at(2),
+                value: term_at(3),
+            },
+            AP => Form::Ap {
+                family: term_at(0),
+                left: term_at(1),
+                right: term_at(2),
+                proof: term_at(3),
             },
             _ => unreachable!("a branch is no term"),
         }

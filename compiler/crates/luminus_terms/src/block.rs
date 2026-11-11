@@ -30,7 +30,7 @@ use luminus_structures::WordBuildHasher;
 use crate::form::{Declaration, Import, Known, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{
-    APPLICATION, BIND, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
+    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
     PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
 };
 
@@ -432,6 +432,11 @@ impl Freezer<'_> {
                 }
             }
             PROJECTION => word(extra[0], 0),
+            CAST | AP => {
+                for &part in &extra[..4] {
+                    word(part, 0);
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -621,6 +626,16 @@ impl Freezer<'_> {
                 (height, range) = (self.height(value), self.range(value, 0));
                 self.to.extra.extend([value, extra[1]]);
                 Node::new(PROJECTION, range, start as u32)
+            }
+            tag @ (CAST | AP) => {
+                range = 0;
+                for &part in &extra[..4] {
+                    let part = self.copied(piece, part, 0);
+                    height = height.max(self.height(part));
+                    range = range.max(self.range(part, 0));
+                    self.to.extra.push(part);
+                }
+                Node::new(tag, range, start as u32)
             }
             _ => unreachable!("a node has one of the tags"),
         };
