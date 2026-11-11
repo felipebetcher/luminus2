@@ -17,6 +17,12 @@ is your call, and you will keep building on it.
   it: the number of levels for a graph of levels, the operations for
   arithmetic.
 - Build the least that is the most capable.
+- The aim is the architecture and the algorithm that are plainly right for
+  each subproblem, not tuning. A count that shows most of something
+  repeating (the same node, the same question, the same walk) says it
+  should be held or done once.
+- A piece of information is held in one place. What can be derived from
+  it cheaply enough is derived where it is read, not stored beside it.
 - A rule of the language is judged over every program that can be written.
   The library is evidence, never the whole argument.
 - The types carry what a test would guard: a wrong state is one that cannot
