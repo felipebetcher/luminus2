@@ -277,13 +277,18 @@ What phase 6 leaves to those after it:
    as a record, and tuple types; the exact grouping of statements into
    blocks; a call of a function written in place. `syntax.md`: Blocks,
    Definitions, Tuple types; `theory.md`: eta.
-6. Classes, marks and the count of uses. `theory.md`: Classes, Where marks
+6. Done. Classes, marks and the count of uses. `theory.md`: Classes, Where marks
    are written, Rules; `tokens.md`: Private constructors, Copyable data,
    Returning a token with a result, Lambdas.
 7. The rule of a call in full: implicit binders, defaults, entries by name
    and by position, holes left to be decided, an unknown read outside the
    environment of its scope, and a walk that waits on an unknown.
    `syntax.md`: Application, Functions.
+7a. Actions, the rest of rule 6 of `theory.md`: a definition that is an
+   action by what its body mentions, found over a whole cycle; a call
+   through a function value not known, bound in front of its statement,
+   and the two cases where it is a term. The clause on a local with an
+   address is phase 22's.
 8. Universe levels: sites and paths, the facts the elaborator's run
    records and the kernel's run checks, cycles by block, variance.
    `theory.md`: Universes; `levels.md` beside this file.
