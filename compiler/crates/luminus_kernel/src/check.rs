@@ -21,6 +21,9 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) classes_inside: Vec<Inside>,
     /// The outermost of them that a type inside it met again.
     pub(crate) class_met_again: usize,
+    /// Whether the classes of two arguments are being compared, to tell
+    /// whether a type is met again (`class.rs`, `same_instance`).
+    pub(crate) class_of_argument: bool,
     /// The types inside which a type that may hold a code address is
     /// looked for (`action.rs`).
     pub(crate) codes_inside: Vec<Inside>,
@@ -45,6 +48,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count: Count::new(),
             classes_inside: Vec::new(),
             class_met_again: usize::MAX,
+            class_of_argument: false,
             codes_inside: Vec::new(),
             level_refused: false,
             recursion: Recursion::new(),

@@ -1,0 +1,42 @@
+// A `type` that mentions itself at other arguments: the mention adds
+// nothing where the arguments that differ are types of one class.
+
+external Resource: linear Type;
+external Word: free Type;
+Natural = type { Zero, Successor(predecessor: Self) };
+
+Nest = type (T: Type) {
+    Flat(value: T),
+    Deep(inner: Self((first: T, second: T))),
+};
+
+// At a type that is copied, the whole is copied.
+copied = function (nest: Nest(Word)) -> (first: Nest(Word), second: Nest(Word)) {
+    (first = nest, second = nest)
+};
+
+// At a type used once, it is used once.
+moved = function (nest: Nest(Resource)) -> Nest(Resource) { nest };
+twice = function (nest: Nest(Resource)) -> (first: Nest(Resource), second: Nest(Resource)) {
+    (first = nest, second = nest) //~ ERROR LUS4001
+};
+
+// Erased at an erased type.
+mentioned = function (nest: Nest(Natural), word: Word) -> Word { word };
+
+// A function in a field: the class of the argument decides its kind at
+// each mention alike.
+Calls = type (T: Type) {
+    Here(call: function (word: Word) -> T),
+    There(inner: Self((first: T, second: T))),
+};
+calls_copied = function (calls: Calls(Word)) -> (first: Calls(Word), second: Calls(Word)) {
+    (first = calls, second = calls)
+};
+
+// A type that reaches its own former through the argument of another.
+List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+Tree = type { Leaf(word: Word), Fork(children: List(List(Self))) };
+tree_copied = function (tree: Tree) -> (first: Tree, second: Tree) {
+    (first = tree, second = tree)
+};

@@ -29,13 +29,44 @@
 //! nothing. A class found while an outer type was met again is not kept,
 //! since it may lack what the outer type adds (the same care as a cycle of
 //! a coinductive query, rustc's `rustc_trait_selection`, the provisional
-//! results of its solver). A type that mentions itself at other arguments
-//! is expanded, within the bound of the check.
+//! results of its solver).
+//!
+//! **A type that mentions itself at other arguments**, as `Nest(T)`
+//! holding a `Nest((T, T))`. The class of a `type` reads an argument that
+//! is a type through its class alone: no rule takes a type apart (rule 3
+//! of Rules), so a field can hold the argument, give it to a former or
+//! write it in a function type, and each of those is read by this module
+//! from the class of the argument. So a mention inside its own fields
+//! adds nothing either where, at each parameter, the two arguments
+//! convert or are two types of one class. That key is used only where
+//! the argument above holds, and conversion alone decides otherwise:
+//!
+//! - both arguments are types, and each answer of both classes is yes or
+//!   no. A class with an answer not known is the class of a type that
+//!   waits on a variable, and two such types need not have one class at
+//!   an instance;
+//! - an argument that is no type, a value or a former of a higher kind
+//!   (`F: function (T: Type) -> Type`, where a field `F(T)` depends on
+//!   `F` itself), is compared by conversion;
+//! - the class of an argument that was found while a type around it was
+//!   met again is not final, and is not used: a type that reaches its own
+//!   former through the argument of another former, as `Tree` holding
+//!   `List(List(Tree))`, is expanded as written;
+//! - the class of an argument is never asked while another is being
+//!   compared, so the comparison nests once.
+//!
+//! So the answer is never more than the walk of every mention gives, and
+//! the keys of one `type` are finitely many: at most the classes to the
+//! number of its parameters that are types. A chain through arguments
+//! that are values, `V(n)` holding `V(.Successor(n))`, is expanded as
+//! written and ends by the bound of the check, which refuses: whether the
+//! fields of such a chain all share a class is not decidable.
 //!
 //! Time: one visit for each type value, kept in a memo of the region; a
 //! `type` costs its fields once for each of its applications that is
 //! another value, and a cycle of `n` types costs `n` squared the first
-//! time. Space: one answer for each type value asked.
+//! time. A mention at other arguments costs the classes of those
+//! arguments, each kept. Space: one answer for each type value asked.
 
 use luminus_terms::{Class, Declaration, Kind};
 
@@ -421,7 +452,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             // The fields of a `type` see its parameters and no index.
             if self.state.same_global(global, node.global)
-                && self.same_arguments(arguments, node.arguments, parameters)?
+                && self.same_instance(arguments, node.arguments, parameters)?
             {
                 self.class_met_again = self.class_met_again.min(at);
                 return Ok(TypeClass::GHOST);
@@ -471,6 +502,67 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give(&mut telescope, variable)?;
         }
         Ok(class)
+    }
+
+    /// Whether two runs of arguments of one `type` give its fields one
+    /// class: at each of the first `count`, the two convert, or are two
+    /// types of one class whose answers are all known and final (the
+    /// head of this module).
+    fn same_instance(
+        &mut self,
+        left: Option<Arguments>,
+        right: Option<Arguments>,
+        count: u32,
+    ) -> Rule<'s, bool, R> {
+        let (left, right) = (
+            left.unwrap_or(Arguments::NONE),
+            right.unwrap_or(Arguments::NONE),
+        );
+        if left.count.min(count) != right.count.min(count) {
+            return Ok(false);
+        }
+        for position in 0..left.count.min(count) {
+            let one = self.state.region.value(left.start + position);
+            let other = self.state.region.value(right.start + position);
+            let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
+            if self.convert(one, other)? == Conversion::Equal {
+                continue;
+            }
+            if self.class_of_argument {
+                return Ok(false);
+            }
+            let (Some(one), Some(other)) = (self.final_class(one)?, self.final_class(other)?)
+            else {
+                return Ok(false);
+            };
+            if one != other {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The class of an argument where it is a type whose class has every
+    /// answer known and rests on no type that is still being found; none
+    /// otherwise.
+    fn final_class(&mut self, argument: Value<R::Unknown>) -> Rule<'s, Option<TypeClass>, R> {
+        let met = std::mem::replace(&mut self.class_met_again, usize::MAX);
+        self.class_of_argument = true;
+        let found = self.class_of(argument);
+        self.class_of_argument = false;
+        let rests = self.class_met_again != usize::MAX;
+        self.class_met_again = met;
+        match found {
+            Ok(class)
+                if !rests
+                    && class.in_program != Answer::Maybe
+                    && class.used_once != Answer::Maybe =>
+            {
+                Ok(Some(class))
+            }
+            Ok(_) | Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(None),
+            Err(wrong) => Err(wrong),
+        }
     }
 
     /// Whether the first `count` arguments of two runs convert.

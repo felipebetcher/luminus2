@@ -279,11 +279,13 @@ built yet, and what is open.
   is written, so a result or a binder left to be found there is LUS2002
   where its class decides the kind. A kind that waits as a walk does
   would accept it.
-- The class of a `type` that mentions itself at other arguments, as
-  `Nest(T)` holding a `Nest((T, T))`, is expanded until the bound of the
-  check and then refused, never accepted: a valid program the compiler
-  refuses. A mention at arguments that convert adds nothing, which is the
-  least class the fields allow; no finite rule was found for the other.
+- The class of a `type` that mentions itself at other arguments that
+  are values, as `V(n)` holding `V(.Successor(n))`, is expanded until
+  the bound of the check and then refused, never accepted, and reaching
+  the bound takes minutes. Whether every field of such a chain shares a
+  class is not decidable; a finite rule that accepts the chains programs
+  write was not looked for. A mention at types of one known class adds
+  nothing (`luminus_kernel`, `class.rs`).
 - The kind of a function type in a field of a `type` waits on the class
   of that `type`, which its later constructors may raise. The elaborator
   writes the kind the constructors so far give and refuses where the

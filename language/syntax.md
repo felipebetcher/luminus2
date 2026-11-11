@@ -565,7 +565,12 @@ and writes its result type.
 program when a field is, or when it is used once and needs a tag, having more
 than one constructor whose result types unify ([No size](proofs.md#no-size)).
 So with no field in the program or used once it is `ghost`. A recursive type
-starts at `ghost` and is raised by its fields, so `Natural` above is `ghost`. A
+starts at `ghost` and is raised by its fields, so `Natural` above is `ghost`.
+A mention of the type inside its own fields adds nothing at its own
+arguments, and nothing at others where each argument that differs is a type
+of the same known class as the one in its place, since a field reads a type
+it is given by its class alone: `Nest(T)` that holds a `Nest((T, T))` has
+the class of `T`. Any other mention is read at its arguments. A
 mark before `type` states the class instead:
 
 - `ghost type` sets the class a binder holds it at when nothing is written
