@@ -13,6 +13,11 @@
 //! definition runs, are the rules of `action.rs`, which `call`,
 //! `mention_type` and `function` ask.
 //!
+//! A sort holds the level it stands at (`level.rs`): the type of a sort
+//! is a sort one level up, a function type and a tuple type stand at the
+//! `max` of the levels of their parts, and a type found fits the type
+//! expected at levels as low or lower (`fits`, `has_type`).
+//!
 //! A sequence is typed in a loop over one frame, as it is evaluated
 //! (`evaluate.rs`): the two rules of a statement give each name a
 //! binding, a local with the type found and the value. Time and space

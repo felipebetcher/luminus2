@@ -33,7 +33,14 @@ only way to make one, and the block a finished one is frozen into.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
   mention and on a sort; one read under a mention of another block is a
-  path, a pair in a table of the block.
+  path, a pair in a table of the block. A mention of a block with no
+  level writes no site, so two such mentions are one term.
+- A block states its universe levels in a table (`levels.rs`): the facts
+  `lower + steps <= upper` between its sites, a rank for each level it
+  raised, the pairs of mentions that are one, the sort of each `type`
+  defined as a `max`, and where each site stands. Whoever proposes the
+  block writes the table after freezing and before sharing the block; the
+  kernel checks it.
 
 A form whose rule the kernel does not have yet is added as a new tag when
 its rule is; `store.rs` lists the layout.

@@ -1,7 +1,8 @@
 //! The builder and the frozen block through their public interface.
 
 use luminus_terms::{
-    Binder, Declaration, Default, Form, FreezeError, Kind, Read, Target, TermBuilder,
+    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, Kind, Levels, One, OneKind, Place,
+    Read, Target, TermBuilder,
 };
 
 fn binder(type_: luminus_terms::Term) -> Binder {
@@ -311,4 +312,93 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
     };
     assert_eq!(names.len(), 2);
     assert!(matches!(block.form(value), Form::Variable(0)));
+}
+
+#[test]
+fn a_block_states_its_levels_by_its_sites() {
+    // `kind: Type = Type`, and a block that mentions it at a site.
+    let mut builder = TermBuilder::new();
+    let kind = builder.reserve();
+    let (above, below) = (builder.site(), builder.site());
+    let (type_, body) = (builder.sort(None, above), builder.sort(None, below));
+    builder.define(kind, type_, body);
+    let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
+    let (above, below) = (sites[0].unwrap(), sites[1].unwrap());
+    assert!(block.has_levels());
+    let edge = Edge {
+        lower: Some(below),
+        upper: Some(above),
+        steps: 1,
+    };
+    let lowest = Edge {
+        lower: None,
+        upper: Some(below),
+        steps: 0,
+    };
+    block.set_levels(Levels::new(
+        vec![edge, lowest, Edge { steps: 0, ..edge }],
+        vec![(above, 1)],
+        &[],
+        vec![(
+            below,
+            vec![Atom {
+                level: None,
+                steps: 0,
+            }],
+        )],
+        Vec::new(),
+    ));
+    // Of two edges between one pair of levels, the one that asks more.
+    let levels = block.levels();
+    assert_eq!(levels.edge(Some(below), Some(above)), Some(1));
+    assert_eq!(levels.edge(Some(above), Some(below)), None);
+    assert_eq!(levels.edges_from(None), [lowest]);
+    assert_eq!((levels.rank(above), levels.rank(below)), (Some(1), None));
+    assert_eq!(levels.defined(below).map(<[Atom]>::len), Some(1));
+    assert_eq!(levels.place(above), Place::NOWHERE);
+    let kinds = std::sync::Arc::new(block);
+
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let target = builder.import(&kinds, kind);
+    let site = builder.site();
+    let mention = builder.mention(target, Some(site));
+    let sort = builder.site();
+    let sort = builder.sort(None, sort);
+    builder.define(member, sort, mention);
+    let (mut block, sites) = builder.freeze_with_sites().expect("the block is closed");
+    // The declared type is copied first, so its site is the first.
+    let site = sites[0].unwrap();
+    let import = block.mentioned_at(site).expect("the site is of a mention");
+    assert!(std::sync::Arc::ptr_eq(block.imported(import).0, &kinds));
+    // A path under the mention is a site of the block, made once.
+    assert_eq!(block.path_site(site, above), None);
+    let path = block.name_path(site, above);
+    assert_eq!(block.name_path(site, above), path);
+    assert_eq!(block.path(path), Some((site, above)));
+    assert_eq!(block.sites(), 3);
+    // Two mentions that are one are linked from each.
+    let other = block.name_path(site, below);
+    let pair = One {
+        left: path,
+        right: other,
+        kind: OneKind::Fits,
+        member: kind,
+    };
+    block.set_levels(Levels::new(
+        Vec::new(),
+        Vec::new(),
+        &[pair],
+        Vec::new(),
+        Vec::new(),
+    ));
+    let levels = block.levels();
+    assert!(levels.one(pair));
+    assert!(!levels.one(One {
+        left: other,
+        right: path,
+        ..pair
+    }));
+    assert_eq!(levels.ones_of(other).len(), 1);
+    assert!(!levels.ones_of(other)[0].forward);
 }

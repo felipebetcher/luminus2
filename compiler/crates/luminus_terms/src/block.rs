@@ -106,12 +106,6 @@ impl Block {
         self.store.sites as usize > self.levels.constants()
     }
 
-    /// The site of that index, where the block has it.
-    #[must_use]
-    pub fn site(&self, index: usize) -> Option<Site> {
-        (index < self.store.sites as usize).then(|| Site(Id::from_index(index)))
-    }
-
     /// The blocks this one mentions, once for each member mentioned.
     pub fn imports(&self) -> impl Iterator<Item = &Arc<Block>> {
         self.store.imports.iter().map(|(block, _)| block)
