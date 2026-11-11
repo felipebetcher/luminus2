@@ -92,6 +92,7 @@ pub(crate) struct Entry {
     pub(crate) declaration: Declaration,
     pub(crate) constructors: Vec<Member>,
     pub(crate) height: u32,
+    pub(crate) acts: crate::form::Acts,
 }
 
 pub(crate) struct Store {
@@ -350,6 +351,12 @@ macro_rules! read_store {
             self.store
                 .entry(former)
                 .map_or(&[], |entry| &entry.constructors)
+        }
+
+        fn acts(&self, member: Member) -> crate::form::Acts {
+            self.store
+                .entry(member)
+                .map_or(crate::form::Acts::No, |entry| entry.acts)
         }
     };
 }

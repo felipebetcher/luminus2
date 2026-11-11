@@ -109,6 +109,31 @@ pub struct Binder {
     pub default: Default,
 }
 
+/// Whether a definition is an action (`language/theory.md`, rule 6 of
+/// Rules): its type takes or gives a value used once, or its body, where
+/// it runs, mentions an action.
+///
+/// The actions of a block are the least set closed under that rule, and
+/// the rank is what shows it: a definition of rank `r` has a reason of
+/// its own, or mentions where it runs an action of its block of a rank
+/// below `r`. So no definition is an action through itself around a
+/// cycle, and whoever checks a block reads one rank for each mention.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Acts {
+    #[default]
+    No,
+    Yes {
+        rank: std::num::NonZeroU32,
+    },
+}
+
+impl Acts {
+    #[must_use]
+    pub fn is_action(self) -> bool {
+        matches!(self, Self::Yes { .. })
+    }
+}
+
 /// What a member of a block is. Each term is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Declaration {
@@ -503,4 +528,8 @@ pub trait Read {
     /// definitions of other blocks its body mentions. Conversion unfolds
     /// the higher of two definitions first.
     fn height(&self, member: Member) -> u32;
+
+    /// Whether a definition is stated to be an action. A builder answers
+    /// what was stated so far.
+    fn acts(&self, member: Member) -> Acts;
 }

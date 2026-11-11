@@ -8,8 +8,8 @@ mod store;
 pub use block::{Block, FreezeError};
 pub use builder::{Bound, TermBuilder, Variable};
 pub use form::{
-    Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form,
-    Import, Kind, Member, Never, Read, SequenceStatement, Site, StatementCursor, Statements,
+    Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default,
+    Form, Import, Kind, Member, Never, Read, SequenceStatement, Site, StatementCursor, Statements,
     Target, Term, Terms, Unknown,
 };
 pub use luminus_structures::Name;

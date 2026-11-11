@@ -173,6 +173,7 @@ impl TermBuilder {
                 declaration,
                 constructors: entry.constructors.clone(),
                 height,
+                acts: entry.acts,
             }));
         }
         freezer.to.paths.sort_unstable();

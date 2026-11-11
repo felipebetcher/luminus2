@@ -23,8 +23,8 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Member, Read,
-    Site, Target, Term, Unknown,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Member,
+    Read, Site, Target, Term, Unknown,
 };
 use crate::store::{
     APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
@@ -212,11 +212,26 @@ impl TermBuilder {
             entry.is_none() || ahead && finishes,
             "a member is declared once"
         );
+        let acts = entry.as_ref().map_or(Acts::No, |entry| entry.acts);
         *entry = Some(Entry {
             declaration,
             constructors: Vec::new(),
             height: u32::MAX,
+            acts,
         });
+    }
+
+    /// States whether a definition is an action. The kernel checks it
+    /// against what the body mentions.
+    ///
+    /// # Panics
+    ///
+    /// When the member is not declared.
+    pub fn set_acts(&mut self, member: Member, acts: Acts) {
+        self.store.members[member.index()]
+            .as_mut()
+            .expect("a member is declared before it is stated an action")
+            .acts = acts;
     }
 
     /// How many binders stand around a term made now.
