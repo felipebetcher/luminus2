@@ -21,3 +21,9 @@ luminus_decide = { path = "crates/luminus_decide" }
 luminus_elaborator = { path = "crates/luminus_elaborator" }
 luminus_cache = { path = "crates/luminus_cache" }
 luminus_backend = { path = "crates/luminus_backend" }
+
+# The tests run the checker, and unoptimized it is several times slower
+# than it takes to optimize it lightly: the suite after a change to the
+# kernel went from 26 s to 14 s.
+[profile.dev]
+opt-level = 1
