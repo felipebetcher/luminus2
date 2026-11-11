@@ -78,9 +78,24 @@ built yet, and what is open.
 7. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
 8. The bodies.
+9. The model, from its review (Board file `f_otspzcv465`): a build in
+   continuous integration that fails on a warning and on a name Rocq
+   made, with the output of the assumption files held against a reference;
+   the test that holds the tables of `model/README.md` against the library
+   and the proofs, which the earlier compiler had
+   (`lus_cli/tests/lus_cli/model.rs`); the litmus tests of the stronger
+   `SeqCst` in `model/litmus/` with what `herd7` answers, and the cases
+   of an update in place and of IRIW; the copy of gpfsl kept as a fork in
+   git, since gpfsl has moved on the lines the copy changed. The backend
+   emits the barriers of a `SequentialCell` on arm64 as machine code it
+   writes itself, not as a `fence` LLVM may move a load across.
 
 ## Open
 
+- Nothing proves that a program the checker accepts has a proof in the
+  logic of the model. The model proves each `external` and that the logic
+  is sound for the machine; the rules of the checker, the pairing of an
+  `external` with its lemma and the lowering to the machine are trusted.
 - Typing shared in full between kernel and elaborator. Rocq and Matita
   share conversion and reduction; only Lean 2 shared the typer, and Lean 3
   left that design. A small prototype, with unknowns deferred as
