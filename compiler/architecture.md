@@ -7,7 +7,7 @@ crate depends on one below it.
 |---|---|---|
 | `luminus_structures` | the structures every crate uses | nothing |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
-| `luminus_kernel` | the rules of the language, once, and the check of a finished definition | terms, structures |
+| `luminus_kernel` | the rules of the language, once, and the check of a finished block | terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |
 | `luminus_decide` | the search that decides a hole | terms, structures |
@@ -34,9 +34,10 @@ of imports, which holds that block, so the terms need no table of every
 definition: a block reaches all it mentions, from any thread, with no lock.
 
 Two types say how far a block has come. A `Block` is proposed: anyone
-freezes one, and an elaborator reads those it wrote before the kernel has
-answered. An `Admitted` is a block the kernel checked, and only
-`Kernel::admit` makes one. What must read only checked definitions, as the
+freezes one. An `Admitted` is a block the kernel checked, and only
+`Kernel::admit` makes one, in one walk of the terms: it is shown the
+block before the block is shared, and gives it back shared, stating what
+the walk derived of its levels. What must read only checked definitions, as the
 backend and a verdict kept for another run, takes an `Admitted`.
 
 ## Who runs the rules
@@ -375,25 +376,34 @@ is then one structure and as many sites.
 
 A rule that needs `lower + steps <= upper` asks whoever runs the rules,
 and so does the comparison that finds two mentions of one member to be
-one. A block states what its typing asked (`luminus_terms`, `Levels`):
-the facts, a rank for each level it raised, the pairs made one, the sort
-of each `type` as the `max` of the levels of its fields, and where each
-site stands. A path the block did not raise has the rank the block it
-reads gave it, so a block states what it raised and never an instance.
+one. Nobody writes a level, so these facts are no statement that could
+be wrong: they are what the rules ask of the terms, and the kernel
+derives them. Its walk keeps each fact it asks (`luminus_kernel`,
+`facts.rs`), and when the block is typed they are what the block states
+(`luminus_terms`, `Levels`): the facts, the pairs made one, the sort of
+each `type` as the `max` of the levels of its fields, and where each
+site stands. A block that mentions it reads them by path at a site.
 
-The kernel keeps no graph. It checks that the ranks satisfy every fact
-stated, which shows that the facts go up a level around no cycle; that a
-path the block raised satisfies each edge that leaves it in the block it
-reads; and, as it types the terms, that each fact a rule asks is stated.
-Each is a lookup (`luminus_kernel`, `level.rs`).
+What can fail is of the whole: the facts together, with those of the
+blocks read, must go up a level around no cycle. The evidence is a rank
+for each level the block raised, and a path it did not raise has the
+rank the block it reads gave it. Finding the ranks is a search, and is
+not the kernel's: whoever proposes the block hands in who finds them
+(`ranks.rs`), asked as each fact comes whether it can stand, since a
+rule needs the answer where it asks: two calls of one definition whose
+arguments are one are one mention only where their levels can be equal,
+and unfold otherwise. The answer steers the walk and is trusted for
+nothing. When the walk ends the kernel checks the ranks against every
+fact it kept, and each path the block raised against each edge that
+leaves it in the block it reads; each is a lookup (`level.rs`,
+`check_table`). So the kernel keeps no graph and makes no search, and no
+step of it passes by construction.
 
-The elaborator's walk keeps no level. When a block stands, it is frozen
-and typed once more by the kernel's own driver, with a run that keeps
-each fact and the least rank of each level (`record.rs`); the table is
-written from that run before the block is shared. One driver over one
-block asks the same facts when the kernel admits it, so the block states
-what the kernel asks. A fact that closes a cycle is LUS2006 at the place
-its site was written.
+The elaborator's walk keeps no level and asks none. It writes a site on
+each sort and on each mention of a block that has a level, and a block
+that stands is then shown to the kernel where it was elaborated: a block
+is typed twice, by the walk that writes it and by the kernel. A fact
+that closes a cycle is LUS2006 at the place its site was written.
 
 ## Unknowns
 
@@ -473,10 +483,12 @@ them, and is where the work of a run is ordered: the modules by height,
 those of one height at the same time. A file on a cycle, or that reaches
 a file that is not checked, is listed and not elaborated. A file is
 grouped into its blocks; each block is
-elaborated after those it mentions, frozen, and handed to the kernel,
-which admits blocks on a thread of its own while elaboration goes on. A
+elaborated after those it mentions, frozen, and shown to the kernel on
+the thread that elaborated it, since the blocks after it read what the
+kernel's walk kept of its levels. The kernels of the threads of a run
+admit into one set of blocks. A
 frozen block is final in every part and a cycle of forward declarations is
-one block, so nothing that may still change is handed over. A refusal of
+one block, so nothing that may still change is shown. A refusal of
 the kernel is LUS7001 at the member refused. No thread of a run is sized: a walk that nests
 grows its own stack (Depth). The stages to come enter
 inside `check`, and what builds a program takes a report with no error.

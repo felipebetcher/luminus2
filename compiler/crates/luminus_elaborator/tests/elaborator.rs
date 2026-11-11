@@ -29,6 +29,12 @@ fn elaborated(text: &str) -> Vec<Elaborated> {
 }
 
 fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
+    elaborated_under(text, limits).0
+}
+
+/// The blocks of a text, each admitted by the kernel that comes with
+/// them.
+fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
@@ -45,14 +51,21 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
     let mut kernel = Kernel::new(limits);
     let mut all = Vec::new();
     for block in blocks(&statements) {
-        let (found, used) = elaborate(&statements, &block, &names, &program, region, limits);
+        let (found, used) = elaborate(
+            &statements,
+            &block,
+            &names,
+            &program,
+            region,
+            limits,
+            &mut kernel,
+        );
         region = used;
         assert!(found.diagnostics.is_empty() && found.whole);
-        kernel.admit(found.block.clone().unwrap()).unwrap();
         names.add(&found);
         all.push(found);
     }
-    all
+    (all, kernel)
 }
 
 #[test]
@@ -908,11 +921,11 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
 /// value of the type the family takes.
 #[test]
 fn the_kernel_checks_a_cast_and_an_ap_written_by_hand() {
-    use luminus_kernel::{Wrong, record_levels};
+    use luminus_kernel::{LeastRanks, Wrong};
     use luminus_terms::{Binder, Default, Kind, Member, Target, Term, TermBuilder};
     use std::sync::Arc;
 
-    let prelude = elaborated(
+    let (prelude, kernel) = elaborated_under(
         "Unit = proposition type { () };
 Empty = proposition type { };
 Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
@@ -920,6 +933,7 @@ Natural = type { Zero, Successor(predecessor: Self) };
 external Family: function (n: Natural) -> free Type;
 external Grid: function (n: Natural, m: Natural) -> free Type;
 ",
+        Limits::default(),
     );
     let named = |name: &str| -> (Arc<luminus_terms::Block>, Member) {
         prelude
@@ -1014,16 +1028,11 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
         let function = builder.function(Kind::Runs, &bound, body);
         let member = builder.reserve();
         builder.define(member, type_, function);
-        let mut block = builder.freeze().unwrap();
-        let _ = record_levels(&mut block, &mut Region::new(), Limits::default());
-        let mut kernel = Kernel::default();
-        for found in &prelude {
-            kernel.admit(found.block.clone().unwrap()).unwrap();
-        }
-        kernel
-            .admit(Arc::new(block))
-            .map(|_| ())
-            .map_err(|refused| refused.reason)
+        let block = builder.freeze().unwrap();
+        let shown = kernel
+            .beside()
+            .admit(block, LeastRanks::new(Limits::default()));
+        shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
     };
     assert_eq!(admitted(Written::Right), Ok(()));
     assert_eq!(admitted(Written::ProofOfAnother), Err(Wrong::Mismatch));

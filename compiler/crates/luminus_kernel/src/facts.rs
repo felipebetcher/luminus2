@@ -1,36 +1,28 @@
-//! Recording the levels of a block: what whoever proposes a block runs to
-//! write what the block states of its levels (`luminus_terms`, `Levels`).
+//! The facts about levels the typing of a block asks, kept as the
+//! kernel's one walk asks them (`language/theory.md`, Universes).
 //!
-//! The typing of the finished block is run once by the kernel's own
-//! driver, with a run that keeps each fact a rule asks instead of looking
-//! it up. So the facts recorded are those the kernel asks when it admits
-//! the block: one driver over one block asks them both times. The kernel
-//! never runs this; it checks what comes of it (`level.rs`,
-//! `check_table`).
+//! Nobody writes a level, so what a block says of its levels is no
+//! declaration that could be wrong: it is what the rules ask of the
+//! term, and the kernel derives it where it types. A rule that needs
+//! `lower + steps <= upper`, or two mentions made one, asks its run
+//! (`Run::fact`, `Run::one`), and the kernel's run keeps the fact here.
+//! When the walk ends, what was kept is what the block states
+//! (`luminus_terms`, `Levels`): the edges, the mentions made one, and the
+//! sort of each `type` as the `max` of its fields.
 //!
-//! **The solver** keeps the least rank of every level named: forward
-//! reasoning with loop detection on the fly, the algorithm of Bezem and
-//! Coquand ("Loop-checking and the uniform word problem for
-//! join-semilattices with an inflationary endomorphism", TCS 2022) as
-//! Rocq runs it (`kernel/loop_checking.ml`, `check_canset`), on clauses
-//! of one premise, which are all a fact `lower + steps <= upper` is. A
-//! fact that holds under the ranks is kept and costs O(1). One that does
-//! not raises its upper end, and the raise follows the edges that leave
-//! each level it raises: those kept, and for a path those of the block it
-//! reads (`leaving`). A raise that comes back to the lower end of the
-//! fact closes a cycle: the fact is undone and refused. A fact is asked
-//! one at a time over ranks that satisfy the facts before it, so every
-//! cycle goes through the new one.
-//!
-//! A rule needs the answer where it is asked: two calls of one definition
-//! whose arguments are one are one mention only where their levels can be
-//! equal, and unfold otherwise, so the ranks are kept as the facts come
-//! and not found once at the end.
-//!
-//! Time: O(1) for a fact that raises nothing; a raise costs the edges
-//! that leave each level it raises, which is O(levels times facts) for a
-//! chain stated from the top down, the bound of Rocq's. Space: the levels
-//! named and the facts kept.
+//! What can fail is of the whole: the facts together, with those of the
+//! blocks read at their sites, must go up a level around no cycle. The
+//! evidence is a rank for each level, and finding it is a search, which
+//! the kernel does not make. Whoever proposes the block hands in who
+//! finds the ranks (`Ranks`; `ranks.rs` has the one a proposer uses),
+//! and is asked as each fact comes whether it can stand with those
+//! before it, since a rule needs the answer where it asks: two calls of
+//! one definition whose arguments are one are one mention only where
+//! their levels can be equal, and unfold otherwise. An answer steers the
+//! walk and is never trusted: a fact answered yes is kept, one answered
+//! no is not, and a walk that goes another way asks other facts. The
+//! ranks given at the end are checked against every fact kept, by
+//! lookups (`level.rs`, `check_table`).
 //!
 //! **Two mentions made one** hold a family of facts, one for each level
 //! under them that is not irrelevant. It is kept as a link between the
@@ -43,22 +35,52 @@
 //! one part whatever it comes to. A fact above such a sort is kept, when
 //! the table is written, of each level the sort comes to: elimination,
 //! which is exact for facts of this form (Fourier and Motzkin).
+//!
+//! Time: O(1) for a fact, beside what the ranks cost, and for a level
+//! first named one fact for each mention above it that is one with
+//! another. Space: the levels named and the facts kept.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
-use luminus_terms::{Atom, Block, Edge, Levels, Member, Never, One, OneKind, Site};
+use luminus_terms::{Atom, Block, Edge, Levels, Member, One, OneKind, Site};
 
-use crate::admit::{Admission, Keeping, Kernel, Refused, Stated};
-use crate::check::Check;
 use crate::level::{
-    Relation, block_at, leaving, places, raised_under, rank_at, read_whole, relation, variance,
+    Relation, block_at, places, raised_under, rank_at, read_whole, relation, variance,
 };
 use crate::run::{Limits, Wrong};
-use crate::value::Region;
 use luminus_structures::{GrowingStack, deeper};
 
 /// A level, or a mention on the way to one, by its path.
-type Node = u32;
+pub type Node = u32;
+
+/// Who finds the ranks that show the facts of a block stand together.
+/// Whoever proposes a block hands one to `Kernel::admit`. It is asked as
+/// the facts come, and what it answers is checked when the walk ends.
+pub trait Ranks {
+    /// Asked whether `lower + steps <= upper`, which the facts hold
+    /// already, can stand with the facts before it; an end that is none
+    /// is the lowest level. It reads the edges that leave a level
+    /// (`Facts::leaving`) and ties each level it raises (`Facts::tie`).
+    ///
+    /// # Errors
+    ///
+    /// What reading a block refuses, and `Bound`.
+    fn holds(
+        &mut self,
+        facts: &mut Facts<'_>,
+        lower: Option<Node>,
+        steps: u32,
+        upper: Option<Node>,
+    ) -> Result<bool, Wrong>;
+
+    /// A mark of what was found so far, and the way back to it.
+    fn mark(&self) -> usize;
+
+    fn undo(&mut self, mark: usize);
+
+    /// The rank of each level that has one, in any order.
+    fn ranks(&self) -> Vec<(Node, u32)>;
+}
 
 struct NodeOf<'s> {
     parent: Option<Node>,
@@ -66,8 +88,6 @@ struct NodeOf<'s> {
     /// The block read under this node, where it is a mention; found when
     /// first asked.
     block: Option<&'s Block>,
-    /// The rank, once the node is named as a level.
-    rank: Option<u32>,
     /// The facts kept from this level: the upper end, none being the
     /// lowest level, and the steps.
     leaving: Vec<(Option<Node>, u32)>,
@@ -78,23 +98,22 @@ struct NodeOf<'s> {
     /// Whether the level is tied to the same path under each mention that
     /// is one with a mention above it.
     tied: bool,
-    /// Whether a fact holds it at most the lowest level.
-    lowest: bool,
     definable: bool,
 }
 
 enum Undo {
     Fact(Option<Node>, Option<Node>, Option<u32>),
-    Raised(Node, Option<u32>),
     Tied(Node),
-    Lowest(Node),
+    /// What the ranks had found before a fact was asked of them.
+    Ranks(usize),
     One(Node),
     Pair,
     Below(Node),
     Above,
 }
 
-pub(crate) struct Solver<'s> {
+/// The facts of one block, by the paths of their levels.
+pub struct Facts<'s> {
     root: &'s Block,
     nodes: Vec<NodeOf<'s>>,
     named: HashMap<(Option<Node>, Site), Node>,
@@ -113,7 +132,7 @@ pub(crate) struct Solver<'s> {
     trail: Vec<Undo>,
     /// The upper end of the last fact refused.
     pub(crate) blamed: Option<Site>,
-    /// How many raises a check may still make.
+    /// How many levels of other blocks reading a sort whole may read.
     budget: u64,
     /// The stack the walks of the solver that nest run on: a tie that
     /// asks a fact which ties again, and a sort defined through another.
@@ -124,14 +143,14 @@ pub(crate) struct Solver<'s> {
 type Path = Option<Vec<Site>>;
 
 /// What a block states of its levels, by paths.
-struct Recorded {
+pub(crate) struct Recorded {
     edges: Vec<(Path, u32, Path)>,
     ranks: Vec<(Vec<Site>, u32)>,
     ones: Vec<(Vec<Site>, Vec<Site>, OneKind, Member)>,
     defined: Vec<(Site, Vec<(Path, u32)>)>,
 }
 
-impl<'s> Solver<'s> {
+impl<'s> Facts<'s> {
     pub(crate) fn new(root: &'s Block, limits: Limits) -> Self {
         Self {
             root,
@@ -148,7 +167,8 @@ impl<'s> Solver<'s> {
         }
     }
 
-    fn node(&mut self, sites: &[Site]) -> Node {
+    /// The node of a path, named where it has none.
+    pub fn node(&mut self, sites: &[Site]) -> Node {
         let mut parent = None;
         for site in sites {
             let key = (parent, *site);
@@ -160,12 +180,10 @@ impl<'s> Solver<'s> {
                         parent,
                         site: *site,
                         block: None,
-                        rank: None,
                         leaving: Vec::new(),
                         ones: Vec::new(),
                         children: Vec::new(),
                         tied: false,
-                        lowest: false,
                         definable: false,
                     });
                     if let Some(parent) = parent {
@@ -180,7 +198,9 @@ impl<'s> Solver<'s> {
         parent.expect("a path has a site")
     }
 
-    fn sites(&self, mut node: Node) -> Vec<Site> {
+    /// The path of a node.
+    #[must_use]
+    pub fn sites(&self, mut node: Node) -> Vec<Site> {
         let mut sites = vec![self.nodes[node as usize].site];
         while let Some(parent) = self.nodes[node as usize].parent {
             sites.push(self.nodes[parent as usize].site);
@@ -206,7 +226,11 @@ impl<'s> Solver<'s> {
 
     /// The first mention of the path of a node, and the path below it;
     /// none for a sort of the block in work.
-    fn below(&mut self, node: Node) -> Result<Option<(&'s Block, Vec<Site>)>, Wrong> {
+    ///
+    /// # Errors
+    ///
+    /// What reading the block at a site refuses.
+    pub fn below(&mut self, node: Node) -> Result<Option<(&'s Block, Vec<Site>)>, Wrong> {
         let sites = self.sites(node);
         if sites.len() < 2 {
             return Ok(None);
@@ -215,28 +239,21 @@ impl<'s> Solver<'s> {
         Ok(Some((self.block(first)?, sites[1..].to_vec())))
     }
 
-    /// The rank of a level: the one kept, and for a level named now the
-    /// one the block it reads gives it.
-    fn rank(&mut self, node: Node) -> Result<u32, Wrong> {
-        if let Some(rank) = self.nodes[node as usize].rank {
-            return Ok(rank);
-        }
-        let rank = match self.below(node)? {
-            None => 0,
-            Some((block, below)) => rank_at(block, &below)?,
-        };
-        self.nodes[node as usize].rank = Some(rank);
-        self.trail.push(Undo::Raised(node, None));
-        Ok(rank)
+    /// The facts kept that leave a level: the upper end, none being the
+    /// lowest level, and the steps.
+    #[must_use]
+    pub fn leaving(&self, level: Node) -> &[(Option<Node>, u32)] {
+        &self.nodes[level as usize].leaving
     }
 
     pub(crate) fn mark(&self) -> usize {
         self.trail.len()
     }
 
-    pub(crate) fn undo(&mut self, mark: usize) {
+    pub(crate) fn undo(&mut self, ranks: &mut dyn Ranks, mark: usize) {
         while self.trail.len() > mark {
             match self.trail.pop().expect("the trail is longer than the mark") {
+                Undo::Ranks(before) => ranks.undo(before),
                 Undo::Fact(lower, upper, before) => {
                     match before {
                         Some(steps) => self.facts.insert((lower, upper), steps),
@@ -246,9 +263,7 @@ impl<'s> Solver<'s> {
                         self.nodes[lower as usize].leaving.pop();
                     }
                 }
-                Undo::Raised(node, before) => self.nodes[node as usize].rank = before,
                 Undo::Tied(node) => self.nodes[node as usize].tied = false,
-                Undo::Lowest(node) => self.nodes[node as usize].lowest = false,
                 Undo::One(node) => {
                     self.nodes[node as usize].ones.pop();
                 }
@@ -271,6 +286,7 @@ impl<'s> Solver<'s> {
     /// the lowest level. No where it closes a cycle: nothing is kept.
     pub(crate) fn fact(
         &mut self,
+        ranks: &mut dyn Ranks,
         lower: Option<&[Site]>,
         steps: u32,
         upper: Option<&[Site]>,
@@ -294,23 +310,25 @@ impl<'s> Solver<'s> {
             self.trail.push(Undo::Above);
             return Ok(true);
         }
-        let holds = self.keep(lower, steps, upper)?;
+        let holds = self.keep(ranks, lower, steps, upper)?;
         if !holds {
-            self.undo(mark);
+            self.undo(ranks, mark);
             let blamed = upper.or(lower).map(|node| self.sites(node)[0]);
             self.blamed = blamed.or(self.blamed);
         }
         Ok(holds)
     }
 
+    /// Keeps a fact, and asks whether it can stand.
     fn keep(
         &mut self,
+        ranks: &mut dyn Ranks,
         lower: Option<Node>,
         steps: u32,
         upper: Option<Node>,
     ) -> Result<bool, Wrong> {
         for end in [lower, upper].into_iter().flatten() {
-            if !self.tie(end)? {
+            if !self.tie(ranks, end)? {
                 return Ok(false);
             }
         }
@@ -323,82 +341,18 @@ impl<'s> Solver<'s> {
             self.nodes[lower as usize].leaving.push((upper, steps));
         }
         self.trail.push(Undo::Fact(lower, upper, before));
-        let from = match lower {
-            None => 0,
-            Some(lower) => self.rank(lower)?,
-        };
-        let Some(needed) = from.checked_add(steps) else {
-            return Err(Wrong::Bound);
-        };
-        match upper {
-            // At most the lowest level: its rank is zero and stays so.
-            None => {
-                if needed > 0 {
-                    return Ok(false);
-                }
-                if let Some(lower) = lower
-                    && !self.nodes[lower as usize].lowest
-                {
-                    self.nodes[lower as usize].lowest = true;
-                    self.trail.push(Undo::Lowest(lower));
-                }
-                Ok(true)
-            }
-            Some(upper) => self.raise(upper, needed, lower),
-        }
-    }
-
-    /// Raises a level to a rank, and each level an edge that leaves a
-    /// raised one asks higher, breadth first. No where the raise reaches
-    /// `origin`, the lower end of the fact that asked it, or a level held
-    /// at the lowest.
-    fn raise(&mut self, level: Node, rank: u32, origin: Option<Node>) -> Result<bool, Wrong> {
-        let mut work = VecDeque::from([(level, rank)]);
-        while let Some((level, rank)) = work.pop_front() {
-            if rank <= self.rank(level)? {
-                continue;
-            }
-            if Some(level) == origin || self.nodes[level as usize].lowest {
-                return Ok(false);
-            }
-            self.budget = self.budget.checked_sub(1).ok_or(Wrong::Bound)?;
-            let before = self.nodes[level as usize].rank;
-            self.nodes[level as usize].rank = Some(rank);
-            self.trail.push(Undo::Raised(level, before));
-            if !self.tie(level)? {
-                return Ok(false);
-            }
-            let mut above = self.nodes[level as usize].leaving.clone();
-            if let Some((block, below)) = self.below(level)? {
-                let first = self.sites(level)[0];
-                let mut read = Vec::new();
-                leaving(block, &below, &mut |upper, steps| {
-                    read.push((upper, steps));
-                    Ok(())
-                })?;
-                for (upper, steps) in read {
-                    let upper = upper.map(|below| {
-                        let sites: Vec<Site> = std::iter::once(first).chain(below).collect();
-                        self.node(&sites)
-                    });
-                    above.push((upper, steps));
-                }
-            }
-            for (upper, steps) in above {
-                let needed = rank.checked_add(steps).ok_or(Wrong::Bound)?;
-                match upper {
-                    // The level is at most the lowest in the block read.
-                    None => return Ok(false),
-                    Some(upper) => work.push_back((upper, needed)),
-                }
-            }
-        }
-        Ok(true)
+        self.trail.push(Undo::Ranks(ranks.mark()));
+        ranks.holds(self, lower, steps, upper)
     }
 
     /// Ties a level to the same path under each mention that is one with
-    /// a mention above it. Done once for a level.
-    fn tie(&mut self, level: Node) -> Result<bool, Wrong> {
+    /// a mention above it. Done once for a level. No where a fact the
+    /// tie keeps cannot stand.
+    ///
+    /// # Errors
+    ///
+    /// What reading a block refuses, and `Bound`.
+    pub fn tie(&mut self, ranks: &mut dyn Ranks, level: Node) -> Result<bool, Wrong> {
         if self.nodes[level as usize].tied {
             return Ok(true);
         }
@@ -409,7 +363,7 @@ impl<'s> Solver<'s> {
         let mut depth = sites.len() - 1;
         while let Some(above) = mention {
             for (other, kind, member, left) in self.nodes[above as usize].ones.clone() {
-                if !self.tie_under(level, &sites[depth..], above, other, kind, member, left)? {
+                if !self.tie_under(ranks, level, &sites[depth..], above, other, kind, member, left)? {
                     return Ok(false);
                 }
             }
@@ -427,6 +381,7 @@ impl<'s> Solver<'s> {
     )]
     fn tie_under(
         &mut self,
+        ranks: &mut dyn Ranks,
         level: Node,
         below: &[Site],
         mention: Node,
@@ -446,19 +401,19 @@ impl<'s> Solver<'s> {
         let (lower, upper) = if left { (level, twin) } else { (twin, level) };
         // A fact kept ties its ends, which may come back here: one level
         // for each level tied through another.
-        let keep = |solver: &mut Self, lower, upper| {
+        let keep = |facts: &mut Self, ranks: &mut dyn Ranks, lower, upper| {
             deeper(
-                solver,
-                |solver| &mut solver.stack,
-                |solver| solver.keep(Some(lower), 0, Some(upper)),
+                facts,
+                |facts| &mut facts.stack,
+                |facts| facts.keep(ranks, Some(lower), 0, Some(upper)),
             )
             .unwrap_or(Err(Wrong::Bound))
         };
-        if !keep(self, lower, upper)? {
+        if !keep(self, ranks, lower, upper)? {
             return Ok(false);
         }
         if related == Relation::Equal {
-            return keep(self, upper, lower);
+            return keep(self, ranks, upper, lower);
         }
         Ok(true)
     }
@@ -467,6 +422,7 @@ impl<'s> Solver<'s> {
     /// cannot be equal: nothing is kept.
     pub(crate) fn one(
         &mut self,
+        ranks: &mut dyn Ranks,
         left: &[Site],
         right: &[Site],
         kind: OneKind,
@@ -496,9 +452,8 @@ impl<'s> Solver<'s> {
             for (_, below) in raised_under(self.root, &mention)? {
                 let path: Vec<Site> = mention.iter().chain(&below).copied().collect();
                 let level = self.node(&path);
-                self.rank(level)?;
-                if !self.tie(level)? {
-                    self.undo(mark);
+                if !self.tie(ranks, level)? {
+                    self.undo(ranks, mark);
                     self.blamed = Some(mention[0]);
                     return Ok(false);
                 }
@@ -512,8 +467,8 @@ impl<'s> Solver<'s> {
                     continue;
                 }
                 let sites = self.sites(node);
-                if !self.tie_under(node, &sites[depth..], from, to, kind, member, is_left)? {
-                    self.undo(mark);
+                if !self.tie_under(ranks, node, &sites[depth..], from, to, kind, member, is_left)? {
+                    self.undo(ranks, mark);
                     self.blamed = Some(sites[0]);
                     return Ok(false);
                 }
@@ -587,7 +542,10 @@ impl<'s> Solver<'s> {
     /// they read, the mentions made one, and the `max` of each sort of a
     /// `type`. A fact above such a sort is kept first of each level the
     /// sort comes to, which may close a cycle.
-    fn finish(mut self) -> Result<Recorded, (Wrong, Option<Site>)> {
+    pub(crate) fn finish(
+        mut self,
+        ranks: &mut dyn Ranks,
+    ) -> Result<Recorded, (Wrong, Option<Site>)> {
         let sorts: Vec<Node> = (0..self.nodes.len() as Node)
             .filter(|node| self.nodes[*node as usize].definable)
             .collect();
@@ -632,7 +590,7 @@ impl<'s> Solver<'s> {
                     if level == upper || level.is_none() && up + steps == 0 {
                         continue;
                     }
-                    match self.keep(level, up + steps, upper) {
+                    match self.keep(ranks, level, up + steps, upper) {
                         Ok(true) => {}
                         Ok(false) => return Err((Wrong::Level, blame)),
                         Err(wrong) => return Err((wrong, blame)),
@@ -659,19 +617,18 @@ impl<'s> Solver<'s> {
                 .collect();
             defined.push((self.nodes[sort as usize].site, parts));
         }
-        let mut ranks = Vec::new();
-        for node in 0..self.nodes.len() as Node {
-            let Some(rank) = self.nodes[node as usize].rank else {
-                continue;
-            };
+        // A rank is stated where it is above what the block read gives.
+        let mut raised = Vec::new();
+        for (node, rank) in ranks.ranks() {
             let read = match self.below(node).map_err(|wrong| (wrong, None))? {
                 None => 0,
                 Some((block, below)) => rank_at(block, &below).map_err(|wrong| (wrong, None))?,
             };
             if rank > read {
-                ranks.push((self.sites(node), rank));
+                raised.push((self.sites(node), rank));
             }
         }
+        raised.sort_unstable();
         let ones = self
             .pairs
             .iter()
@@ -679,131 +636,64 @@ impl<'s> Solver<'s> {
             .collect();
         Ok(Recorded {
             edges,
-            ranks,
+            ranks: raised,
             ones,
             defined,
         })
     }
 }
 
-/// Why the levels of a block are not recorded.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RecordError {
-    /// The levels go up around a cycle (LUS2006): the member whose typing
-    /// asked the fact that closes it, and the site of the block that the
-    /// fact names.
-    Cycle {
-        member: Option<Member>,
-        site: Option<Site>,
-    },
-    /// The block does not stand for another reason, which the kernel
-    /// gives when it is shown the block.
-    Refused(Refused),
-}
 
-/// Records what a block states of its levels, and states it: the block is
-/// typed once by the kernel's driver, each fact about levels kept, and
-/// the table written from what was kept. Whoever proposes a block calls
-/// this before the block is shared.
-///
-/// Time: the typing of the block, and the solver's. Space: the region of
-/// the check and the levels named.
-///
-/// # Errors
-///
-/// `Cycle` where the levels go up around a cycle, and `Refused` where the
-/// block does not stand for another reason. The block then states what
-/// was kept until the refusal.
-pub fn record_levels(
-    block: &mut Block,
-    region: &mut Region<Never>,
-    limits: Limits,
-) -> Result<(), RecordError> {
-    let stated = Stated::of(block).map_err(|reason| {
-        RecordError::Refused(Refused {
-            member: None,
-            reason,
-        })
-    })?;
-    let (recorded, outcome) = {
-        let run = Admission::new(
-            block,
-            Keeping::Recorded(Box::new(Solver::new(block, limits))),
-        )
-        .reading(&stated);
-        let mut check = Check::new(run, std::mem::take(region), limits);
-        let checked = Kernel::check_members(&mut check, block);
-        let (run, used) = check.finish();
-        *region = used;
-        let Keeping::Recorded(solver) = run.levels else {
-            unreachable!("the run records");
+impl Recorded {
+    /// States in a block what its walk kept and the ranks found: the
+    /// edges, the ranks above what the blocks read give, the mentions
+    /// made one, the `max` of each sort of a `type`, and the place of
+    /// each site.
+    pub(crate) fn state(self, block: &mut Block) {
+        let recorded = self;
+        let name = |block: &mut Block, sites: &[Site]| {
+            let (first, rest) = sites.split_first().expect("a path has a site");
+            rest.iter()
+                .fold(*first, |parent, inner| block.name_path(parent, *inner))
         };
-        let outcome = match checked {
-            Ok(()) => Ok(()),
-            Err(refused) if refused.reason == Wrong::Level => Err(RecordError::Cycle {
-                member: refused.member,
-                site: solver.blamed,
-            }),
-            Err(refused) => Err(RecordError::Refused(refused)),
-        };
-        // Where the typing was refused the table holds what was kept
-        // until then, so the kernel is refused where this run was.
-        match solver.finish() {
-            Ok(recorded) => (recorded, outcome),
-            Err((Wrong::Level, site)) => {
-                return outcome.and(Err(RecordError::Cycle { member: None, site }));
-            }
-            Err((reason, _)) => {
-                let refused = Refused {
-                    member: None,
-                    reason,
-                };
-                return outcome.and(Err(RecordError::Refused(refused)));
-            }
-        }
-    };
-    let name = |block: &mut Block, sites: &[Site]| {
-        let (first, rest) = sites.split_first().expect("a path has a site");
-        rest.iter()
-            .fold(*first, |parent, inner| block.name_path(parent, *inner))
-    };
-    let end = |block: &mut Block, sites: Option<Vec<Site>>| sites.map(|sites| name(block, &sites));
-    let mut edges = Vec::with_capacity(recorded.edges.len());
-    for (lower, steps, upper) in recorded.edges {
-        edges.push(Edge {
-            lower: end(block, lower),
-            upper: end(block, upper),
-            steps,
-        });
-    }
-    let ranks = recorded
-        .ranks
-        .into_iter()
-        .map(|(sites, rank)| (name(block, &sites), rank))
-        .collect();
-    let ones: Vec<One> = recorded
-        .ones
-        .into_iter()
-        .map(|(left, right, kind, member)| One {
-            left: name(block, &left),
-            right: name(block, &right),
-            kind,
-            member,
-        })
-        .collect();
-    let mut defined = Vec::with_capacity(recorded.defined.len());
-    for (site, parts) in recorded.defined {
-        let atoms = parts
-            .into_iter()
-            .map(|(level, steps)| Atom {
-                level: end(block, level),
+        let end =
+            |block: &mut Block, sites: Option<Vec<Site>>| sites.map(|sites| name(block, &sites));
+        let mut edges = Vec::with_capacity(recorded.edges.len());
+        for (lower, steps, upper) in recorded.edges {
+            edges.push(Edge {
+                lower: end(block, lower),
+                upper: end(block, upper),
                 steps,
+            });
+        }
+        let ranks = recorded
+            .ranks
+            .into_iter()
+            .map(|(sites, rank)| (name(block, &sites), rank))
+            .collect();
+        let ones: Vec<One> = recorded
+            .ones
+            .into_iter()
+            .map(|(left, right, kind, member)| One {
+                left: name(block, &left),
+                right: name(block, &right),
+                kind,
+                member,
             })
             .collect();
-        defined.push((site, atoms));
+        let mut defined = Vec::with_capacity(recorded.defined.len());
+        for (site, parts) in recorded.defined {
+            let atoms = parts
+                .into_iter()
+                .map(|(level, steps)| Atom {
+                    level: end(block, level),
+                    steps,
+                })
+                .collect();
+            defined.push((site, atoms));
+        }
+        // The places, once every path the table names is a site.
+        let places = places(block);
+        block.set_levels(Levels::new(edges, ranks, &ones, defined, places));
     }
-    // The places, once every path the table names is a site.
-    let places = places(block);
-    block.set_levels(Levels::new(edges, ranks, &ones, defined, places));
-    outcome
 }

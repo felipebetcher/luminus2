@@ -183,16 +183,6 @@ impl Levels {
         &self.edges[start..end]
     }
 
-    /// The steps of the edge between two levels, if the table has one.
-    #[must_use]
-    pub fn edge(&self, lower: Option<Site>, upper: Option<Site>) -> Option<u32> {
-        let key = (lower, upper);
-        self.edges
-            .binary_search_by_key(&key, |edge| (edge.lower, edge.upper))
-            .ok()
-            .map(|found| self.edges[found].steps)
-    }
-
     pub fn ranks(&self) -> &[(Site, u32)] {
         &self.ranks
     }
@@ -212,19 +202,6 @@ impl Levels {
         let start = self.ones.partition_point(|one| one.from < from);
         let end = self.ones.partition_point(|one| one.from <= from);
         &self.ones[start..end]
-    }
-
-    /// Whether the table states that two mentions are one in this way.
-    #[must_use]
-    pub fn one(&self, pair: One) -> bool {
-        let link = Link {
-            from: pair.left,
-            to: pair.right,
-            kind: pair.kind,
-            member: pair.member,
-            forward: true,
-        };
-        self.ones.binary_search(&link).is_ok()
     }
 
     /// Every link of the table: each pair from each of its mentions.

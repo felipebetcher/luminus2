@@ -243,12 +243,6 @@ built yet, and what is open.
   kind: the levels of the program, which the type of a cell of static
   memory names, wait for the phase that makes cells
   ([levels.md](levels.md)).
-- What a block states of its levels is written by typing the frozen block
-  once more with the kernel's driver (`luminus_kernel`, `record.rs`), so
-  a block that stands is typed three times: by the walk, by the
-  recording, by the kernel. The walk cannot record them, since it
-  compares while unknowns are open. A record of a block kept across runs
-  (block 7) holds the table.
 - Typing is shared in full between kernel and elaborator for the rules of
   block 1, for the classes and the count of uses, and for the rule of a
   call with implicit binders and defaults (`compiler/architecture.md`, Who

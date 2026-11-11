@@ -350,8 +350,10 @@ fn a_block_states_its_levels_by_its_sites() {
     ));
     // Of two edges between one pair of levels, the one that asks more.
     let levels = block.levels();
-    assert_eq!(levels.edge(Some(below), Some(above)), Some(1));
-    assert_eq!(levels.edge(Some(above), Some(below)), None);
+    let from_below = levels.edges_from(Some(below));
+    assert_eq!(from_below.len(), 1);
+    assert_eq!((from_below[0].upper, from_below[0].steps), (Some(above), 1));
+    assert!(levels.edges_from(Some(above)).is_empty());
     assert_eq!(levels.edges_from(None), [lowest]);
     assert_eq!((levels.rank(above), levels.rank(below)), (Some(1), None));
     assert_eq!(levels.defined(below).map(<[Atom]>::len), Some(1));
@@ -393,12 +395,8 @@ fn a_block_states_its_levels_by_its_sites() {
         Vec::new(),
     ));
     let levels = block.levels();
-    assert!(levels.one(pair));
-    assert!(!levels.one(One {
-        left: other,
-        right: path,
-        ..pair
-    }));
+    assert_eq!(levels.ones_of(path).len(), 1);
+    assert!(levels.ones_of(path)[0].forward);
     assert_eq!(levels.ones_of(other).len(), 1);
     assert!(!levels.ones_of(other)[0].forward);
 }

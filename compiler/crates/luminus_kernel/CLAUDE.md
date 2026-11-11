@@ -1,11 +1,23 @@
 # The kernel
 
 The kernel is the oracle: it is shown a finished definition and answers
-whether it stands. It only verifies. It searches nothing, chooses nothing,
-solves no unknown and fills no hole, and it makes no list that it then
-checks: what a check needs beyond the terms (a certificate, a fact about
-levels) is written by whoever proposes the definition, and the kernel
-checks it. Evaluating a term to compare it is part of checking.
+whether it stands, in one walk of its terms. It only verifies. It
+searches nothing, chooses nothing, solves no unknown and fills no hole.
+Three kinds of thing meet in a check, and each has one place:
+
+- What the rules give of the terms, the kernel derives where it types:
+  the type of a term, the class of a type, the count of uses, and the
+  facts about universe levels its rules ask, which nobody writes and
+  which are therefore no statement that could be wrong.
+- What was chosen or searched for, whoever proposes the block states,
+  and the kernel checks it: whether a definition is an action and how
+  it ends, a name the rules know, the rules of computation in force
+  where the block was written, and the ranks that show the facts about
+  levels stand together.
+- Nothing is made by the kernel and then checked by the kernel: a check
+  that passes by construction is no check.
+
+Evaluating a term to compare it is part of checking.
 
 It depends on `luminus_terms` and `luminus_structures`. Its instance of the
 rules has no unknown, by type. `extern` is the only trust boundary.
@@ -98,20 +110,23 @@ could stand here.
   the level a rule found for it: one level, one above, or a `max`. A rule
   that needs `lower + steps <= upper` asks `Run::fact`, and two mentions
   of one member whose arguments are one are one mention where `Run::one`
-  says so: the kernel's run looks both up in what the block states, with
-  no graph and no search. `check_table` checks what is stated before the
-  terms are typed: a rank for each level raised that satisfies every
-  edge, which shows the edges go up a level around no cycle, and for a
-  path raised each edge that leaves it in the block it reads. A path not
-  raised has the rank the block it reads gave it. The place of each site,
-  which gives its variance, is found by one walk of the terms and
-  compared with the one stated.
-- `record.rs` is what whoever proposes a block runs to write that table:
-  the kernel's driver over the frozen block with a run that keeps each
-  fact, and a solver that keeps the least rank of each level and refuses
-  the fact that closes a cycle. `Kernel::admit` never runs it. So what a
-  block states is what the kernel asks: one driver over one block asks
-  the same facts both times.
+  says so. `check_table` checks the ranks a block states against its
+  facts, with no graph and no search: a rank for each level raised that
+  satisfies every edge, which shows the edges go up a level around no
+  cycle, and for a path raised each edge that leaves it in the block it
+  reads. A path not raised has the rank the block it reads gave it. The
+  place of each site, which gives its variance, is found by one walk of
+  the terms.
+- `facts.rs` is what the kernel's run does with a fact: it keeps it, by
+  the paths of its ends, and what it kept is what the block states once
+  it is typed (`Kernel::admit`). The facts are derived; the ranks are
+  evidence, found by who the proposer hands in (`Ranks`), which is asked
+  as each fact comes whether it can stand, since a rule needs the answer
+  where it asks. An answer steers the walk and is trusted for nothing:
+  the ranks given at the end are checked against every fact kept.
+- `ranks.rs` is the `Ranks` a proposer uses, `LeastRanks`: the least
+  rank of each level, raised as the facts come, with the fact that
+  closes a cycle answered no. `Kernel::admit` never makes one.
 - Fit is a direction of conversion (`convert_fit`): a sort at a level at
   most the other's, a function type by its result, a `type` by its
   covariant levels. `fits` and `has_type` ask it; `convert` makes two
@@ -280,7 +295,10 @@ could stand here.
   statement by statement, for whoever writes a value back as a term. No
   rule reads a value that way.
 - `Kernel::admit` runs them over a frozen block with `Admission`, whose
-  unknown is `Never`. It is the only maker of an `Admitted`.
+  unknown is `Never`. It is the only maker of an `Admitted`. It takes
+  the block before it is shared, since the block states what the walk
+  kept of its levels, and gives it back shared; the kernels of the
+  threads of a run (`Kernel::beside`) admit into one set of blocks.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
   and the types found. It is cleared between checks and no value outlives
   its check. `checkpoint` and `rollback` are for a run that tries a

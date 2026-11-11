@@ -13,8 +13,8 @@ The program `luminus`, and the library it is made of.
 - `check`: the check of the sources and its `Report`. It orders the work
   of a run: what the graph refuses (LUS1003, and each file not checked
   for the module it imports), then the modules a height at a time, each
-  file into its blocks, each block elaborated and handed to the kernel,
-  which admits on a thread of its own. A stage of the compiler enters
+  file into its blocks, each block elaborated and shown to the kernel
+  where it was elaborated. A stage of the compiler enters
   here. `check_syntax` reads the files and goes no further.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.

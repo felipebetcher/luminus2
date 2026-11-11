@@ -14,23 +14,23 @@
 //! mentions. The files of one height reach none of each other, so they
 //! are elaborated at the same time; when a height is done, each of its
 //! files is a `Module`, frozen, that the files above it read with no
-//! lock. A block that is whole is frozen and handed to the kernel at
-//! once, and the kernel admits blocks on a thread of its own while
-//! elaboration goes on.
+//! lock. A block that is whole is frozen and shown to the kernel where
+//! it was elaborated, before it is shared: the kernel's walk keeps what
+//! the block states of its levels, which the blocks after it read. The
+//! kernels of the threads of a run admit into one set of blocks.
 //!
-//! What is handed over is final: a frozen block does not change, the
-//! blocks it mentions are frozen, and a cycle of forward declarations is
-//! one block, so nothing declared ahead is ever read as final. An
-//! elaborator reads the blocks before it as they were proposed, without
-//! waiting for the kernel; a block that mentions one the kernel refused is
-//! refused in turn, and only the first refusal is reported.
+//! What is shown is final: a frozen block does not change, the blocks
+//! it mentions are frozen, and a cycle of forward declarations is one
+//! block, so nothing declared ahead is ever read as final. A block that
+//! mentions one the kernel refused is refused in turn, and only the
+//! first refusal is reported.
 //!
 //! The unit of work is one block and the names it needs. A queue of the
 //! blocks whose mentions are ready, and a record taken in place of an
 //! elaboration, both enter at the call of `elaborate`: what a block read
 //! of other modules is `Elaborated::names_read` and `Elaborated::reads`.
 //!
-//! The kernel and each elaboration run on a thread nothing sized: a
+//! An elaboration and the kernel's check run on a thread nothing sized: a
 //! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
@@ -38,12 +38,9 @@
 //! sort of what is reported. Space: the blocks of the run, and one
 //! region for each thread.
 
-use std::sync::mpsc;
-
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Severity, Value};
 use luminus_elaborator::{Header, Module, Names, Program, blocks, elaborate};
-use luminus_kernel::{Kernel, Limits, Refused, Region, Wrong};
-use luminus_terms::Block;
+use luminus_kernel::{Kernel, Limits, Region};
 use std::sync::Arc;
 
 use crate::order::{Order, order};
@@ -91,12 +88,6 @@ impl Report {
             .iter()
             .any(|diagnostic| deny_warnings || diagnostic.code.severity() == Severity::Error)
     }
-}
-
-/// A block handed to the kernel, with where each of its members stands.
-struct Proposed {
-    block: Arc<Block>,
-    places: Vec<Location>,
 }
 
 /// What one file gives the report.
@@ -174,20 +165,8 @@ pub fn check(sources: &Sources) -> Report {
         program.reach(path.clone(), *reached);
     }
     let mut modules: Vec<Option<Arc<Module>>> = vec![None; count];
-    let (to_kernel, proposed) = mpsc::channel::<Proposed>();
-    let refused = std::thread::scope(|scope| {
-        let kernel = std::thread::Builder::new()
-            .spawn_scoped(scope, move || {
-                let mut kernel = Kernel::new(limits);
-                let mut refused = Vec::new();
-                for proposed in proposed {
-                    if let Err(refusal) = kernel.admit(Arc::clone(&proposed.block)) {
-                        refused.extend(refusal_diagnostic(&proposed, refusal));
-                    }
-                }
-                refused
-            })
-            .expect("the system starts a thread");
+    let kernel = Kernel::new(limits);
+    {
         // The files of one height reach none of each other.
         let files: Vec<File> = order
             .files
@@ -214,7 +193,7 @@ pub fn check(sources: &Sources) -> Report {
                 })
                 .collect();
             let found = in_parallel(&work, available_threads(), |(file, header)| {
-                check_file(sources, *file, header.clone(), &program, limits, &to_kernel)
+                check_file(sources, *file, header.clone(), &program, limits, &kernel)
             });
             for ((file, _), (found, module)) in work.iter().zip(found) {
                 diagnostics.extend(found.diagnostics);
@@ -223,13 +202,7 @@ pub fn check(sources: &Sources) -> Report {
                 modules[file.index()] = Some(module);
             }
         }
-        drop(to_kernel);
-        match kernel.join() {
-            Ok(refused) => refused,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    });
-    diagnostics.extend(refused);
+    }
     sorted(sources, &order, diagnostics, not_checked)
 }
 
@@ -322,7 +295,7 @@ fn check_file(
     header: Header,
     program: &Program,
     limits: Limits,
-    to_kernel: &mpsc::Sender<Proposed>,
+    kernel: &Kernel,
 ) -> (Found, Arc<Module>) {
     let tree = sources.tree(file);
     let at = |bytes: std::ops::Range<u32>| Location {
@@ -334,8 +307,17 @@ fn check_file(
     let statements: Vec<_> = tree.statements().collect();
     let mut names = Names::new(header);
     let mut region = Region::new();
+    let mut kernel = kernel.beside();
     for block in blocks(&statements) {
-        let (elaborated, used) = elaborate(&statements, &block, &names, program, region, limits);
+        let (elaborated, used) = elaborate(
+            &statements,
+            &block,
+            &names,
+            program,
+            region,
+            limits,
+            &mut kernel,
+        );
         region = used;
         let place = |place: luminus_elaborator::Place| {
             at(place.bytes(statements[place.statement as usize]))
@@ -351,38 +333,7 @@ fn check_file(
                 imports: false,
             });
         }
-        if let (true, Some(block)) = (elaborated.whole, &elaborated.block) {
-            // The kernel's thread ends only with the run, so it takes it.
-            let _ = to_kernel.send(Proposed {
-                block: Arc::clone(block),
-                places: elaborated.places.iter().copied().map(place).collect(),
-            });
-        }
         names.add(&elaborated);
     }
     (found, names.finish())
-}
-
-/// What a refusal of the kernel is reported as: a defect of the compiler
-/// at the member refused, a budget where the check reached its bound, and
-/// nothing where the block mentions a block refused before it.
-fn refusal_diagnostic(proposed: &Proposed, refused: Refused) -> Option<Diagnostic<Location>> {
-    let place = *match refused.member {
-        Some(member) => proposed.places.get(member.index()),
-        None => proposed.places.first(),
-    }?;
-    match refused.reason {
-        Wrong::NotAdmitted => None,
-        Wrong::Bound => Some(Diagnostic::new(
-            Code::BudgetPassed,
-            place,
-            Message::new("the kernel passed its bound of stack or of steps"),
-        )),
-        reason => Some(Diagnostic::new(
-            Code::KernelRefuses,
-            place,
-            Message::new("the kernel says: {reason}")
-                .with("reason", Value::Text(format!("{reason:?}"))),
-        )),
-    }
 }

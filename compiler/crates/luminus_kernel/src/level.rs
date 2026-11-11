@@ -16,8 +16,8 @@
 //!
 //! **A fact** is `lower + steps <= upper` between two levels, or the
 //! lowest level. A rule that needs one asks whoever runs the rules
-//! (`Run::fact`): the kernel looks it up in what the block states, and
-//! whoever records the levels of a block (`record.rs`) keeps it. Two
+//! (`Run::fact`): the kernel's run keeps it (`facts.rs`), and an
+//! elaborator's walk, which keeps no level, answers yes. Two
 //! mentions of one member whose arguments are one are one mention where
 //! `Run::one` says so, and their levels are then equal by variance.
 //!
@@ -517,10 +517,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the fields, and `sort` the level of the `type`.
     ///
     /// The sort of a `type` is defined as the `max` of the levels of its
-    /// fields. Where the block is being recorded each part of a field is
-    /// kept as a part of that `max`, as it is written: a part that is the
-    /// sort of another `type` stays one part. Where the block states the
-    /// `max`, each part of a field is a part of it, read one `max` deep.
+    /// fields. For a `type` of the block the kernel has in work each part
+    /// of a field is kept as a part of that `max`, as it is written: a
+    /// part that is the sort of another `type` stays one part. Where a
+    /// block states the `max`, each part of a field is a part of it, read
+    /// one `max` deep.
     pub(crate) fn fields_at_most(
         &mut self,
         fields: &[Found],

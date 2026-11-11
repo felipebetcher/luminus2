@@ -20,10 +20,11 @@
 //! checked against the reasons the typing of its body found
 //! (`action.rs`): O(the reasons) for each member.
 //!
-//! What the block states of its levels is checked before its terms are
-//! typed (`level.rs`, `check_table`), and each fact about levels the
-//! typing asks is then looked up in it: O(depth) for each. The place the
-//! block states for each site is compared with the one the terms give.
+//! Each fact about levels the typing asks is kept as it is asked
+//! (`facts.rs`), and is what the block states once it is typed. Whoever
+//! proposes the block hands in who finds the ranks that show the facts
+//! stand together, and the ranks are checked against them when the walk
+//! ends (`level.rs`, `check_table`): O(depth) lookups for each fact.
 //!
 //! The rules of computation the check reads are stated in the block,
 //! each as a mention of its lemma (`computation.rs`): the kernel reads
@@ -43,19 +44,19 @@
 //! opened where more unfolds.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{
-    Block, Class, Declaration, Form, Import, Member, Never, One, OneKind, Read, Site, Target, Term,
+    Block, Class, Declaration, Form, Import, Member, Never, OneKind, Read, Site, Target, Term,
 };
 
 use crate::action::Reason;
 use crate::check::Check;
 use crate::class::{Answer, Held};
 use crate::count::FaultKind;
-use crate::level::{Level, check_table, places, site_of};
-use crate::record::Solver;
+use crate::level::{Level, check_table};
+use crate::facts::{Facts, Ranks};
 use crate::rules::{Rule, Rules, Symbol};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::value::{Environment, Global, Instance, Region, Value};
@@ -408,7 +409,10 @@ pub(crate) struct Admission<'s> {
     /// The position, on the clock of the block, of the type or of the
     /// body in work.
     position: u32,
-    pub(crate) levels: Keeping<'s>,
+    /// The facts about levels the walk asked and that can stand.
+    levels: Facts<'s>,
+    /// Who finds the ranks, handed in by whoever proposes the block.
+    ranks: Box<dyn Ranks>,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
 }
@@ -448,22 +452,14 @@ impl Stated {
     }
 }
 
-/// What a run over a frozen block does with a fact about levels.
-pub(crate) enum Keeping<'s> {
-    /// The kernel's: the fact is looked up in what the block states.
-    Stated,
-    /// The fact is kept, for whoever writes what the block states
-    /// (`record.rs`).
-    Recorded(Box<Solver<'s>>),
-}
-
 impl<'s> Admission<'s> {
-    pub(crate) fn new(block: &'s Block, levels: Keeping<'s>) -> Self {
+    fn new(block: &'s Block, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
         Self {
             block,
             declared: 0,
             position: 0,
             levels,
+            ranks,
             stated: None,
         }
     }
@@ -541,21 +537,9 @@ impl<'s> Run<'s> for Admission<'s> {
         let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
             return Ok(false);
         };
-        let block = check.run().block;
-        match &mut check.run_mut().levels {
-            Keeping::Recorded(solver) => solver.fact(lower.as_deref(), steps, upper.as_deref()),
-            Keeping::Stated => {
-                let site = |sites: Option<Vec<Site>>| match sites {
-                    None => Some(None),
-                    Some(sites) => site_of(block, &sites).map(Some),
-                };
-                let (Some(lower), Some(upper)) = (site(lower), site(upper)) else {
-                    return Ok(false);
-                };
-                let stated = block.levels().edge(lower, upper);
-                Ok(stated.is_some_and(|stated| stated >= steps))
-            }
-        }
+        let run = check.run_mut();
+        run.levels
+            .fact(&mut *run.ranks, lower.as_deref(), steps, upper.as_deref())
     }
 
     fn one(
@@ -569,22 +553,8 @@ impl<'s> Run<'s> for Admission<'s> {
         else {
             return Ok(false);
         };
-        let block = check.run().block;
-        match &mut check.run_mut().levels {
-            Keeping::Recorded(solver) => solver.one(&left, &right, kind, member),
-            Keeping::Stated => {
-                let (Some(left), Some(right)) = (site_of(block, &left), site_of(block, &right))
-                else {
-                    return Ok(false);
-                };
-                Ok(block.levels().one(One {
-                    left,
-                    right,
-                    kind,
-                    member,
-                }))
-            }
-        }
+        let run = check.run_mut();
+        run.levels.one(&mut *run.ranks, &left, &right, kind, member)
     }
 
     fn field(
@@ -600,31 +570,24 @@ impl<'s> Run<'s> for Admission<'s> {
         let (Some(lower), Some(sort)) = (lower, check.level_sites(sort)) else {
             return Ok(false);
         };
-        match &mut check.run_mut().levels {
-            Keeping::Recorded(solver) => Ok(solver.field(lower.as_deref(), steps, &sort)),
-            Keeping::Stated => Ok(false),
-        }
+        Ok(check
+            .run_mut()
+            .levels
+            .field(lower.as_deref(), steps, &sort))
     }
 
     fn definable(check: &mut Check<'s, Self>, level: Level) {
-        if let Some(sites) = check.level_sites(level)
-            && let Keeping::Recorded(solver) = &mut check.run_mut().levels
-        {
-            solver.definable(&sites);
+        if let Some(sites) = check.level_sites(level) {
+            check.run_mut().levels.definable(&sites);
         }
     }
 
     fn facts_mark(&mut self) -> usize {
-        match &self.levels {
-            Keeping::Recorded(solver) => solver.mark(),
-            Keeping::Stated => 0,
-        }
+        self.levels.mark()
     }
 
     fn facts_undo(&mut self, mark: usize) {
-        if let Keeping::Recorded(solver) = &mut self.levels {
-            solver.undo(mark);
-        }
+        self.levels.undo(&mut *self.ranks, mark);
     }
 
     fn flexible(
@@ -659,10 +622,23 @@ pub struct Refused {
     pub reason: Wrong,
 }
 
+/// What the kernel answers of a block it is shown.
+pub struct Shown {
+    /// The block, shared from here on. It states what the walk kept of
+    /// its levels: all of it where it is admitted, and what was kept
+    /// until the refusal otherwise, so that whoever goes on to the
+    /// blocks after it reads it as far as it stands.
+    pub block: Arc<Block>,
+    pub admitted: Result<Admitted, Refused>,
+    /// Where the reason is `Level`: the site of the block that the fact
+    /// which cannot stand names.
+    pub blamed: Option<Site>,
+}
+
 pub struct Kernel {
     /// The blocks admitted, by their address, which each entry keeps
-    /// alive and so its own.
-    admitted: HashMap<usize, Arc<Block>, WordBuildHasher>,
+    /// alive and so its own. Every kernel of a run shares them.
+    admitted: Arc<Mutex<HashMap<usize, Arc<Block>, WordBuildHasher>>>,
     region: Region<Never>,
     limits: Limits,
 }
@@ -671,44 +647,97 @@ impl Kernel {
     #[must_use]
     pub fn new(limits: Limits) -> Self {
         Self {
-            admitted: HashMap::default(),
+            admitted: Arc::default(),
             region: Region::new(),
             limits,
         }
     }
 
-    /// Checks a block and admits it.
-    ///
-    /// # Errors
-    ///
-    /// The first member that does not stand, with the reason.
-    pub fn admit(&mut self, block: Arc<Block>) -> Result<Admitted, Refused> {
-        let address = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
-        if block
-            .imports()
-            .any(|import| !self.admitted.contains_key(&address(import)))
-        {
-            return Err(Refused {
-                member: None,
-                reason: Wrong::NotAdmitted,
-            });
+    /// A kernel for another thread of the run: it admits into the same
+    /// set of blocks, with a region of its own.
+    #[must_use]
+    pub fn beside(&self) -> Self {
+        Self {
+            admitted: Arc::clone(&self.admitted),
+            region: Region::new(),
+            limits: self.limits,
         }
+    }
+
+    /// Checks a block and admits it, in one walk of its terms. The
+    /// block is shown before it is shared, with who finds the ranks of
+    /// its levels (`facts.rs`): the walk keeps each fact about levels
+    /// its rules ask, the block states them, and the ranks given are
+    /// checked against them. Nothing stands between the walk and the
+    /// check: a block is admitted here or not at all.
+    ///
+    /// Time: the typing of the terms, what the ranks cost, and O(depth)
+    /// lookups for each fact kept.
+    pub fn admit(&mut self, mut block: Block, ranks: impl Ranks + 'static) -> Shown {
         let refused = |reason| Refused {
             member: None,
             reason,
         };
-        check_table(&block).map_err(refused)?;
-        if places(&block) != block.levels().places() {
-            return Err(refused(Wrong::Level));
+        let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
+        let admitted = self.admitted.lock().expect("no admission panics");
+        let all = block.imports().all(|import| admitted.contains_key(&known(import)));
+        drop(admitted);
+        if !all {
+            return Shown {
+                block: Arc::new(block),
+                admitted: Err(refused(Wrong::NotAdmitted)),
+                blamed: None,
+            };
         }
-        let stated = Stated::of(&block).map_err(refused)?;
-        let run = Admission::new(&block, Keeping::Stated).reading(&stated);
-        let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
-        let result = Self::check_members(&mut check, &block);
-        self.region = check.finish().1;
-        result?;
-        self.admitted.insert(address(&block), Arc::clone(&block));
-        Ok(Admitted { block })
+        let (walked, recorded, blamed) = {
+            let stated = match Stated::of(&block) {
+                Ok(stated) => stated,
+                Err(reason) => {
+                    return Shown {
+                        block: Arc::new(block),
+                        admitted: Err(refused(reason)),
+                        blamed: None,
+                    };
+                }
+            };
+            let facts = Facts::new(&block, self.limits);
+            let run = Admission::new(&block, facts, Box::new(ranks)).reading(&stated);
+            let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
+            let walked = Self::check_members(&mut check, &block);
+            let (mut run, region) = check.finish();
+            self.region = region;
+            let blamed = run.levels.blamed;
+            (walked, run.levels.finish(&mut *run.ranks), blamed)
+        };
+        let (stated, blamed) = match recorded {
+            Ok(recorded) => {
+                recorded.state(&mut block);
+                (Ok(()), blamed)
+            }
+            Err((reason, site)) => (Err(refused(reason)), site.or(blamed)),
+        };
+        // The ranks are evidence, and the only part of what the block
+        // states that the walk did not derive.
+        let checked = walked
+            .and(stated)
+            .and_then(|()| check_table(&block).map_err(refused));
+        let block = Arc::new(block);
+        let admitted = checked.map(|()| {
+            let mut admitted = self.admitted.lock().expect("no admission panics");
+            admitted.insert(known(&block), Arc::clone(&block));
+            Admitted {
+                block: Arc::clone(&block),
+            }
+        });
+        let blamed = match &admitted {
+            Err(refused) if refused.reason == Wrong::Level => blamed,
+            _ => None,
+        };
+        Shown {
+            block,
+            admitted,
+            blamed,
+        }
     }
 
     /// Types every member of a block, by the rules of a declaration.

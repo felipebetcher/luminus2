@@ -36,19 +36,26 @@ graph the kernel checks).
 - A block states the facts `a + k <= b` its typing asks, and a **rank** for
   each level it raised. A path it did not raise has the rank the block it
   reads gave it, so a block states what it raised and never an instance.
-- The kernel keeps no graph. The ranks satisfy every fact stated, which is
-  what shows no cycle; a path raised satisfies each edge that leaves it in
-  the block it reads; each fact a rule asks is stated. Each is a lookup.
+- The facts are derived and the ranks are evidence. Nobody writes a
+  level, so the facts are what the rules ask of the term: the kernel's
+  one walk keeps each as it asks it (`luminus_kernel`, `facts.rs`), and
+  that is what the block states. Whether they stand together is of the
+  whole, and its evidence is the ranks, found by a search outside the
+  kernel (`ranks.rs`) that is asked as each fact comes.
+- The kernel keeps no graph. It checks, when its walk ends, that the
+  ranks satisfy every fact it kept, which is what shows no cycle, and
+  that a path raised satisfies each edge that leaves it in the block it
+  reads. Each is a lookup.
 - The sort of a `type` is no level: it is the `max` of the levels of its
   fields, and is read as that `max` only where a rule compares it.
-- Two mentions of one member whose arguments are one are one where the
-  block states the pair: their levels are then equal, or the left ones at
-  most the right ones, by variance. The kernel unfolds two calls where the
-  block states no pair, so it follows the route the recording took.
-- The elaborator's walk keeps no level. The table is written by the
-  kernel's own driver, run once over the frozen block with a run that
-  keeps the facts and solves them as they come (`luminus_kernel`,
-  `record.rs`). So what a block states is what the kernel asks.
+- Two mentions of one member whose arguments are one are one where their
+  levels can be equal, or the left ones at most the right ones, by
+  variance; they unfold otherwise. Whether they can is what the search
+  answers. A wrong answer changes which facts the walk keeps and never
+  what is admitted: the ranks are checked against the facts kept.
+- The elaborator's walk keeps no level. A block is typed twice: by the
+  walk that writes it, and by the kernel, where it was elaborated and
+  before it is shared.
 
 ## Why lazy
 
@@ -99,14 +106,22 @@ definition and the algorithm of Bezem and Coquand (TCS 2022), which takes
   (x: Pack)` in one block, another block must be able to raise the level
   of that `Pack` alone.
 
-## Why the table is not recorded during the walk
+## Why the facts are the kernel's to derive
 
-The walk compares while unknowns are open. It can unfold two calls where
-the finished term shows them one as written, and it types a part against
-an unknown whose own type has no level yet. A table kept from those
-comparisons states other facts than the kernel asks of the finished
-block. Recording by the kernel's driver over the frozen block costs one
-more typing of each block that stands, and cannot differ.
+The walk compares while unknowns are open, and it types nothing of what
+it writes without walking: the solution of an unknown, a type written
+back, a cast. So the facts it is asked are not those of the finished
+term. A table made by a second run of the kernel's driver and then
+checked by a third, by lookup, was a check that passed by construction:
+the same driver over the same block asks the same facts. What is
+derived is held once, by the walk that derives it; what is checked is
+what could be wrong, the ranks.
+
+Rocq's kernel does the same with its graph: typing a constant adds its
+constraints, and the graph is checked for consistency (read by session
+#877 through its agents: `kernel/conversion.ml`, `universe_compare`;
+`Constant_typing.infer_definition`). The difference kept here is that
+the kernel holds no graph: it is shown a model.
 
 ## What was measured
 
@@ -141,5 +156,5 @@ with the size:
   yet. They need one rank for each across the blocks of a run.
 - "Only in a proof" is told where a site stands in the type of a `type`
   or of an `external`; what a proposition is comes with phase 11.
-- The recording types each block that stands once more. A record of a
-  block that did not change (block 7) holds its table.
+- A record of a block that did not change (block 7) holds what the
+  block states of its levels, which the blocks that mention it read.

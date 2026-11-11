@@ -17,10 +17,11 @@ language. Where a rule does not serve it, the rule changes in
 - `definition`: `elaborate`, one block from its statements to an
   `Elaborated`: the frozen block, the names it gives, the place of each
   member, its diagnostics, what was not checked, and what it read of other
-  blocks. A block that stands has its universe levels recorded before it
-  is shared (`luminus_kernel`, `record_levels`): the kernel's driver
-  types the frozen block once more and what the block states comes of
-  that run. The walk keeps no level: it writes a site on each sort and on
+  blocks. A block that stands is shown to the kernel before it is
+  shared (`Kernel::admit`, with `LeastRanks` to find the ranks of its
+  levels): the kernel's walk keeps what the block states of its levels,
+  and its refusal is LUS7001 at the member refused. The walk keeps no
+  level: it writes a site on each sort and on
   each mention of a block that has a level, and none on a mention of a
   block with none. A cycle of levels is LUS2006 at the place the site
   that closes it was written.

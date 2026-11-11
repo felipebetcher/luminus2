@@ -27,7 +27,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Limits, RecordError, Region, Rule, RuleRefused, Value, Wrong, rule_stands,
+    Check, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Value, Wrong,
+    rule_stands,
 };
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
@@ -51,8 +52,10 @@ use crate::unify::finish;
 
 /// Elaborates one block of a file, given the statements of the file, the
 /// names the blocks before it gave and the modules of the run, which
-/// hold every module the file reaches. It answers with the region of its
-/// check, for the next block.
+/// hold every module the file reaches. A block that stands is shown to
+/// the kernel before it is shared, and states what the kernel's walk
+/// kept of its levels. It answers with the region of its check, for the
+/// next block.
 #[must_use]
 pub fn elaborate<'s>(
     statements: &[Statement<'s>],
@@ -61,6 +64,7 @@ pub fn elaborate<'s>(
     program: &'s Program,
     region: Region<Unknown>,
     limits: Limits,
+    kernel: &mut Kernel,
 ) -> (Elaborated, Region<Unknown>) {
     let mut proposal = Proposal::default();
     let mut region = region;
@@ -74,6 +78,7 @@ pub fn elaborate<'s>(
             region,
             limits,
             proposal.clone(),
+            kernel,
         ) {
             (Ok(elaborated), region) => return (elaborated, region),
             (Err(again), region) => (again, region),
@@ -113,6 +118,10 @@ enum Again {
 /// Elaborates a block once: under what each member is stated to be, or
 /// with the members not decided read as no actions. The error is the
 /// answer to write the block again under (`actions.rs`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what `elaborate` is given, and what the block is written under"
+)]
 fn elaborate_once<'s>(
     statements: &[Statement<'s>],
     source: &BlockSource,
@@ -121,6 +130,7 @@ fn elaborate_once<'s>(
     region: Region<Unknown>,
     limits: Limits,
     proposal: Proposal,
+    kernel: &mut Kernel,
 ) -> (Result<Elaborated, Again>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
@@ -236,25 +246,27 @@ fn elaborate_once<'s>(
         None
     } else {
         match run.builder.freeze_with_sites() {
-            Ok((mut block, sites)) => {
-                // The levels of a block that stands so far are recorded
-                // by the kernel's own driver over the finished block, so
-                // what the block states is what the kernel asks.
-                if whole {
-                    let mut kernel_region = Region::new();
-                    let recorded =
-                        luminus_kernel::record_levels(&mut block, &mut kernel_region, limits);
-                    if let Err(refused) = recorded {
+            Ok((block, sites)) => {
+                // A block that stands so far is shown to the kernel
+                // before it is shared: the kernel's walk keeps what the
+                // block states of its levels, with the ranks found
+                // here, and admits it or says why not.
+                let block = if whole {
+                    let shown = kernel.admit(block, LeastRanks::new(limits));
+                    if let Err(refused) = shown.admitted {
                         whole = false;
-                        diagnostics.extend(levels_refused(
+                        diagnostics.extend(kernel_refused(
                             refused,
+                            shown.blamed,
                             &run.places,
                             &run.site_places,
                             &sites,
                         ));
                     }
-                }
-                let block = Arc::new(block);
+                    shown.block
+                } else {
+                    Arc::new(block)
+                };
                 // A lemma that states a rule of computation is asked what
                 // keeps conversion a decision, with the rules in force
                 // where it is declared.
@@ -378,56 +390,47 @@ fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Pla
     )
 }
 
-/// What is said where the levels of a block are not recorded: a cycle of
-/// levels at the site that closes it, or at the member whose typing asked
-/// it; and any other refusal of the kernel's rules as the kernel would
-/// say it.
-fn levels_refused(
-    refused: RecordError,
+/// What a refusal of the kernel is reported as: a cycle of levels at
+/// the place its site was written (LUS2006), a budget where the check
+/// reached its bound, a defect of the compiler at the member refused
+/// otherwise, and nothing where the block mentions a block refused
+/// before it.
+fn kernel_refused(
+    refused: Refused,
+    blamed: Option<Site>,
     places: &[Place],
     site_places: &[(Site, Place)],
     sites: &[Option<Site>],
 ) -> Option<Diagnostic<Place>> {
-    let of_member = |member: Option<Member>| match member {
+    let place = *match refused.member {
         Some(member) => places.get(member.index()),
         None => places.first(),
-    };
-    match refused {
-        RecordError::Cycle { member, site } => {
+    }?;
+    Some(match refused.reason {
+        Wrong::NotAdmitted => return None,
+        Wrong::Level => {
             // The site of the block, back to the site the walk wrote.
-            let written = site.and_then(|site| {
+            let written = blamed.and_then(|site| {
                 let index = sites.iter().position(|copy| *copy == Some(site))?;
                 site_places
                     .iter()
                     .find(|(written, _)| written.index() == index)
             });
-            let place = match written {
-                Some((_, place)) => *place,
-                None => *of_member(member)?,
-            };
-            Some(Diagnostic::new(
-                Code::UniverseCycle,
-                place,
-                Message::new(""),
-            ))
+            let place = written.map_or(place, |(_, place)| *place);
+            Diagnostic::new(Code::UniverseCycle, place, Message::new(""))
         }
-        RecordError::Refused(refused) => {
-            let place = *of_member(refused.member)?;
-            Some(match refused.reason {
-                Wrong::Bound => Diagnostic::new(
-                    Code::BudgetPassed,
-                    place,
-                    Message::new("the kernel's rules passed their bound of stack or of steps"),
-                ),
-                reason => Diagnostic::new(
-                    Code::KernelRefuses,
-                    place,
-                    Message::new("the kernel says: {reason}")
-                        .with("reason", Named::Text(format!("{reason:?}"))),
-                ),
-            })
-        }
-    }
+        Wrong::Bound => Diagnostic::new(
+            Code::BudgetPassed,
+            place,
+            Message::new("the kernel passed its bound of stack or of steps"),
+        ),
+        reason => Diagnostic::new(
+            Code::KernelRefuses,
+            place,
+            Message::new("the kernel says: {reason}")
+                .with("reason", Named::Text(format!("{reason:?}"))),
+        ),
+    })
 }
 
 /// Says what a member is by its type, as soon as it has one: an action
