@@ -238,7 +238,7 @@ could stand here.
   with the order of the definitions and the rules in scope;
   `Kernel::admit` never does, and no answer of the kernel rests on it.
 - Evaluation is one machine with its stack in the heap (`evaluate.rs`,
-  `Pending`): what waits for a value is an entry of at most 32 bytes,
+  `Pending`): what waits for a value is an entry of at most 40 bytes,
   and `evaluate`, `force`, `weak_head`, `unfolded` and `eliminate_value`
   are entries of one loop. Nothing of evaluation nests on the stack of
   the thread, and its bound is `Limits::steps`. `apply`, `scrutinize`,

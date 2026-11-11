@@ -694,6 +694,7 @@ struct Stated {
     ones: usize,
     mentions: usize,
     targets: usize,
+    structures: usize,
 }
 
 /// The mention nodes of a block, and how many there would be if a site
@@ -823,6 +824,7 @@ fn stated(text: &str) -> (Stated, std::time::Duration) {
         stated.ones += levels.links().len();
         stated.mentions += nodes;
         stated.targets += targets;
+        stated.structures += block.structures();
     }
     (stated, spent)
 }
@@ -840,7 +842,9 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
         "independent uses",
     ];
     let base = stated(STRUCTURES).0;
-    println!("family | n | sites | edges | ranks | pairs | mentions | apart by site only | ms");
+    println!(
+        "family | n | sites | edges | ranks | pairs | mentions | apart by site only | structures | ms"
+    );
     for name in families {
         let mut grown = Vec::new();
         for n in [8, 16, 32] {
@@ -852,17 +856,29 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
                 ones: all.ones - base.ones,
                 mentions: all.mentions - base.mentions,
                 targets: all.targets - base.targets,
+                structures: all.structures - base.structures,
             };
             println!(
-                "{name} | {n} | {} | {} | {} | {} | {} | {:.1}% | {}",
+                "{name} | {n} | {} | {} | {} | {} | {} | {:.1}% | {} | {}",
                 own.sites,
                 own.edges,
                 own.ranks,
                 own.ones,
                 own.mentions,
                 100.0 * (own.mentions - own.targets) as f64 / own.mentions.max(1) as f64,
+                own.structures,
                 spent.as_millis(),
             );
+            // A body that writes one mention many times holds its
+            // structure once: what a step adds is a few nodes, where it
+            // adds a node for each site with the sites in the nodes.
+            if name.ends_with("in one body") {
+                assert!(
+                    own.structures <= 4 * n + 16,
+                    "{name}: {} structures at {n}",
+                    own.structures
+                );
+            }
             grown.push(own);
         }
         // What doubling adds, once and again: no more the second time than

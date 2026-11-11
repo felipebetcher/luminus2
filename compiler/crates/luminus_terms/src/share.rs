@@ -1,0 +1,421 @@
+//! Each structure of a frozen block once, with its sites beside it.
+//!
+//! A builder writes a site in the node of its mention or of its sort, so
+//! two terms that differ only by their sites are two terms, and so is
+//! every term above them: a body that writes one mention many times
+//! holds a node for each. A frozen block holds the structure once. Its
+//! sites are one vector of the block, and a term is a structure and where
+//! its sites start in the vector: a mention that has a site and a sort
+//! read theirs at the start.
+//!
+//! A node that has a site below it holds, for each child, where the
+//! sites of the child start: an offset from the start of the node, or an
+//! absolute start. The sites of a term are laid out the first time the
+//! term is reached from the declarations, children in order, so a child
+//! reached there starts at an offset that depends on the structure alone,
+//! and two terms of one shape have one node whatever their sites. A term
+//! the builder held once and that is reached again has its sites laid
+//! out already: the slot that reaches it holds their absolute start, so
+//! the vector holds each site of the builder's terms once and never the
+//! size of a term written out as a tree. A child with no site below it
+//! starts at zero, so a term with no site is one value wherever it
+//! stands. This is the offset rowan keeps in the slot of a parent
+//! (`GreenChild::Node { rel_offset, .. }`) with the count of
+//! swift-syntax (`RawSyntax`, `totalNodes`) left out, since a slot says
+//! where and nothing reads how many.
+//!
+//! The children of a form are numbered for their offsets:
+//!
+//! | Form | Children, in the order of their offsets |
+//! |---|---|
+//! | application | the function, then the arguments |
+//! | function, function type, tuple type | the body or result, then the type and the default of each binder |
+//! | branch | the body, then the type of each hypothesis |
+//! | `match` | the scrutinee, the motive, the default branch, the branch of the proof, then the branches |
+//! | sequence | the result, then one for each word of the statements |
+//! | tuple | the fields |
+//! | projection | the value |
+//! | cast, ap | their four parts |
+//!
+//! Time and space: O(the nodes and the words of the block), each node of
+//! the copy visited once. Reading a child is O(1), a branch by its
+//! number, a binder by its position and a statement by its cursor
+//! included.
+
+use std::collections::HashMap;
+
+use luminus_structures::{Id, Table, WordBuildHasher};
+
+use crate::form::{ABSOLUTE, Declaration, Term};
+use crate::store::{
+    AP, APPLICATION, BIND, BRANCH, CAST, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
+    PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE,
+};
+
+/// A child of a node: where its word is in the record of the node, the
+/// number of its offset, and whether the word packs it above a mark.
+#[derive(Clone, Copy)]
+struct Child {
+    at: u32,
+    ordinal: u32,
+    packed: bool,
+}
+
+/// What a node of the copy came to.
+#[derive(Clone, Copy)]
+struct Shared {
+    node: Id<Node>,
+    /// Where its sites were laid out.
+    start: u32,
+    /// Whether it has a site below it.
+    sited: bool,
+}
+
+/// A node whose children are being shared.
+struct Open {
+    from: Id<Node>,
+    start: u32,
+    children: Vec<Child>,
+    next: usize,
+    offsets: Vec<u32>,
+    record: u32,
+    sited: bool,
+}
+
+struct Sharer {
+    from: Store,
+    to: Store,
+    nodes: Table<Node>,
+    done: Vec<Option<Shared>>,
+    known: HashMap<Vec<u32>, Id<Node>, WordBuildHasher>,
+}
+
+/// The store of a frozen block from the copy `freeze` made, in which a
+/// site is still in its node.
+pub(crate) fn share(mut from: Store) -> Store {
+    let mut to = Store::new();
+    to.shared = true;
+    to.imports = std::mem::take(&mut from.imports);
+    to.names = std::mem::take(&mut from.names);
+    to.sites = from.sites;
+    to.paths = std::mem::take(&mut from.paths);
+    to.mentioned = std::mem::take(&mut from.mentioned);
+    let members = std::mem::take(&mut from.members);
+    let rules = std::mem::take(&mut from.rules);
+    let mut sharer = Sharer {
+        done: vec![None; from.nodes.len()],
+        from,
+        to,
+        nodes: Table::new(),
+        known: HashMap::default(),
+    };
+    for entry in members {
+        let mut entry = entry.expect("freezing declared every member");
+        entry.declaration = match entry.declaration {
+            Declaration::Declared { type_ } => Declaration::Declared {
+                type_: sharer.term(type_),
+            },
+            Declaration::Definition { type_, body } => Declaration::Definition {
+                type_: sharer.term(type_),
+                body: sharer.term(body),
+            },
+            Declaration::External { type_, mark } => Declaration::External {
+                type_: sharer.term(type_),
+                mark,
+            },
+            Declaration::Former { type_, parameters } => Declaration::Former {
+                type_: sharer.term(type_),
+                parameters,
+            },
+            Declaration::Constructor {
+                type_,
+                former,
+                number,
+            } => Declaration::Constructor {
+                type_: sharer.term(type_),
+                former,
+                number,
+            },
+        };
+        sharer.to.members.push(Some(entry));
+    }
+    for rule in rules {
+        let rule = sharer.term(rule);
+        sharer.to.rules.push(rule);
+    }
+    sharer.to.nodes = sharer.nodes;
+    sharer.to
+}
+
+impl Sharer {
+    /// The term of the block that a term of the copy is.
+    fn term(&mut self, term: Term) -> Term {
+        let shared = self.share(term.0);
+        Term(shared.node, if shared.sited { shared.start } else { 0 })
+    }
+
+    /// Shares a node and all it reaches; the stack stands for the
+    /// recursion, so a deep term costs no depth.
+    fn share(&mut self, root: Id<Node>) -> Shared {
+        if let Some(shared) = self.done[root.index()] {
+            return shared;
+        }
+        let mut stack = vec![self.open(root)];
+        loop {
+            let top = stack.last_mut().expect("the root is open");
+            if let Some(&child) = top.children.get(top.next) {
+                let id = self.child(top.record, child);
+                match self.done[id.index()] {
+                    Some(shared) => {
+                        // A term reached before: its sites are where
+                        // they were laid out.
+                        top.offsets[child.ordinal as usize] =
+                            ABSOLUTE | if shared.sited { shared.start } else { 0 };
+                        top.sited |= shared.sited;
+                        top.next += 1;
+                    }
+                    None => {
+                        let open = self.open(id);
+                        stack.push(open);
+                    }
+                }
+                continue;
+            }
+            let open = stack.pop().expect("the root is open");
+            let shared = self.close(&open);
+            self.done[open.from.index()] = Some(shared);
+            let Some(parent) = stack.last_mut() else {
+                return shared;
+            };
+            let child = parent.children[parent.next];
+            parent.offsets[child.ordinal as usize] = if shared.sited {
+                shared.start - parent.start
+            } else {
+                ABSOLUTE
+            };
+            parent.sited |= shared.sited;
+            parent.next += 1;
+        }
+    }
+
+    /// The node of the copy a child word of a record names.
+    fn child(&self, record: u32, child: Child) -> Id<Node> {
+        let word = self.from.extra[(record + child.at) as usize];
+        let word = if child.packed { (word >> 3) - 1 } else { word };
+        Id::from_word(word).expect("a child is a node")
+    }
+
+    fn open(&mut self, from: Id<Node>) -> Open {
+        let node = self.from.nodes[from];
+        let start = self.to.site_words.len() as u32;
+        let mut sited = false;
+        let (children, ordinals) = match node.tag() {
+            MENTION | SORT => {
+                if node.payload != 0 {
+                    self.to.site_words.push(node.payload);
+                    sited = true;
+                }
+                (Vec::new(), 0)
+            }
+            _ => self.children(node),
+        };
+        Open {
+            from,
+            start,
+            children,
+            next: 0,
+            offsets: vec![ABSOLUTE; ordinals as usize],
+            record: node.payload,
+            sited,
+        }
+    }
+
+    /// The children of a node of the copy, in the order their sites are
+    /// laid out, and how many offsets its form has.
+    fn children(&self, node: Node) -> (Vec<Child>, u32) {
+        let extra = self.from.words(node);
+        let mut children = Vec::new();
+        let mut child = |at: usize, ordinal: usize, packed: bool| {
+            let present = if packed {
+                extra[at] >> 3 > 1
+            } else {
+                extra[at] != 0
+            };
+            if present {
+                children.push(Child {
+                    at: at as u32,
+                    ordinal: ordinal as u32,
+                    packed,
+                });
+            }
+        };
+        let ordinals = match node.tag() {
+            APPLICATION => {
+                let count = extra[1] as usize;
+                child(0, 0, false);
+                for argument in 0..count {
+                    child(2 + argument, 1 + argument, false);
+                }
+                1 + count
+            }
+            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => {
+                let count = (extra[0] >> 2) as usize;
+                for binder in 0..count {
+                    child(2 + 3 * binder, 1 + 2 * binder, false);
+                    child(4 + 3 * binder, 2 + 2 * binder, true);
+                }
+                child(1, 0, false);
+                1 + 2 * count
+            }
+            BRANCH => {
+                let (names, hypotheses) = (extra[0] as usize, extra[1] as usize);
+                for hypothesis in 0..hypotheses {
+                    child(3 + names + hypothesis, 1 + hypothesis, false);
+                }
+                child(2, 0, false);
+                1 + hypotheses
+            }
+            MATCH => {
+                let count = extra[4] as usize;
+                for part in 0..4 {
+                    child(part, part, false);
+                }
+                for branch in 0..count {
+                    child(6 + 2 * branch, 4 + branch, false);
+                }
+                4 + count
+            }
+            SEQUENCE => {
+                // A word of the statements at `at` has the offset
+                // `at - 3`: the result has the first.
+                let mut at = 4;
+                for _ in 0..extra[2] {
+                    let names = (extra[at] >> 2) as usize;
+                    match extra[at] & 3 {
+                        BIND => {
+                            child(at + 1, at - 2, false);
+                            child(at + 4, at + 1, false);
+                            at += 5;
+                        }
+                        OPEN => {
+                            child(at + 1, at - 2, false);
+                            at += 2 + names;
+                        }
+                        _ => {
+                            child(at + 1, at - 2, false);
+                            child(at + 3, at, false);
+                            let hypotheses = extra[at + 4] as usize;
+                            let others = 2 * extra[at + 5] as usize;
+                            for pair in (0..others).step_by(2) {
+                                child(at + 7 + pair, at + 4 + pair, false);
+                            }
+                            let types = at + 6 + others + names;
+                            for hypothesis in 0..hypotheses {
+                                child(types + hypothesis, types + hypothesis - 3, false);
+                            }
+                            at = types + hypotheses;
+                        }
+                    }
+                }
+                child(1, 0, false);
+                1 + extra[3] as usize
+            }
+            TUPLE => {
+                let count = extra[0] as usize;
+                for field in 0..count {
+                    child(1 + field, field, false);
+                }
+                count
+            }
+            PROJECTION => {
+                child(0, 0, false);
+                1
+            }
+            CAST | AP => {
+                for part in 0..4 {
+                    child(part, part, false);
+                }
+                4
+            }
+            _ => 0,
+        };
+        (children, ordinals as u32)
+    }
+
+    /// How many words the record of a node of the copy has.
+    fn record_length(&self, node: Node) -> usize {
+        let extra = self.from.words(node);
+        match node.tag() {
+            APPLICATION => 2 + extra[1] as usize,
+            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => 2 + 3 * (extra[0] >> 2) as usize,
+            BRANCH => 3 + (extra[0] + extra[1]) as usize,
+            MATCH => 5 + 2 * extra[4] as usize,
+            SEQUENCE => 4 + extra[3] as usize,
+            TUPLE => 1 + extra[0] as usize,
+            PROJECTION => 2,
+            CAST | AP => 4,
+            _ => 0,
+        }
+    }
+
+    /// The node of the block for a node of the copy whose children are
+    /// shared: the one that has its words and its offsets, made where
+    /// there is none.
+    fn close(&mut self, open: &Open) -> Shared {
+        let node = self.from.nodes[open.from];
+        let length = self.record_length(node);
+        let mut key = vec![node.head];
+        match node.tag() {
+            MENTION => key.push(u32::from(node.payload != 0)),
+            SORT => key.push(0),
+            _ if length == 0 => key.push(node.payload),
+            _ => {
+                let start = node.payload as usize;
+                key.extend_from_slice(&self.from.extra[start..start + length]);
+                for &child in &open.children {
+                    let shared = self.done[self.child(open.record, child).index()]
+                        .expect("children are shared before parents");
+                    let word = &mut key[1 + child.at as usize];
+                    *word = if child.packed {
+                        *word & 7 | (shared.node.word() + 1) << 3
+                    } else {
+                        shared.node.word()
+                    };
+                }
+                if open.sited {
+                    key.extend_from_slice(&open.offsets);
+                }
+            }
+        }
+        let shared = |node| Shared {
+            node,
+            start: open.start,
+            sited: open.sited,
+        };
+        if let Some(&known) = self.known.get(&key) {
+            return shared(known);
+        }
+        let made = if length == 0 {
+            Node {
+                head: node.head,
+                payload: key[1],
+            }
+        } else {
+            let start = self.to.extra.len() as u32;
+            self.to.extra.extend_from_slice(&key[1..=length]);
+            Node {
+                head: node.head,
+                payload: start,
+            }
+        };
+        let id = self.nodes.push(made);
+        self.to.offset_starts.push(if length != 0 && open.sited {
+            self.to.offsets.extend_from_slice(&open.offsets);
+            (self.to.offsets.len() - open.offsets.len()) as u32 + 1
+        } else {
+            0
+        });
+        self.known.insert(key, id);
+        shared(id)
+    }
+}

@@ -10,8 +10,8 @@
 //! | Form | Field | Payload | Words of `extra` |
 //! |---|---|---|---|
 //! | variable | free range | index | |
-//! | mention | target | site, or zero | |
-//! | sort | class | site | |
+//! | mention | target | in a builder its site, or zero; in a block whether it has one | |
+//! | sort | class | in a builder its site | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
@@ -42,6 +42,11 @@
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
 //! `src/Lean/Expr.lean`). Reading a form is O(1), and so is its free range.
 //!
+//! A builder writes a site in its node. A frozen block holds each
+//! structure once and its sites in one vector beside the nodes, with
+//! where the sites of each child start beside the words of a node that
+//! has a site below it (`share.rs`): a term is a node and a start.
+//!
 //! A literal and the forms of memory are new tags, and change none of
 //! these.
 
@@ -52,7 +57,7 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Member, Site, Statements, Target, Term, Terms, Unknown,
+    Member, Offsets, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::{Import, Read};
 
@@ -136,6 +141,17 @@ pub(crate) struct Store {
     /// For each unknown of a builder, how many binders were open when it
     /// was made. A frozen block has none.
     pub(crate) unknowns: Vec<u32>,
+    /// Whether the store holds each structure once with its sites beside
+    /// it (`share.rs`): a frozen block does, a builder does not.
+    pub(crate) shared: bool,
+    /// The sites of a shared store, read at the start a term holds.
+    pub(crate) site_words: Vec<u32>,
+    /// The offsets of the children of each node of a shared store that
+    /// has a site below it.
+    pub(crate) offsets: Vec<u32>,
+    /// For each node, by its index, one more than where its offsets
+    /// start, or zero for a node with no site below it.
+    pub(crate) offset_starts: Vec<u32>,
 }
 
 pub(crate) fn pack_target(target: Target) -> u32 {
@@ -203,12 +219,13 @@ pub(crate) fn pack_mark_and_default(mark: Option<Class>, default: Default) -> u3
     pack_class(mark) | default << 3
 }
 
-pub(crate) fn unpack_mark_and_default(word: u32) -> (Option<Class>, Default) {
+pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, Default) {
     let default = match word >> 3 {
         0 => Default::Written,
         1 => Default::Found,
         given => Default::Given(Term(
             Id::from_word(given - 1).expect("a given default is a term"),
+            base,
         )),
     };
     (unpack_class(word & 7), default)
@@ -227,24 +244,52 @@ impl Store {
             mentioned: Vec::new(),
             rules: Vec::new(),
             unknowns: Vec::new(),
+            shared: false,
+            site_words: Vec::new(),
+            offsets: Vec::new(),
+            offset_starts: Vec::new(),
+        }
+    }
+
+    /// Where the sites of the children of a node start. O(1).
+    pub(crate) fn offsets_of(&self, node: Id<Node>, base: u32) -> Offsets<'_> {
+        match self.offset_starts.get(node.index()) {
+            Some(&start) if start != 0 => Offsets {
+                base,
+                words: &self.offsets[start as usize - 1..],
+            },
+            _ => Offsets::NONE,
+        }
+    }
+
+    /// The word of the site of a mention or of a sort, zero for none: in
+    /// its node, or among the sites of a shared store at the start of
+    /// the term.
+    fn site_word(&self, node: Node, base: u32) -> u32 {
+        if !self.shared {
+            node.payload
+        } else if node.tag() == SORT || node.payload != 0 {
+            self.site_words[base as usize]
+        } else {
+            0
         }
     }
 
     pub(crate) fn form(&self, term: Term) -> Form<'_, Unknown> {
         let node = self.nodes[term.0];
         let start = node.payload as usize;
-        let term_at = |offset: usize| {
-            Term(Id::from_word(self.extra[start + offset]).expect("a child is a term"))
-        };
+        let offsets = self.offsets_of(term.0, term.1);
+        let term_at =
+            |offset: usize, ordinal: usize| offsets.term(self.extra[start + offset], ordinal);
         match node.tag() {
             VARIABLE => Form::Variable(node.payload),
             MENTION => Form::Mention(
                 unpack_target(node.field()),
-                Id::from_word(node.payload).map(Site),
+                Id::from_word(self.site_word(node, term.1)).map(Site),
             ),
             SORT => Form::Sort(
                 unpack_class(node.field()),
-                Site(Id::from_word(node.payload).expect("a sort has a site")),
+                Site(Id::from_word(self.site_word(node, term.1)).expect("a sort has a site")),
             ),
             UNKNOWN => Form::Unknown {
                 unknown: Unknown(node.payload),
@@ -253,9 +298,10 @@ impl Store {
             APPLICATION => {
                 let count = self.extra[start + 1] as usize;
                 Form::Application {
-                    function: term_at(0),
+                    function: term_at(0, 0),
                     arguments: Terms {
                         words: &self.extra[start + 2..start + 2 + count],
+                        offsets: offsets.from(1),
                     },
                 }
             }
@@ -264,33 +310,36 @@ impl Store {
                 let kind = unpack_kind(self.extra[start] & 3);
                 let binders = Binders {
                     words: &self.extra[start + 2..start + 2 + 3 * count],
+                    offsets: offsets.from(1),
                 };
                 if tag == FUNCTION_TYPE {
                     Form::FunctionType {
                         kind,
                         binders,
-                        result: term_at(1),
+                        result: term_at(1, 0),
                     }
                 } else {
                     Form::Function {
                         kind,
                         binders,
-                        body: term_at(1),
+                        body: term_at(1, 0),
                     }
                 }
             }
             MATCH => {
                 let count = self.extra[start + 4] as usize;
                 Form::Match {
-                    scrutinee: term_at(0),
-                    motive: Branch(
-                        Id::from_word(self.extra[start + 1]).expect("a match has a motive"),
-                    ),
+                    scrutinee: term_at(0, 0),
+                    motive: offsets
+                        .branch(self.extra[start + 1], 1)
+                        .expect("a match has a motive"),
                     branches: Branches {
                         words: &self.extra[start + 5..start + 5 + 2 * count],
+                        offsets: offsets.from(4),
+                        stride: 1,
                     },
-                    default: Id::from_word(self.extra[start + 2]).map(Branch),
-                    respects: Id::from_word(self.extra[start + 3]).map(Branch),
+                    default: offsets.branch(self.extra[start + 2], 2),
+                    respects: offsets.branch(self.extra[start + 3], 3),
                 }
             }
             SEQUENCE => Form::Sequence {
@@ -298,14 +347,16 @@ impl Store {
                     words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
                     count: self.extra[start + 2],
                     slots: self.extra[start],
+                    offsets: offsets.from(1),
                 },
-                result: term_at(1),
+                result: term_at(1, 0),
             },
             TUPLE_TYPE => {
                 let count = (self.extra[start] >> 2) as usize;
                 Form::TupleType {
                     binders: Binders {
                         words: &self.extra[start + 2..start + 2 + 3 * count],
+                        offsets: offsets.from(1),
                     },
                 }
             }
@@ -314,24 +365,25 @@ impl Store {
                 Form::Tuple {
                     fields: Terms {
                         words: &self.extra[start + 1..start + 1 + count],
+                        offsets,
                     },
                 }
             }
             PROJECTION => Form::Projection {
-                value: term_at(0),
+                value: term_at(0, 0),
                 field: self.extra[start + 1],
             },
             CAST => Form::Cast {
-                from: term_at(0),
-                to: term_at(1),
-                proof: term_at(2),
-                value: term_at(3),
+                from: term_at(0, 0),
+                to: term_at(1, 1),
+                proof: term_at(2, 2),
+                value: term_at(3, 3),
             },
             AP => Form::Ap {
-                family: term_at(0),
-                left: term_at(1),
-                right: term_at(2),
-                proof: term_at(3),
+                family: term_at(0, 0),
+                left: term_at(1, 1),
+                right: term_at(2, 2),
+                proof: term_at(3, 3),
             },
             _ => unreachable!("a branch is no term"),
         }
@@ -339,6 +391,7 @@ impl Store {
 
     pub(crate) fn branch(&self, branch: Branch) -> BranchForm<'_> {
         let start = self.nodes[branch.0].payload as usize;
+        let offsets = self.offsets_of(branch.0, branch.1);
         let count = self.extra[start] as usize;
         let hypotheses = self.extra[start + 1] as usize;
         BranchForm {
@@ -347,8 +400,9 @@ impl Store {
             },
             hypotheses: Terms {
                 words: &self.extra[start + 3 + count..start + 3 + count + hypotheses],
+                offsets: offsets.from(1),
             },
-            body: Term(Id::from_word(self.extra[start + 2]).expect("a branch has a body")),
+            body: offsets.term(self.extra[start + 2], 0),
         }
     }
 

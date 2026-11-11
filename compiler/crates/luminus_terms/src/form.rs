@@ -4,16 +4,77 @@ use luminus_structures::{Id, Name};
 
 use crate::store::Node;
 
-/// A term of one store: a builder or the block frozen from it. Two terms of
-/// one builder are equal exactly when they are one structure, names and
-/// sites included.
+/// A term of one store: a builder or the block frozen from it. It is a
+/// structure and where its sites start among the sites of its store
+/// (`store.rs`): a builder writes each site in its node, so the start is
+/// zero there, and so it is for a structure that has no site. Two terms
+/// of one store are equal exactly when they are one structure with the
+/// same names and the same sites.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Term(pub(crate) Id<Node>);
+pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
+
+impl Term {
+    /// The structure of the term, with no site: two terms of one store
+    /// that differ only by their sites have one structure.
+    #[must_use]
+    pub fn structure(self) -> u32 {
+        self.0.word()
+    }
+}
 
 /// A branch of a `match`, or its motive: the names it binds and a body
-/// under them. It is no term, and stands only in a `match`.
+/// under them. It is no term, and stands only in a `match`. It holds
+/// where its sites start, as a term does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Branch(pub(crate) Id<Node>);
+pub struct Branch(pub(crate) Id<Node>, pub(crate) u32);
+
+/// Where the sites of the children of a node start: the start of the
+/// node, and for each child, in the order `store.rs` gives the children
+/// of its form, an offset from it or an absolute start. Empty for a node
+/// with no site below it, whose children start at zero.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Offsets<'t> {
+    pub(crate) base: u32,
+    pub(crate) words: &'t [u32],
+}
+
+/// The bit of an offset that says it is an absolute start.
+pub(crate) const ABSOLUTE: u32 = 1 << 31;
+
+impl<'t> Offsets<'t> {
+    pub(crate) const NONE: Self = Self {
+        base: 0,
+        words: &[],
+    };
+
+    /// Where the sites of the child of an ordinal start. O(1).
+    pub(crate) fn of(self, ordinal: usize) -> u32 {
+        match self.words.get(ordinal) {
+            None => 0,
+            Some(&word) if word & ABSOLUTE != 0 => word & !ABSOLUTE,
+            Some(&word) => self.base + word,
+        }
+    }
+
+    /// The offsets from an ordinal on, for a part of the children.
+    pub(crate) fn from(self, ordinal: usize) -> Self {
+        Self {
+            base: self.base,
+            words: self.words.get(ordinal..).unwrap_or(&[]),
+        }
+    }
+
+    pub(crate) fn term(self, word: u32, ordinal: usize) -> Term {
+        Term(
+            Id::from_word(word).expect("a child is a term"),
+            self.of(ordinal),
+        )
+    }
+
+    pub(crate) fn branch(self, word: u32, ordinal: usize) -> Option<Branch> {
+        Id::from_word(word).map(|branch| Branch(branch, self.of(ordinal)))
+    }
+}
 
 /// What a `Site` indexes.
 #[derive(Debug)]
@@ -451,6 +512,8 @@ impl<'t> BranchForm<'t> {
 #[derive(Clone, Copy, Debug)]
 pub struct Terms<'t> {
     pub(crate) words: &'t [u32],
+    /// One offset for each term.
+    pub(crate) offsets: Offsets<'t>,
 }
 
 impl<'t> Terms<'t> {
@@ -466,7 +529,7 @@ impl<'t> Terms<'t> {
 
     #[must_use]
     pub fn get(self, index: usize) -> Term {
-        Term(Id::from_word(self.words[index]).expect("an argument is a term"))
+        self.offsets.term(self.words[index], index)
     }
 
     pub fn iter(self) -> impl Iterator<Item = Term> + use<'t> {
@@ -513,7 +576,13 @@ impl<'t> SequenceStatement<'t> {
             Self::Take {
                 names, hypotheses, ..
             } => (names.len(), hypotheses),
-            Self::Bind { .. } | Self::Open { .. } => (0, Terms { words: &[] }),
+            Self::Bind { .. } | Self::Open { .. } => (
+                0,
+                Terms {
+                    words: &[],
+                    offsets: Offsets::NONE,
+                },
+            ),
         };
         let fields = (names - hypotheses.len()) as u32;
         hypotheses
@@ -551,6 +620,9 @@ pub struct Statements<'t> {
     pub(crate) words: &'t [u32],
     pub(crate) count: u32,
     pub(crate) slots: u32,
+    /// One offset for each word of the statements, read where the word
+    /// is a term or a branch.
+    pub(crate) offsets: Offsets<'t>,
 }
 
 impl<'t> Statements<'t> {
@@ -583,16 +655,16 @@ impl<'t> Statements<'t> {
     pub fn read(self, cursor: StatementCursor) -> Option<(SequenceStatement<'t>, StatementCursor)> {
         let at = cursor.0 as usize;
         let head = *self.words.get(at)?;
-        let term = |word: u32| Term(Id::from_word(word).expect("a statement holds terms"));
+        let term = |at: usize| self.offsets.term(self.words[at], at);
         match head & 3 {
             crate::store::BIND => {
                 let words = &self.words[at..at + 5];
                 Some((
                     SequenceStatement::Bind {
-                        type_: term(words[1]),
+                        type_: term(at + 1),
                         name: Id::from_word(words[2]),
                         mark: crate::store::unpack_class(words[3]),
-                        value: term(words[4]),
+                        value: term(at + 4),
                     },
                     StatementCursor(cursor.0 + 5),
                 ))
@@ -601,7 +673,7 @@ impl<'t> Statements<'t> {
                 let count = (head >> 2) as usize;
                 Some((
                     SequenceStatement::Open {
-                        value: term(self.words[at + 1]),
+                        value: term(at + 1),
                         names: BranchNames {
                             words: &self.words[at + 2..at + 2 + count],
                         },
@@ -616,18 +688,21 @@ impl<'t> Statements<'t> {
                 let names = at + 6 + others;
                 Some((
                     SequenceStatement::Take {
-                        value: term(self.words[at + 1]),
+                        value: term(at + 1),
                         constructor: self.words[at + 2],
                         names: BranchNames {
                             words: &self.words[names..names + count],
                         },
                         hypotheses: Terms {
                             words: &self.words[names + count..names + count + hypotheses],
+                            offsets: self.offsets.from(names + count),
                         },
                         others: Branches {
                             words: &self.words[at + 6..names],
+                            offsets: self.offsets.from(at + 6),
+                            stride: 2,
                         },
-                        default: Id::from_word(self.words[at + 3]).map(Branch),
+                        default: self.offsets.branch(self.words[at + 3], at + 3),
                     },
                     StatementCursor((names + count + hypotheses) as u32),
                 ))
@@ -656,9 +731,19 @@ impl<'t> Statements<'t> {
 #[derive(Clone, Copy, Debug)]
 pub struct Branches<'t> {
     pub(crate) words: &'t [u32],
+    /// The offset of the branch at the pair `index` is at
+    /// `stride * index`, one more where the offsets stand beside the
+    /// words of the pairs.
+    pub(crate) offsets: Offsets<'t>,
+    pub(crate) stride: usize,
 }
 
 impl Branches<'_> {
+    fn at(self, index: usize) -> Option<Branch> {
+        let ordinal = self.stride * index + usize::from(self.stride == 2);
+        self.offsets.branch(self.words[2 * index + 1], ordinal)
+    }
+
     /// How many constructors have a branch.
     #[must_use]
     pub fn len(self) -> usize {
@@ -679,9 +764,7 @@ impl Branches<'_> {
             match self.words[2 * middle].cmp(&number) {
                 std::cmp::Ordering::Less => low = middle + 1,
                 std::cmp::Ordering::Greater => high = middle,
-                std::cmp::Ordering::Equal => {
-                    return Id::from_word(self.words[2 * middle + 1]).map(Branch);
-                }
+                std::cmp::Ordering::Equal => return self.at(middle),
             }
         }
         None
@@ -689,9 +772,8 @@ impl Branches<'_> {
 
     /// Each branch with the number of its constructor, in order.
     pub fn iter(self) -> impl Iterator<Item = (u32, Branch)> {
-        self.words
-            .chunks_exact(2)
-            .filter_map(|pair| Id::from_word(pair[1]).map(|branch| (pair[0], Branch(branch))))
+        (0..self.len())
+            .filter_map(move |index| self.at(index).map(|branch| (self.words[2 * index], branch)))
     }
 }
 
@@ -699,6 +781,8 @@ impl Branches<'_> {
 #[derive(Clone, Copy, Debug)]
 pub struct Binders<'t> {
     pub(crate) words: &'t [u32],
+    /// Two offsets for each binder: its type, then its default.
+    pub(crate) offsets: Offsets<'t>,
 }
 
 impl Binders<'_> {
@@ -715,9 +799,10 @@ impl Binders<'_> {
     #[must_use]
     pub fn get(self, index: usize) -> Binder {
         let words = &self.words[index * 3..index * 3 + 3];
-        let (mark, default) = crate::store::unpack_mark_and_default(words[2]);
+        let (mark, default) =
+            crate::store::unpack_mark_and_default(words[2], self.offsets.of(2 * index + 1));
         Binder {
-            type_: Term(Id::from_word(words[0]).expect("a binder has a type")),
+            type_: self.offsets.term(words[0], 2 * index),
             name: Id::from_word(words[1]),
             mark,
             default,

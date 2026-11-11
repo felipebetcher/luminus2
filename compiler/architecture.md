@@ -365,6 +365,14 @@ sorts at a path: the sites of the mentions on the way, then the site of
 the sort. A path is the level a full instance would write at the mention,
 named by where it is and made only where a rule reads it.
 
+A site is no part of a structure. A builder writes it in the node of its
+mention or of its sort, so that the elaborator reads a site where it
+wrote one. A frozen block holds each structure once and the sites in a
+vector beside them: a term of a block is a structure and where its sites
+start, and a node holds where those of each child start
+(`luminus_terms`, `share.rs`). A body that writes one mention many times
+is then one structure and as many sites.
+
 A rule that needs `lower + steps <= upper` asks whoever runs the rules,
 and so does the comparison that finds two mentions of one member to be
 one. A block states what its typing asked (`luminus_terms`, `Levels`):

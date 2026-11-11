@@ -37,7 +37,7 @@
 //! opened under each wait there, so nothing of evaluation nests on the
 //! stack of the thread: a chain of a million definitions, each waiting
 //! on the one before, and a function that calls itself a million times
-//! are a million entries of at most 32 bytes. Rocq's lazy machine has
+//! are a million entries of at most 40 bytes. Rocq's lazy machine has
 //! the same shape (`kernel/cClosure.ml`: `knh` and `knr` loop over a
 //! list of `Zapp`, `ZcaseT`, `Zproj` and `Zupdate`), and the update
 //! frames are those of the STG machine (Peyton Jones, "Implementing
@@ -188,7 +188,7 @@ enum Pending<U> {
     Forcing,
 }
 
-const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 32);
+const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
 
 impl<U> Pending<U> {
     /// Whether it reads the value it waits for, which is then forced.

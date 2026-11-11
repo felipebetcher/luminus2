@@ -515,7 +515,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(argument.0));
             self.store.extra.push(argument.0.word());
         }
-        Term(self.large(APPLICATION, range, start))
+        Term(self.large(APPLICATION, range, start), 0)
     }
 
     /// A function type, which closes its binders.
@@ -530,17 +530,17 @@ impl TermBuilder {
         binders: &[(Variable, Binder)],
         result: Term,
     ) -> Term {
-        Term(self.binding(FUNCTION_TYPE, kind, binders, Some(result)))
+        Term(self.binding(FUNCTION_TYPE, kind, binders, Some(result)), 0)
     }
 
     /// A function, which closes its binders.
     pub fn function(&mut self, kind: Kind, binders: &[(Variable, Binder)], body: Term) -> Term {
-        Term(self.binding(FUNCTION, kind, binders, Some(body)))
+        Term(self.binding(FUNCTION, kind, binders, Some(body)), 0)
     }
 
     /// A tuple type, which closes its binders: they are its fields.
     pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Term {
-        Term(self.binding(TUPLE_TYPE, Kind::Runs, binders, None))
+        Term(self.binding(TUPLE_TYPE, Kind::Runs, binders, None), 0)
     }
 
     /// A value of a tuple type, one term for each field.
@@ -552,7 +552,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(field.0));
             self.store.extra.push(field.0.word());
         }
-        Term(self.large(TUPLE, range, start))
+        Term(self.large(TUPLE, range, start), 0)
     }
 
     /// The field `field`, counted from zero, of a value.
@@ -560,18 +560,18 @@ impl TermBuilder {
         let start = self.store.extra.len();
         let range = self.store.free_range(value.0);
         self.store.extra.extend([value.0.word(), field]);
-        Term(self.large(PROJECTION, range, start))
+        Term(self.large(PROJECTION, range, start), 0)
     }
 
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two are equal.
     pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {
-        Term(self.four(CAST, [from, to, proof, value]))
+        Term(self.four(CAST, [from, to, proof, value]), 0)
     }
 
     /// The proof that a family gives equal types at two equal values.
     pub fn ap(&mut self, family: Term, left: Term, right: Term, proof: Term) -> Term {
-        Term(self.four(AP, [family, left, right, proof]))
+        Term(self.four(AP, [family, left, right, proof]), 0)
     }
 
     fn four(&mut self, tag: u32, parts: [Term; 4]) -> Id<Node> {
@@ -672,7 +672,7 @@ impl TermBuilder {
         }
         assert!(before == names.len(), "the statements bind the names given");
         self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
-        Term(self.large(SEQUENCE, range, start))
+        Term(self.large(SEQUENCE, range, start), 0)
     }
 
     fn binding(
@@ -740,7 +740,7 @@ impl TermBuilder {
             range = range.max(self.under(*type_, fields + position));
             self.store.extra.push(type_.0.word());
         }
-        Branch(self.large(BRANCH, range, start))
+        Branch(self.large(BRANCH, range, start), 0)
     }
 
     /// A `match`: the branch of each constructor that has one, by the
@@ -789,7 +789,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(branch.0));
         }
         range = range.max(self.branches(branches, 0));
-        Term(self.large(MATCH, range, start))
+        Term(self.large(MATCH, range, start), 0)
     }
 
     /// Writes the count of some branches, then each with the number of
@@ -843,11 +843,11 @@ impl TermBuilder {
         let hash = hash_words(&[node.head, node.payload]);
         let nodes = &self.store.nodes;
         if let Some(found) = self.table.find(hash, |id| nodes[id] == node) {
-            return Term(found);
+            return Term(found, 0);
         }
         let id = self.store.nodes.push(node);
         self.table.insert(hash, id);
-        Term(id)
+        Term(id, 0)
     }
 
     /// Interns the node whose words are the tail of `extra` from `start`.

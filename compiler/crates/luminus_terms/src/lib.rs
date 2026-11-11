@@ -4,6 +4,7 @@ mod block;
 mod builder;
 mod form;
 mod levels;
+mod share;
 mod store;
 
 pub use block::{Block, FreezeError};

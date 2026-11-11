@@ -13,9 +13,10 @@
 //! of an unknown is copied as the solution of the unknown, raised by the
 //! binders opened between the two: a term whose free variables are raised
 //! is another copy, kept by how far and from which variable on, and a term
-//! that sees none of them is copied once. It is O(terms reached, once for
-//! each way one is raised) in time, and in space the block plus one word
-//! for each term of the builder.
+//! that sees none of them is copied once. The copy is then shared: each
+//! structure once, with the sites beside it (`share.rs`). It is O(terms
+//! reached, once for each way one is raised) in time, and in space the
+//! block plus one word for each term of the builder.
 
 use std::fmt;
 use std::sync::Arc;
@@ -148,6 +149,13 @@ impl Block {
     pub fn name(&self, name: Name) -> &str {
         self.store.names.text(name)
     }
+
+    /// How many structures the block holds: a term and every term that
+    /// differs from it only by its sites are one.
+    #[must_use]
+    pub fn structures(&self) -> usize {
+        self.store.nodes.len()
+    }
 }
 
 impl fmt::Debug for Block {
@@ -219,7 +227,7 @@ impl TermBuilder {
                 if freezer.to.free_range(copy) != 0 {
                     return Err(FreezeError::Open(member));
                 }
-                Ok(Term(copy))
+                Ok(Term(copy, 0))
             };
             let (declaration, height) = match entry.declaration {
                 Declaration::Declared { .. } => return Err(FreezeError::Undefined(member)),
@@ -282,7 +290,7 @@ impl TermBuilder {
         // which no member reaches.
         for rule in &self.rules {
             let copy = freezer.copy(rule.0)?;
-            freezer.to.rules.push(Term(copy));
+            freezer.to.rules.push(Term(copy, 0));
         }
         freezer.to.paths.sort_unstable();
         let path_sites = freezer
@@ -297,7 +305,7 @@ impl TermBuilder {
             .map(|&word| Id::from_word(word).map(Site))
             .collect();
         let block = Block {
-            store: freezer.to,
+            store: crate::share::share(freezer.to),
             levels: Levels::default(),
             path_sites,
         };

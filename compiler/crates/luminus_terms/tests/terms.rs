@@ -402,3 +402,59 @@ fn a_block_states_its_levels_by_its_sites() {
     assert_eq!(levels.ones_of(other).len(), 1);
     assert!(!levels.ones_of(other)[0].forward);
 }
+
+/// The sites of the sorts a term of a block reaches, in the order of its
+/// fields.
+fn sort_sites(block: &luminus_terms::Block, term: luminus_terms::Term, sites: &mut Vec<usize>) {
+    match block.form(term) {
+        Form::Sort(_, site) => sites.push(site.index()),
+        Form::Tuple { fields } => {
+            for field in fields.iter() {
+                sort_sites(block, field, sites);
+            }
+        }
+        _ => panic!("the test writes tuples of sorts"),
+    }
+}
+
+#[test]
+fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
+    // A tuple of `pairs` pairs of sorts, each sort at a site of its own,
+    // and one pair the builder holds once, written at both ends.
+    let frozen = |pairs: usize| {
+        let mut builder = TermBuilder::new();
+        let pair = |builder: &mut TermBuilder| {
+            let (left, right) = (builder.site(), builder.site());
+            let fields = [builder.sort(None, left), builder.sort(None, right)];
+            builder.tuple(&fields)
+        };
+        let held_once = pair(&mut builder);
+        let mut fields = vec![held_once];
+        fields.extend((0..pairs).map(|_| pair(&mut builder)));
+        fields.push(held_once);
+        let body = builder.tuple(&fields);
+        let site = builder.site();
+        let type_ = builder.sort(None, site);
+        let member = builder.reserve();
+        builder.define(member, type_, body);
+        let block = builder.freeze().unwrap();
+        let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+            panic!("the member is a definition");
+        };
+        let mut sites = Vec::new();
+        sort_sites(&block, body, &mut sites);
+        (block.structures(), block.sites() as usize, sites)
+    };
+    let (structures, sites, read) = frozen(100);
+    // A sort, a pair of sorts and the tuple of them all: the structures
+    // do not grow with the pairs, and the sites do.
+    assert_eq!(structures, frozen(200).0);
+    assert!(structures <= 4);
+    assert_eq!(sites, 2 * 101 + 1);
+    // Each sort reads the site it was written with: the pair held once
+    // has the same two at both ends, and every other pair two of its own.
+    assert_eq!(read.len(), 2 * 102);
+    assert_eq!(read[..2], read[read.len() - 2..]);
+    let distinct: std::collections::HashSet<_> = read.iter().collect();
+    assert_eq!(distinct.len(), 2 * 101);
+}

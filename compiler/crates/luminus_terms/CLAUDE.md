@@ -66,6 +66,13 @@ only way to make one, and the block a finished one is frozen into.
   mention and on a sort; one read under a mention of another block is a
   path, a pair in a table of the block. A mention of a block with no
   level writes no site, so two such mentions are one term.
+- A frozen block holds each structure once, and its sites beside the
+  structures (`share.rs`): a `Term` is a structure and where its sites
+  start, and a node says where the sites of each child start. So two
+  terms that differ only by their sites are one node, and a builder,
+  which writes a site in its node, is read the same way with every
+  start at zero. `Term::structure` is the key of an answer that reads
+  no level.
 - A block states its universe levels in a table (`levels.rs`): the facts
   `lower + steps <= upper` between its sites, a rank for each level it
   raised, the pairs of mentions that are one, the sort of each `type`
