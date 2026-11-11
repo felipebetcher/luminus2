@@ -206,13 +206,13 @@ Section heap.
   Proof. by iIntros "_". Qed.
 
   (** [open_heap] and [close_heap] of [effects.lus]: a [Heap] is opened
-      from the [Host] and closed into it. The machine has no effect that
-      is seen from outside but its prophecies, so the model gives [Host]
-      no reading: the two hold whatever it is. *)
-  Lemma open_heap (Host : vProp) : Host ⊢ Host ∗ heap.
+      from the [Effects] and closed into it. The machine has no effect that
+      is seen from outside but its prophecies, so the model gives
+      [Effects] no reading: the two hold whatever it is. *)
+  Lemma open_heap (Effects : vProp) : Effects ⊢ Effects ∗ heap.
   Proof. by iIntros "$". Qed.
 
-  Lemma close_heap (Host : vProp) : Host ∗ heap ⊢ Host.
+  Lemma close_heap (Effects : vProp) : Effects ∗ heap ⊢ Effects.
   Proof. by iIntros "[$ _]". Qed.
 
   (** The right to free is cut by part, as an access is. Only the whole

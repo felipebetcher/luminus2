@@ -11,7 +11,7 @@
 // In the program there is no `powers`: there are eight words of data, and each
 // read is one load at an offset.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 (Access) = std.memory;
 
 // The powers of two from 1 to 128. The loop writes the array, so the access to
@@ -64,7 +64,7 @@ exponent = function (wanted: u64) -> Option(u64) {
 
 // The two inputs are read from an array in the frame, so neither call is a
 // closed computation: both run.
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     inputs: Array(u64, 2) = [5, 32];
     high = power(index = inputs[0]);
     match high == 32 {

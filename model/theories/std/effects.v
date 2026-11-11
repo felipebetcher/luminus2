@@ -1,17 +1,17 @@
-(** The effects of [library/effects.lus]: [puts], [exit], [fork_host] and
-    [join_host].
+(** The effects of [library/effects.lus]: [puts], [exit], [fork_effects] and
+    [join_effects].
 
-    [Host] has no reading. The model keeps no state of the host, so it is
-    any proposition, and each lemma holds whatever it is. [open_heap] and
-    [close_heap] are in [heap.v].
+    [Effects] has no reading. The model keeps no trace of what the program
+    did, so it is any proposition, and each lemma holds whatever it is.
+    [open_heap] and [close_heap] are in [heap.v].
 
-    [fork_host] gives a thread or a task a [Host] of its own, and
-    [join_host] takes it back. With no reading of [Host] there is no trace
-    to order, so what is left of each is a move of the [Host]: [fork_host]
-    makes the child's from nothing, as [spawn_spec] of [threads/spawn.v]
-    makes the [Host] of a new thread, and [join_host] gives it up. The
-    child is a token, so the program joins it once; the model owes nothing
-    for the trace the joiner then holds.
+    [fork_effects] gives a thread or a task an [Effects] of its own, and
+    [join_effects] takes it back. With no reading of [Effects] there is no
+    trace to order, so what is left of each is a move of the [Effects]:
+    [fork_effects] makes the child's from nothing, as [spawn_spec] of
+    [threads/spawn.v] makes the [Effects] of a new thread, and
+    [join_effects] gives it up. The child is a token, so the program joins
+    it once; the model owes nothing for the trace the joiner then holds.
 
     The machine has no output. What [puts] does to memory is to read the
     bytes of its string up to the zero byte, so it is that loop, and its
@@ -56,7 +56,7 @@ Definition exit : val :=
 Section effects.
   Context `{!memG Σ}.
   Local Abbreviation vProp := (vProp Σ).
-  Implicit Types (Host : vProp) (l : loc) (q : Qp) (s : str).
+  Implicit Types (Effects : vProp) (l : loc) (q : Qp) (s : str).
 
   (** [Access(text, bytes, part)] at [Text]: the cells of the bytes of the
       string and of the zero after it, at the part [part]. [Text] has no
@@ -64,12 +64,12 @@ Section effects.
   Definition str_access l (s : str) q : vProp :=
     ⌜str_bytes s⌝ ∗ cells l q ((λ z : Z, #z) <$> s ++ [0%Z]).
 
-  (** [puts]: the [Host] and an access to the string at any part, both
+  (** [puts]: the [Effects] and an access to the string at any part, both
       given back. *)
-  Lemma puts_spec Host tid E l s q :
+  Lemma puts_spec Effects tid E l s q :
     ↑histN ⊆ E →
-    {{{ Host ∗ str_access l s q }}} puts [ #l ] @ tid; E
-    {{{ RET #☠; Host ∗ str_access l s q }}}.
+    {{{ Effects ∗ str_access l s q }}} puts [ #l ] @ tid; E
+    {{{ RET #☠; Effects ∗ str_access l s q }}}.
   Proof.
     iIntros (? Φ) "[Hh [%Hs Hc]] Post".
     iInduction s as [|z s IH] forall (l Hs); simpl.
@@ -87,23 +87,23 @@ Section effects.
       rewrite cells_cons. iFrame.
   Qed.
 
-  (** [exit]: the [Host] and a status, and an [Exited], which is [False]:
-      it never returns. *)
-  Lemma exit_spec Host tid E (status : Z) :
-    {{{ Host }}} exit [ #status ] @ tid; E {{{ RET #☠; False }}}.
+  (** [exit]: the [Effects] and a status, and an [Exited], which is
+      [False]: it never returns. *)
+  Lemma exit_spec Effects tid E (status : Z) :
+    {{{ Effects }}} exit [ #status ] @ tid; E {{{ RET #☠; False }}}.
   Proof.
     iIntros (Φ) "Hh Post". iLöb as "IH". wp_rec. iApply ("IH" with "Hh Post").
   Qed.
 
-  (** [fork_host]: the [Host] comes back, and a second one is made for the
-      child. A [Host] is made from nothing, so the lemma holds for any
-      reading that holds with no premise, as [spawn_spec] asks. *)
-  Lemma fork_host Host : (⊢ Host) → Host ⊢ Host ∗ Host.
-  Proof. iIntros (HHost) "$". iApply HHost. Qed.
+  (** [fork_effects]: the [Effects] comes back, and a second one is made
+      for the child. An [Effects] is made from nothing, so the lemma holds
+      for any reading that holds with no premise, as [spawn_spec] asks. *)
+  Lemma fork_effects Effects : (⊢ Effects) → Effects ⊢ Effects ∗ Effects.
+  Proof. iIntros (HEffects) "$". iApply HEffects. Qed.
 
-  (** [join_host]: the child's [Host] is given up, and the joiner's comes
-      back. It holds whatever [Host] is. *)
-  Lemma join_host Host : Host ∗ Host ⊢ Host.
+  (** [join_effects]: the child's [Effects] is given up, and the joiner's
+      comes back. It holds whatever [Effects] is. *)
+  Lemma join_effects Effects : Effects ∗ Effects ⊢ Effects.
   Proof. by iIntros "[$ _]". Qed.
 
   (** ** The [Frozen] of a string literal *)

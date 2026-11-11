@@ -5,7 +5,7 @@
 //   cancelled  a - b    exact where b / 2 <= a <= 2 b, as Sterbenz says
 //   once       a b + c  a fused multiply-add is a b + c rounded once
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 (f64, bits_of, value, Finite, from_bits, fused_multiply_add, is_nan, is_infinite, round, Mode) = std.floats;
 (Rational, RationalLessOrEqual, rational_absolute, rational_difference, rational_sum, rational_product, rational_fraction, rational_of_integer) = std.rationals;
 (unit_roundoff, finite_is_neither_nan_nor_infinite, neither_nan_nor_infinite_is_finite, sum_error_is_always_relative, sterbenz_difference_is_exact, fused_multiply_add_rounds_once) = std.rounding;
@@ -67,7 +67,7 @@ finite = function (x: f64) -> Decision(Finite(.Double, bits_of(x))) {
     }
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     words: Array(u64, 3) = [4613937818241073152, 4611686018427387904, 4591870180066957722];
     (x = a) = from_bits(precision = .Double, bits = words[0]);
     (x = b) = from_bits(precision = .Double, bits = words[1]);

@@ -19,9 +19,9 @@
 // of system.lus, with the handle and its token in the place of `file` and
 // `open`: what a read and a write give is stated once, in the trait, so a
 // program over Stream is verified once for every instance. Each operation
-// is an effect on the Host, and adds its events to the trace (lang.md 4.2).
+// takes the `Effects` and adds its events to the trace (lang.md 4.2).
 
-(Event, Host) = std.effects;
+(Event, Effects) = std.effects;
 (Pointer, Access, Part, slice) = std.memory;
 (Error, Came, Wrote, Descriptor, Waits, May) = std.system;
 system = std.system;
@@ -31,7 +31,7 @@ public Stream = free type (T: free Type) {
         Open: function (stream: T, waits: Waits) -> tracked Type = _,
         read: function (
             done: List(Event) = _,
-            host: Host(done) = _,
+            effects: Effects(done) = _,
             stream: T,
             waits: Waits,
             open: Open(stream, waits) = _,
@@ -44,7 +44,7 @@ public Stream = free type (T: free Type) {
             whole: size == n = _,
             full: Filled(before) = _,
         ) -> (
-            host: Host(append(_, done)),
+            effects: Effects(append(_, done)),
             open,
             may,
             fresh: List(u8),
@@ -57,7 +57,7 @@ public Stream = free type (T: free Type) {
         ),
         write: function (
             done: List(Event) = _,
-            host: Host(done) = _,
+            effects: Effects(done) = _,
             stream: T,
             waits: Waits,
             open: Open(stream, waits) = _,
@@ -70,15 +70,15 @@ public Stream = free type (T: free Type) {
             count: u64,
             within: count <= n = _,
             full: Filled(cells) = _,
-        ) -> (host: Host(append(_, done)), open, may, access, result: Result(Wrote(count), Error)),
+        ) -> (effects: Effects(append(_, done)), open, may, access, result: Result(Wrote(count), Error)),
         flush: function (
             done: List(Event),
-            host: Host(done),
+            effects: Effects(done),
             stream: T,
             waits: Waits,
             open: Open(stream, waits),
             may: May(waits),
-        ) -> (host: Host(append(_, done)), open, may, result: Result(Unit, Error)),
+        ) -> (effects: Effects(append(_, done)), open, may, result: Result(Unit, Error)),
     ),
 };
 
@@ -91,12 +91,12 @@ public Stream = free type (T: free Type) {
 
 flush_descriptor = function (
     done: List(Event),
-    host: Host(done),
+    effects: Effects(done),
     stream: Descriptor,
     waits: Waits,
     open: system.Open(stream, waits),
     may: May(waits),
-) -> (host: Host(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
     (result = .Ok(value = .Unit))
 };
 
@@ -195,7 +195,7 @@ store_after_received_adds_byte = function (
 
 read_memory = function (
     done: List(Event),
-    host: Host(done),
+    effects: Effects(done),
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
@@ -208,7 +208,7 @@ read_memory = function (
     whole: size == n,
     full: Filled(before),
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     open,
     may = _,
     fresh: List(u8),
@@ -256,7 +256,7 @@ read_memory = function (
 
 write_memory = function (
     done: List(Event),
-    host: Host(done),
+    effects: Effects(done),
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
@@ -269,7 +269,7 @@ write_memory = function (
     count: u64,
     within: count <= n,
     full: Filled(cells),
-) -> (host: Host(append(_, done)) = _, open, may = _, access = _, result: Result(Wrote(count), Error)) {
+) -> (effects: Effects(append(_, done)) = _, open, may = _, access = _, result: Result(Wrote(count), Error)) {
     .Held = open;
     at = stream.span;
     end = at.end;
@@ -307,12 +307,12 @@ write_memory = function (
 
 flush_memory = function (
     done: List(Event),
-    host: Host(done),
+    effects: Effects(done),
     stream: Memory,
     waits: Waits,
     open: Held(stream, waits),
     may: May(waits),
-) -> (host: Host(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Error)) {
     (result = .Ok(value = .Unit))
 };
 
@@ -333,7 +333,7 @@ public of_memory: Stream(Memory) = .Stream(
 // a full memory stream says: Rust's `write_all` makes `WriteZero` of it.
 public write_all = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     T: free Type = _,
     S: constant Stream(T),
     stream: T,
@@ -349,7 +349,7 @@ public write_all = function (
     within: count <= n = _,
     full: Filled(cells) = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     open = _,
     may = _,
     access = _,
@@ -361,7 +361,7 @@ public write_all = function (
         sent: u64 = 0,
         below: natural(sent) <= natural(count),
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
     ) {
         .Yes = sent < count else {
             .No { (written = sent, result = .Ok(value = _)) }
@@ -394,7 +394,7 @@ public Failure = type {
 // flush the writer.
 public copy = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     A: free Type = _,
     R: constant Stream(A),
     reader: A,
@@ -416,7 +416,7 @@ public copy = function (
     full: Filled(before) = _,
     limit: u64,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     reader_open = _,
     reader_may = _,
     writer_open = _,
@@ -435,7 +435,7 @@ public copy = function (
         filled: Filled(now) = full,
         access: Access(buffer, now),
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
     ) {
         .Yes = moved < limit else {
             .No { (moved, result = .Ok(value = .Unit)) }

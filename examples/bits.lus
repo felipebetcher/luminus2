@@ -16,7 +16,7 @@
 // `swap_bytes` and `reverse_bits` are used on literals in `main`: on literals every
 // one of them computes, and its equation with it.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 
 twice = function (x: u32) -> (y: u32, same: y == x) {
     (result = flipped) = not(a = x);
@@ -148,7 +148,7 @@ wrong = function (
     wrong
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // On literals each operation computes, and the checker holds its value:
     // 0x1234 is 0x3412 with its bytes the other way, and 0x2C48 with its bits.
     (result = swapped) = constant swap_bytes(a = 4660, sign = .Unsigned, width = .Bits16);

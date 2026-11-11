@@ -16,10 +16,10 @@
 // The program prints which end of the word is first in memory, folds the
 // eight bytes with `^`, and reads the word back.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 bytes = std.bytes;
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // 0x0102030405060708: each byte holds its own place, from 8 at the low end.
     word: u64 = 72623859790382856;
     raw = bytes.bytes_of(at = word.pointer);

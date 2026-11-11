@@ -504,9 +504,9 @@ Names: `Name` (`gname`), `Own` (`Own A γ a`), `Trade` (the code
 - `threads.spawn` and `threads.join` are programs over `Fork`, a shared cell
   and one block from the allocator, for a state of `ns` words and a result
   of `nr` words, as the backend lowers them. The allocator is the only one
-  that refuses. `Host` and `Blocking` have no reading: `spawn_spec` holds for
-  any reading of each that holds with no premise, and `join_spec` for any
-  reading of `Blocking`.
+  that refuses. `Effects` and `Blocking` have no reading: `spawn_spec` holds
+  for any reading of each that holds with no premise, and `join_spec` for
+  any reading of `Blocking`.
 
 ## `bytes.lus`, `device.lus`, `effects.lus`
 
@@ -518,7 +518,7 @@ definitions of the library, which `layout.v` transcribes line against line;
 the lemmas read them at `ty_layout T` and `ty_view T`. `to_bytes(item)` is
 `ty_bytes T item` (`ty_to_bytes`), `Valid` is `valid_bytes`, `Kept` is
 `kept_bytes`. `bytes_of` and `value_at` are `retype` of their address.
-Names of `effects.lus`: `Host` and `Blocking`, which have no reading, and
+Names of `effects.lus`: `Effects` and `Blocking`, which have no reading, and
 `Text`, read at an access as `str_access`.
 
 | External | Kind | Lemma | File | Statement | Not used |
@@ -545,8 +545,8 @@ Names of `effects.lus`: `Host` and `Blocking`, which have no reading, and
 | `device.write` | instruction | `write` | `std/device.v` | same | |
 | `puts` | call to C | `puts_spec` | `std/effects.v` | same | |
 | `exit` | call to C | `exit_spec` | `std/effects.v` | same | |
-| `fork_host` | move | `fork_host` | `std/effects.v` | same | |
-| `join_host` | move | `join_host` | `std/effects.v` | same | |
+| `fork_effects` | move | `fork_effects` | `std/effects.v` | same | |
+| `join_effects` | move | `join_effects` | `std/effects.v` | same | |
 
 - `Valid(T, bytes)` is `valid_bytes T bs`: `Valid` of `layout.v` and that
   its value is well formed. `valid_reads` says what a proof of it gives: the
@@ -583,9 +583,9 @@ Names of `effects.lus`: `Host` and `Blocking`, which have no reading, and
   constructor, is `False`. A run that ends at `exit` is the beginning of a
   run of the model that loops there, and safety is a fact of every
   beginning of a run.
-- The model keeps no trace. `fork_host` makes the child's `Host` from
-  nothing and holds for any reading of `Host` that holds with no premise;
-  `join_host` gives the child's up. What the externals say of the trace,
+- The model keeps no trace. `fork_effects` makes the child's `Effects` from
+  nothing and holds for any reading of `Effects` that holds with no premise;
+  `join_effects` gives the child's up. What the externals say of the trace,
   that the child's events stand between `.Spawned` and `.Joined(did)`, has
   no counterpart in the model.
 - A string literal is `Frozen(literal, bytes)` with nothing written

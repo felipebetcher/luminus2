@@ -31,10 +31,10 @@
     to the address it is given, and frees the block.
 
     The function takes the identity of its thread, its [Mask] at the top
-    and its [Host], and gives the two back. [spawn] makes that [Host] from nothing,
-    as the signature of the library does. [Host] has no reading in the
-    model, so the lemma holds for any reading that holds with no premise:
-    [⊢ Host]. [True] is one.
+    and its [Effects], and gives the two back. [spawn] makes that [Effects]
+    from nothing, as the signature of the library does. [Effects] has no
+    reading in the model, so the lemma holds for any reading that holds
+    with no premise: [⊢ Effects]. [True] is one.
 
     The flag is a cell of [atomics/shared.v]. Its rule: 0 is [Held], by
     the new thread, which holds the [Turn]; 1 is [Final]. So the load that
@@ -49,7 +49,7 @@
     joined once ([thread_once]).
 
     A wait on another agent is no step of the machine, so [spawn_spec] and
-    [join_spec] take [Blocking] as a parameter, as they take [Host]: each
+    [join_spec] take [Blocking] as a parameter, as they take [Effects]: each
     holds whatever it is. [spawn_spec] holds for any reading of each that
     holds with no premise; [join_spec] holds for any reading of [Blocking],
     since the loop on the flag only carries it. The content of the
@@ -339,27 +339,27 @@ Section spawn.
   (** The state is the words [ws] at [src], at any part, and [P], every
       token of it, which goes in by move. The function runs in a new
       thread, on the address of a copy of the state and the address of the
-      empty place of the result. It has a [Mask] at the top, a [Host] and a
+      empty place of the result. It has a [Mask] at the top, an [Effects] and a
       [Blocking] of its own, which it gives back, and the state's cells with any content. It
       gives the words [rs] of the result in their place, with [Q rs].
       [spawn] gives the zero and [P] back, or the handle. The words at
       [src] are as they were in both cases. The level is any level above
       the depth of [Q]. *)
-  Lemma spawn_spec (Host Blocking : vProp) ns nr P Q run src ws q l tid Φ :
-    (⊢ Host) → (⊢ Blocking) → (∀ rs, below (Q rs) l) →
+  Lemma spawn_spec (Effects Blocking : vProp) ns nr P Q run src ws q l tid Φ :
+    (⊢ Effects) → (⊢ Blocking) → (∀ rs, below (Q rs) l) →
     access (array any ns) src (Init (words ws)) q -∗ P -∗
-    (∀ tid' k ls lr, P -∗ closed (Thread k) -∗ Host -∗ Blocking -∗
+    (∀ tid' k ls lr, P -∗ closed (Thread k) -∗ Effects -∗ Blocking -∗
       access (array any ns) ls (Init (words ws)) 1 -∗
       access (array any nr) lr Uninit 1 -∗
       vlwp tid' ⊤ (run [ #ls; #lr])%E (λ _,
-        closed (Thread k) ∗ Host ∗ Blocking ∗ (∃ c, access (array any ns) ls c 1) ∗
+        closed (Thread k) ∗ Effects ∗ Blocking ∗ (∃ c, access (array any ns) ls c 1) ∗
         ∃ rs, access (array any nr) lr (Init (words rs)) 1 ∗
           interp mask (Q rs))) -∗
     (∀ w, access (array any ns) src (Init (words ws)) q -∗
       (⌜w = #0⌝ ∗ P ∨ ∃ h, ⌜w = #h⌝ ∗ thread ns nr h Q) -∗ Φ w) -∗
     vlwp tid ⊤ (spawn ns nr [of_val run; #src])%E Φ.
   Proof.
-    iIntros (HHost HBlocking HQ) "Hsrc HP Hrun HΦ".
+    iIntros (HEffects HBlocking HQ) "Hsrc HP Hrun HΦ".
     iDestruct (access_array_len with "Hsrc") as %Hws.
     rewrite /words length_fmap in Hws. vlwp_rec.
     vlwp_bind (alloc_cells _ _). iApply vlwp_base; [done|].
@@ -397,7 +397,7 @@ Section spawn.
     { iIntros "!>" (tid' k) "Hroot". vlwp_op. vlwp_op. rewrite Nat2Z.id.
       vlwp_bind (App (of_val run) _).
       iApply (vlwp_wand with "[HP Hrun Hroot Hs Hres]").
-      { iApply ("Hrun" with "HP Hroot [] [] Hs Hres"); [iApply HHost|iApply HBlocking]. }
+      { iApply ("Hrun" with "HP Hroot [] [] Hs Hres"); [iApply HEffects|iApply HBlocking]. }
       iIntros (w) "(_ & _ & _ & [%c Hs] & %rs & Hres & HQ)". vlwp_seq.
       destruct (state_content ns c) as [c' <-].
       (* The write of 1 publishes the state's cells, the result, and the

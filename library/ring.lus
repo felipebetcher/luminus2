@@ -26,7 +26,7 @@
 (Pointer, Access, Heap, Part, address) = std.memory;
 memory = std.memory;
 bytes = std.bytes;
-(Event, Host, Blocking, Exited, exit, puts) = std.effects;
+(Event, Effects, Blocking, Exited, exit, puts) = std.effects;
 (ThreadId, Mask, Stake, Invariant) = std.invariant;
 (Tickets) = std.mutex;
 (Name) = std.logical;
@@ -264,8 +264,8 @@ try_now = function (
     low: 1 < natural(mine),
     stop: driver.Stop,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
+    effects: Effects(done) = _,
+) -> (root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
     // A stopped task's request that is not shielded ends `.Cancelled` at
     // once, with nothing done; a spawn, a join and a stop are never stopped
     // (lang.md 4.11).
@@ -542,8 +542,8 @@ retry = function (
     mine: u64,
     low: 1 < natural(mine),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root: Mask(thread, .Top) = _, host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
+    effects: Effects(done) = _,
+) -> (root: Mask(thread, .Top) = _, effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
     match kind {
         .Sleep {
             .Reflexivity = every_sleep_operation_is_sleep(now);
@@ -849,8 +849,8 @@ complete = function (
     result: i32,
     why: Option(Stopped),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root: Mask(thread, .Top) = _, host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
+    effects: Effects(done) = _,
+) -> (root: Mask(thread, .Top) = _, effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
     match kind {
         .Read {
             match box.operation.pointer {
@@ -1235,8 +1235,8 @@ public Ringing = type (thread: ThreadId) {
     public Ringing(ring: Ring, counts: Queue, tables: Tables(thread), door: Doorbell, mapped: Mapped(ring), rings: Rings(door), clears: Clears(door)),
 };
 
-open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), host: Host(done))
-    -> (root = _, may = _, heap = _, host: Host(append(_, done)) = _, made: Option(Ringing(thread))) {
+open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), effects: Effects(done))
+    -> (root = _, may = _, heap = _, effects: Effects(append(_, done)) = _, made: Option(Ringing(thread))) {
     .Some(value = (ring = made, queue = length_field_counts_items, mapped = right)) = uring.open_ring().made else { .None { (made = .None) } };
     .Ok(value = (bell, rings = rings, clears = clears)) = poller.open_lone_doorbell().result else {
         .Error {
@@ -1254,8 +1254,8 @@ open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may
     (made = .Some(value = .Ringing(ring = made, counts = length_field_counts_items, tables, door = bell, mapped = right, rings, clears)))
 };
 
-close = function (instance: Name, thread: ThreadId, rt: Ringing(thread), heap: Heap, done: List(Event), host: Host(done))
-    -> (heap = _, host: Host(append(_, done)) = _) {
+close = function (instance: Name, thread: ThreadId, rt: Ringing(thread), heap: Heap, done: List(Event), effects: Effects(done))
+    -> (heap = _, effects: Effects(append(_, done)) = _) {
     .Ringing(ring = held, counts = length_field_counts_items, tables, door = bell, mapped = right, rings = rings, clears = clears) = rt;
     poller.close_doorbell(bell, rings, clears);
     free_tables(tables, heap);
@@ -1558,8 +1558,8 @@ swap_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f:
 
 // Puts `seat` at `i`, which a turn emptied: its seat was taken out with
 // `swap_seat` and `.Free` put there.
-put_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: ghost u64 = _, tasks: Tasks(places, f), i: u64, below: natural(i) < natural(f) = _, seat: Seat(thread), done: List(Event) = _, host: Host(done) = _)
-    -> Result((tasks: Tasks(places, f), host: Host(append(_, done)) = _), Exited) {
+put_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: ghost u64 = _, tasks: Tasks(places, f), i: u64, below: natural(i) < natural(f) = _, seat: Seat(thread), done: List(Event) = _, effects: Effects(done) = _)
+    -> Result((tasks: Tasks(places, f), effects: Effects(append(_, done)) = _), Exited) {
     (tasks = back, old = none) = swap_seat(tasks, i, seat);
     .Free = none else {
         _ {
@@ -1901,7 +1901,7 @@ why_of = function (flight: u64) -> Option(Stopped) {
 // waits for its own end.
 cancel_flight = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -1909,7 +1909,7 @@ cancel_flight = function (
     who: u64,
     flight: u64,
     reason: u64,
-) -> (host: Host(append(_, done)) = _, may = _, counts: Queue, flight: u64, mapped = _) {
+) -> (effects: Effects(append(_, done)) = _, may = _, counts: Queue, flight: u64, mapped = _) {
     .No = and(a = flight, b = in_kernel).result == 0 else { .Yes { (counts, flight) } };
     .Yes = and(a = flight, b = constant { or(a = cancelling, b = completed).result }).result == 0 else { .No { (counts, flight) } };
     (queue = after, result = sent) = uring.submit(ring, queue = counts, entry = uring.cancel_entry(target = who, key = or(a = who, b = cancel_key).result));
@@ -1954,7 +1954,7 @@ sent_or_given_up = function (
 // a yield.
 submit_parked = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -1971,7 +1971,7 @@ submit_parked = function (
     who: u64,
     mine: u64,
     low: 1 < natural(mine),
-) -> (host: Host(append(_, done)) = _, may = _, counts: Queue, mapped = _, root: Mask(thread, .Top) = _, tried: Tried(kind, box, asked, bound), until: Instant, group: u64, flight: u64) {
+) -> (effects: Effects(append(_, done)) = _, may = _, counts: Queue, mapped = _, root: Mask(thread, .Top) = _, tried: Tried(kind, box, asked, bound), until: Instant, group: u64, flight: u64) {
     match kind {
         .Read {
             until = box.bound.until;
@@ -2084,8 +2084,8 @@ wake_stopped = function (
     below: natural(i) < natural(f) = _,
     named: u64,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), host: Host(append(_, done)) = _), Exited) {
+    effects: Effects(done) = _,
+) -> Result((may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), effects: Effects(append(_, done)) = _), Exited) {
     (tasks = out, old = seat) = swap_seat(tasks, i, seat = .Free);
     match seat {
         .Asleep(
@@ -2212,10 +2212,10 @@ wake_all_stopped = function (
     root: Mask(thread, .Top) = _,
     tasks: Tasks(places, f),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), host: Host(append(_, done)) = _), Exited) {
+    effects: Effects(done) = _,
+) -> Result((may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), effects: Effects(append(_, done)) = _), Exited) {
     (tasks = length_field_counts_items, fresh, same = same) = used(tasks);
-    loop (i: u64 = 0, tasks: Tasks(places, f) = length_field_counts_items, counts: Queue = counts, ran: List(Event) = .Nil, host: Host(append(ran, done)), may: Blocking, mapped: Mapped(ring)) unbounded {
+    loop (i: u64 = 0, tasks: Tasks(places, f) = length_field_counts_items, counts: Queue = counts, ran: List(Event) = .Nil, effects: Effects(append(ran, done)), may: Blocking, mapped: Mapped(ring)) unbounded {
         .Yes = i < fresh else { .No { .Ok(value = (counts, tasks)) } };
         .Ok(value = (counts = later, tasks = after)) = wake_stopped(ring, counts, tasks, i, named = 0) else { .Error(reason) { .Error(reason) } };
         self(i = i + 1, tasks = after, counts = later)
@@ -2242,9 +2242,9 @@ perform = function (
     tried: Tried(kind, box, asked, bound),
     again: constant Bool,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> Result(
-    (may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)),
+    (may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)),
     Exited,
 ) {
     .Waiting(now = now, laid = laid, access = lying) = tried else {
@@ -2436,7 +2436,7 @@ until_of = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: 
 // made to wait, with what the kernel holds of it.
 begin = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2455,7 +2455,7 @@ begin = function (
     stop: driver.Stop,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         counts: Queue,
         mapped: Mapped(ring) = _,
@@ -2525,7 +2525,7 @@ begin = function (
 // shielded (lang.md 4.11).
 settle_wait = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2552,7 +2552,7 @@ settle_wait = function (
     access: Access(box, AskedOf(kind, operation, bound)),
     parking: Parking(kind, operation, bound, box, mirror, thread),
 ) -> Result(
-    (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     .Parking(s = s, wake = wake, fill = fill, answer = answer, half = half, ticket = ticket, m = m, parked = parked, stake = stake) = parking;
@@ -2618,7 +2618,7 @@ waiter_woken = function (thread: ThreadId = _, places: ghost Places(thread) = _,
 // of the ring with its answer.
 settle = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2640,7 +2640,7 @@ settle = function (
     ender: Ender(mirror, head.waiter.pointer),
     stepped: driver.Stepped(mirror, thread),
 ) -> Result(
-    (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     match stepped {
@@ -2715,7 +2715,7 @@ settle = function (
 // where it is answered, asleep again where it still waits.
 resume = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2751,7 +2751,7 @@ resume = function (
     answer: Invariant(s, driver.Answer(kind, asked, bound, box, wake, fill), .Local(thread), driver.answer_level),
     ticket: Tickets(fill, 1, 1),
 ) -> Result(
-    (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     match tried {
@@ -2784,7 +2784,7 @@ resume = function (
 // written again, with what the kernel holds of it.
 rearm = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2799,7 +2799,7 @@ rearm = function (
     who: u64,
     mine: u64,
     low: 1 < natural(mine),
-) -> (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tried: Tried(kind, box, asked, bound), flight: u64) {
+) -> (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, tried: Tried(kind, box, asked, bound), flight: u64) {
     match tried {
         .Answered(reply = reply, access = full) { (counts, tried = .Answered(reply, access = full), flight = 0) }
         .Waiting(now = now, laid = laid, access = lying) {
@@ -2818,7 +2818,7 @@ rearm = function (
 // is answered (`resume`).
 visit = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -2833,7 +2833,7 @@ visit = function (
     mark: u64,
     now: Instant,
 ) -> Result(
-    (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     (tasks = out, old = seat) = swap_seat(tasks, i, seat = .Free);
@@ -3085,7 +3085,7 @@ door_read = function (door: u64, count_at: u64) -> uring.Entry {
 // program.
 reread = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -3093,7 +3093,7 @@ reread = function (
     came: u64,
     door: u64,
     count_at: u64,
-) -> Result((host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _), Exited) {
+) -> Result((effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _), Exited) {
     .No = came == 0 else { .Yes { .Ok(value = (counts)) } };
     .Yes = came == 1 else {
         .No {
@@ -3125,9 +3125,9 @@ reap_door = function (ring: Ring, mapped: Mapped(ring) = _, queue: Queue) -> (qu
 };
 
 // Waits in the kernel until the read of the doorbell comes.
-door_came = function (done: List(Event) = _, host: Host(done) = _, may: Blocking = _, ring: Ring, counts: Queue, mapped: Mapped(ring) = _)
-    -> Result((host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _), Exited) {
-    loop (counts: Queue = counts, ran: List(Event) = .Nil, host: Host(append(ran, done)), may: Blocking, mapped: Mapped(ring)) unbounded {
+door_came = function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, ring: Ring, counts: Queue, mapped: Mapped(ring) = _)
+    -> Result((effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _), Exited) {
+    loop (counts: Queue = counts, ran: List(Event) = .Nil, effects: Effects(append(ran, done)), may: Blocking, mapped: Mapped(ring)) unbounded {
         (queue = entered, result = called) = uring.enter(ring, queue = counts, wait = 1, until = never);
         .Ok = called else {
             .Error {
@@ -3148,14 +3148,14 @@ door_came = function (done: List(Event) = _, host: Host(done) = _, may: Blocking
 // runs the kernel holds nothing of the loop's, and the word it fills may go.
 quiet_door = function (
     done: List(Event) = _,
-    host: Host(done),
+    effects: Effects(done),
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
     mapped: Mapped(ring),
     bell: Doorbell,
     rings: Rings(bell),
-) -> Result((host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, rings: Rings(bell)), Exited) {
+) -> Result((effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, mapped: Mapped(ring) = _, rings: Rings(bell)), Exited) {
     (result = rang, rings = back) = poller.ring_doorbell(bell, rings);
     .Ok = rang else {
         .Error {
@@ -3173,7 +3173,7 @@ quiet_door = function (
 // to give them and wait.
 enter_when = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -3181,7 +3181,7 @@ enter_when = function (
     wait: u32,
     until: Instant,
     look: u64,
-) -> (host: Host(append(_, done)) = _, may: Blocking = _, counts: Queue, result: Result(Unit, system.Error), mapped: Mapped(ring) = _) {
+) -> (effects: Effects(append(_, done)) = _, may: Blocking = _, counts: Queue, result: Result(Unit, system.Error), mapped: Mapped(ring) = _) {
     .No = wait == 0 else {
         .Yes {
             (to = entries) = wrapping_convert(sign = .Unsigned, width = .Bits64, x = uring.pending(queue = counts));
@@ -3205,7 +3205,7 @@ enter_when = function (
 // entries wait or `look` is 1 (`enter_when`).
 turn = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -3220,7 +3220,7 @@ turn = function (
     count_at: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         counts: Queue,
         mapped: Mapped(ring) = _,
@@ -3380,18 +3380,18 @@ touch_sleeper = function (thread: ThreadId = _, places: ghost Places(thread) = _
 // asks nothing where no seat waits on a bell.
 touch_bells = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     thread: ThreadId = _,
     places: ghost Places(thread) = _,
     f: ghost u64 = _,
     tasks: Tasks(places, f),
     how: u64,
     door: u64,
-) -> Result((host: Host(append(_, done)) = _, tasks: Tasks(places, f), rang: u64), Exited) {
+) -> Result((effects: Effects(append(_, done)) = _, tasks: Tasks(places, f), rang: u64), Exited) {
     (tasks = length_field_counts_items, belled) = bells_of(tasks);
     .No = belled == 0 else { .Yes { .Ok(value = (tasks = length_field_counts_items, rang = 0)) } };
     (tasks = sized, fresh, same = same) = used(tasks = length_field_counts_items);
-    loop (i: u64 = 0, tasks: Tasks(places, f) = sized, rang: u64 = 0, ran: List(Event) = .Nil, host: Host(append(ran, done))) {
+    loop (i: u64 = 0, tasks: Tasks(places, f) = sized, rang: u64 = 0, ran: List(Event) = .Nil, effects: Effects(append(ran, done))) {
         .Yes = i < fresh else { .No { .Ok(value = (tasks, rang)) } };
         (tasks = looked, mark) = mark_of(tasks, i);
         match and(a = mark, b = on_bell).result == 0 {
@@ -3423,7 +3423,7 @@ touch_bells = function (
 // where it asked nothing.
 look_out = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -3441,7 +3441,7 @@ look_out = function (
     count_at: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         counts: Queue,
         mapped: Mapped(ring) = _,
@@ -3517,8 +3517,8 @@ empty_seats = function (
     fresh: u64,
     seated: Seated(at, fresh),
     done: List(Event) = _,
-    host: Host(done),
-) -> Result((host: Host(append(_, done)) = _, empty: Empty(Seat(thread), n)), Exited) {
+    effects: Effects(done),
+) -> Result((effects: Effects(append(_, done)) = _, empty: Empty(Seat(thread), n)), Exited) {
     .Seated(used = cells, long = long, room = room, holds = all, full = filled, allocation = owned) = seated;
     rest = replicate(truncated_difference(n, fresh), Content.Uninitialized, T = Content(Seat(thread)));
     loop (
@@ -3526,7 +3526,7 @@ empty_seats = function (
         i_ok: natural(i) <= natural(fresh),
         access: Access(at, append(append(replicate(i, Content.Uninitialized), drop(i, cells)), rest)) = all,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
     ) {
         .Yes(proof = below) = i < fresh else {
             .No {
@@ -3561,7 +3561,7 @@ empty_seats = function (
 // seat holds a task, so no request is in the kernel.
 drain = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     ring: Ring,
     counts: Queue,
@@ -3576,7 +3576,7 @@ drain = function (
     count_at: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         counts: Queue,
         mapped: Mapped(ring) = _,
@@ -3593,7 +3593,7 @@ drain = function (
         now: Instant = now,
         pass: u64 = 0,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
         may: Blocking,
         mapped: Mapped(ring),
@@ -3649,7 +3649,7 @@ run_loop = function (
     door: u64,
     count_at: u64,
     done: List(Event) = _,
-    host: Host(done),
+    effects: Effects(done),
 ) -> Result(
     (
         root: Mask(thread, .Top) = _,
@@ -3658,7 +3658,7 @@ run_loop = function (
         mapped: Mapped(ring) = _,
         last: ghost u64 = _,
         tasks: Tasks(places, last),
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         own: (access: Access(at.state.pointer, .Uninitialized), value: ghost F.Output(arguments), result: Access(out, .Initialized(value)), slots: Access(at.slots.pointer, .Uninitialized)),
     ),
     Exited,
@@ -3679,7 +3679,7 @@ run_loop = function (
         pass: u64 = 0,
         looked: u64 = 0,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
         may: Blocking,
         mapped: Mapped(ring),
@@ -3943,10 +3943,10 @@ finish_run = function (thread: ThreadId = _, places: ghost Places(thread) = _, f
     (fresh, seats, links, marks, untils, spare, flights, seated = sd, linked = l, marked = m, timed = u, spared = p, flown = fl)
 };
 
-// Runs the root on its own Host, with the tables the loop keeps, which a run
-// writes in order from their first cell and does not wipe first (`Seated`).
-// The state of a task never leaves this thread, so the driver asks nothing
-// of it (lang.md 4.11).
+// Runs the root on its own `Effects`, with the tables the loop keeps, which a
+// run writes in order from their first cell and does not wipe first
+// (`Seated`). The state of a task never leaves this thread, so the driver asks
+// nothing of it (lang.md 4.11).
 block_on = function (
     instance: Name,
     thread: ThreadId,
@@ -3959,16 +3959,16 @@ block_on = function (
     fresh: Fresh(at),
     send: Unit,
     done: List(Event),
-    host: Host(done),
-) -> Result((rt: Ringing(thread), root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)), ended: Ended(at)), Exited) {
+    effects: Effects(done),
+) -> Result((rt: Ringing(thread), root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)), ended: Ended(at)), Exited) {
     .Ringing(ring = held, counts = length_field_counts_items, tables = kept, door = bell, mapped = right, rings = rings, clears = clears) = rt;
     // The kernel holds a read of the doorbell for the whole run (`door_read`).
     door = poller.door_word(bell);
     count_at = address(at = kept.count.at);
-    .Ok(value = (counts = with_door, host = submitted, mapped = door_mapped)) = reread(ring = held, counts = length_field_counts_items, came = 1, door, count_at, host = host, mapped = right) else {
+    .Ok(value = (counts = with_door, effects = submitted, mapped = door_mapped)) = reread(ring = held, counts = length_field_counts_items, came = 1, door, count_at, effects = effects, mapped = right) else {
         .Error(reason) { .Error(reason) }
     };
-    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, host = child) = fresh;
+    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, effects = child) = fresh;
     .Tables(room, seats = st, links = l, marks = m, untils = u, spare = p, flights = f, count = c, n = n, whole = seats_whole) = kept;
     .Empty(at = seats, access = seats_blank, allocation = seats_owned) = st;
     .Empty(at = links_at, access = links_blank, allocation = links_owned) = l;
@@ -4009,7 +4009,7 @@ block_on = function (
         seated = no_seat_used(at = seats, access = seats_blank, allocation = seats_owned).seated,
         in_use = .InUse(_, _, _),
     );
-    .Ok(value = (counts = left_counts, tasks = left, mapped = back, host = ran, own = (access = gone, value = got, result = filled, slots = empty))) = run_loop(
+    .Ok(value = (counts = left_counts, tasks = left, mapped = back, effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = run_loop(
         F,
         arguments,
         at = at.frame.pointer,
@@ -4023,11 +4023,11 @@ block_on = function (
         tasks,
         door,
         count_at,
-        host = child,
+        effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
-    .Ok(value = (counts = quiet_counts, host = quieted, mapped = quiet_mapped, rings = back_rings)) = quiet_door(host = submitted, ring = held, counts = left_counts, mapped = back, bell, rings) else {
+    .Ok(value = (counts = quiet_counts, effects = quieted, mapped = quiet_mapped, rings = back_rings)) = quiet_door(effects = submitted, ring = held, counts = left_counts, mapped = back, bell, rings) else {
         .Error(reason) { .Error(reason) }
     };
     (
@@ -4046,7 +4046,7 @@ block_on = function (
         flown = flown,
         words = emptied,
     ) = finish_run(tasks = left);
-    .Ok(value = (empty = st2, host = emptied_seats)) = empty_seats(at = seats_at, fresh = used, seated, host = quieted) else { .Error(reason) { .Error(reason) } };
+    .Ok(value = (empty = st2, effects = emptied_seats)) = empty_seats(at = seats_at, fresh = used, seated, effects = quieted) else { .Error(reason) { .Error(reason) } };
     (empty = l2) = empty_cells(at = links_left, fresh = used, table = linked);
     (empty = m2) = empty_cells(at = marks_left, fresh = used, table = marked);
     (empty = u2) = empty_cells(at = untils_left, fresh = used, table = timed);
@@ -4067,8 +4067,8 @@ block_on = function (
     );
     .Ok(value = (
         rt = .Ringing(ring = held, counts = quiet_counts, tables, door = bell, mapped = quiet_mapped, rings = back_rings, clears),
-        host = emptied_seats,
-        ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, host = ran),
+        effects = emptied_seats,
+        ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, effects = ran),
     ))
 };
 

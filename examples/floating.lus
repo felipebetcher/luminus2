@@ -13,7 +13,7 @@
 // computes, a float or an integer with its equation, a test or a comparison
 // to `.Yes` or `.No` with its proof.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 (
     f32, f64, bits_of, equal_bits_give_equal_naturals, to_bits, from_bits, sign_bit, class_of, Before, BeforeOrSame, Same, negation, absolute,
     copy_sign, is_negative, is_nan, is_infinite, is_zero, is_subnormal, to_integer, from_integer, square_root,
@@ -133,7 +133,7 @@ wrong = function (one: u64, nan: u64, tiny: u32, count: i64) -> u64 {
     wrong
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // On literals each operation that gives a float or an integer computes,
     // and the checker holds its value: 2^24 + 3 is a tie between two
     // floats of `f32`, and goes to the even one, 2^24 + 4.

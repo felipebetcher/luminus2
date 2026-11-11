@@ -27,7 +27,7 @@
 // constructor and no field, of no bytes, which counts as `linear` (lang.md 1.1).
 
 (Pointer, Heap) = std.memory;
-(Event, Host, Blocking, Exited) = std.effects;
+(Event, Effects, Blocking, Exited) = std.effects;
 (ThreadId, Mask) = std.invariant;
 (Name) = std.logical;
 (Driver, Machine, TaskCell, Fresh, Ended) = std.driver;
@@ -35,13 +35,13 @@ driver = std.driver;
 
 public Idle = free type { public Idle };
 
-open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), host: Host(done))
-    -> (root = _, may = _, heap = _, host: Host(append(_, done)) = _, made: Option(Idle)) {
+open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), effects: Effects(done))
+    -> (root = _, may = _, heap = _, effects: Effects(append(_, done)) = _, made: Option(Idle)) {
     (made = .Some(value = .Idle))
 };
 
-close = function (instance: Name, thread: ThreadId, rt: Idle, heap: Heap, done: List(Event), host: Host(done))
-    -> (heap = _, host: Host(append(_, done)) = _) {
+close = function (instance: Name, thread: ThreadId, rt: Idle, heap: Heap, done: List(Event), effects: Effects(done))
+    -> (heap = _, effects: Effects(append(_, done)) = _) {
     .Idle = rt;
 };
 
@@ -59,8 +59,8 @@ block_on = function (
     fresh: Fresh(at),
     send: Unit,
     done: List(Event),
-    host: Host(done),
-) -> Result((rt: Idle, root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)) = _, ended: Ended(at)), Exited) {
+    effects: Effects(done),
+) -> Result((rt: Idle, root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)) = _, ended: Ended(at)), Exited) {
     .Ok(value = (ended = over)) = driver.drive_root(F, arguments, at, spawning = .Apart, fresh) else {
         .Error(reason) { .Error(reason) }
     };

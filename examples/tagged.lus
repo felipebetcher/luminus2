@@ -28,10 +28,10 @@
 //                       is odd
 //   seen - tag          does not go below zero, and is the number of `at`
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 memory = std.memory;
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     cell: u64 = 42;
     at = cell.pointer;
     number = memory.address(at);

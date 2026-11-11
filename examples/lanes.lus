@@ -20,7 +20,7 @@
 // writes at alignment 16 where the address of its array is a multiple of 16,
 // which it tests, and at alignment 1 where it is not.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 (
     u32x4, u32x8, i32x4, count, lane, vector_injective, value_of, integer_before, mask_lane, splat,
     extract, insert, wrapping_sum, wrapping_difference, wrapping_product, lanes_minimum, lanes_maximum, not, shift_left, shift_right,
@@ -266,7 +266,7 @@ moved = function (x: u32, y: u32) -> u64 {
     }
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     (y = y) = spread(x = 7);
     (sum = sum) = doubled(x = 3);
     unsigned: Array(u32, 2) = [6, 10];

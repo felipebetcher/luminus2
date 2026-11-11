@@ -40,7 +40,7 @@ built yet, and what is open.
   `unbounded` loop, or waits on the outside world, only while it owes
   nothing. `exit` is called anywhere.
 - A loop with no measure is accepted where each turn reads or writes
-  through the `Host` and the thread owes nothing across turns.
+  through the `Effects` and the thread owes nothing across turns.
 - The `lock` of the library is a fair lock, by tickets; the compare and
   swap of today is `try_lock`.
 - The model proves the rule of waits for memory that interleaves. That a
@@ -97,7 +97,7 @@ built yet, and what is open.
   be written down with them.
 - Outside libraries beyond BLAKE3 and SQLite.
 - The carried type of a loop's token opens parts by first-order
-  generalization over heads, so the `Host` stays a named exception: its
+  generalization over heads, so the `Effects` stays a named exception: its
   invariant `append(did, t)` needs generalization modulo the unit and
   associativity of `append`, which is finitary, not unitary (Cerna and
   Kutsia 2020, in the survey below). A declaration on a type former, "this
@@ -106,7 +106,7 @@ built yet, and what is open.
   `with_last`. It costs a form of declaration and a finder of `did` over the
   declared function; worth it when a second former needs it.
 - The join of a `match` (`syntax.md`, `match`) still names an access and the
-  `Host`. Where its scrutinee is not a variable it could open the parts that
+  `Effects`. Where its scrutinee is not a variable it could open the parts that
   differ as a loop does, for every token.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is

@@ -13,7 +13,7 @@
 // What runs in `bump` is a load, an add and a store at a fixed address, with
 // no check.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 (Access) = std.memory;
 memory = std.memory;
 
@@ -29,7 +29,7 @@ bump = function (
     mutable counter.dereference = counter.dereference + 1;
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     bump();
     bump();
     bump();

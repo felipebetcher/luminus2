@@ -17,7 +17,7 @@
 // pthread_join. The block that holds the state and the result of a thread is
 // allocated by `spawn` with malloc and freed by `join` (lang.md section 5).
 
-(Event, Host, Blocking) = std.effects;
+(Event, Effects, Blocking) = std.effects;
 (ThreadId, Mask) = std.invariant;
 
 // The handle of a thread that gives an R when it ends.
@@ -27,23 +27,23 @@ public external Thread: function (R: Type) -> linear Type;
 // state back, .Error, when no thread could be made. The state comes back with
 // the fact that it is the state that was given, `same`: a token in it is then
 // at the address that the caller wrote, and the program goes on with it. The
-// Host comes back beside the result with `.Spawned` in front, made or not:
-// the trace says that `spawn` ran, and `made` says whether a thread did
-// (lang.md 4.2). The thread's Host is the child of a `fork_host`
+// `Effects` comes back beside the result with `.Spawned` in front, made or
+// not: the trace says that `spawn` ran, and `made` says whether a thread did
+// (lang.md 4.2). The thread's `Effects` is the child of a `fork_effects`
 // (effects.lus): it runs from nothing done, and `join` gives it to
-// `join_host`.
+// `join_effects`.
 //
 // `run` is a plain function value: what it needs of the program is its
-// `state`. It takes the identity of its thread, with the Host, the Mask of
-// that thread at .Top and its Blocking, and gives the three back: they end
+// `state`. It takes the identity of its thread, with the `Effects`, the Mask
+// of that thread at .Top and its Blocking, and gives the three back: they end
 // with the thread. A thread is an agent that may wait on another, so it is
 // given a Blocking as it is given its Mask, and one is never stored. A thread that
-// allocates opens its own Heap from its Host.
+// allocates opens its own Heap from its `Effects`.
 //
 // A thread that may stop the program says so in its result: `R(state)` is a
 // Result of an Exited, and the joining thread passes its `.Error` up. On the
-// path that stops, `run` gives back neither the Host nor the Mask: that path
-// never gets to its end (lang.md 2.6 and 4.2).
+// path that stops, `run` gives back neither the `Effects` nor the Mask: that
+// path never gets to its end (lang.md 2.6 and 4.2).
 //
 // The result type is a family over the state, `R(state)`, so a token that
 // comes back speaks of the address that went in: an access in the result is
@@ -60,19 +60,20 @@ public external spawn: function (
     state: S,
     plain: NoMask(S) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-    run: function (state: S, thread: ThreadId, done: List(Event), host: Host(done), root: Mask(thread, .Top), may: Blocking)
-        -> (host: Host(append(_, done)), root, may, result: R(state)),
-) -> (host: Host(.Prepend(.Spawned, done)), made: Result(Thread(R(state)), (back: S, same: back == state)));
+    effects: Effects(done) = _,
+    run: function (state: S, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
+        -> (effects: Effects(append(_, done)), root, may, result: R(state)),
+) -> (effects: Effects(.Prepend(.Spawned, done)), made: Result(Thread(R(state)), (back: S, same: back == state)));
 
 // Waits for the thread to end, and gives its result. What the result holds is
 // then the joining thread's, as the thread that ended held it. The thread may
 // never end, so the wait asks the Blocking of the thread that joins, and
-// gives it back. The Host comes back with `.Joined(did)` in front: `did` is
-// what the thread did, which its handle does not say (lang.md 4.2). It is
-// the `join_host` (effects.lus) of the Host `spawn` forked for the thread.
-public external join: function (R: Type = _, thread: Thread(R), done: List(Event) = _, host: Host(done) = _, may: Blocking = _)
-    -> (may, did: List(Event), host: Host(.Prepend(.Joined(did), done)), result: R);
+// gives it back. The `Effects` comes back with `.Joined(did)` in front: `did`
+// is what the thread did, which its handle does not say (lang.md 4.2). It is
+// the `join_effects` (effects.lus) of the `Effects` that `spawn` forked for
+// the thread.
+public external join: function (R: Type = _, thread: Thread(R), done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _)
+    -> (may, did: List(Event), effects: Effects(.Prepend(.Joined(did), done)), result: R);
 
 // A thread that runs, or what the work gave where no thread could be made.
 public Running = type (R: Type) {
@@ -81,24 +82,24 @@ public Running = type (R: Type) {
 };
 
 // Makes a thread that runs `run` on `state`, or, where no thread could be
-// made, runs it here, on the thread that asks, with its own identity, Host,
-// Mask at .Top and Blocking: the work is done either way. `spawn` gives the state back with
-// the fact that it is the one given, so what the work gives here is what a
-// thread on that state would give. `plain` is the premise of `spawn`, and a
-// call decides it at its `S`.
+// made, runs it here, on the thread that asks, with its own identity,
+// `Effects`, Mask at .Top and Blocking: the work is done either way. `spawn`
+// gives the state back with the fact that it is the one given, so what the
+// work gives here is what a thread on that state would give. `plain` is the
+// premise of `spawn`, and a call decides it at its `S`.
 public start = function (
     S: Type = _,
     R: function (state: S) -> Type = _,
     state: S,
     plain: NoMask(S) = _,
-    run: function (state: S, thread: ThreadId = _, done: List(Event) = _, host: Host(done) = _, root: Mask(thread, .Top) = _, may: Blocking = _)
-        -> (host: Host(append(_, done)), root, may, result: R(state)),
+    run: function (state: S, thread: ThreadId = _, done: List(Event) = _, effects: Effects(done) = _, root: Mask(thread, .Top) = _, may: Blocking = _)
+        -> (effects: Effects(append(_, done)), root, may, result: R(state)),
     thread: ThreadId = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     root: Mask(thread, .Top) = _,
     may: Blocking = _,
-) -> (host: Host(append(_, done)) = _, root = _, may = _, running: Running(R(state))) {
+) -> (effects: Effects(append(_, done)) = _, root = _, may = _, running: Running(R(state))) {
     match spawn(state, run).made {
         .Ok(value = made) { (running = .Started(thread = made)) }
         .Error(reason = (back, same = given)) {
@@ -109,8 +110,8 @@ public start = function (
 };
 
 // What the work gave: the result of the thread, joined, or the one of here.
-public finish = function (R: Type = _, running: Running(R), done: List(Event) = _, host: Host(done) = _, may: Blocking = _)
-    -> (may = _, host: Host(append(_, done)) = _, result: R) {
+public finish = function (R: Type = _, running: Running(R), done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _)
+    -> (may = _, effects: Effects(append(_, done)) = _, result: R) {
     match running {
         .Started(thread = made) {
             (result = got) = join(thread = made);

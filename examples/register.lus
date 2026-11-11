@@ -15,13 +15,13 @@
 // equal, but a read tells the checker nothing, so main compares them as it
 // runs.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 device = std.device;
 (Pointer) = std.memory;
 
 external environ: Pointer(u64);
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     before = device.read(at = environ).got;
     device.write(at = environ, value = before);
     after = device.read(at = environ).got;

@@ -53,7 +53,7 @@ driver = std.driver;
 invariant = std.invariant;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
 (MemoryOrder, Phase, Write, View, ViewLessOrEqual, In, Sees, At, Cell, RiseCell, Seen, Turn, Wrote, Exchanged, view, join, none) = std.atomic;
-(Event, Host) = std.effects;
+(Event, Effects) = std.effects;
 (Bell, Listen, Ring, make_bell, end_bell, ring_bell) = std.driver;
 (target) = std.target;
 
@@ -1613,8 +1613,8 @@ wake_receiver = function (
     above: Below(1, bound),
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (part, ring, stake = _, mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (part, ring, stake = _, mask = _, effects: Effects(append(_, done)) = _) {
     (waits = theirs, part = back) = match target {
         .X86_64Linux {
             full_fence();
@@ -1714,8 +1714,8 @@ wake_sender = function (
     above: Below(1, bound),
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (part, ring, stake = _, mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (part, ring, stake = _, mask = _, effects: Effects(append(_, done)) = _) {
     (waits = theirs, part = back) = match target {
         .X86_64Linux {
             full_fence();
@@ -1971,8 +1971,8 @@ public try_send = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (result: Sent(T), sender, mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (result: Sent(T), sender, mask = _, effects: Effects(append(_, done)) = _) {
     .Sender(
         shared = shared,
         stake = stake,
@@ -2568,8 +2568,8 @@ one_cell_at_index_is_its_content = function (
     above: Below(1, bound),
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (value: T, receiver: Receiver(at, names), mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (value: T, receiver: Receiver(at, names), mask = _, effects: Effects(append(_, done)) = _) {
     .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw) = parts;
     .Reflexivity = read;
     capacity_now = at.receiver_capacity;
@@ -2833,8 +2833,8 @@ public try_receive = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (result: Received(at, names), mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (result: Received(at, names), mask = _, effects: Effects(append(_, done)) = _) {
     .Receiver(
         shared = shared,
         stake = stake,
@@ -3154,8 +3154,8 @@ public close = function (
     above: Below(1, bound) = _,
     mask: Mask(thread, bound) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (closed: Closed(at, names), mask = _, host: Host(append(_, done)) = _) {
+    effects: Effects(done) = _,
+) -> (closed: Closed(at, names), mask = _, effects: Effects(append(_, done)) = _) {
     .Sender(
         shared = shared,
         stake = stake,

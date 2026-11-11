@@ -18,7 +18,7 @@ threads = std.threads;
 (Name) = std.logical;
 (Pointer, Access) = std.memory;
 logical = std.logical;
-(Event, Host, Blocking, exit, Exited) = std.effects;
+(Event, Effects, Blocking, exit, Exited) = std.effects;
 (ThreadId, Mask, Invariant, Stake) = std.invariant;
 (Seen) = std.atomic;
 
@@ -51,8 +51,8 @@ Back = function (state: Worker) -> Type {
 
 // A lock, a load, a checked add, a store and an unlock. A counter that is full
 // stays as it is.
-add_one = function (state: Worker, thread: ThreadId, done: List(Event), host: Host(done), root: Mask(thread, .Top), may: Blocking)
-    -> (host: Host(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
+add_one = function (state: Worker, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
+    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
     (flag, counter, shared = fact) = state;
     // The ticket goes into the mutex, and the access to the counter and the
     // guard are in scope, with no name. The lock waits on the other thread, so
@@ -69,7 +69,7 @@ add_one = function (state: Worker, thread: ThreadId, done: List(Event), host: Ho
     mutex.unlock(flag, shared = fact);
 };
 
-main = function (host: Host(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited {
     flag: u64 = 0;
     counter: u64 = 0;
     // The accesses to the two locals go into the mutex, which has a ticket for

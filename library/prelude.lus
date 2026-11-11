@@ -1934,8 +1934,8 @@ public append_is_associative = function (T: Type = _, a: List(T), b: List(T), c:
     }
 };
 
-// Two equal lists stay equal behind the same list. The trace of the Host is
-// read so: what a callee did stands in front of the events after it
+// Two equal lists stay equal behind the same list. The trace of the `Effects`
+// is read so: what a callee did stands in front of the events after it
 // (lang.md 4.2).
 public equal_tails_give_equal_appends = function (T: Type = _, front: List(T), a: List(T) = _, b: List(T) = _, same: a == b)
     -> append(front, a) == append(front, b) {
@@ -1946,7 +1946,7 @@ public equal_tails_give_equal_appends = function (T: Type = _, front: List(T), a
 
 // `append` of a list that starts empty, or with one item, by its first
 // step. Both hold by computation over variables; a proof of the trace of
-// the Host names them, so the checker never has to reduce `append` over a
+// the `Effects` names them, so the checker never has to reduce `append` over a
 // trace the program holds (lang.md 4.2).
 public append_with_empty_left_is_itself = function (T: Type = _, list: List(T) = _) -> list == append(List.Nil, list) {
     .Reflexivity

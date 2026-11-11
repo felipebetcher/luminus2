@@ -889,8 +889,8 @@ decided by looking at `T`:
   `A.Owned(instance, at, part)` of an `Allocator`
   ([Traits and instances](tokens.md#traits-and-instances)) split; an `Access`
   to a cell of `U` splits when `U` does;
-- any other declared type of class `tracked` does not: a `Host`, a `Prophecy`,
-  an `Own`, a `Trade`, a `Cell`, a `SequentialCell`, a `Turn`;
+- any other declared type of class `tracked` does not: an `Effects`, a
+  `Prophecy`, an `Own`, a `Trade`, a `Cell`, a `SequentialCell`, a `Turn`;
 - a declared type of class `free`, `linear` or `ghost` splits, an `Array(T, n)`
   when `T` does;
 - a `type` and a tuple type split when every field of every constructor does,

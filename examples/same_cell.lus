@@ -11,17 +11,17 @@
 // `report` takes two addresses and no access: it compares them and says what
 // it found. The two calls below are one of each answer.
 
-(Event, Host, puts) = std.effects;
+(Event, Effects, puts) = std.effects;
 (Pointer) = std.memory;
 
-report = function (done: List(Event) = _, host: Host(done) = _, from: Pointer(u64), to: Pointer(u64)) -> (host: Host(append(_, done)) = _) {
+report = function (done: List(Event) = _, effects: Effects(done) = _, from: Pointer(u64), to: Pointer(u64)) -> (effects: Effects(append(_, done)) = _) {
     match from == to {
         .Yes { puts(text = "one cell"); }
         .No { puts(text = "two cells"); }
     };
 };
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     first: u64 = 3;
     second: u64 = 4;
     report(from = first.pointer, to = first.pointer);

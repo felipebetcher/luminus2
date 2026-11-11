@@ -6,17 +6,17 @@
 // with tokens and named in full words. A name is private to its file (lang.md
 // 2.9), so the declarations and every function over them are one file.
 //
-// A call of the system takes the Host and gives it back, so the order of the
-// calls is in their types (lang.md 4.2). A call that fails gives a Result
-// whose `.Error` is the `errno` it left, read right after it with the Host it
-// gave back: nothing runs between the two (lang.md 6).
+// A call of the system takes the `Effects` and gives it back, so the order of
+// the calls is in their types (lang.md 4.2). A call that fails gives a Result
+// whose `.Error` is the `errno` it left, read right after it with the
+// `Effects` it gave back: nothing runs between the two (lang.md 6).
 //
 // What differs between the machines, a constant, a size, the layout of a
 // struct, is a `match` on `target` (lang.md 6), and a run checks its machine's
 // branch. Both machines are little endian, so a number in the order of the
 // network is the number with its bytes swapped.
 
-(Event, Host, Text, Blocking) = std.effects;
+(Event, Effects, Text, Blocking) = std.effects;
 (Pointer, Access, Part, Frozen, alloca) = std.memory;
 (Target, target) = std.target;
 
@@ -142,10 +142,10 @@ public error_of = function (number: i32) -> Error {
 
 // `errno` is a cell of the thread, whose address a function of the system
 // gives. The cell, its value as C left it, and the right to read it once.
-external error_cell_of_macos: function (done: List(Event) = _, host: Host(done) = _)
-    -> (host: Host(append(_, done)), at: Pointer(i32), number: ghost i32, access: Access(at, .Initialized(number))) = "__error";
-external error_cell_of_linux: function (done: List(Event) = _, host: Host(done) = _)
-    -> (host: Host(append(_, done)), at: Pointer(i32), number: ghost i32, access: Access(at, .Initialized(number))) =
+external error_cell_of_macos: function (done: List(Event) = _, effects: Effects(done) = _)
+    -> (effects: Effects(append(_, done)), at: Pointer(i32), number: ghost i32, access: Access(at, .Initialized(number))) = "__error";
+external error_cell_of_linux: function (done: List(Event) = _, effects: Effects(done) = _)
+    -> (effects: Effects(append(_, done)), at: Pointer(i32), number: ghost i32, access: Access(at, .Initialized(number))) =
     "__errno_location";
 
 // The read is done: the cell stays the thread's.
@@ -155,9 +155,9 @@ external error_cell_done: tracked function (
     access: Access(at, .Initialized(number)) = _,
 );
 
-// The error the last failing call of this thread left. Called with the Host
-// that call gave back, it reads that call's `errno` (lang.md 6).
-public last_os_error = function (done: List(Event) = _, host: Host(done) = _) -> (host: Host(append(_, done)) = _, error: Error) {
+// The error the last failing call of this thread left. Called with the
+// `Effects` that call gave back, it reads that call's `errno` (lang.md 6).
+public last_os_error = function (done: List(Event) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)) = _, error: Error) {
     (at) = match target {
         .Arm64Apple { error_cell_of_macos() }
         .X86_64Linux { error_cell_of_linux() }
@@ -221,13 +221,13 @@ public Forever = function (milliseconds: i32) -> tracked Type {
 // did nothing.
 public Stopped = type { public Failed(error: Error), public Cancelled, public TimedOut };
 
-external close: function (done: List(Event) = _, host: Host(done) = _, descriptor: i32) -> (host: Host(append(_, done)), status: i32);
+external close: function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32) -> (effects: Effects(append(_, done)), status: i32);
 
 // Gives up the right, whatever `close` says. On Linux the descriptor is
 // closed even where `close` fails, and POSIX leaves it unspecified, so it is
 // never closed again: the number may be another file's by then.
-public close_descriptor = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, result: Result(Unit, Error)) {
+public close_descriptor = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
     .Open = open;
     (status) = close(descriptor = file.number);
     match status == 0 {
@@ -241,8 +241,8 @@ public close_descriptor = function (done: List(Event) = _, host: Host(done) = _,
 
 // `fcntl` is variadic, and its third argument goes by the variadic ABI
 // (lang.md 5). `F_GETFL` reads none, and is given 0.
-external fcntl: function (done: List(Event) = _, host: Host(done) = _, descriptor: i32, command: i32, ..., value: i32)
-    -> (host: Host(append(_, done)), status: i32);
+external fcntl: function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32, command: i32, ..., value: i32)
+    -> (effects: Effects(append(_, done)), status: i32);
 
 // `F_GETFL` and `F_SETFL`, alike on both, and `O_NONBLOCK`, which is not.
 get_status_flags: i32 = 3;
@@ -253,8 +253,8 @@ blocking_mask: i32 = constant match target { .Arm64Apple { -5 } .X86_64Linux { -
 
 // Sets the O_NONBLOCK bit of `descriptor` to `bit`, `nonblocking_flag` or 0,
 // and keeps its other flags. Gives what the failing `fcntl` gave, or 0.
-mark_nonblocking = function (done: List(Event) = _, host: Host(done) = _, descriptor: i32, bit: i32)
-    -> (host: Host(append(_, done)) = _, status: i32) {
+mark_nonblocking = function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32, bit: i32)
+    -> (effects: Effects(append(_, done)) = _, status: i32) {
     (status = flags) = fcntl(descriptor, command = get_status_flags, value = 0);
     .No = flags < 0 else { .Yes { (status = flags) } };
     (status) = fcntl(descriptor, command = set_status_flags, value = or(a = and(a = flags, b = blocking_mask).result, b = bit).result);
@@ -266,8 +266,8 @@ mark_nonblocking = function (done: List(Event) = _, host: Host(done) = _, descri
 // description's, not the descriptor's: a descriptor `dup`'d from this one,
 // or inherited by another process, shares it and turns non-blocking too.
 // Where `fcntl` fails the mode is as it was, and the right comes back at it.
-public set_nonblocking = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, result: Result(Open(file, .NonBlocking), (error: Error, open: Open(file, waits)))) {
+public set_nonblocking = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result(Open(file, .NonBlocking), (error: Error, open: Open(file, waits)))) {
     (status) = mark_nonblocking(descriptor = file.number, bit = nonblocking_flag);
     match status < 0 {
         .Yes {
@@ -322,7 +322,7 @@ creation_flags = function (creation: Creation) -> i32 {
 // flags (lang.md 5). C reads it only where the flags create.
 external open: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     path: Pointer(Text),
     bytes: ghost Text = _,
     part: Part = _,
@@ -330,7 +330,7 @@ external open: function (
     flags: i32,
     ...,
     mode: u32,
-) -> (host: Host(append(_, done)), path_read, descriptor: i32);
+) -> (effects: Effects(append(_, done)), path_read, descriptor: i32);
 
 // Opens the file at `path`, read through any part of its access, which comes
 // back. `permissions` are the bits a file that is made gets, as C's mode:
@@ -339,7 +339,7 @@ external open: function (
 // gives is taken to block: the flags do not say the file is regular.
 public open_file = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     path: Pointer(Text),
     bytes: ghost Text = _,
@@ -348,7 +348,7 @@ public open_file = function (
     purpose: Purpose,
     creation: Creation,
     permissions: u32,
-) -> (host: Host(append(_, done)) = _, may = _, path_read = _, opened: Result(Opened(.Blocking), Error)) {
+) -> (effects: Effects(append(_, done)) = _, may = _, path_read = _, opened: Result(Opened(.Blocking), Error)) {
     (result = flags) = or(a = purpose_flags(purpose), b = creation_flags(creation));
     (descriptor) = open(path, flags, mode = permissions);
     match descriptor < 0 {
@@ -377,7 +377,7 @@ public open_file = function (
 
 external read: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     n: Natural = _,
     at: Pointer(Array(u8, n)),
@@ -388,7 +388,7 @@ external read: function (
 ) -> (
     got: i64,
     fresh: List(u8),
-    host: Host(.Prepend(.Read(descriptor, fresh), done)),
+    effects: Effects(.Prepend(.Read(descriptor, fresh), done)),
     within: length(fresh) <= n,
     access: Access(at, append(contents(fresh), drop(length(fresh), before))),
     told: function (taken: u64, same: integer(taken) == integer(got)) -> length(fresh) == taken,
@@ -396,7 +396,7 @@ external read: function (
 
 external write: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     n: Natural = _,
     at: Pointer(Array(u8, n)),
@@ -407,7 +407,7 @@ external write: function (
     within: count <= n = _,
     full: Filled(cells),
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     access,
     got: i64,
     told: function (taken: u64, same: integer(taken) == integer(got)) -> natural(taken) <= natural(count),
@@ -441,7 +441,7 @@ public fresh_bytes_are_the_prefix = function (fresh: List(u8), rest: List(Conten
 // the end of a file, or a socket its peer closed.
 public read_bytes = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
@@ -454,7 +454,7 @@ public read_bytes = function (
     whole: size == n = _,
     full: Filled(before) = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     open = _,
     may = _,
     fresh: List(u8),
@@ -486,7 +486,7 @@ public read_bytes = function (
 // 2.10). `read_bytes` is this read on a full buffer, which stays full.
 public read_into = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
@@ -498,7 +498,7 @@ public read_into = function (
     size: u64,
     whole: size == n = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     open = _,
     may = _,
     fresh: List(u8),
@@ -523,7 +523,7 @@ public read_into = function (
 // socket. C may write fewer: `written` says how many.
 public write_bytes = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
@@ -536,7 +536,7 @@ public write_bytes = function (
     count: u64,
     within: count <= n = _,
     full: Filled(cells) = _,
-) -> (host: Host(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
     (got, told = told) = write(descriptor = file.number, at = buffer, count, full);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
         .Some(value = (to, same = same)) {
@@ -622,12 +622,12 @@ Status = StatusOn(target);
 // empty, and comes back with cells that are full where `status` is 0.
 external fstat: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     at: Pointer(Array(Status, 1)),
     access: Access(at, .Uninitialized) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     status: i32,
     after: ghost Array(Status, 1),
     access: Access(at, after),
@@ -644,8 +644,8 @@ public Kind = free type {
 public FileStatus = type { public FileStatus(size: u64, kind: Kind) };
 
 // The size of a file in bytes, and its kind.
-public file_status = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(FileStatus, Error)) {
+public file_status = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(FileStatus, Error)) {
     (cell, empty) = alloca(T = Status, count = 1);
     (status = code, full = told) = fstat(descriptor = file.number, at = cell);
     match code == 0 {
@@ -714,12 +714,12 @@ clock_number = function (clock: Clock) -> i32 {
 // cells are full where `status` is 0.
 external clock_gettime: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     clock: i32,
     at: Pointer(Array(Time, 1)),
     access: Access(at, .Uninitialized) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     status: i32,
     after: ghost Array(Time, 1),
     access: Access(at, after),
@@ -752,7 +752,7 @@ time_of = function (nanoseconds: u64) -> Time {
 };
 
 // The time on a clock now.
-public now = function (done: List(Event) = _, host: Host(done) = _, clock: Clock) -> (host: Host(append(_, done)) = _, result: Result(Instant, Error)) {
+public now = function (done: List(Event) = _, effects: Effects(done) = _, clock: Clock) -> (effects: Effects(append(_, done)) = _, result: Result(Instant, Error)) {
     (cell, empty) = alloca(T = Time, count = 1);
     (status, full = told) = clock_gettime(clock = clock_number(clock), at = cell);
     .Yes(proof = zero) = status == 0 else {
@@ -788,7 +788,7 @@ public after = function (now: Instant, duration: Duration) -> Instant {
 
 external nanosleep: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     asked: Pointer(Time),
     asked_value: ghost Time = _,
     part: Part = _,
@@ -796,7 +796,7 @@ external nanosleep: function (
     left: Pointer(Time),
     before: ghost Time = _,
     left_access: Access(left, before) = _,
-) -> (host: Host(append(_, done)), asked_read, after: ghost Time, left_access: Access(left, after), status: i32);
+) -> (effects: Effects(append(_, done)), asked_read, after: ghost Time, left_access: Access(left, after), status: i32);
 
 // `TIMER_ABSTIME`: the time asked is an instant of the clock.
 absolute: i32 = 1;
@@ -806,7 +806,7 @@ absolute: i32 = 1;
 // leaves `rmtp` unused, so it may be null, and `left` is `.None`.
 external clock_nanosleep: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     clock: i32,
     flags: i32,
     abstime: flags == absolute = _,
@@ -815,14 +815,14 @@ external clock_nanosleep: function (
     part: Part = _,
     asked_read: Access(asked, asked_value, part = part) = _,
     left: Option(Pointer(Time)),
-) -> (host: Host(append(_, done)), asked_read, status: i32);
+) -> (effects: Effects(append(_, done)), asked_read, status: i32);
 
 // What stopped a sleep early: the error, `.Interrupted` for a signal, and the
 // time that was left.
 public Woken = type { public Woken(error: Error, left: Duration) };
 
 // Waits for `duration`, on the monotonic clock.
-public sleep = function (done: List(Event) = _, host: Host(done) = _, duration: Duration) -> (host: Host(append(_, done)) = _, result: Result(Unit, Woken)) {
+public sleep = function (done: List(Event) = _, effects: Effects(done) = _, duration: Duration) -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Woken)) {
     asked: Time = time_of(nanoseconds = duration);
     left: Time = .Time(seconds = 0, nanoseconds = 0);
     (status) = nanosleep(asked = asked.pointer, left = left.pointer);
@@ -839,7 +839,7 @@ public sleep = function (done: List(Event) = _, host: Host(done) = _, duration: 
 // One `clock_nanosleep` to `until` on the monotonic clock. It gives the
 // error number itself, and C writes no rest where the time is absolute, so
 // it is given no cell for one.
-sleep_to = function (done: List(Event) = _, host: Host(done) = _, until: Instant) -> (host: Host(append(_, done)), status: i32) {
+sleep_to = function (done: List(Event) = _, effects: Effects(done) = _, until: Instant) -> (effects: Effects(append(_, done)), status: i32) {
     asked: Time = time_of(nanoseconds = until);
     (status) = clock_nanosleep(
         clock = constant clock_number(clock = .Monotonic),
@@ -855,7 +855,7 @@ sleep_to = function (done: List(Event) = _, host: Host(done) = _, until: Instant
 // with the same `until` waits for the rest. On Linux it is one
 // `clock_nanosleep` to the instant; macOS has none, so it reads the clock and
 // sleeps the difference.
-public sleep_until = function (done: List(Event) = _, host: Host(done) = _, until: Instant) -> (host: Host(append(_, done)) = _, result: Result(Unit, Error)) {
+public sleep_until = function (done: List(Event) = _, effects: Effects(done) = _, until: Instant) -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
     match target {
         .Arm64Apple {
             .Ok(value = start) = now(clock = .Monotonic).result else {
@@ -891,22 +891,22 @@ public Variable = type { public Variable(value: Pointer(Text), bytes: ghost Text
 
 external getenv: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     name: Pointer(Text),
     bytes: ghost Text = _,
     part: Part = _,
     name_read: Access(name, bytes, part = part) = _,
-) -> (host: Host(append(_, done)), name_read, found: Option(Variable));
+) -> (effects: Effects(append(_, done)), name_read, found: Option(Variable));
 
 // The variable called `name`, or `.None` where the environment has none.
 public environment_variable = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     name: Pointer(Text),
     bytes: ghost Text = _,
     part: Part = _,
     name_read: Access(name, bytes, part = part) = _,
-) -> (host: Host(append(_, done)), name_read, found: Option(Variable)) {
+) -> (effects: Effects(append(_, done)), name_read, found: Option(Variable)) {
     getenv(name)
 };
 
@@ -967,12 +967,12 @@ endpoint_of = function (address: InternetAddress) -> Endpoint {
     .Endpoint(address = number, port)
 };
 
-external socket: function (done: List(Event) = _, host: Host(done) = _, domain: i32, kind: i32, protocol: i32)
-    -> (host: Host(append(_, done)), descriptor: i32);
+external socket: function (done: List(Event) = _, effects: Effects(done) = _, domain: i32, kind: i32, protocol: i32)
+    -> (effects: Effects(append(_, done)), descriptor: i32);
 
 external setsockopt: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     level: i32,
     option: i32,
@@ -981,31 +981,31 @@ external setsockopt: function (
     part: Part = _,
     value_read: Access(value, held, part = part) = _,
     length: u32,
-) -> (host: Host(append(_, done)), value_read, status: i32);
+) -> (effects: Effects(append(_, done)), value_read, status: i32);
 
 external connect: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(InternetAddress),
     held: ghost InternetAddress = _,
     part: Part = _,
     address_read: Access(address, held, part = part) = _,
     length: u32,
-) -> (host: Host(append(_, done)), address_read, status: i32);
+) -> (effects: Effects(append(_, done)), address_read, status: i32);
 
 external bind: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(InternetAddress),
     held: ghost InternetAddress = _,
     part: Part = _,
     address_read: Access(address, held, part = part) = _,
     length: u32,
-) -> (host: Host(append(_, done)), address_read, status: i32);
+) -> (effects: Effects(append(_, done)), address_read, status: i32);
 
-external listen: function (done: List(Event) = _, host: Host(done) = _, descriptor: i32, backlog: i32) -> (host: Host(append(_, done)), status: i32);
+external listen: function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32, backlog: i32) -> (effects: Effects(append(_, done)), status: i32);
 
 // `accept` and `getsockname` write the address they give, and its length.
 // Where they succeed, `accept` and `getsockname` have written the whole
@@ -1015,7 +1015,7 @@ external listen: function (done: List(Event) = _, host: Host(done) = _, descript
 // full where the call succeeded. macOS is not tested.
 external accept: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(Array(InternetAddress, 1)),
     address_access: Access(address, .Uninitialized) = _,
@@ -1023,7 +1023,7 @@ external accept: function (
     length_before: ghost u32 = _,
     length_access: Access(length, length_before) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     descriptor: i32,
     after: ghost Array(InternetAddress, 1),
     address_access: Access(address, after),
@@ -1034,7 +1034,7 @@ external accept: function (
 
 external getsockname: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(Array(InternetAddress, 1)),
     address_access: Access(address, .Uninitialized) = _,
@@ -1042,7 +1042,7 @@ external getsockname: function (
     length_before: ghost u32 = _,
     length_access: Access(length, length_before) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     status: i32,
     after: ghost Array(InternetAddress, 1),
     address_access: Access(address, after),
@@ -1055,7 +1055,7 @@ external getsockname: function (
 // `ENOTCONN` where the socket is not connected.
 external getpeername: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(Array(InternetAddress, 1)),
     address_access: Access(address, .Uninitialized) = _,
@@ -1063,7 +1063,7 @@ external getpeername: function (
     length_before: ghost u32 = _,
     length_access: Access(length, length_before) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     status: i32,
     after: ghost Array(InternetAddress, 1),
     address_access: Access(address, after),
@@ -1075,7 +1075,7 @@ external getpeername: function (
 // `recv` and `send` say what `read` and `write` say, with flags.
 external recv: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     n: Natural = _,
     at: Pointer(Array(u8, n)),
@@ -1087,7 +1087,7 @@ external recv: function (
 ) -> (
     got: i64,
     fresh: List(u8),
-    host: Host(.Prepend(.Read(descriptor, fresh), done)),
+    effects: Effects(.Prepend(.Read(descriptor, fresh), done)),
     within: length(fresh) <= n,
     access: Access(at, append(contents(fresh), drop(length(fresh), before))),
     told: function (taken: u64, same: integer(taken) == integer(got)) -> length(fresh) == taken,
@@ -1095,7 +1095,7 @@ external recv: function (
 
 external send: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     n: Natural = _,
     at: Pointer(Array(u8, n)),
@@ -1107,14 +1107,14 @@ external send: function (
     full: Filled(cells),
     flags: i32,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     access,
     got: i64,
     told: function (taken: u64, same: integer(taken) == integer(got)) -> natural(taken) <= natural(count),
 );
 
 // Sets an option of the socket to 1.
-set_option = function (done: List(Event) = _, host: Host(done) = _, descriptor: i32, option: i32) -> (host: Host(append(_, done)), status: i32) {
+set_option = function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32, option: i32) -> (effects: Effects(append(_, done)), status: i32) {
     one: i32 = 1;
     (status) = setsockopt(descriptor, level = socket_level, option, value = one.pointer, length = 4);
     (status)
@@ -1159,12 +1159,12 @@ socket_flags = function (mode: constant Waits) -> i32 {
 // is closed.
 quiet = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     mode: constant Waits,
     peer: OnPeer(mode),
     settle: constant Bool,
-) -> (host: Host(append(_, done)) = _, result: Result(Opened(mode), Error)) {
+) -> (effects: Effects(append(_, done)) = _, result: Result(Opened(mode), Error)) {
     file: Descriptor = .Descriptor(number = descriptor);
     match target {
         .Arm64Apple {
@@ -1200,8 +1200,8 @@ quiet = function (
 
 // A new TCP socket at `mode`, set so that a send to a peer that is gone does
 // not stop the program.
-new_socket = function (done: List(Event) = _, host: Host(done) = _, mode: constant Waits, peer: OnPeer(mode) = _)
-    -> (host: Host(append(_, done)) = _, result: Result(Opened(mode), Error)) {
+new_socket = function (done: List(Event) = _, effects: Effects(done) = _, mode: constant Waits, peer: OnPeer(mode) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result(Opened(mode), Error)) {
     (descriptor) = socket(domain = internet, kind = constant { or(a = stream, b = socket_flags(mode)).result }, protocol = 0);
     match descriptor < 0 {
         .Yes {
@@ -1217,24 +1217,24 @@ new_socket = function (done: List(Event) = _, host: Host(done) = _, mode: consta
 
 // A TCP socket at `mode` that is bound to nothing and connected to nothing.
 // A non-blocking one is the socket of a `connect` that a driver waits on.
-public socket_tcp = function (done: List(Event) = _, host: Host(done) = _, mode: constant Waits, peer: OnPeer(mode) = _)
-    -> (host: Host(append(_, done)), result: Result(Opened(mode), Error)) {
+public socket_tcp = function (done: List(Event) = _, effects: Effects(done) = _, mode: constant Waits, peer: OnPeer(mode) = _)
+    -> (effects: Effects(append(_, done)), result: Result(Opened(mode), Error)) {
     (result) = new_socket(mode, peer = peer);
     (result)
 };
 
 // The error of the call that just failed, and the socket closed. The error is
 // read first: `close` may set `errno` again.
-fail_closing = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)), error: Error) {
+fail_closing = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)), error: Error) {
     (error) = last_os_error();
     close_descriptor(file);
     (error)
 };
 
 // A TCP connection to `to`. `connect` waits for the peer to answer.
-public connect_tcp = function (done: List(Event) = _, host: Host(done) = _, may: Blocking = _, to: Endpoint)
-    -> (host: Host(append(_, done)) = _, may = _, result: Result(Opened(.Blocking), Error)) {
+public connect_tcp = function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, to: Endpoint)
+    -> (effects: Effects(append(_, done)) = _, may = _, result: Result(Opened(.Blocking), Error)) {
     .Ok(value = .Opened(file)) = new_socket(mode = .Blocking).result else {
         .Error(reason) { (result = .Error(reason)) }
     };
@@ -1257,8 +1257,8 @@ public Connecting = free type { public Connected, public InProgress };
 // Starts a connection of the non-blocking `file` to `to`. Where it is
 // `.InProgress`, a wait until the socket is writable, then `pending_error`,
 // says how it ended: what a `.Connect` request of driver.lus does.
-public begin_connect = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, open: Open(file, .NonBlocking) = _, to: Endpoint)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Connecting, Error)) {
+public begin_connect = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, open: Open(file, .NonBlocking) = _, to: Endpoint)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Connecting, Error)) {
     address: InternetAddress = address_of(endpoint = to);
     (status) = connect(descriptor = file.number, address = address.pointer, length = address_size);
     .No = status == 0 else { .Yes { (result = .Ok(value = .Connected)) } };
@@ -1272,7 +1272,7 @@ public begin_connect = function (done: List(Event) = _, host: Host(done) = _, fi
 // `getsockopt` writes the value of the option, and its length.
 external getsockopt: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     level: i32,
     option: i32,
@@ -1283,7 +1283,7 @@ external getsockopt: function (
     length_before: ghost u32 = _,
     length_access: Access(length, length_before) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     after: ghost i32,
     value_access: Access(value, after),
     length_after: ghost u32,
@@ -1297,8 +1297,8 @@ error_option: i32 = constant match target { .Arm64Apple { 4103 } .X86_64Linux { 
 // The error a socket holds and has not reported, SO_ERROR, which the read
 // clears: where a connect that was `.InProgress` ended, `.Ok` is a connection
 // made and `.Error` the reason it failed.
-public pending_error = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
+public pending_error = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
     value: i32 = 0;
     length: u32 = 4;
     (status) = getsockopt(descriptor = file.number, level = socket_level, option = error_option, value = value.pointer, length = length.pointer);
@@ -1319,8 +1319,8 @@ public pending_error = function (done: List(Event) = _, host: Host(done) = _, fi
 // `local_endpoint` gives. SO_REUSEADDR is set, so a port that a closed socket
 // held is taken again at once. A non-blocking listener's `accept` fails with
 // `.WouldBlock` where no connection waits.
-public listen_tcp = function (done: List(Event) = _, host: Host(done) = _, at: Endpoint, backlog: i32, mode: constant Waits, peer: OnPeer(mode) = _)
-    -> (host: Host(append(_, done)) = _, result: Result(Opened(mode), Error)) {
+public listen_tcp = function (done: List(Event) = _, effects: Effects(done) = _, at: Endpoint, backlog: i32, mode: constant Waits, peer: OnPeer(mode) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result(Opened(mode), Error)) {
     .Ok(value = .Opened(file)) = new_socket(mode, peer = peer).result else {
         .Error(reason) { (result = .Error(reason)) }
     };
@@ -1353,8 +1353,8 @@ public listen_tcp = function (done: List(Event) = _, host: Host(done) = _, at: E
 // `.NotConnected` where it has none yet. A connect that was `.InProgress`
 // may be reported writable before it ends, and its `pending_error` is 0
 // then: Go and tokio ask the peer of the socket the same way.
-public connected = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
+public connected = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
     (address, empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (status) = getpeername(descriptor = file.number, address, length = length.pointer);
@@ -1368,8 +1368,8 @@ public connected = function (done: List(Event) = _, host: Host(done) = _, file: 
 };
 
 // The endpoint a socket is bound to.
-public local_endpoint = function (done: List(Event) = _, host: Host(done) = _, socket: Descriptor, waits: Waits = _, open: Open(socket, waits) = _)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Endpoint, Error)) {
+public local_endpoint = function (done: List(Event) = _, effects: Effects(done) = _, socket: Descriptor, waits: Waits = _, open: Open(socket, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Endpoint, Error)) {
     (address, empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (status, full = told) = getsockname(descriptor = socket.number, address, length = length.pointer);
@@ -1395,7 +1395,7 @@ public Accepted = type (waits: Waits) {
 // The address it writes is the peer's, as `accept` writes it.
 external accept4: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     address: Pointer(Array(InternetAddress, 1)),
     address_access: Access(address, .Uninitialized) = _,
@@ -1404,7 +1404,7 @@ external accept4: function (
     length_access: Access(length, length_before) = _,
     flags: i32,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     descriptor: i32,
     after: ghost Array(InternetAddress, 1),
     address_access: Access(address, after),
@@ -1418,7 +1418,7 @@ external accept4: function (
 // after. Each is one call over a cell of its own (lang.md 6).
 take_connection = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     listener: i32,
     mode: constant Waits,
     address: Pointer(Array(InternetAddress, 1)),
@@ -1427,7 +1427,7 @@ take_connection = function (
     length_before: ghost u32 = _,
     length_access: Access(length, length_before) = _,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     descriptor: i32,
     after: ghost Array(InternetAddress, 1),
     address_access: Access(address, after),
@@ -1447,14 +1447,14 @@ take_connection = function (
 // `.WouldBlock`.
 public accept_connection = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     listener: Descriptor,
     waits: Waits = _,
     open: Open(listener, waits) = _,
     may: May(waits) = _,
     mode: constant Waits,
     peer: OnPeer(mode) = _,
-) -> (host: Host(append(_, done)) = _, open = _, may = _, result: Result(Accepted(mode), Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Accepted(mode), Error)) {
     (address, empty) = alloca(T = InternetAddress, count = 1);
     length: u32 = address_size;
     (descriptor, full = told) = take_connection(listener = listener.number, mode, address, length = length.pointer);
@@ -1474,7 +1474,7 @@ public accept_connection = function (
     }
 };
 
-external shutdown: function (done: List(Event) = _, host: Host(done) = _, descriptor: i32, how: i32) -> (host: Host(append(_, done)), status: i32);
+external shutdown: function (done: List(Event) = _, effects: Effects(done) = _, descriptor: i32, how: i32) -> (effects: Effects(append(_, done)), status: i32);
 
 // `SHUT_WR`, alike on both.
 shut_write: i32 = 1;
@@ -1482,8 +1482,8 @@ shut_write: i32 = 1;
 // Ends the sending half of a connection: the peer reads the end of the stream
 // once it has read what was sent, and this end may still read. Closing alone
 // cannot say that. The descriptor stays open, and is closed as any other.
-public shutdown_write = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
+public shutdown_write = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits = _, open: Open(file, waits) = _)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Unit, Error)) {
     (status) = shutdown(descriptor = file.number, how = shut_write);
     match status == 0 {
         .Yes { (result = .Ok(value = .Unit)) }
@@ -1497,7 +1497,7 @@ public shutdown_write = function (done: List(Event) = _, host: Host(done) = _, f
 // `receive_bytes` reads as `read_bytes` does, with `recv`.
 public receive_bytes = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
@@ -1510,7 +1510,7 @@ public receive_bytes = function (
     whole: size == n = _,
     full: Filled(before) = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     open = _,
     may = _,
     fresh: List(u8),
@@ -1539,7 +1539,7 @@ public receive_bytes = function (
 // `send_bytes` writes as `write_bytes` does, with `send`.
 public send_bytes = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
@@ -1552,7 +1552,7 @@ public send_bytes = function (
     count: u64,
     within: count <= n = _,
     full: Filled(cells) = _,
-) -> (host: Host(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, access = _, result: Result(Wrote(count), Error)) {
     (got, told = told) =
         send(descriptor = file.number, at = buffer, count, full, flags = send_flags);
     match checked_convert(sign = .Unsigned, width = .Bits64, x = got) {
@@ -1580,13 +1580,13 @@ WatchedCount = WatchedCountOn(target);
 
 external poll: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     watched: Pointer(Watched),
     before: ghost Watched = _,
     access: Access(watched, before) = _,
     count: WatchedCount,
     timeout: i32,
-) -> (host: Host(append(_, done)), after: ghost Watched, access: Access(watched, after), ready: i32);
+) -> (effects: Effects(append(_, done)), after: ghost Watched, access: Access(watched, after), ready: i32);
 
 // What a wait found: the descriptor is ready, or the time ran out. A socket
 // whose peer closed, or that failed, is ready: the read or the write says
@@ -1596,14 +1596,14 @@ public Readiness = free type { public Ready, public TimedOut };
 // `POLLIN` and `POLLOUT`, alike on both.
 wait_for = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
     events: i16,
     milliseconds: i32,
 )
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
     cell: Watched = .Watched(descriptor = file.number, events, returned = 0);
     (ready) = poll(watched = cell.pointer, count = 1, timeout = milliseconds);
     match ready < 0 {
@@ -1657,9 +1657,9 @@ timeout_to = function (start: Instant, until: Instant) -> i32 {
 
 // Waits on `file` with no deadline. `poll` at -1 does not time out, and a
 // turn that finds it did all the same waits again.
-wait_ever = function (done: List(Event) = _, host: Host(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _, events: i16)
-    -> (host: Host(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
-    loop (ran: List(Event) = .Nil, host: Host(append(ran, done)), open: Open(file, waits)) unbounded {
+wait_ever = function (done: List(Event) = _, effects: Effects(done) = _, file: Descriptor, waits: Waits, open: Open(file, waits) = _, events: i16)
+    -> (effects: Effects(append(_, done)) = _, open = _, result: Result(Readiness, Error)) {
+    loop (ran: List(Event) = .Nil, effects: Effects(append(ran, done)), open: Open(file, waits)) unbounded {
         (result = found) = wait_for(file, events, milliseconds = -1);
         .Ok(value = readiness) = found else { .Error(reason) { (result = .Error(reason)) } };
         .TimedOut = readiness else { .Ready { (result = .Ok(value = .Ready)) } };
@@ -1675,21 +1675,21 @@ wait_ever = function (done: List(Event) = _, host: Host(done) = _, file: Descrip
 // until then.
 public wait_until = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
     interest: Interest,
     until: Instant,
     may: Blocking = _,
-) -> (host: Host(append(_, done)) = _, open = _, may = _, result: Result(Readiness, Error)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Readiness, Error)) {
     .No = until == never else { 
         .Yes {
             (result = found) = wait_ever(file, waits, events = events_of(interest));
             (result = found)
         }
     };
-    loop (ran: List(Event) = .Nil, host: Host(append(ran, done)), open: Open(file, waits)) unbounded {
+    loop (ran: List(Event) = .Nil, effects: Effects(append(ran, done)), open: Open(file, waits)) unbounded {
         .Ok(value = start) = now(clock = .Monotonic).result else {
             .Error(reason) { (result = .Error(reason)) }
         };
@@ -1708,13 +1708,13 @@ public wait_until = function (
 // -1 waits for as long as it takes, and asks `may`.
 public wait_readable = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits = _,
     open: Open(file, waits) = _,
     milliseconds: i32,
     may: Forever(milliseconds) = _,
-) -> (host: Host(append(_, done)), open, may, result: Result(Readiness, Error)) {
+) -> (effects: Effects(append(_, done)), open, may, result: Result(Readiness, Error)) {
     (result) = wait_for(file, events = 1, milliseconds);
     (result)
 };
@@ -1722,13 +1722,13 @@ public wait_readable = function (
 // Waits until a write to `file` would not block, as `wait_readable` does.
 public wait_writable = function (
     done: List(Event),
-    host: Host(done),
+    effects: Effects(done),
     file: Descriptor,
     waits: Waits,
     open: Open(file, waits),
     milliseconds: i32,
     may: Forever(milliseconds),
-) -> (host: Host(append(_, done)), open, may, result: Result(Readiness, Error)) {
+) -> (effects: Effects(append(_, done)), open, may, result: Result(Readiness, Error)) {
     (result) = wait_for(file, events = 4, milliseconds);
     (result)
 };

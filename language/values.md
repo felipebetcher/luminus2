@@ -612,14 +612,15 @@ never a loop ([Definitions](syntax.md#definitions)).
   ([The search for tokens](tokens.md#the-search-for-tokens)), every exit takes
   the same ones. The tokens a loop takes come back after it with no name, as
   what a call gives back.
-- **The `Host`** of a body that does an effect is a token the body changes,
+- **The `Effects`** of a body that does an effect is a token the body changes,
   and the one whose carried type is not found by opening parts. Where the
-  list does not state it, its invariant is `Host(append(did, t))`, with `t`
+  list does not state it, its invariant is `Effects(append(did, t))`, with `t`
   its trace at the entry and `did`, what the turns did, an erased invariant
   with no name ([The trace](library.md#the-trace)). Opening parts would take
-  `Host(t)` and `Host(.Prepend(e, t))` to `Host(_)` and lose `t`, which every
-  function with effects asks at its end: `append(did, t)` is in neither type,
-  and two turns give one `append` only by `append_is_associative`, a lemma.
+  `Effects(t)` and `Effects(.Prepend(e, t))` to `Effects(_)` and lose `t`,
+  which every function with effects asks at its end: `append(did, t)` is in
+  neither type, and two turns give one `append` only by
+  `append_is_associative`, a lemma.
 - **Locals of the body** are new at every turn; the cell of one with an address
   ends at the `}` of its block, before a jump leaves the block
   ([Cells and paths](memory.md)).
@@ -833,7 +834,7 @@ fields of its result, and its value is the call's value.
   declared one calls with `every_natural_is_accessible()`.
 - An `unbounded` loop is the same without `fuel`: the one recursion the core
   takes on trust.
-- The opened parts and the `did` of a `Host` are erased fields of the
+- The opened parts and the `did` of an `Effects` are erased fields of the
   result, values with no name after the loop.
 
 ## Constants and keys

@@ -70,8 +70,8 @@ rules:
   not exist.
 - **A result.** After `->` a parenthesized list is a tuple type whose entries
   are binders or bare names of parameters, a field of that name and type
-  ([Functions](#functions)): `-> (host)`. A bare entry that names no parameter
-  is LUS2036. Nothing continues the list after it.
+  ([Functions](#functions)): `-> (effects)`. A bare entry that names no
+  parameter is LUS2036. Nothing continues the list after it.
 - **`name =`** at the start of an entry is a label; `==` is another token.
 - **`.`** where an operand or a pattern is expected starts a constructor. After
   an operand it is a field step, `.dereference` or `.pointer`
@@ -406,8 +406,8 @@ it is a field with no name, `-> (piece: Access(element, _))`. A result that
 is no tuple has no field to add, so `-> Frozen(at, _)` is an error.
 
 **A written trace where one is found.** A function value whose type writes the
-trace of its `Host`, as `puts` gives `Host(.Prepend(.Put(bytes), done))`,
-stands where its type is asked with `Host(append(_, done))` instead
+trace of its `Effects`, as `puts` gives `Effects(.Prepend(.Put(bytes), done))`,
+stands where its type is asked with `Effects(append(_, done))` instead
 ([The trace](library.md#the-trace)): the
 checker wraps it in a lambda. The reverse is LUS2001: the trace of a function
 whose body finds it is no part of its type, so its signature must write it to
@@ -866,8 +866,8 @@ of the branch.
 - An access left with different contents ends with the `match` of the scrutinee
   over them, where the scrutinee is a variable, and otherwise with an erased
   field of the value of the branch; where every branch left it full, it is
-  `.Initialized` of that. The `Host`, whatever the scrutinee, keeps what each
-  branch did in an erased field of its value, which may name what only the
+  `.Initialized` of that. The `Effects`, whatever the scrutinee, keeps what
+  each branch did in an erased field of its value, which may name what only the
   branch has; its trace after the `match` is `append(did, done)`
   ([The trace](library.md#the-trace)).
 - A local the branches rebind has the value they agree on, or the `match`

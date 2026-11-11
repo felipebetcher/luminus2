@@ -19,8 +19,7 @@
 // the machines, the struct of an event, the constants, the calls, is a
 // `match` on `target` (lang.md 6).
 
-(Host) = std.effects;
-effects = std.effects;
+(Effects, Blocking, Event = TraceEvent) = std.effects;
 (Pointer, Access, size) = std.memory;
 memory = std.memory;
 (Target, target) = std.target;
@@ -100,19 +99,19 @@ epoll_event = function (events: u32, key: u64) -> EventOn(target) {
 public Poller = type { Poller(number: i32) };
 public Polls = tracked type (poller: Poller, part: memory.Part = 1) { Polls };
 
-external epoll_create1: function (done: List(effects.Event) = _, host: Host(done) = _, flags: i32)
-    -> (host: Host(append(_, done)), descriptor: i32);
-external kqueue: function (done: List(effects.Event) = _, host: Host(done) = _) -> (host: Host(append(_, done)), descriptor: i32);
-external close: function (done: List(effects.Event) = _, host: Host(done) = _, descriptor: i32)
-    -> (host: Host(append(_, done)), status: i32);
+external epoll_create1: function (done: List(TraceEvent) = _, effects: Effects(done) = _, flags: i32)
+    -> (effects: Effects(append(_, done)), descriptor: i32);
+external kqueue: function (done: List(TraceEvent) = _, effects: Effects(done) = _) -> (effects: Effects(append(_, done)), descriptor: i32);
+external close: function (done: List(TraceEvent) = _, effects: Effects(done) = _, descriptor: i32)
+    -> (effects: Effects(append(_, done)), status: i32);
 
 // `EPOLL_CLOEXEC`: the poller is closed on `exec`. A kqueue is not inherited
 // by a child of `fork` at all.
 close_on_exec: i32 = 524288;
 
 // A new poller, empty.
-public open_poller = function (done: List(effects.Event) = _, host: Host(done) = _)
-    -> (host: Host(append(_, done)) = _, result: Result((poller: Poller, polls: Polls(poller)), Error)) {
+public open_poller = function (done: List(TraceEvent) = _, effects: Effects(done) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result((poller: Poller, polls: Polls(poller)), Error)) {
     (descriptor) = match target {
         .Arm64Apple { kqueue() }
         .X86_64Linux { epoll_create1(flags = close_on_exec) }
@@ -131,8 +130,8 @@ public open_poller = function (done: List(effects.Event) = _, host: Host(done) =
 
 // Closes it. Whatever was added to it is no longer watched. As with any
 // descriptor, it is never closed again, whatever `close` says.
-public close_poller = function (done: List(effects.Event) = _, host: Host(done) = _, poller: Poller, polls: Polls(poller))
-    -> (host: Host(append(_, done)) = _, result: Result(Unit, Error)) {
+public close_poller = function (done: List(TraceEvent) = _, effects: Effects(done) = _, poller: Poller, polls: Polls(poller))
+    -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
     .Polls = polls;
     (status) = close(descriptor = poller.number);
     match status == 0 {
@@ -150,8 +149,8 @@ public close_poller = function (done: List(effects.Event) = _, host: Host(done) 
 public Interest = free type { public Readable, public Writable, public Both };
 
 external epoll_ctl: function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: i32,
     operation: i32,
     descriptor: i32,
@@ -159,7 +158,7 @@ external epoll_ctl: function (
     held: ghost Event = _,
     part: memory.Part = _,
     event_read: Access(event, held, part = part) = _,
-) -> (host: Host(append(_, done)), event_read, status: i32);
+) -> (effects: Effects(append(_, done)), event_read, status: i32);
 
 // `kevent` with a list of changes and a list for the events it gives, and a
 // timeout: no address, `.None`, waits with no end. `Span` is `struct
@@ -167,8 +166,8 @@ external epoll_ctl: function (
 Span = type { Span(seconds: i64, nanoseconds: i64) };
 
 external kevent: function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: i32,
     changed: Natural = _,
     changes: Pointer(Array(Event, changed)),
@@ -183,7 +182,7 @@ external kevent: function (
     event_count: i32,
     timeout: Option(Pointer(Span)),
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     changes_read,
     after: ghost Array(Event, room),
     events_access: Access(events, after),
@@ -229,14 +228,14 @@ epoll_events = function (interest: Interest) -> u32 {
 
 // One change of epoll: `operation` for `file` at `interest`, with `key`.
 epoll_change = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: Poller,
     operation: i32,
     file: Descriptor,
     key: u64,
     interest: Interest,
-) -> (host: Host(append(_, done)), status: i32) {
+) -> (effects: Effects(append(_, done)), status: i32) {
     cell: Event = epoll_event(events = epoll_events(interest), key);
     (status) = epoll_ctl(poller = poller.number, operation, descriptor = descriptor_number(file), event = cell.pointer);
     (status)
@@ -268,14 +267,14 @@ receipt_status = function (receipt: EventOn(target), deleting: u16) -> i32 {
 // report each change in the list of events, so that the deletion of a filter
 // that was not there is not taken for a failure of the call.
 kevent_changes = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: Poller,
     file: Descriptor,
     key: u64,
     interest: Interest,
     flags: u16,
-) -> (host: Host(append(_, done)) = _, status: i32) {
+) -> (effects: Effects(append(_, done)) = _, status: i32) {
     identifier: u64 = match checked_convert(sign = .Unsigned, width = .Bits64, x = descriptor_number(file)) {
         .Some(value = (to)) { to }
         .None { 0 }
@@ -317,8 +316,8 @@ kevent_changes = function (
 
 
 // The status of a change, as `.Ok` or the error of the system.
-changed = function (done: List(effects.Event) = _, host: Host(done) = _, status: i32)
-    -> (host: Host(append(_, done)) = _, result: Result(Unit, Error)) {
+changed = function (done: List(TraceEvent) = _, effects: Effects(done) = _, status: i32)
+    -> (effects: Effects(append(_, done)) = _, result: Result(Unit, Error)) {
     match status < 0 {
         .Yes {
             (error) = last_os_error();
@@ -334,8 +333,8 @@ changed = function (done: List(effects.Event) = _, host: Host(done) = _, status:
 // asks the Open only as a proof that the descriptor is open now, and gives
 // it back. An `.AlreadyExists` says the descriptor is there already.
 public add = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: Poller,
     part: memory.Part = _,
     polls: Polls(poller, part = part) = _,
@@ -344,7 +343,7 @@ public add = function (
     open: Open(file, waits) = _,
     key: u64,
     interest: Interest,
-) -> (host: Host(append(_, done)), polls, open, result: Result(Unit, Error)) {
+) -> (effects: Effects(append(_, done)), polls, open, result: Result(Unit, Error)) {
     (status) = match target {
         .Arm64Apple { kevent_changes(poller, file, key, interest, flags = constant { or(a = kevent_add, b = kevent_clear).result }) }
         .X86_64Linux { epoll_change(poller, operation = epoll_add, file, key, interest) }
@@ -355,8 +354,8 @@ public add = function (
 
 // Changes the key or the interest of a descriptor that was added.
 public modify = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: Poller,
     part: memory.Part = _,
     polls: Polls(poller, part = part) = _,
@@ -365,7 +364,7 @@ public modify = function (
     open: Open(file, waits) = _,
     key: u64,
     interest: Interest,
-) -> (host: Host(append(_, done)), polls, open, result: Result(Unit, Error)) {
+) -> (effects: Effects(append(_, done)), polls, open, result: Result(Unit, Error)) {
     (status) = match target {
         .Arm64Apple { kevent_changes(poller, file, key, interest, flags = constant { or(a = kevent_add, b = kevent_clear).result }) }
         .X86_64Linux { epoll_change(poller, operation = epoll_modify, file, key, interest) }
@@ -376,15 +375,15 @@ public modify = function (
 
 // Takes a descriptor out of the poller: no wait reports it after.
 public remove = function (
-    done: List(effects.Event),
-    host: Host(done),
+    done: List(TraceEvent),
+    effects: Effects(done),
     poller: Poller,
     part: memory.Part,
     polls: Polls(poller, part = part),
     file: Descriptor,
     waits: Waits,
     open: Open(file, waits),
-) -> (host: Host(append(_, done)), polls, open, result: Result(Unit, Error)) {
+) -> (effects: Effects(append(_, done)), polls, open, result: Result(Unit, Error)) {
     (status) = match target {
         .Arm64Apple { kevent_changes(poller, file, key = 0, interest = .Both, flags = kevent_delete) }
         .X86_64Linux { epoll_change(poller, operation = epoll_delete, file, key = 0, interest = .Both) }
@@ -396,8 +395,8 @@ public remove = function (
 // ---- The wait --------------------------------------------------------------
 
 external epoll_wait: function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: i32,
     n: Natural = _,
     events: Pointer(Array(Event, n)),
@@ -406,7 +405,7 @@ external epoll_wait: function (
     room: i32,
     timeout: i32,
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     after: ghost Array(Event, n),
     access: Access(events, after),
     still: function (full: Filled(before)) -> Filled(after),
@@ -417,8 +416,8 @@ external epoll_wait: function (
 // no signal mask: no address, `.None`, for both. Linux has it from 5.11; an
 // older kernel fails it, and the wait is made again with `epoll_wait`.
 external epoll_pwait2: function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: i32,
     n: Natural = _,
     events: Pointer(Array(Event, n)),
@@ -428,7 +427,7 @@ external epoll_pwait2: function (
     timeout: Option(Pointer(Span)),
     mask: Option(Pointer(u64)),
 ) -> (
-    host: Host(append(_, done)),
+    effects: Effects(append(_, done)),
     after: ghost Array(Event, n),
     access: Access(events, after),
     still: function (full: Filled(before)) -> Filled(after),
@@ -474,8 +473,8 @@ span_to = function (start: Instant, until: Instant) -> Span {
 // One call of the wait of this machine, into the array at `events`, for at
 // most `room` events, with the timeout from `start` to `until`.
 take_events = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: i32,
     n: Natural = _,
     events: Pointer(Array(Event, n)),
@@ -485,7 +484,7 @@ take_events = function (
     room: i32,
     start: Instant,
     until: Instant,
-) -> (host: Host(append(_, done)) = _, after: ghost Array(Event, n), access: Access(events, after), still: Filled(after), count: i32) {
+) -> (effects: Effects(append(_, done)) = _, after: ghost Array(Event, n), access: Access(events, after), still: Filled(after), count: i32) {
     match target {
         .Arm64Apple {
             none: Array(Event, 0) = [];
@@ -551,9 +550,9 @@ take_events = function (
 // A signal ends the wait early with `.Interrupted`. It waits on whatever the
 // poller watches, so it asks the thread's Blocking (lang.md 4.2).
 public wait = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
-    may: effects.Blocking = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
+    may: Blocking = _,
     poller: Poller,
     part: memory.Part = _,
     polls: Polls(poller, part = part) = _,
@@ -566,7 +565,7 @@ public wait = function (
     whole: size == n = _,
     until: Instant,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     may = _,
     polls = _,
     after: ghost Array(Event, n) = _,
@@ -693,22 +692,22 @@ public Doorbell = type { Doorbell(number: i32) };
 public Rings = tracked type (bell: Doorbell, part: memory.Part = 1) { Rings };
 public Clears = tracked type (bell: Doorbell) { Clears };
 
-external eventfd: function (done: List(effects.Event) = _, host: Host(done) = _, initial: u32, flags: i32)
-    -> (host: Host(append(_, done)), descriptor: i32);
+external eventfd: function (done: List(TraceEvent) = _, effects: Effects(done) = _, initial: u32, flags: i32)
+    -> (effects: Effects(append(_, done)), descriptor: i32);
 
 // `eventfd_write` and `eventfd_read` of glibc, one `write` or `read` of eight
 // bytes. The value read is the count of rings since the last read.
-external eventfd_write: function (done: List(effects.Event) = _, host: Host(done) = _, descriptor: i32, value: u64)
-    -> (host: Host(append(_, done)), status: i32);
+external eventfd_write: function (done: List(TraceEvent) = _, effects: Effects(done) = _, descriptor: i32, value: u64)
+    -> (effects: Effects(append(_, done)), status: i32);
 
 external eventfd_read: function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     descriptor: i32,
     value: Pointer(u64),
     before: ghost u64 = _,
     access: Access(value, before) = _,
-) -> (host: Host(append(_, done)), after: ghost u64, access: Access(value, after), status: i32);
+) -> (effects: Effects(append(_, done)), after: ghost u64, access: Access(value, after), status: i32);
 
 // `EFD_NONBLOCK | EFD_CLOEXEC`: a clear of a doorbell that did not ring gives
 // `.WouldBlock` and does not wait.
@@ -718,8 +717,8 @@ eventfd_flags: i32 = 526336;
 doorbell_identifier: u64 = 0;
 
 // One change of the doorbell's event of a kqueue: its addition, or a ring.
-user_change = function (done: List(effects.Event) = _, host: Host(done) = _, poller: i32, flags: u16, filter_flags: u32, key: u64)
-    -> (host: Host(append(_, done)) = _, status: i32) {
+user_change = function (done: List(TraceEvent) = _, effects: Effects(done) = _, poller: i32, flags: u16, filter_flags: u32, key: u64)
+    -> (effects: Effects(append(_, done)) = _, status: i32) {
     changes: Array(Event, 1) = [kernel_event(identifier = doorbell_identifier, filter = filter_user, flags, filter_flags, user = key)];
     none: Array(Event, 0) = [];
     got = kevent(poller, changes = changes.pointer, change_count = 1, events = none.pointer, event_count = 0, timeout = .None);
@@ -728,13 +727,13 @@ user_change = function (done: List(effects.Event) = _, host: Host(done) = _, pol
 
 // Makes a doorbell and adds it to the poller with `key`.
 public open_doorbell = function (
-    done: List(effects.Event) = _,
-    host: Host(done) = _,
+    done: List(TraceEvent) = _,
+    effects: Effects(done) = _,
     poller: Poller,
     part: memory.Part,
     polls: Polls(poller, part = part),
     key: u64,
-) -> (host: Host(append(_, done)) = _, polls = _, result: Result((bell: Doorbell, rings: Rings(bell), clears: Clears(bell)), Error)) {
+) -> (effects: Effects(append(_, done)) = _, polls = _, result: Result((bell: Doorbell, rings: Rings(bell), clears: Clears(bell)), Error)) {
     match target {
         .Arm64Apple {
             (status) = user_change(poller = poller.number, flags = constant { or(a = kevent_add, b = kevent_clear).result }, filter_flags = 0, key);
@@ -781,8 +780,8 @@ blocking_eventfd_flags: i32 = 524288;
 // another way: on Linux an `eventfd` whose read waits for a ring, which
 // `ring` keeps a read of in its io_uring (ring.lus). macOS has no io_uring,
 // and gives `.InvalidArgument`.
-public open_lone_doorbell = function (done: List(effects.Event) = _, host: Host(done) = _)
-    -> (host: Host(append(_, done)) = _, result: Result((bell: Doorbell, rings: Rings(bell), clears: Clears(bell)), Error)) {
+public open_lone_doorbell = function (done: List(TraceEvent) = _, effects: Effects(done) = _)
+    -> (effects: Effects(append(_, done)) = _, result: Result((bell: Doorbell, rings: Rings(bell), clears: Clears(bell)), Error)) {
     match target {
         .Arm64Apple { (result = .Error(reason = .InvalidArgument)) }
         .X86_64Linux {
@@ -810,8 +809,8 @@ public door_word = function (bell: Doorbell) -> u64 {
 };
 
 // Rings the doorbell, from any thread.
-public ring_doorbell = function (done: List(effects.Event) = _, host: Host(done) = _, bell: Doorbell, part: memory.Part = _, rings: Rings(bell, part = part))
-    -> (host: Host(append(_, done)), rings, result: Result(Unit, Error)) {
+public ring_doorbell = function (done: List(TraceEvent) = _, effects: Effects(done) = _, bell: Doorbell, part: memory.Part = _, rings: Rings(bell, part = part))
+    -> (effects: Effects(append(_, done)), rings, result: Result(Unit, Error)) {
     (status) = match target {
         .Arm64Apple { user_change(poller = bell.number, flags = 0, filter_flags = note_trigger, key = 0) }
         .X86_64Linux { eventfd_write(descriptor = bell.number, value = 1) }
@@ -822,8 +821,8 @@ public ring_doorbell = function (done: List(effects.Event) = _, host: Host(done)
 
 // Takes the rings back to none, so that the next ring is reported again. On
 // macOS the wait that reported it did that.
-public clear_doorbell = function (done: List(effects.Event), host: Host(done), bell: Doorbell, clears: Clears(bell))
-    -> (host: Host(append(_, done)) = _, clears = _) {
+public clear_doorbell = function (done: List(TraceEvent), effects: Effects(done), bell: Doorbell, clears: Clears(bell))
+    -> (effects: Effects(append(_, done)) = _, clears = _) {
     match target {
         .Arm64Apple { }
         .X86_64Linux {
@@ -836,8 +835,8 @@ public clear_doorbell = function (done: List(effects.Event), host: Host(done), b
 
 // Closes the doorbell. Every Rings comes back first: no thread rings a
 // doorbell that is closed, whose number may be another file's by then.
-public close_doorbell = function (done: List(effects.Event) = _, host: Host(done) = _, bell: Doorbell, rings: Rings(bell), clears: Clears(bell))
-    -> (host: Host(append(_, done)) = _) {
+public close_doorbell = function (done: List(TraceEvent) = _, effects: Effects(done) = _, bell: Doorbell, rings: Rings(bell), clears: Clears(bell))
+    -> (effects: Effects(append(_, done)) = _) {
     .Rings = rings;
     .Clears = clears;
     match target {

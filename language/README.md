@@ -14,7 +14,7 @@ repeating their code.
 | [proofs.md](proofs.md) | What a hole decides. |
 | [tokens.md](tokens.md) | Private constructors, the search for tokens, traits and instances. |
 | [concurrency.md](concurrency.md) | What the checker and the backend do with invariants and atomics. |
-| [library.md](library.md) | The library, the target, `main`, the trace of a `Host`, `alloca`. |
+| [library.md](library.md) | The library, the target, `main`, the trace of an `Effects`, `alloca`. |
 | [compilation.md](compilation.md) | What runs, and what a program observes of it. |
 | [errors.md](errors.md) | The codes, and what a run reports. |
 

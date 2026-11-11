@@ -1170,7 +1170,7 @@ public Region = ghost type {
 // What malloc gave, and its state: a token that allocating and freeing take
 // and give back. A Heap says nothing of memory: the model reads it as true, so
 // one made from nothing proves nothing. `open_heap` of effects.lus gives one
-// for the Host.
+// for the `Effects`.
 public heap: Region = .Malloc;
 
 // The instance of malloc. The program has one Heap, so malloc has one

@@ -21,7 +21,7 @@ threads = std.threads;
 invariant = std.invariant;
 (Name) = std.logical;
 (Pointer, Access) = std.memory;
-(Event, Host, Blocking, exit, Exited) = std.effects;
+(Event, Effects, Blocking, exit, Exited) = std.effects;
 (ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
 (Phase, Write, Cell, Seen, Turn, none) = std.atomic;
 
@@ -94,8 +94,8 @@ Back = function (state: Setter) -> Type {
 
 // One store of 1, at .Release. The Turn is of the last write of the flag,
 // which `turn_last` says, and a write of 1 leaves no Turn: 1 is .Final.
-set = function (state: Setter, thread: ThreadId, done: List(Event), host: Host(done), root: Mask(thread, .Top), may: Blocking)
-    -> (host: Host(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
+set = function (state: Setter, thread: ThreadId, done: List(Event), effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
+    -> (effects: Effects(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
     (at = flag, shared = fact) = state;
     (saw = start_view) = atomic.in_none();
     invariant.open(handle = fact);
@@ -146,7 +146,7 @@ wait = function (
     }
 };
 
-main = function (host: Host(.Nil)) -> Exited {
+main = function (effects: Effects(.Nil)) -> Exited {
     done: u64 = 0;
     // The access to `done` goes into the atomic cell.
     (shared = fact) = start(at = done.pointer);

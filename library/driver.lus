@@ -14,7 +14,7 @@
 
 (Pointer, Access, Shell, Heap, size, Part, part_half) = std.memory;
 memory = std.memory;
-(Event, Host, Blocking, Exited, exit, fork_host, join_host, Aside, set_aside, take_back, put_back) = std.effects;
+(Event, Effects, Blocking, Exited, exit, fork_effects, join_effects, Aside, set_aside, take_back, put_back) = std.effects;
 (ThreadId, Mask, Invariant, Stake, Permanent, Kind) = std.invariant;
 invariant = std.invariant;
 (Name, Algebra) = std.logical;
@@ -69,13 +69,13 @@ public end_bell = tracked function (ev: Pointer(Bell), listen: Listen(ev), ring:
 // one atomic instruction, and two rings with no wait between them are one. Both read and write
 // the word while the other side may, which only C does. A wait waits on
 // whoever holds the Ring, who may never ring, so it asks `may` (lang.md 4.2).
-public external wait_bell: function (done: List(Event) = _, host: Host(done) = _, may: Blocking = _, ev: Pointer(Bell), listen: Listen(ev) = _)
-    -> (host: Host(append(_, done)), may, listen, rung: Rung(ev)) = "lus_wait_bell";
+public external wait_bell: function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, ev: Pointer(Bell), listen: Listen(ev) = _)
+    -> (effects: Effects(append(_, done)), may, listen, rung: Rung(ev)) = "lus_wait_bell";
 
 // It takes no handle of a driver, so a task of any driver rings a bell that a
 // task of another waits on.
-public external ring_bell: function (done: List(Event) = _, host: Host(done) = _, ev: Pointer(Bell), ring: Ring(ev))
-    -> (host: Host(append(_, done)), ring) = "lus_ring_bell";
+public external ring_bell: function (done: List(Event) = _, effects: Effects(done) = _, ev: Pointer(Bell), ring: Ring(ev))
+    -> (effects: Effects(append(_, done)), ring) = "lus_ring_bell";
 
 // What a loop that runs several tasks on one thread uses to park a task on a
 // bell, in place of `wait_bell`, which would put the thread to sleep. None
@@ -1821,8 +1821,8 @@ public StepOf = function (
 // invariant, whose fact the task's record holds at the mirror `mirror`. The type of
 // the cell in the request in its place would hold the mail of each request the
 // task makes, a spawn among them (lang.md 2.5): the request would hold a type a
-// level above itself (lang.md 1.4). The driver's own Host is lent to it set
-// aside, for the threads its spawns start.
+// level above itself (lang.md 1.4). The driver's own `Effects` is lent to it
+// set aside, for the threads its spawns start.
 public RunOf = function (size: Natural = _, cell: Pointer(Array(u8, size)), n: Name, v: View, mirror: Name) -> Type {
     function (
         at: Pointer(Array(u8, size)),
@@ -2909,7 +2909,7 @@ public AfterOf = function (
 //
 // A step never blocks the thread it runs on, so it takes no `Blocking`: what
 // waits goes through a request (lang.md 4.11). It runs on the task's own
-// `Host`: `done` is everything the task did before it.
+// `Effects`: `done` is everything the task did before it.
 
 public Machine = free type {
     public Machine(
@@ -2935,11 +2935,11 @@ public Machine = free type {
             got: Wake(Awaiting(arguments, at, state)),
             thread: ThreadId = _,
             done: List(Event) = _,
-            host: Host(done) = _,
+            effects: Effects(done) = _,
             root: Mask(thread, .Top) = _,
         ) -> Result(
             (
-                host: Host(append(_, done)),
+                effects: Effects(append(_, done)),
                 next: Step,
                 after: ghost State(arguments),
                 own: AfterOf(State, Output, Slots, Awaiting, SlotAccess, arguments, at, out, next, after),
@@ -3018,11 +3018,11 @@ public step_machine = function (
     got: Wake(F.Awaiting(arguments, at, state)),
     thread: ThreadId = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     root: Mask(thread, .Top) = _,
 ) -> Result(
     (
-        host: Host(append(_, done)),
+        effects: Effects(append(_, done)),
         next: Step,
         after: ghost F.State(arguments),
         own: After(F, arguments, at, out, next, after),
@@ -3076,7 +3076,7 @@ public level_of = function (F: Machine, arguments: ghost F.Arguments) -> Natural
 
 // What the root task of `block_on` holds before its first step: the cell cut
 // by field, the frame's state written, the result empty, and the task's own
-// Host.
+// `Effects`.
 public Fresh = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, at: Pointer(TaskCell(F, arguments))) {
     public Fresh(
         shell: Shell(at, .Uninitialized) = _,
@@ -3085,7 +3085,7 @@ public Fresh = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, a
         state: ghost F.State(arguments),
         own: Own(F, arguments, at.frame.pointer, at.result.pointer, state),
         fresh: F.Awaiting(arguments, at.frame.pointer, state) == .None,
-        host: Host(.Nil),
+        effects: Effects(.Nil),
     ),
 };
 
@@ -3101,7 +3101,7 @@ public Ended = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, a
         value: ghost F.Output(arguments),
         result: Access(at.result.pointer, .Initialized(value)),
         did: List(Event) = _,
-        host: Host(did),
+        effects: Effects(did),
     ),
 };
 
@@ -3122,7 +3122,7 @@ public Started = tracked type (F: Machine = _, arguments: ghost F.Arguments = _,
         state: ghost F.State(arguments),
         own: Own(F, arguments, at.frame.pointer, at.result.pointer, state),
         fresh: F.Awaiting(arguments, at.frame.pointer, state) == .None,
-        host: Host(.Nil),
+        effects: Effects(.Nil),
     ),
 };
 
@@ -3140,7 +3140,7 @@ public Closed = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, 
         value: ghost F.Output(arguments),
         result: Access(at.result.pointer, .Initialized(value)),
         did: List(Event) = _,
-        host: Host(did),
+        effects: Effects(did),
     ),
 };
 
@@ -3163,7 +3163,7 @@ public Asleep = tracked type (F: Machine = _, arguments: ghost F.Arguments = _, 
         answer: Invariant(s, AnswerAt(F.Awaiting(arguments, at.frame.pointer, state), wake, fill), .Local(thread), answer_level),
         half: Stake(s, 1/2) = _,
         did: List(Event) = _,
-        host: Host(did),
+        effects: Effects(did),
     ),
 };
 
@@ -3302,14 +3302,14 @@ slept_at = tracked function (
 // `.TimedOut` (lang.md 4.11).
 wait_ready = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     file: Descriptor,
     waits: Waits,
     open: Open(file, waits) = _,
     interest: system.Interest,
     until: Instant,
     may: Blocking = _,
-) -> (host: Host(append(_, done)) = _, open = _, may = _, result: Result(Unit, Stopped)) {
+) -> (effects: Effects(append(_, done)) = _, open = _, may = _, result: Result(Unit, Stopped)) {
     (result = found) = system.wait_until(file, interest, until, waits = waits);
     .Ok(value = readiness) = found else { .Error(reason) { (result = .Error(reason = .Failed(error = reason))) } };
     match readiness {
@@ -3385,14 +3385,14 @@ joining_of = function (
     until: Instant,
     result: Result(Joined(head, id, lane), Stopped),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (host: Host(append(_, done)) = _, result: Result(Joined(head, id, lane), (why: Stopped, could: StoppableOf(shielded, until)))) {
+    effects: Effects(done) = _,
+) -> (effects: Effects(append(_, done)) = _, result: Result(Joined(head, id, lane), (why: Stopped, could: StoppableOf(shielded, until)))) {
     .Error(reason = why) = result else { .Ok(value = met) { (result = .Ok(value = met)) } };
     match shielded {
         .Yes {
             match until == never {
                 .Yes {
-                    loop (ran: List(Event) = .Nil, host: Host(append(ran, done))) unbounded {
+                    loop (ran: List(Event) = .Nil, effects: Effects(append(ran, done))) unbounded {
                         system.sleep_until(until = never);
                         self()
                     }
@@ -3411,8 +3411,8 @@ public joining = function (
     bound: Bound,
     result: Result(Joined(head, id, lane), Stopped),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (host: Host(append(_, done)), result: Result(Joined(head, id, lane), GaveUp(bound))) {
+    effects: Effects(done) = _,
+) -> (effects: Effects(append(_, done)), result: Result(Joined(head, id, lane), GaveUp(bound))) {
     joining_of(head, id, lane, shielded = bound.shielded, until = bound.until, result)
 };
 
@@ -3438,20 +3438,20 @@ Job = type {
 
 // The thread of a spawned task: it runs the task to its end with this
 // thread's Blocking, the task's own spawns on threads of their own, and ends
-// the promise of its end. The thread's Host is the driver's here: the task
-// runs on its own. Whoever joins it waits on the thread first, so no one is
-// woken at the end.
-work = function (job: Job, thread: ThreadId, done: List(Event) = _, host: Host(done), root: Mask(thread, .Top), may: Blocking)
-    -> (host: Host(append(_, done)) = _, root: Mask(thread, .Top) = _, may: Blocking = _, result: Exits) {
+// the promise of its end. The thread's `Effects` is the driver's here: the
+// task runs on its own. Whoever joins it waits on the thread first, so no one
+// is woken at the end.
+work = function (job: Job, thread: ThreadId, done: List(Event) = _, effects: Effects(done), root: Mask(thread, .Top), may: Blocking)
+    -> (effects: Effects(append(_, done)) = _, root: Mask(thread, .Top) = _, may: Blocking = _, result: Exits) {
     .Job(cell, run, head, stake = whole, saw = seen, ender = ends, fresh = half) = job;
-    (aside = mine) = set_aside(host);
+    (aside = mine) = set_aside(effects);
     .Ok(value = (aside = back, ender = left, task = ended_task)) =
         run(at = cell, same = .Reflexivity, spawning = .Apart, stop = head.waiter.pointer, thread = thread, saw = seen, stake = whole, aside = mine, ender = ends, fresh = half) else {
         .Error(reason) { (result = .Error(reason)) }
     };
-    (host = again) = take_back(aside = back);
+    (effects = again) = take_back(aside = back);
     finish(word = head.waiter.pointer, ender = left, task = ended_task);
-    (result = .Ok(value = .Unit), host = again)
+    (result = .Ok(value = .Unit), effects = again)
 };
 
 // Whether the end word was found at 1.
@@ -3494,13 +3494,13 @@ waited = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (host: Host(append(_, done)) = _, root: Mask(thread, .Top) = _, waiter: Waiter(mirror, word), probed: Probed) {
+    effects: Effects(done) = _,
+) -> (effects: Effects(append(_, done)) = _, root: Mask(thread, .Top) = _, waiter: Waiter(mirror, word), probed: Probed) {
     .No = until == never else { .Yes { (waiter, probed = .Ended) } };
     loop (
         waiter: Waiter(mirror, word) = waiter,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
     ) unbounded {
         (probed, waiter = looked) = probe(word, waiter);
@@ -3520,8 +3520,8 @@ waited = function (
 
 // Joins the thread in `link`, where there is one, with this thread's
 // Blocking: what it gives is the task's end, or the stop of the program.
-join_worker = function (handle: Lane, done: List(Event) = _, host: Host(done) = _, may: Blocking = _)
-    -> (host: Host(append(_, done)) = _, may: Blocking = _, result: Exits) {
+join_worker = function (handle: Lane, done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _)
+    -> (effects: Effects(append(_, done)) = _, may: Blocking = _, result: Exits) {
     match handle {
         .Some(value = worker) {
             (result = ran) = threads.join(thread = worker);
@@ -3547,12 +3547,12 @@ join_thread = function (
     root: Mask(thread, .Top) = _,
     may: Blocking = _,
     done: List(Event) = _,
-    host: Host(done),
+    effects: Effects(done),
 ) -> Result(
     (
         root: Mask(thread, .Top) = _,
         may: Blocking = _,
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         held: Promised(mirror, head),
         result: Result(Joined(head, held.waiter.id, held.lane), Stopped),
     ),
@@ -3604,7 +3604,7 @@ Span = type { Span(seconds: i64, nanoseconds: i64) };
 // Blocking (lang.md 4.2). The shape is the one of uring.lus (lang.md 5).
 external futex_wait: function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     number: u64,
     word: u64,
@@ -3619,7 +3619,7 @@ external futex_wait: function (
     part: Part = _,
     span_read: Access(span, held, part = part) = _,
     ...,
-) -> (host: Host(append(_, done)), may, span_read, result: i64) = "syscall";
+) -> (effects: Effects(append(_, done)), may, span_read, result: i64) = "syscall";
 
 // `syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, count, 0, 0, 0)`: wakes at
 // most `count` threads asleep on the word.
@@ -3638,8 +3638,8 @@ external futex_wake: function (
 
 // `__ulock_wait(UL_COMPARE_AND_WAIT, word, value, micros)` on macOS: the
 // same sleep, up to `micros` microseconds, where 0 is no limit.
-external ulock_wait: function (done: List(Event) = _, host: Host(done) = _, may: Blocking = _, operation: u32, word: Pointer(u64), value: u64, micros: u32)
-    -> (host: Host(append(_, done)), may, result: i32) = "__ulock_wait";
+external ulock_wait: function (done: List(Event) = _, effects: Effects(done) = _, may: Blocking = _, operation: u32, word: Pointer(u64), value: u64, micros: u32)
+    -> (effects: Effects(append(_, done)), may, result: i32) = "__ulock_wait";
 
 // `__ulock_wake(UL_COMPARE_AND_WAIT, word, 0)`: wakes one thread asleep on
 // the word.
@@ -3663,8 +3663,8 @@ public sleeper: u64 = 1;
 // bounds the sleep as the look of a join with a deadline is bounded: a stop
 // of the task that waits reaches it at its next request (lang.md 4.11). With
 // no deadline it reads no clock.
-sleep_on_group = function (word: Pointer(u64), until: Instant, done: List(Event) = _, host: Host(done), may: Blocking = _)
-    -> (host: Host(append(_, done)) = _, may: Blocking = _) {
+sleep_on_group = function (word: Pointer(u64), until: Instant, done: List(Event) = _, effects: Effects(done), may: Blocking = _)
+    -> (effects: Effects(append(_, done)) = _, may: Blocking = _) {
     rest: u64 = match until == never {
         .Yes { tick }
         .No {
@@ -3734,8 +3734,8 @@ wake_group = function (word: Pointer(u64), thread: ThreadId = _, mask: Mask(thre
 // code and nothing switches on it where it runs. A spawned task runs to its
 // end here, with this thread's Blocking, or on a thread of its own, as
 // `spawning` says; a join waits for that thread. The task's effects are on
-// its Host, and the driver's, the start and the join of a thread, on the one
-// set aside (lang.md 4.11). A stopped task's request that is not shielded
+// its `Effects`, and the driver's, the start and the join of a thread, on the
+// one set aside (lang.md 4.11). A stopped task's request that is not shielded
 // ends `.Cancelled` at once, with nothing done; a spawn and a cancel are never
 // stopped.
 public perform = function (
@@ -3751,8 +3751,8 @@ public perform = function (
     stop: Option(StopAt),
     stopper: Stopper(stop),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((root: Mask(thread, .Top) = _, may: Blocking = _, aside: Aside(spent) = _, stopper: Stopper(stop) = _, host: Host(append(_, done)) = _, reply: ReplyOf(kind, operation, bound)), Exited) {
+    effects: Effects(done) = _,
+) -> Result((root: Mask(thread, .Top) = _, may: Blocking = _, aside: Aside(spent) = _, stopper: Stopper(stop) = _, effects: Effects(append(_, done)) = _, reply: ReplyOf(kind, operation, bound)), Exited) {
     (found = halted, stopper = looked) = look(stop, shielded = bound.shielded, stopper);
     match kind {
         .Read {
@@ -3856,14 +3856,14 @@ public perform = function (
                 }
                 .Apart {
                     job: Job = .Job(size, n, v = view(first), mirror, cell, run, stake = whole, head, ender, fresh = half, saw = saw);
-                    (host = mine) = take_back(aside);
-                    (running, host = after) = threads.start(
+                    (effects = mine) = take_back(aside);
+                    (running, effects = after) = threads.start(
                         state = job,
-                        run = function (given, thread = t, done = d, host = h, root = r, may = m) { work(job = given, thread = t, host = h, root = r, may = m) },
+                        run = function (given, thread = t, done = d, effects = h, root = r, may = m) { work(job = given, thread = t, effects = h, root = r, may = m) },
                         R = function (state) { Exits },
-                        host = mine,
+                        effects = mine,
                     );
-                    (aside = back) = put_back(done = spent, host = after);
+                    (aside = back) = put_back(done = spent, effects = after);
                     match running {
                         .Started(thread = made) {
                             (link = laid) = lay(head, link, handle = .Some(value = made));
@@ -3888,12 +3888,12 @@ public perform = function (
                     .Ok(value = (reply = .Join(key, held, result = answer), stopper = looked))
                 }
             };
-            (host = mine) = take_back(aside);
-            .Ok(value = (result = joined, host = after, held = back)) = join_thread(place, here, held, until = bound.until, thread, host = mine) else {
+            (effects = mine) = take_back(aside);
+            .Ok(value = (result = joined, effects = after, held = back)) = join_thread(place, here, held, until = bound.until, thread, effects = mine) else {
                 .Error(reason) { .Error(reason) }
             };
-            (result = answer, host = later) = joining(bound, result = joined, host = after);
-            (aside = again) = put_back(done = spent, host = later);
+            (result = answer, effects = later) = joining(bound, result = joined, effects = after);
+            (aside = again) = put_back(done = spent, effects = later);
             .Ok(value = (reply = .Join(key, held = back, result = answer), aside = again))
         }
         .Cancel {
@@ -3915,9 +3915,9 @@ public perform = function (
                 // before its last look, until a member's end wakes it, and the
                 // program looks at the group again (`next`).
                 .Apart {
-                    (host = mine) = take_back(aside);
-                    (host = later) = sleep_on_group(word = group.waiter.pointer, until = bound.until, host = mine);
-                    (aside = again) = put_back(done = spent, host = later);
+                    (effects = mine) = take_back(aside);
+                    (effects = later) = sleep_on_group(word = group.waiter.pointer, until = bound.until, effects = mine);
+                    (aside = again) = put_back(done = spent, effects = later);
                     .Ok(value = (reply = .JoinNext(result = .Ok(value = .Unit), loan = loan), aside = again, stopper = looked))
                 }
             }
@@ -4291,7 +4291,7 @@ public perform_in = function (
     stop: Option(StopAt),
     stopper: Stopper(stop),
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     operation: ghost OperationOf(kind),
     bound: ghost Bound,
     access: Access(box, AskedOf(kind, operation, bound)),
@@ -4301,7 +4301,7 @@ public perform_in = function (
         may: Blocking = _,
         aside: Aside(spent),
         stopper: Stopper(stop),
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         reply: ghost ReplyOf(kind, operation, bound),
         access: Access(box, RepliedOf(kind, operation, bound, reply)),
     ),
@@ -4467,9 +4467,9 @@ public perform_in = function (
 
 // Runs a task from the state in its frame to its end, on this thread: each
 // step in turn, and each request it hands up performed at once. Every step
-// runs on the Host it is given, so the trace is the task's own; the driver's
-// is set aside. `inline` and `workers` are this loop, with the spawns of
-// their tasks performed here and apart. Each request lies in a mail of the
+// runs on the `Effects` it is given, so the trace is the task's own; the
+// driver's is set aside. `inline` and `workers` are this loop, with the spawns
+// of their tasks performed here and apart. Each request lies in a mail of the
 // task's frame, which the step hands up.
 public drive = function (
     F: constant Machine,
@@ -4488,14 +4488,14 @@ public drive = function (
     root: Mask(thread, .Top) = _,
     may: Blocking = _,
     done: List(Event) = _,
-    host: Host(done),
+    effects: Effects(done),
 ) -> Result(
     (
         root: Mask(thread, .Top) = _,
         may: Blocking = _,
         aside: Aside(spent),
         stopper: Stopper(stop),
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         own: (access: Access(at.state.pointer, .Uninitialized), value: ghost F.Output(arguments), result: Access(out, .Initialized(value)), slots: Access(at.slots.pointer, .Uninitialized)),
     ),
     Exited,
@@ -4507,7 +4507,7 @@ public drive = function (
         aside: Aside(spent) = aside,
         stopper: Stopper(stop) = stopper,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
         may: Blocking,
     ) unbounded {
@@ -4537,7 +4537,8 @@ public drive = function (
 // Runs the root task of `block_on` to its end on this thread, with this
 // thread's Blocking: the `block_on` of a driver that performs each request at
 // once. `inline` and `workers` are this, and differ only in `spawning`. The
-// caller's Host is the driver's, set aside while the task runs on its own.
+// caller's `Effects` is the driver's, set aside while the task runs on its
+// own.
 public drive_root = function (
     F: constant Machine,
     arguments: ghost F.Arguments,
@@ -4548,11 +4549,11 @@ public drive_root = function (
     may: Blocking = _,
     fresh: Fresh(at),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)), ended: Ended(at)), Exited) {
-    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, host = child) = fresh;
-    (aside = mine) = set_aside(host);
-    .Ok(value = (aside = back, stopper = unstopped, host = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
+    effects: Effects(done) = _,
+) -> Result((root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)), ended: Ended(at)), Exited) {
+    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, effects = child) = fresh;
+    (aside = mine) = set_aside(effects);
+    .Ok(value = (aside = back, stopper = unstopped, effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
         arguments,
         at = at.frame.pointer,
@@ -4564,13 +4565,13 @@ public drive_root = function (
         aside = mine,
         stop = .None,
         stopper = .Unstopped,
-        host = child,
+        effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
     .Unstopped = unstopped;
-    (host = again) = take_back(aside = back);
-    .Ok(value = (host = again, ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, host = ran)))
+    (effects = again) = take_back(aside = back);
+    .Ok(value = (effects = again, ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, effects = ran)))
 };
 
 // Runs a spawned task to its end: takes the cell's typed tokens out of the
@@ -4612,10 +4613,10 @@ run_task = function (
     e = task_cell_from_bytes_is_itself(same);
     (inside = packed) = invariant.cancel(handle = fact, stake = stake);
     (held = mine) = atomic.at_elimination(saw = saw, kept = packed);
-    (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, host = child)) =
+    (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
         started_at(at, back = cell, is = e, held = mine);
     .Ender(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
-    .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), host = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
+    .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
         arguments,
         at = cell.frame.pointer,
@@ -4627,7 +4628,7 @@ run_task = function (
         aside,
         stop = .Some(value = .StopAt(word = stop, id, child = kid)),
         stopper = .Lent(at = .StopAt(word = stop, id, child = kid), mirror, parent, m = m_end, ticket, seen = half, fact = ends_fact, lasts = ends_lasts),
-        host = child,
+        effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
@@ -4636,7 +4637,7 @@ run_task = function (
         at,
         back = cell,
         is = e,
-        held = .Closed(state = gone, slots = empty, value = got, result = filled, host = ran, shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr),
+        held = .Closed(state = gone, slots = empty, value = got, result = filled, effects = ran, shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr),
     );
     (v = w, saw = seen, kept = back) = atomic.at_introduction(P = Closed(at), held = over);
     (name = m, handle = ended, left = again) = invariant.create(
@@ -4881,7 +4882,7 @@ stepped_from = function (
     own: Own(F, arguments, cell.frame.pointer, cell.result.pointer, state),
     woke: Wake(F.Awaiting(arguments, cell.frame.pointer, state)),
     did: List(Event),
-    host: Host(did),
+    effects: Effects(did),
     plain: NoMask(F.State(arguments)) = _,
     gives: NoMask(F.Output(arguments)) = _,
     slots: NoMask(F.Slots(arguments)) = _,
@@ -4895,7 +4896,7 @@ stepped_from = function (
     where: Where = _,
     half: DriverHalf(mirror, where),
 ) -> Result((root: Mask(thread, .Top) = _, stepped: Stepped(mirror, thread)), Exited) {
-    .Ok(value = (next, host = ran, after = later, own = left)) =
+    .Ok(value = (next, effects = ran, after = later, own = left)) =
         step_machine(F, arguments, at = cell.frame.pointer, out = cell.result.pointer, state, own, got = woke) else {
         .Error(reason) { .Error(reason) }
     };
@@ -4906,7 +4907,7 @@ stepped_from = function (
                 at,
                 back = cell,
                 is,
-                held = .Closed(state = gone, slots = empty, value, result = filled, host = ran),
+                held = .Closed(state = gone, slots = empty, value, result = filled, effects = ran),
             );
             (v = w, saw = seen, kept = back) = atomic.at_introduction(P = Closed(at), held = over);
             (name = m, handle = ended, left = again) = invariant.create(
@@ -4943,7 +4944,7 @@ stepped_from = function (
                 s,
                 wake,
                 is,
-                held = .Asleep(state = later, own = (slots = k, filled = f, result = r), fill, answer = kept_answer, host = ran),
+                held = .Asleep(state = later, own = (slots = k, filled = f, result = r), fill, answer = kept_answer, effects = ran),
             );
             (name = m, handle = parked, left = again) = invariant.create(
                 P = function (name) { Asleep(at, s, wake, thread) },
@@ -5006,7 +5007,7 @@ step_task = function (
         .First(saw = first_saw, stake = whole, fresh = given) {
             (inside = packed) = invariant.cancel(handle = fact, stake = whole);
             (held = mine) = atomic.at_elimination(saw = first_saw, kept = packed);
-            (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, host = child)) =
+            (held = .Started(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = first, own = tokens, fresh = none, effects = child)) =
                 started_at(at, back = cell, is = e, held = mine);
             stepped_from(
                 at,
@@ -5022,7 +5023,7 @@ step_task = function (
                 own = tokens,
                 woke = .Start(none),
                 did = .Nil,
-                host = child,
+                effects = child,
                 asleep,
                 record,
                 lasts,
@@ -5036,7 +5037,7 @@ step_task = function (
             (half = kept_half, inside = back, fact = kept_fact) = where_from(half = asleep_half, inside = here);
             invariant.close(handle = record, inside = back);
             (inside = kept) = invariant.cancel(handle = kept_fact, stake = whole);
-            (held = .Asleep(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = now, own = tokens, answer = answer, half = mine, did = did, host = child)) =
+            (held = .Asleep(shell = sh, header = hd, bits = b, run = word_run, aligned = run_aligned, frame = fr, state = now, own = tokens, answer = answer, half = mine, did = did, effects = child)) =
                 asleep_at(at, back = cell, is = e, held = kept);
             (inside = at_state) = invariant.cancel(handle = answer);
             (asked, told) = asked_of(at_state);
@@ -5056,7 +5057,7 @@ step_task = function (
                 own = tokens,
                 woke = .Replied(want = asked, same = told, access = full),
                 did,
-                host = child,
+                effects = child,
                 asleep,
                 record,
                 lasts,
@@ -5123,9 +5124,9 @@ seal = function (
 
 // Prepares a task in an empty cell: takes the future apart, writes the first
 // state, makes the promise of its end over the header's `waiter` word, gives
-// the task a Host of its own, `.Spawned` in this one, and puts the cell's
-// tokens in an invariant at a new name. It makes the task's mirror and its
-// record, which says that the task is fresh. `words` holds the mirror's
+// the task an `Effects` of its own, `.Spawned` in this one, and puts the
+// cell's tokens in an invariant at a new name. It makes the task's mirror and
+// its record, which says that the task is fresh. `words` holds the mirror's
 // name, and `fact` is the record's name and fact, which the joiner gives
 // `ended`. The header's other words are left out of
 // the cell's tokens, for the driver. `deep` is decided where F is known: at a generic
@@ -5148,9 +5149,9 @@ public prepare = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> (
-    host: Host(.Prepend(.Spawned, done)),
+    effects: Effects(.Prepend(.Spawned, done)),
     root: Mask(thread, .Top) = _,
     sid: Name,
     first: Write,
@@ -5179,12 +5180,12 @@ public prepare = function (
         reach = function (id, parent, child) { _ },
         unmasked = function () { _ },
     );
-    (host = mine, child = theirs) = fork_host();
+    (effects = mine, child = theirs) = fork_effects();
     (id = sid, w = first, cell = begun, seen = whole, publishing_appends_message_to_chain = kept) = atomic.share(
         at = at.header.link.pointer,
         rule = start_rule,
         P = Started(at),
-        publish = .Started(bits = bytes.content_bytes(.Uninitialized, T = u64), run = run_bytes, aligned = run_aligned, state = initial, own = (slots = held, filled = full), fresh = none, host = theirs),
+        publish = .Started(bits = bytes.content_bytes(.Uninitialized, T = u64), run = run_bytes, aligned = run_aligned, state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs),
     );
     (n = n, fact = sealed) = seal(F, at, v = view(first), kept, deep);
     (name = h, handle = recorded, left = record_stake) = invariant.create(
@@ -5200,7 +5201,7 @@ public prepare = function (
     );
     lasts = invariant.make_permanent(stake = record_stake);
     (
-        host = mine,
+        effects = mine,
         sid,
         first,
         begun,
@@ -5323,7 +5324,7 @@ moved = tracked function (T: Type = _, a: Pointer(T), b: Pointer(T), same: Equal
 };
 
 // The cell of a task that a join answered: its result, its state and slots
-// gone, its header whole and empty, and `.Joined(did)` in this Host, with
+// gone, its header whole and empty, and `.Joined(did)` in this `Effects`, with
 // what the task did. `joined` is what the join gave: the end word was met at
 // 1, so the promise gives the ended cell back (`collect`), and no thread
 // handle is left in `link`. The ended cell's fact is in the task's record,
@@ -5341,9 +5342,9 @@ public ended = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     root: Mask(thread, .Top) = _,
     shell: Shell(at, .Uninitialized) = _,
     header: Access(at.header.pointer, .Uninitialized) = _,
@@ -5367,14 +5368,14 @@ public ended = function (
     invariant.close(handle = recorded, inside = back);
     logical.forget(own = gone_half);
     (inside = packed) = invariant.cancel(handle = cell_fact, stake = whole);
-    (held = .Closed(run = word_run, aligned = run_aligned, value = got, did = did, host = theirs)) = atomic.at_elimination(saw = seen, kept = packed);
+    (held = .Closed(run = word_run, aligned = run_aligned, value = got, did = did, effects = theirs)) = atomic.at_elimination(saw = seen, kept = packed);
     // The bytes of `run` are a u64 again, empty: what the program wrote
     // there needs nothing to end (lang.md 2.10).
     (access = blank) = memory.forget(at = bytes.bytes_of(at = at.header.run.pointer), access = word_run);
     (access = blanks) = memory.spread(at = bytes.bytes_of(at = at.header.run.pointer), access = blank);
     (cell = word) = bytes.as_uninitialized(raw = bytes.bytes_of(at = at.header.run.pointer), T = u64, whole = .Reflexivity, aligned = run_aligned, access = blanks);
     moved(a = bytes.value_at(T = u64, raw = bytes.bytes_of(at = at.header.run.pointer)), b = at.header.run.pointer, same = bytes.value_at_of_bytes_is_itself(), access = word);
-    join_host(child = theirs);
+    join_effects(child = theirs);
     (value = got)
 };
 
@@ -6853,7 +6854,7 @@ public MemberStarted = tracked type (F: Machine, capacity: Natural = _, argument
         state: ghost F.State(arguments),
         own: Own(F, arguments, cell.frame.pointer, cell.result.pointer, state),
         fresh: F.Awaiting(arguments, cell.frame.pointer, state) == .None,
-        host: Host(.Nil),
+        effects: Effects(.Nil),
         words: WordsFact(front, ids),
         right: Right(front, ids, part),
     ),
@@ -6872,7 +6873,7 @@ public MemberClosed = tracked type (F: Machine, capacity: Natural = _, arguments
         value: ghost F.Output(arguments),
         result: Access(cell.result.pointer, .Initialized(value), T = F.Output(arguments)),
         did: List(Event) = _,
-        host: Host(did),
+        effects: Effects(did),
         right: Right(front, ids, part),
     ),
 };
@@ -6903,7 +6904,7 @@ public MemberAsleep = tracked type (
         answer: Invariant(s, AnswerAt(F.Awaiting(arguments, cell.frame.pointer, state), wake, fill), .Local(thread), answer_level),
         half: Stake(s, 1/2) = _,
         did: List(Event) = _,
-        host: Host(did),
+        effects: Effects(did),
         words: WordsFact(front, ids),
         right: Right(front, ids, part),
     ),
@@ -8418,10 +8419,10 @@ run_member = function (
     e = seat_cell_from_bytes_is_itself(same);
     (inside = packed) = invariant.cancel(handle = fact, stake = stake);
     (held = mine) = atomic.at_elimination(saw = saw, kept = packed);
-    (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, host = child, words = shared, right = part_right)) =
+    (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
         member_started_at(cell, back = seat, is = e, held = mine);
     .Ender(id = id, parent = parent, child = kid, m = m_end, ticket = ticket, seen = half, fact = ends_fact, lasts = ends_lasts) = ender;
-    .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), host = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
+    .Ok(value = (aside = lent, stopper = .Lent(ticket = ticket_back, seen = half_back), effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = drive(
         F,
         arguments,
         at = seat.frame.pointer,
@@ -8442,7 +8443,7 @@ run_member = function (
             fact = ends_fact,
             lasts = ends_lasts,
         ),
-        host = child,
+        effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
@@ -8463,7 +8464,7 @@ run_member = function (
             slots = empty,
             value = got,
             result = filled,
-            host = ran,
+            effects = ran,
             right = right_back,
         ),
     );
@@ -8570,7 +8571,7 @@ member_stepped_from = function (
     own: Own(F, arguments, seat.frame.pointer, seat.result.pointer, state),
     woke: Wake(F.Awaiting(arguments, seat.frame.pointer, state)),
     did: List(Event),
-    host: Host(did),
+    effects: Effects(did),
     words: WordsFact(front, ids),
     right: Right(front, ids, part),
     plain: NoMask(F.State(arguments)) = _,
@@ -8588,7 +8589,7 @@ member_stepped_from = function (
     root: Mask(thread, .Top) = _,
     stepped: Stepped(mirror, thread),
 ), Exited) {
-    .Ok(value = (next, host = ran, after = later, own = left)) =
+    .Ok(value = (next, effects = ran, after = later, own = left)) =
         step_machine(F, arguments, at = seat.frame.pointer, out = seat.result.pointer, state, own, got = woke) else {
         .Error(reason) { .Error(reason) }
     };
@@ -8609,7 +8610,7 @@ member_stepped_from = function (
                     slots = empty,
                     value,
                     result = filled,
-                    host = ran,
+                    effects = ran,
                     right = right_back,
                 ),
             );
@@ -8657,7 +8658,7 @@ member_stepped_from = function (
                     own = (slots = k, filled = f, result = r),
                     fill,
                     answer = kept_answer,
-                    host = ran,
+                    effects = ran,
                     words,
                     right,
                 ),
@@ -8725,7 +8726,7 @@ step_member = function (
         .First(saw = first_saw, stake = whole, fresh = given) {
             (inside = packed) = invariant.cancel(handle = fact, stake = whole);
             (held = mine) = atomic.at_elimination(saw = first_saw, kept = packed);
-            (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, host = child, words = shared, right = part_right)) =
+            (held = .MemberStarted(shell = sh, header = hd, run = slot, frame = fr, state = first, own = tokens, fresh = none, effects = child, words = shared, right = part_right)) =
                 member_started_at(cell, back = seat, is = e, held = mine);
             member_stepped_from(
                 cell,
@@ -8743,7 +8744,7 @@ step_member = function (
                 own = tokens,
                 woke = .Start(none),
                 did = .Nil,
-                host = child,
+                effects = child,
                 words = shared,
                 right = part_right,
                 asleep,
@@ -8769,7 +8770,7 @@ step_member = function (
                 answer = answer,
                 half = mine,
                 did = did,
-                host = child,
+                effects = child,
                 words = shared,
                 right = part_right,
             )) = member_asleep_at(cell, back = seat, is = e, held = kept);
@@ -8793,7 +8794,7 @@ step_member = function (
                 own = tokens,
                 woke = .Replied(want = asked, same = told, access = full),
                 did,
-                host = child,
+                effects = child,
                 words = shared,
                 right = part_right,
                 asleep,
@@ -8874,9 +8875,9 @@ member_prepare = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> (
-    host: Host(.Prepend(.Spawned, done)),
+    effects: Effects(.Prepend(.Spawned, done)),
     root: Mask(thread, .Top) = _,
     sid: Name,
     first: Write,
@@ -8916,12 +8917,12 @@ member_prepare = function (
         reach = function (id, parent, child) { _ },
         unmasked = function () { _ },
     );
-    (host = mine, child = theirs) = fork_host();
+    (effects = mine, child = theirs) = fork_effects();
     (id = sid, w = first, cell = begun, seen = whole, publishing_appends_message_to_chain = kept) = atomic.share(
         at = cell.header.link.pointer,
         rule = start_rule,
         P = MemberStarted(F, arguments, cell, front, ids, part),
-        publish = .MemberStarted(state = initial, own = (slots = held, filled = full), fresh = none, host = theirs, words, right),
+        publish = .MemberStarted(state = initial, own = (slots = held, filled = full), fresh = none, effects = theirs, words, right),
     );
     (name = n, handle = fact, left = stake) = invariant.create(
         P = function (name) { At(MemberStarted(F, arguments, cell, front, ids, part), view(first)) },
@@ -8944,7 +8945,7 @@ member_prepare = function (
     );
     lasts = invariant.make_permanent(stake = record_stake);
     (
-        host = mine,
+        effects = mine,
         sid,
         first,
         begun,
@@ -9162,9 +9163,9 @@ public place = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> (
-    host: Host(append(_, done)) = _,
+    effects: Effects(append(_, done)) = _,
     root: Mask(thread, .Top) = _,
     placed: Result(
         (
@@ -9422,10 +9423,10 @@ public placed = function (
 // `next` answers with the first seat, from the rotating start, whose member
 // ended: its bit of `ended` is set, its bit of `live` is set, and its end
 // word, which the join meets, is 1. It takes the member's ended cell, gives
-// the program the result and `.Joined(did)` in its Host, and keeps the rest
-// of the cell in a `Joining` until `release`. Where no seat is live it says
-// so, with the proof that every seat is empty; where none ended yet it gives
-// the group back, and the program waits with `join_next` (lang.md 4.11).
+// the program the result and `.Joined(did)` in its `Effects`, and keeps the
+// rest of the cell in a `Joining` until `release`. Where no seat is live it
+// says so, with the proof that every seat is empty; where none ended yet it
+// gives the group back, and the program waits with `join_next` (lang.md 4.11).
 
 free_seats_give_free_arguments = function (A: Type = _, l: List(Option(Member(A))), empty: AllFree(l)) -> AllFree(arguments_of(l)) {
     match l {
@@ -9708,8 +9709,8 @@ public next = function (
     thread: ThreadId = _,
     root: Mask(thread, .Top) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (host: Host(append(_, done)) = _, root: Mask(thread, .Top) = _, next: Next(F, at, members, n = n)) {
+    effects: Effects(done) = _,
+) -> (effects: Effects(append(_, done)) = _, root: Mask(thread, .Top) = _, next: Next(F, at, members, n = n)) {
     .Group(slots = l, front = front, ids = ids, words = shared, kept = kept, right = right, named = named, long = long, sum = sum, seats = seats) = group;
     .Front(cells = cells, live = live, masked = masked, length_field_counts_items = length_field_counts_items, some = some) = front;
     (words) = words_of(n);
@@ -9933,11 +9934,11 @@ public next = function (
                     value = got_value,
                     result = got_result,
                     did = did,
-                    host = theirs,
+                    effects = theirs,
                     right = (stake = part_stake, ended = part_ended, wstake = part_wstake, waiter = part_waiter),
                 ),
             ) = atomic.at_elimination(saw = cell_seen, kept = packed);
-            join_host(child = theirs);
+            join_effects(child = theirs);
             // The run word is a u64 again, empty.
             header = cell.header.pointer;
             run_cell = run_slot(n, h = header);
@@ -10388,10 +10389,10 @@ public Driver = free type {
     public Driver(
         Loop: function (instance: Name, home: ThreadId) -> Type,
         Send: function (S: Type) -> ghost Type,
-        open: function (instance: Name, thread: ThreadId = _, root: Mask(thread, .Top) = _, may: Blocking = _, heap: Heap = _, tasks: u64, done: List(Event) = _, host: Host(done) = _)
-            -> (root, may, heap, host: Host(append(_, done)), made: Option(Loop(instance, thread))),
-        close: function (instance: Name = _, thread: ThreadId = _, rt: Loop(instance, thread), heap: Heap = _, done: List(Event) = _, host: Host(done) = _)
-            -> (heap, host: Host(append(_, done))),
+        open: function (instance: Name, thread: ThreadId = _, root: Mask(thread, .Top) = _, may: Blocking = _, heap: Heap = _, tasks: u64, done: List(Event) = _, effects: Effects(done) = _)
+            -> (root, may, heap, effects: Effects(append(_, done)), made: Option(Loop(instance, thread))),
+        close: function (instance: Name = _, thread: ThreadId = _, rt: Loop(instance, thread), heap: Heap = _, done: List(Event) = _, effects: Effects(done) = _)
+            -> (heap, effects: Effects(append(_, done))),
         block_on: function (
             instance: Name = _,
             thread: ThreadId = _,
@@ -10404,8 +10405,8 @@ public Driver = free type {
             fresh: Fresh(at),
             send: Send(F.State(arguments)),
             done: List(Event) = _,
-            host: Host(done),
-        ) -> Result((rt: Loop(instance, thread), root: Mask(thread, .Top), may: Blocking, host: Host(append(_, done)), ended: Ended(at)), Exited),
+            effects: Effects(done),
+        ) -> Result((rt: Loop(instance, thread), root: Mask(thread, .Top), may: Blocking, effects: Effects(append(_, done)), ended: Ended(at)), Exited),
     ),
 };
 
@@ -10449,8 +10450,8 @@ public open = function (
     heap: Heap = _,
     tasks: constant u64 = default_tasks,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root = _, may = _, heap = _, host: Host(append(_, done)) = _, made: Option((instance: Name, rt: Loop(D, instance, thread)))) {
+    effects: Effects(done) = _,
+) -> (root = _, may = _, heap = _, effects: Effects(append(_, done)) = _, made: Option((instance: Name, rt: Loop(D, instance, thread)))) {
     (name = instance, own = held) = logical.make(algebra = names);
     logical.forget(own = held);
     .Some(value = state) = D.open(instance, tasks).made else { .None { (made = .None) } };
@@ -10459,18 +10460,19 @@ public open = function (
 
 // Closes it. Every Task is linear and `block_on` returns once its root has
 // ended, so no task is left on the loop (lang.md 4.11). A loop may hold a
-// descriptor of the system, which a call with the Host closes.
-public close = function (D: constant Driver = _, instance: Name = _, thread: ThreadId = _, rt: Loop(D, instance, thread), heap: Heap = _, done: List(Event) = _, host: Host(done) = _)
-    -> (heap = _, host: Host(append(_, done)) = _) {
+// descriptor of the system, which a call with the `Effects` closes.
+public close = function (D: constant Driver = _, instance: Name = _, thread: ThreadId = _, rt: Loop(D, instance, thread), heap: Heap = _, done: List(Event) = _, effects: Effects(done) = _)
+    -> (heap = _, effects: Effects(append(_, done)) = _) {
     .Loop(inner = state) = rt;
     D.close(rt = state);
 };
 
 // Runs a future to its end as the root task of the loop, in the empty cell
-// `at`: takes the future apart, writes the first state, gives the task a Host
-// of its own, and lets the driver run it and every task it spawns. It gives
-// the cell back with the result in it, and `.Spawned` and `.Joined(did)` in
-// this Host, with what the task did (lang.md 4.2, 4.11).
+// `at`: takes the future apart, writes the first state, gives the task an
+// `Effects` of its own, and lets the driver run it and every task it spawns.
+// It gives the cell back with the result in it, and `.Spawned` and
+// `.Joined(did)` in this `Effects`, with what the task did (lang.md 4.2,
+// 4.11).
 public block_on = function (
     D: constant Driver,
     instance: Name = _,
@@ -10485,13 +10487,13 @@ public block_on = function (
     may: Blocking = _,
     send: D.Send(F.State(arguments)) = _,
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
 ) -> Result(
     (
         rt: Loop(D, instance, thread),
         root: Mask(thread, .Top) = _,
         may: Blocking = _,
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         shell: Shell(at, .Uninitialized) = _,
         header: Access(at.header.pointer, .Uninitialized) = _,
         frame: Shell(at.frame.pointer, .Uninitialized) = _,
@@ -10505,18 +10507,18 @@ public block_on = function (
     .Loop(inner = state) = rt;
     .Future(arguments = values, same = e) = fut;
     (state = first, filled = full, fresh = none, slots = held) = start_at(F, arguments, values, at = at.frame.pointer, same = e);
-    (host = mine, child = theirs) = fork_host();
-    .Ok(value = (rt = again, host = after, ended = .Ended(value = got, did = did, host = ran))) = D.block_on(
+    (effects = mine, child = theirs) = fork_effects();
+    .Ok(value = (rt = again, effects = after, ended = .Ended(value = got, did = did, effects = ran))) = D.block_on(
         F,
         arguments,
         at,
         rt = state,
-        fresh = .Fresh(state = first, own = (slots = held, filled = full), fresh = none, host = theirs),
+        fresh = .Fresh(state = first, own = (slots = held, filled = full), fresh = none, effects = theirs),
         send,
-        host = mine,
+        effects = mine,
     ) else {
         .Error(reason) { .Error(reason) }
     };
-    join_host(child = ran, host = after);
+    join_effects(child = ran, effects = after);
     .Ok(value = (rt = .Loop(inner = again), value = got))
 };

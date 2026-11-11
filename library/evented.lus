@@ -20,7 +20,7 @@
 (Pointer, Access, Heap, Part) = std.memory;
 memory = std.memory;
 bytes = std.bytes;
-(Event, Host, Blocking, Exited, exit, puts) = std.effects;
+(Event, Effects, Blocking, Exited, exit, puts) = std.effects;
 (ThreadId, Mask, Stake, Invariant) = std.invariant;
 (Tickets) = std.mutex;
 (Name) = std.logical;
@@ -305,8 +305,8 @@ try_now = function (
     low: 1 < natural(mine),
     stop: driver.Stop,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
+    effects: Effects(done) = _,
+) -> (root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
     // A stopped task's request that is not shielded ends `.Cancelled` at
     // once, with nothing done; a spawn, a join and a stop are never stopped
     // (lang.md 4.11).
@@ -613,8 +613,8 @@ retry = function (
     mine: u64,
     low: 1 < natural(mine),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> (root: Mask(thread, .Top) = _, host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
+    effects: Effects(done) = _,
+) -> (root: Mask(thread, .Top) = _, effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)) {
     match kind {
         .Read {
             match box.operation.pointer {
@@ -1244,8 +1244,8 @@ public Polling = type (thread: ThreadId) {
 // the wait that reports it wakes no task.
 door_key: u64 = 4294967296;
 
-open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), host: Host(done))
-    -> (root = _, may = _, heap = _, host: Host(append(_, done)) = _, made: Option(Polling(thread))) {
+open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may: Blocking, heap: Heap, tasks: u64, done: List(Event), effects: Effects(done))
+    -> (root = _, may = _, heap = _, effects: Effects(append(_, done)) = _, made: Option(Polling(thread))) {
     .Ok(value = (poller = made, polls = right)) = poller.open_poller().result else { .Error { (made = .None) } };
     (result = belled, polls = kept) = poller.open_doorbell(poller = made, part = 1, polls = right, key = door_key);
     .Ok(value = (bell, rings = rings, clears = clears)) = belled else {
@@ -1264,8 +1264,8 @@ open = function (instance: Name, thread: ThreadId, root: Mask(thread, .Top), may
     (made = .Some(value = .Polling(poller = made, polls = kept, tables, door = bell, rings, clears)))
 };
 
-close = function (instance: Name, thread: ThreadId, rt: Polling(thread), heap: Heap, done: List(Event), host: Host(done))
-    -> (heap = _, host: Host(append(_, done)) = _) {
+close = function (instance: Name, thread: ThreadId, rt: Polling(thread), heap: Heap, done: List(Event), effects: Effects(done))
+    -> (heap = _, effects: Effects(append(_, done)) = _) {
     .Polling(poller = held, tables, door = bell, polls = right, rings = rings, clears = clears) = rt;
     free_tables(tables, heap);
     poller.close_doorbell(bell, rings, clears);
@@ -1566,8 +1566,8 @@ swap_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f:
 
 // Puts `seat` at `i`, which a turn emptied: its seat was taken out with
 // `swap_seat` and `.Free` put there.
-put_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: ghost u64 = _, tasks: Tasks(places, f), i: u64, below: natural(i) < natural(f) = _, seat: Seat(thread), done: List(Event) = _, host: Host(done) = _)
-    -> Result((tasks: Tasks(places, f), host: Host(append(_, done)) = _), Exited) {
+put_seat = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: ghost u64 = _, tasks: Tasks(places, f), i: u64, below: natural(i) < natural(f) = _, seat: Seat(thread), done: List(Event) = _, effects: Effects(done) = _)
+    -> Result((tasks: Tasks(places, f), effects: Effects(append(_, done)) = _), Exited) {
     (tasks = back, old = none) = swap_seat(tasks, i, seat);
     .Free = none else {
         _ {
@@ -1845,8 +1845,8 @@ wake_stopped = function (
     below: natural(i) < natural(f) = _,
     named: u64,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((root: Mask(thread, .Top) = _, tasks: Tasks(places, f), host: Host(append(_, done)) = _), Exited) {
+    effects: Effects(done) = _,
+) -> Result((root: Mask(thread, .Top) = _, tasks: Tasks(places, f), effects: Effects(append(_, done)) = _), Exited) {
     (tasks = out, old = seat) = swap_seat(tasks, i, seat = .Free);
     match seat {
         .Asleep(
@@ -1953,10 +1953,10 @@ wake_all_stopped = function (
     root: Mask(thread, .Top) = _,
     tasks: Tasks(places, f),
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((root: Mask(thread, .Top), tasks: Tasks(places, f), host: Host(append(_, done))), Exited) {
+    effects: Effects(done) = _,
+) -> Result((root: Mask(thread, .Top), tasks: Tasks(places, f), effects: Effects(append(_, done))), Exited) {
     (tasks = length_field_counts_items, fresh, same = same) = used(tasks);
-    loop (i: u64 = 0, tasks: Tasks(places, f) = length_field_counts_items, ran: List(Event) = .Nil, host: Host(append(ran, done))) unbounded {
+    loop (i: u64 = 0, tasks: Tasks(places, f) = length_field_counts_items, ran: List(Event) = .Nil, effects: Effects(append(ran, done))) unbounded {
         .Yes = i < fresh else { .No { .Ok(value = (tasks)) } };
         .Ok(value = (tasks = after)) = wake_stopped(tasks, i, named = 0) else { .Error(reason) { .Error(reason) } };
         self(i = i + 1, tasks = after)
@@ -1979,8 +1979,8 @@ perform = function (
     tried: Tried(kind, box, asked, bound),
     again: constant Bool,
     done: List(Event) = _,
-    host: Host(done) = _,
-) -> Result((root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), host: Host(append(_, done)) = _, tried: Tried(kind, box, asked, bound)), Exited) {
+    effects: Effects(done) = _,
+) -> Result((root: Mask(thread, .Top) = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), effects: Effects(append(_, done)) = _, tried: Tried(kind, box, asked, bound)), Exited) {
     .Waiting(now = now, laid = laid, access = lying) = tried else { .Answered(reply = reply, access = full) { .Ok(value = (tasks, tried = .Answered(access = full))) } };
     match kind {
         .Spawn {
@@ -2119,7 +2119,7 @@ file_half = function (file: Descriptor) -> u64 {
 // meets the key with.
 arm = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     file: Descriptor,
@@ -2127,7 +2127,7 @@ arm = function (
     open: Open(file, waits) = _,
     who: u64,
     interest: poller.Interest,
-) -> (host: Host(append(_, done)) = _, polls = _, open = _, result: Result(Unit, system.Error), group: u64) {
+) -> (effects: Effects(append(_, done)) = _, polls = _, open = _, result: Result(Unit, system.Error), group: u64) {
     half = file_half(file);
     (result = key) = or(a = who, b = half);
     (result = group) = or(a = on_poller, b = half);
@@ -2154,7 +2154,7 @@ arm = function (
 // given up with the error.
 arm_parked = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2172,7 +2172,7 @@ arm_parked = function (
     who: u64,
     mine: u64,
     low: 1 < natural(mine),
-) -> (host: Host(append(_, done)) = _, polls = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), tried: Tried(kind, box, asked, bound), until: Instant, group: u64) {
+) -> (effects: Effects(append(_, done)) = _, polls = _, root: Mask(thread, .Top) = _, tasks: Tasks(places, f), tried: Tried(kind, box, asked, bound), until: Instant, group: u64) {
     match kind {
         .Read {
             match box.operation.pointer {
@@ -2375,7 +2375,7 @@ until_of = function (thread: ThreadId = _, places: ghost Places(thread) = _, f: 
 // made to wait.
 begin = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2393,7 +2393,7 @@ begin = function (
     stop: driver.Stop,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         polls: Polls(held) = _,
         root: Mask(thread, .Top) = _,
         may: Blocking = _,
@@ -2458,7 +2458,7 @@ begin = function (
 // it.
 settle_asked = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2484,7 +2484,7 @@ settle_asked = function (
     access: Access(box, AskedOf(kind, operation, bound)),
     parking: driver.Parking(kind, operation, bound, box, mirror, thread),
 ) -> Result(
-    (host: Host(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     .Parking(s = s, wake = wake, fill = fill, answer = answer, half = half, ticket = ticket, m = m, parked = parked, stake = stake) = parking;
@@ -2551,7 +2551,7 @@ waiter_woken = function (thread: ThreadId = _, places: ghost Places(thread) = _,
 // ends `.Cancelled` at once, unless it is shielded (lang.md 4.11).
 settle = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2572,7 +2572,7 @@ settle = function (
     ender: Ender(mirror, head.waiter.pointer),
     stepped: driver.Stepped(mirror, thread),
 ) -> Result(
-    (host: Host(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     match stepped {
@@ -2660,7 +2660,7 @@ settle = function (
 // where it is answered, asleep again where it still waits.
 resume = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2695,7 +2695,7 @@ resume = function (
     answer: Invariant(s, driver.Answer(kind, asked, bound, box, wake, fill), .Local(thread), driver.answer_level),
     ticket: Tickets(fill, 1, 1),
 ) -> Result(
-    (host: Host(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     match tried {
@@ -2730,7 +2730,7 @@ resume = function (
 // passed, and the task is stepped where it is answered.
 visit = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     held: Poller,
     polls: Polls(held) = _,
     thread: ThreadId = _,
@@ -2744,7 +2744,7 @@ visit = function (
     mark: u64,
     now: Instant,
 ) -> Result(
-    (host: Host(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
+    (effects: Effects(append(_, done)) = _, polls: Polls(held) = _, root: Mask(thread, .Top) = _, may: Blocking = _, g: ghost u64 = _, grew: natural(f) <= natural(g) = _, tasks: Tasks(places, g), over: u64, joiner: u64),
     Exited,
 ) {
     (tasks = out, old = seat) = swap_seat(tasks, i, seat = .Free);
@@ -2938,7 +2938,7 @@ dispatch = function (
 // root's bits. The wait blocks the thread, so it asks its Blocking.
 turn = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     held: Poller,
     polls: Polls(held) = _,
@@ -2957,7 +2957,7 @@ turn = function (
     root_group: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         polls: Polls(held) = _,
         tasks: Tasks(places, f),
@@ -3094,18 +3094,18 @@ touch_sleeper = function (thread: ThreadId = _, places: ghost Places(thread) = _
 // asks nothing where no seat waits on a bell.
 touch_bells = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     thread: ThreadId = _,
     places: ghost Places(thread) = _,
     f: ghost u64 = _,
     tasks: Tasks(places, f),
     how: u64,
     door: u64,
-) -> Result((host: Host(append(_, done)) = _, tasks: Tasks(places, f), rang: u64), Exited) {
+) -> Result((effects: Effects(append(_, done)) = _, tasks: Tasks(places, f), rang: u64), Exited) {
     (tasks = length_field_counts_items, belled) = bells_of(tasks);
     .No = belled == 0 else { .Yes { .Ok(value = (tasks = length_field_counts_items, rang = 0)) } };
     (tasks = sized, fresh, same = same) = used(tasks = length_field_counts_items);
-    loop (i: u64 = 0, tasks: Tasks(places, f) = sized, rang: u64 = 0, ran: List(Event) = .Nil, host: Host(append(ran, done))) {
+    loop (i: u64 = 0, tasks: Tasks(places, f) = sized, rang: u64 = 0, ran: List(Event) = .Nil, effects: Effects(append(ran, done))) {
         .Yes = i < fresh else { .No { .Ok(value = (tasks, rang)) } };
         (tasks = looked, mark) = mark_of(tasks, i);
         match and(a = mark, b = on_bell).result == 0 {
@@ -3134,7 +3134,7 @@ touch_bells = function (
 // which is `now` where it asked nothing, and whether it asked.
 look_out = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     held: Poller,
     polls: Polls(held) = _,
@@ -3158,7 +3158,7 @@ look_out = function (
     root_group: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         polls: Polls(held) = _,
         tasks: Tasks(places, f),
@@ -3238,8 +3238,8 @@ empty_seats = function (
     fresh: u64,
     seated: Seated(at, fresh),
     done: List(Event) = _,
-    host: Host(done),
-) -> Result((host: Host(append(_, done)) = _, empty: Empty(Seat(thread), n)), Exited) {
+    effects: Effects(done),
+) -> Result((effects: Effects(append(_, done)) = _, empty: Empty(Seat(thread), n)), Exited) {
     .Seated(used = cells, long = long, room = room, holds = all, full = filled, allocation = owned) = seated;
     rest = replicate(truncated_difference(n, fresh), Content.Uninitialized, T = Content(Seat(thread)));
     loop (
@@ -3247,7 +3247,7 @@ empty_seats = function (
         i_ok: natural(i) <= natural(fresh),
         access: Access(at, append(append(replicate(i, Content.Uninitialized), drop(i, cells)), rest)) = all,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
     ) {
         .Yes(proof = below) = i < fresh else {
             .No {
@@ -3282,7 +3282,7 @@ empty_seats = function (
 // seat holds a task.
 drain = function (
     done: List(Event) = _,
-    host: Host(done) = _,
+    effects: Effects(done) = _,
     may: Blocking = _,
     held: Poller,
     polls: Polls(held) = _,
@@ -3302,7 +3302,7 @@ drain = function (
     door: u64,
 ) -> Result(
     (
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         may: Blocking = _,
         polls: Polls(held) = _,
         root: Mask(thread, .Top) = _,
@@ -3324,7 +3324,7 @@ drain = function (
         access: Access(events, cells) = access,
         full: Filled(cells) = full,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
         may: Blocking,
         polls: Polls(held),
@@ -3388,7 +3388,7 @@ run_loop = function (
     whole: slots == k = _,
     door: u64,
     done: List(Event) = _,
-    host: Host(done),
+    effects: Effects(done),
 ) -> Result(
     (
         root: Mask(thread, .Top) = _,
@@ -3399,7 +3399,7 @@ run_loop = function (
         after: ghost Array(poller.Event, k) = _,
         access: Access(events, after) = _,
         still: Filled(after),
-        host: Host(append(_, done)) = _,
+        effects: Effects(append(_, done)) = _,
         own: (access: Access(at.state.pointer, .Uninitialized), value: ghost F.Output(arguments), result: Access(out, .Initialized(value)), slots: Access(at.slots.pointer, .Uninitialized)),
     ),
     Exited,
@@ -3422,7 +3422,7 @@ run_loop = function (
         access: Access(events, cells) = access,
         full: Filled(cells) = full,
         ran: List(Event) = .Nil,
-        host: Host(append(ran, done)),
+        effects: Effects(append(ran, done)),
         root: Mask(thread, .Top),
         may: Blocking,
         polls: Polls(held),
@@ -3782,10 +3782,10 @@ finish_run = function (thread: ThreadId = _, places: ghost Places(thread) = _, f
     )
 };
 
-// Runs the root on its own Host, with the tables the loop keeps, which a run
-// writes in order from their first cell and does not wipe first (`Seated`).
-// The state of a task never leaves this thread, so the driver asks nothing
-// of it (lang.md 4.11).
+// Runs the root on its own `Effects`, with the tables the loop keeps, which a
+// run writes in order from their first cell and does not wipe first
+// (`Seated`). The state of a task never leaves this thread, so the driver asks
+// nothing of it (lang.md 4.11).
 block_on = function (
     instance: Name,
     thread: ThreadId,
@@ -3798,9 +3798,9 @@ block_on = function (
     fresh: Fresh(at),
     send: Unit,
     done: List(Event),
-    host: Host(done),
-) -> Result((rt: Polling(thread), root: Mask(thread, .Top) = _, may: Blocking = _, host: Host(append(_, done)), ended: Ended(at)), Exited) {
-    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, host = child) = fresh;
+    effects: Effects(done),
+) -> Result((rt: Polling(thread), root: Mask(thread, .Top) = _, may: Blocking = _, effects: Effects(append(_, done)), ended: Ended(at)), Exited) {
+    .Fresh(shell = sh, header = hd, frame = fr, state = first, own = tokens, fresh = none, effects = child) = fresh;
     .Polling(poller = held, tables = kept, door = bell, polls = right, rings = rings, clears = clears) = rt;
     // A ring of a bell armed before the loop sleeps rings the doorbell: its
     // descriptor and 1, so never 0 (driver.lus).
@@ -3856,7 +3856,7 @@ block_on = function (
         seated = no_seat_used(at = seats, access = seats_blank, allocation = seats_owned).seated,
         in_use = .InUse(_, _, _),
     );
-    .Ok(value = (tasks = left, polls = back, still = kept_full, host = ran, own = (access = gone, value = got, result = filled, slots = empty))) = run_loop(
+    .Ok(value = (tasks = left, polls = back, still = kept_full, effects = ran, own = (access = gone, value = got, result = filled, slots = empty))) = run_loop(
         F,
         arguments,
         at = at.frame.pointer,
@@ -3872,7 +3872,7 @@ block_on = function (
         full = caught_full,
         slots = room_of_events,
         door = door_word,
-        host = child,
+        effects = child,
     ) else {
         .Error(reason) { .Error(reason) }
     };
@@ -3890,7 +3890,7 @@ block_on = function (
         spare_cells = spare_cells,
         words = emptied,
     ) = finish_run(tasks = left);
-    .Ok(value = (empty = st2, host = emptied_seats)) = empty_seats(at = seats_at, fresh = used, seated, host) else { .Error(reason) { .Error(reason) } };
+    .Ok(value = (empty = st2, effects = emptied_seats)) = empty_seats(at = seats_at, fresh = used, seated, effects) else { .Error(reason) { .Error(reason) } };
     (empty = r2) = empty_table(at = ring_left, fresh = used, table = ring_cells);
     (empty = m2) = empty_table(at = marks_left, fresh = used, table = marks_cells);
     (empty = u2) = empty_table(at = untils_left, fresh = used, table = untils_cells);
@@ -3911,8 +3911,8 @@ block_on = function (
     );
     .Ok(value = (
         rt = .Polling(poller = held, polls = back, tables, door = bell, rings, clears),
-        host = emptied_seats,
-        ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, host = ran),
+        effects = emptied_seats,
+        ended = .Ended(shell = sh, header = hd, frame = fr, state = gone, slots = empty, value = got, result = filled, effects = ran),
     ))
 };
 

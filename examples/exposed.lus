@@ -15,10 +15,10 @@
 // what `expose` gave and from what the read gave; and that the cell is still
 // there, which names it among the cells that had that number.
 
-(Host, puts) = std.effects;
+(Effects, puts) = std.effects;
 memory = std.memory;
 
-main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     cell: u64 = 7;
     home = cell.pointer;
     // The access to `cell` goes and comes back. Exposed(home) stays in scope,

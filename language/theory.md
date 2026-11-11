@@ -330,7 +330,7 @@ mentioned in erased positions only (LUS4002).
    successor, n = 1)` is `3` in a type.
 
    A declared function that runs and neither takes nor gives a value used once
-   is a function of its arguments, so an effect takes a token, the `Host`
+   is a function of its arguments, so an effect takes a token, the `Effects`
    ([The trace](library.md#the-trace)). A token
    given where a value must exist is LUS4001.
 

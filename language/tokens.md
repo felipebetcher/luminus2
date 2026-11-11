@@ -2,7 +2,7 @@
 
 ## Private constructors
 
-A resource (`ArrayList`, `Stack`, `Thread(R)`) or a token (`Host`, `Access`,
+A resource (`ArrayList`, `Stack`, `Thread(R)`) or a token (`Effects`, `Access`,
 `Allocation`) is a type that is used once, of class `linear` or `tracked`
 ([Classes](theory.md#classes)), by declaration or by a field, and whose
 constructor is not reachable: it is `external`, or its constructor is not
@@ -37,7 +37,7 @@ A lambda that runs captures erased variables only, and no lambda captures a
 fact that is not objective ([Functions](syntax.md#functions)). So a function
 value is a code address and holds nothing. What it needs goes in as an argument
 that it takes and gives back, and a token it needs is a binder of its type, as
-`run` of `spawn` takes its `Host`.
+`run` of `spawn` takes its `Effects`.
 
 A function whose type has a binder or a result of a type known to be used once
 is an action, and a call through a function value of such a type is no term. A
