@@ -183,8 +183,7 @@ top level, and a function that calls itself or others of its cycle,
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision or an instance fills; a hypothesis that is a
-field of a record in scope; the
-warning for `= _` that no call can find (LUS2053); the value unification
+field of a record in scope; the value unification
 would give, in the message of LUS2021; the kind of a function type in a
 block whose result or binders are left to be found; a write; a path
 refined as it stands, which is refined in the type expected alone, as

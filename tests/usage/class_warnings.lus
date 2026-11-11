@@ -8,3 +8,14 @@ held = function (word: tracked Word, token: Token) -> Token { token }; //~ WARNI
 // A `ghost function` takes nothing used once: its binder only mentions
 // the token.
 stated = ghost function (token: Token, word: Word) -> Word { word }; //~ WARNING LUS2057
+
+// `= _` on a binder that nothing a call writes fixes and whose type no
+// stage answers for: no call can find it. The fix takes `= _` off.
+Natural = type { Zero, Successor(predecessor: Self) };
+external Fact: function (n: Natural) -> ghost Type;
+unfindable = function (extra: ghost Word = _, word: Word) -> Word { word }; //~ WARNING LUS2053
+// A later binder or the result names it, or its type has one value or
+// is a fact: a call finds it.
+named_later = function (n: Natural = _, fact: Fact(n) = _, word: Word) -> Word { word };
+named_by_result = function (n: Natural = _, word: Word) -> Fact(n);
+one_value = function (unit: Unit = _, word: Word) -> Word { word };

@@ -2425,6 +2425,9 @@ pub(crate) fn function<'s>(
             }
         },
     )?;
+    let environment = check.run().environment;
+    let type_ = check.evaluate(type_term, environment)?;
+    warn_defaults(check, &binders, type_);
     let Some(body) = body else {
         return Ok(Written {
             term: type_term,
@@ -2434,7 +2437,6 @@ pub(crate) fn function<'s>(
     };
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.environment);
-    let type_ = check.evaluate(type_term, environment)?;
     if let Some(declare) = declare {
         declare(check, type_term)?;
     } else {
@@ -2609,6 +2611,46 @@ fn lambda<'s>(
     let term = run.builder.function(kind, &binders, body);
     check.function_ran(term, ran);
     Ok(term)
+}
+
+/// Warns of each binder of a function type that writes `= _` and that
+/// no call can find (LUS2053), with the fix that takes `= _` off.
+fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
+    let Ok(positions) = check.defaults_no_call_finds(type_) else {
+        return;
+    };
+    let statement = check.run().statement;
+    for position in positions {
+        let Some(Item::Binder(binder)) = binders.get(position) else {
+            continue;
+        };
+        let BinderForm::Binder {
+            name,
+            default: Some(default),
+            ..
+        } = statement.binder(*binder)
+        else {
+            continue;
+        };
+        let hole = statement.first_token(default);
+        let Some(equals) = hole.index().checked_sub(1) else {
+            continue;
+        };
+        let run = check.run_mut();
+        let place = run.place(at_node(default));
+        let equals = run.place(crate::At::Token(luminus_syntax::Token::from_index(equals)));
+        let diagnostic = luminus_diagnostics::Diagnostic::new(
+            Code::DefaultNoCallCanFind,
+            place,
+            Message::new(
+                "nothing a call writes fixes `{name}`, and nothing answers for its type: a call that leaves it out cannot find it",
+            )
+            .with("name", text(statement.token_text(name))),
+        )
+        .with_edit(equals, "")
+        .with_edit(place, "");
+        run.diagnostics.push(diagnostic);
+    }
 }
 
 /// A binder of a lambda that a pattern takes apart: the pattern, and the

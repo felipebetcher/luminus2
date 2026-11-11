@@ -817,6 +817,67 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Kind::Erased)
     }
 
+    /// The binders of a function type that write `= _` and that no call
+    /// can find (`language/syntax.md`, Defaults): the result is no type,
+    /// no later binder and no result mentions the binder, so no
+    /// unification fixes it, and no stage answers for its type, which
+    /// has no one value, is no proposition and no fact, and is no token.
+    /// A stage a later phase builds adds its types here. A binder whose
+    /// type waits on an unknown is none of them. O(the binders squared
+    /// in the worst case, each a read of a type).
+    ///
+    /// # Errors
+    ///
+    /// `NotAFunction`, and the bound of the check.
+    pub fn defaults_no_call_finds(
+        &mut self,
+        function_type: Value<R::Unknown>,
+    ) -> Rule<'s, Vec<usize>, R> {
+        let mut telescope = self.telescope(function_type)?;
+        let signs = self.signature(&telescope)?;
+        let given = telescope.given() as usize;
+        let mut binders = Vec::new();
+        while telescope.given() < telescope.count() {
+            let type_ = self.parameter(&telescope)?;
+            let variable = self.state.region.local(type_);
+            self.give(&mut telescope, variable)?;
+            binders.push((variable, type_));
+        }
+        let result = self.result(&telescope)?;
+        if matches!(self.weak_head(result)?, Value::Sort(..)) {
+            return Ok(Vec::new());
+        }
+        let mut none = Vec::new();
+        for (position, &(variable, type_)) in binders.iter().enumerate() {
+            let sign = &signs[given + position];
+            if sign.asked != crate::shape::Asked::Found {
+                continue;
+            }
+            // A binder that runs takes no default, and a token is found
+            // by the search: only a binder held erased is asked.
+            let answered = !matches!(self.one_value(type_), Ok(None))
+                || !matches!(self.found_in_scope(type_), Ok(false))
+                || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
+            let Value::Local(local) = variable else {
+                continue;
+            };
+            if answered {
+                continue;
+            }
+            let mut mentioned = self.names_local(result, local)?;
+            for &(_, later) in &binders[position + 1..] {
+                if mentioned {
+                    break;
+                }
+                mentioned = self.names_local(later, local)?;
+            }
+            if !mentioned {
+                none.push(position);
+            }
+        }
+        Ok(none)
+    }
+
     /// Whether a function type takes or gives a value used once: the
     /// function runs or is tracked, and a binder or the result is declared
     /// of a type known to be used once, or a binder is written `tracked`
