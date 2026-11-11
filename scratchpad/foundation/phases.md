@@ -213,7 +213,7 @@ What phase 5 leaves to those after it:
 
 ### Block 2: the whole theory
 
-5. Bindings and sequences. A block of statements as one form of many
+5. Done. Bindings and sequences. A block of statements as one form of many
    bindings, walked by a loop in the elaborator, the kernel, quote and
    freeze; bindings by pattern; projections; a `type` of one constructor
    as a record, and tuple types; the exact grouping of statements into
@@ -243,6 +243,12 @@ What phase 5 leaves to those after it:
 12. Modules and visibility: roots, imports, `public`, the order of a run
     by modules, what is not checked, tests of several files. `syntax.md`:
     Modules and visibility; `errors.md`.
+
+12a. Evaluation on an explicit stack. A comparison that computes through
+    a chain of bindings or of definitions nests one level a link on the
+    thread's stack, and is refused past the bound of depth
+    (`luminus_kernel`, `evaluate.rs`). Generated code and a proof by
+    computation reach it. Rocq's lazy machine keeps its stack on the heap.
 
 ### Block 3: the surface
 
