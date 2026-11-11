@@ -67,6 +67,26 @@ and conversion has eta for it. What still nests is a comparison that has
 to compute through a chain of definitions or of bindings, one level for
 each link.
 
+## Classes and the count of uses
+
+The class of a type is found on its value, after substitution: whether a
+value of it is in the program and whether it is used once, each yes, no
+or not known (`luminus_kernel`, `class.rs`). A binder holds its value as
+its mark and that class say. The backend erases by the same answer.
+
+The count of uses is a log and its replay (`count.rs`). A rule of typing
+says where each part it asks for stands, erased, given to a binder, the
+result of a function, and logs each local bound and each use; neither
+driver counts. When a member is whole its log is replayed: a use fills
+the slot of its local, a second use is refused where it stands, and the
+branches of a `match` are joined on a trail of the slots they filled. The
+kernel writes and replays the log of a frozen block as the elaborator
+does of the block it writes, so a count that is wrong is refused by the
+kernel whatever the elaborator said. The elaborator replays at the end of
+a statement, when the unknowns a class waited on are solved, and writes
+each fault at the places the walk gave: the use, and the first use or
+the end of the path that lacks one.
+
 ## Unknowns
 
 An unknown belongs to the scope it was made in and is applied to nothing.
