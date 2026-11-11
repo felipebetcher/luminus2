@@ -54,10 +54,11 @@ tokens in scope to answer. What an `Access` is, and what a read and a write
 ask of it, is [Cells and paths](memory.md).
 
 **A request.** A binder declared `tracked` that a call, a constructor, a tuple
-value or a `self` leaves out is found ([Application](syntax.md#application)).
-Its type, with the arguments the call fixes and the others unknown, is a
-**request**. The result of a function, a state of a loop with no start value
-and the end of a branch ask the same way ([Functions](syntax.md#functions),
+value or a call of a loop leaves out is found
+([Application](syntax.md#application)). Its type, with the arguments the call
+fixes and the others unknown, is a **request**. The result of a function, an
+invariant of a loop, a token a loop takes at each call and exit, and the end of
+a branch ask the same way ([Functions](syntax.md#functions),
 [`loop`](values.md#loop) and [`match`](syntax.md#match)). A found binder
 written by name, `access = mine`, is answered by that token alone; one written
 as a constructor, `nodes = .Prepend`, by the value it builds, whose `tracked`
@@ -69,7 +70,7 @@ a local that holds a record, at any depth, where the constructor of the record
 is visible ([Modules and visibility](syntax.md#modules-and-visibility)) or it
 is a tuple; those of a `tracked` value whose type leaves one constructor; and
 those of the contents of the accesses in scope. A token in the value of a loop,
-`done = loop (...) { ... };`, is a field of `done`.
+`done = loop name { ... };`, is a field of `done`.
 
 **Facts that the search reads.** An implicit binder whose type is a `Frozen`,
 an `Invariant`, a `Permanent` or an `Exposed` is found among the erased
@@ -283,10 +284,9 @@ value = larger.dereference;              // the access is found under each case:
 ```
 
 **Where paths meet.** A token that the branches of a `match` must leave the
-same ([`match`](syntax.md#match)), or that a loop leaves as it found it
+same ([`match`](syntax.md#match)), or that a loop has at every call and exit
 ([`loop`](values.md#loop)), is asked at the end of each branch and at each
-`self` and exit. One that differs is LUS4023, and so is a local with no address
-from outside that the body of a loop rebinds.
+call and exit. One that differs is LUS4023.
 
 **What the checker knows of the tokens it holds.** Five facts hold of the
 tokens in scope. The checker states each by a call of the `tracked function`

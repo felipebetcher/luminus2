@@ -21,7 +21,7 @@ expr    ::= prefix* operand | expr operation expr
 prefix  ::= mark | constant                              in this order, each at most once
 mark    ::= free | linear | ghost | tracked | proposition
 operand ::= primary postfix*                          no postfix after a primary that ends in }
-postfix ::= ( arg, ... ) | step | . pointer
+postfix ::= ( arg, ... ) | step | . pointer | . break
 step    ::= . name | . dereference | [ expr ]
 primary ::= Type | self | Self | name | number | string | _ | . Ctor
           | ( binder, ... )                           a tuple type
@@ -32,14 +32,13 @@ primary ::= Type | self | Self | name | number | string | _ | . Ctor
           | [mark] function [name] ( binder, ... ) [ -> result ] [ block ]
           | function ( field, ... ) block             a lambda
           | match expr { branch* }
-          | loop [name] ( state, ... ) [unbounded] block
+          | loop name [ ( binder, ... ) ] [unbounded] block
 result  ::= expr | ( given, ... )                     a tuple type, whatever its first entry
 given   ::= binder | name                             a bare name gives a parameter back
 binder  ::= name : expr [ = expr ]
 arg     ::= expr | name = expr
 field   ::= [public] pattern | [public] name = pattern
 ctor    ::= [public] Ctor [ ( binder, ... ) ] [ : expr ]
-state   ::= name [ : expr ] [ = expr ]
 branch  ::= pattern block
 pattern ::= . Ctor [ ( field, ... ) ] | ( field, ... ) | name | _
           | pattern | pattern                         an or-pattern
@@ -77,7 +76,8 @@ rules:
 - **`.`** where an operand or a pattern is expected starts a constructor. After
   an operand it is a field step, `.dereference` or `.pointer`
   ([Cells and paths](memory.md)). `.pointer` is not a step of a write or of a
-  pattern.
+  pattern. `.break` stands only after the name of a loop, called
+  ([`loop`](values.md#loop)).
 - **No postfix follows a primary that ends in `}`**, so a computed function
   is bound before it is called: `h = compose(f, g); h(x)`.
 - **`[`** starts a list `[a, b]` or an array `[e; n]` where an operand is
@@ -121,11 +121,13 @@ rules:
 | `x.f = e;`, alone or nested in a pattern | a path is not a pattern: a write is `mutable x.f = e` |
 | `mutable x.pointer = e;` | `.pointer` is no step of a write: a write goes to a place |
 | `as` after the scrutinee | put `as` on the branch |
-| `->` after the states of a `loop` | a loop has no result type: the binding does |
+| `loop {` or `loop (` | a loop has a name: `loop name { ... }` |
+| `->` in the head of a `loop` | a loop has no result type: the binding does |
+| `break` alone | a loop is left by its name: `name.break(value)` |
 | `;` after a constructor | constructors are separated by `,` |
 | `public (a, b) = e;` | `public` goes before each name |
 
-There is no `?`, `return`, `if`, `while`, `for`, `break`, `continue`,
+There is no `?`, `return`, `if`, `while`, `for`, `continue`,
 mutability mark on a binder, `:=`, operator overloading, operator of
 bits ([Operators](values.md#operators)), `!`, `&&` or `||` (a test is a
 `match`, [Operators](values.md#operators)), implicit destructor or copy,
@@ -142,11 +144,11 @@ White space only separates tokens.
 - A name is a letter or `_`, then letters, digits and `_`. Names are
   case-sensitive, and case means nothing else. `_` alone is the hole.
 - The reserved words are `Type`, `type`, `function`, `match`, `as`, `else`,
-  `loop`, `unbounded`, `public`, `external`, `self`, `Self`, `constant`,
-  `free`, `linear`, `ghost`, `tracked`, `proposition`, `pointer`, `mutable`
-  and `dereference`. None can be a name or a field. `pointer` and
-  `dereference` stand after a dot only, and `mutable` at the head of a write
-  only.
+  `loop`, `break`, `unbounded`, `public`, `external`, `self`, `Self`,
+  `constant`, `free`, `linear`, `ghost`, `tracked`, `proposition`, `pointer`,
+  `mutable` and `dereference`. None can be a name or a field. `pointer`,
+  `dereference` and `break` stand after a dot only, and `mutable` at the head
+  of a write only.
 - A number is decimal digits. A `-` right before the digits where an operand
   starts makes a negative literal ([Literals](values.md#literals)); after an
   operand it is the difference, so `x -1` is `x - 1`. `-`, white space, then
@@ -158,10 +160,11 @@ White space only separates tokens.
 ## Definitions
 
 `name = expr;` binds a name, and is not recursive: inside it `self` names the
-`function` or `loop`, `Self` the `type`, and a label after the word an outer
-one ([Inductive types](#inductive-types), [Functions](#functions),
-[`loop`](values.md#loop)). These are in scope in the body only, not in the
-parameters, the result type or the start values of the states.
+innermost `function`, `Self` the `type`, a label after the word an outer one,
+and the name of a `loop` that loop ([Inductive types](#inductive-types),
+[Functions](#functions), [`loop`](values.md#loop)). These are in scope in the
+body only, not in the parameters, the result type or the invariants of a
+loop.
 
 For mutual recursion, a forward declaration `g: T;` precedes the definition
 of `g` in the same file, and within its cycle `g` is read as the self name.
@@ -270,7 +273,7 @@ of the cell.
 
 **The callee.** A callee is what a list of entries is applied to: a function
 value, a constructor, a type former, a tuple type, or a `loop` at its entry
-and at each `self`. It is either:
+and at each call of its name. It is either:
 
 - **erased**: an erased function
   ([Where marks are written](theory.md#where-marks-are-written)), including a
@@ -385,7 +388,7 @@ the tokens and hypotheses of the statement are found, and a later statement
 never changes what a call took: with `mk = function (n: Natural = 0) -> Is(n)`,
 `w = mk();` has the type `Is(0)`. A recursive call takes defaults as any call
 does ([Termination](#termination)). The same holds for constructor fields,
-tuple fields, lambda binders and loop states.
+tuple fields, lambda binders and the invariants of a loop.
 
 `= _` on a binder of a function whose result is no type, where no later binder
 and no result mentions the binder and its type is no `Unit`, proposition,
@@ -709,9 +712,8 @@ atomic.at_step(step = function (held = stamped) {
 ```
 
 **`self` in a lambda.** A lambda binds no `self`: inside it `self` is the
-innermost enclosing `function` or `loop`. A lambda's body is never in tail
-position ([`loop`](values.md#loop)), so `self` naming a `loop` inside a lambda
-is LUS5002.
+innermost enclosing `function`. A call of a loop's name inside a lambda that
+runs is LUS5002: no call there is a jump ([`loop`](values.md#loop)).
 
 **Recursion.** A function that calls itself, through `self`, a label or a
 forward declaration, ends: structurally on a parameter or a written `fuel`, or
@@ -875,7 +877,8 @@ of the branch.
   "give it in the value of the branch" (LUS4023).
 - A branch that ends in a `loop` owes what the loop owes first
   ([`loop`](values.md#loop)), then what it leaves, at each exit; so do the
-  branches after `else` of a binding with exits.
+  branches after `else` of a binding with exits. A branch that ends in a call
+  of a loop does not fall through: it owes what that call owes.
 
 **Patterns.** A pattern takes its form from the class of the constructor's
 type at its declaration, as a call does ([Application](#application)):
@@ -930,13 +933,15 @@ used on its own.
 `{ stmt* [expr] }` is a block. A last expression without `;` is its value, with
 its type; a block that ends with `;` or a binding, or is empty, has none. A
 last expression that has no value itself (a `match` or `loop` whose branches
-have none, a call of a function without `->`) needs no `;`. A `match` used as a
-value has a value in every branch, and they agree; a `match` with no branches
-agrees with both uses. A block with no value where a `T` is expected is LUS2012
-(drop the `;`, or add one), except at a tuple type of class `tracked`, whose
-fields are found there ([Functions](#functions)), and where the hypotheses in
-scope contradict, where it is `absurd()` ([`match`](#match)). A block with a
-value where none is expected is LUS2027 (add a `;`, or `-> T`).
+have none, a call of a function without `->`, a call of a loop) needs no `;`. A
+`match` used as a value has a value in every branch, and they agree; a `match`
+with no branches agrees with both uses, as does a branch that ends in a call
+of a loop ([`loop`](values.md#loop)). A block with no value where a `T` is
+expected is LUS2012 (drop the `;`, or add one), except at a tuple type of class
+`tracked`, whose fields are found there ([Functions](#functions)), and where
+the hypotheses in scope contradict, where it is `absurd()` ([`match`](#match)).
+A block with a value where none is expected is LUS2027 (add a `;`, or
+`-> T`).
 
 `{ x = e; rest }` binds `x` for the rest of the block. Evaluation is in textual
 order, the only sequencing construct. The binding is transparent: the checker
@@ -953,8 +958,9 @@ local with an address, it writes a cell and asks its whole access
 ([Cells and paths](memory.md)). On any other local it rebinds the name for the
 rest of the block. A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
-reaches the enclosing block ([`match`](#match)); one in a `loop` is
-[`loop`](values.md#loop).
+reaches the enclosing block ([`match`](#match)); one in a `loop` to a local
+bound outside it makes the local a written variable of the loop
+([`loop`](values.md#loop)).
 
 A write in an erased position (the value of a binding written `ghost`, an
 argument for a `ghost` binder or a type) changes nothing after it, since
@@ -994,10 +1000,11 @@ tokens without comments, one space where the source has any, none after `(` or
 `[` or before `)`, `]` or `,`, and no `,` before a closing bracket.
 
 A block, `match` or `loop` inside an expression that changes an outside
-local, uses an outside token, or gives a new value is bound in front of its
-statement in the same way, in the order the statement runs: the parts of the
-statement written before it are bound before it, and read what was there
-before it ran. `y: u64 = x + { mutable x = a; x };` adds the old `x` to `a`.
+local, uses an outside token, gives a new value, or holds a call of a loop is
+bound in front of its statement in the same way, in the order the statement
+runs: the parts of the statement written before it are bound before it, and
+read what was there before it ran. `y: u64 = x + { mutable x = a; x };` adds
+the old `x` to `a`.
 
 `constant` is [Constants and keys](values.md#constants-and-keys).
 
@@ -1067,8 +1074,9 @@ never in a type, never a proof, and a `constant` that reaches it is stuck
 ([Constants and keys](values.md#constants-and-keys)). A mention of it, or an
 `unbounded` loop, in an erased position or in a tracked function is LUS5003,
 which names the loop. A binding whose value may not end runs where it is
-written, whatever its class: `never: Empty = loop () unbounded { self() };`
-proves nothing to the lines after it, which are never reached.
+written, whatever its class:
+`never: Empty = loop forever unbounded { forever() };` proves nothing to the
+lines after it, which are never reached.
 
 **In a record.** A name held in a field of a constructor or a tuple runs
 nothing (rule 6 of [Rules](theory.md#rules)): a record that holds what may not
@@ -1122,7 +1130,7 @@ binds, hides a name of the prelude. A root name that is also a prelude name
 is the root at the head of a path and the prelude's name elsewhere.
 
 A name no scope binds is LUS1004, with up to three close names. `self` outside
-a `function` or a `loop`, and `Self` outside a `type`, are unknown there. So is
+a `function`, and `Self` outside a `type`, are unknown there. So is
 a name of the library that a form of the language stands for, where the run
 does not have it, and the error names the form: the external of an operator and
 the fuel of a recursion (the prelude and `fixed_integers.lus`), `Pointer` of
@@ -1230,16 +1238,22 @@ part = part))`.
 type, makes its own from its fields, each `name = e` or a bare local. A field's
 type is the type of its value, marked `ghost` where the value is a local held
 at `ghost` and the type does not already say so. A later field's type that
-names a local held bare by exactly one earlier field names that field: `(after
-= now, access = a)` with `a: Access(room, now)` is `(after: ghost Array(u8, n),
-access: Access(room, after))`. Nothing is guessed: where a later type names a
-local held by two fields, or a value held as another expression, or where a
-field is `_`, it is LUS2002 with the type written out, to declare.
+names a local held bare by an earlier field names that field: `(after = now,
+access = a)` with `a: Access(room, now)` is `(after: ghost Array(u8, n),
+access: Access(room, after))`. Where several earlier fields hold it bare, it
+names the first that holds it at every exit, and the type gains, after the
+last of them, an erased field with no name stating that each other one that
+holds it at every exit equals that first one: `(a = i, b = i, proof = h)` with
+`h: i < n` is `(a: u64, b: u64, _: Equal(b, a), proof: a < n)`. A binding is
+one exit. Nothing is guessed: where no field holds the local at every exit,
+where a later type names a value held as another expression, or where a field
+is `_`, it is LUS2002 with the type written out, to declare.
 
 **A loop's type**, with no expected type, is made by the first exit whose type
-names nothing bound inside the loop; the loop is then read again against it.
-When every exit names such a value, it is LUS2002 with the type the first one
-makes, to declare.
+names nothing bound inside the loop, its body's locals and its invariants; the
+written variables are bound outside it ([`loop`](values.md#loop)). The loop is
+then read again against it. When every exit names such a value, it is LUS2002
+with the type the first one makes, to declare.
 
 **One entry.** A tuple pattern `(name)` or `(name = pattern)` binds that field
 of a tuple of any length, the others left out ([`match`](#match)); a field that

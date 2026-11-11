@@ -77,7 +77,7 @@ memory, concurrency and backend `f_hq1x9l4kaq` (C); warnings `f_mlga8mlczr`
 | Row | Code | Ended |
 |---|---|---|
 | A1 Shadowing | LUS2032 | Removed. A binding hides a name in scope to the end of its block; [Grammar](../../language/syntax.md#grammar) no longer lists shadowing as missing |
-| A2 Rebinding a local with no address at another type | LUS4016 | Removed outside `loop`: a local with no address is a value, with no cell to fit. The text of `loop` is held (below) |
+| A2 Rebinding a local with no address at another type | LUS4016 | Removed: a local with no address is a value, with no cell to fit. A loop's written variable has its type at the entry at every call and exit (LUS2001) |
 | A3 A parameter or index named like a field | LUS2037 | Narrowed to value parameters and indices, which a some-type leaves out. A type parameter is never left out; a field of its name hides it |
 | A4 A module as a value | LUS1010 | Kept. No program is lost: a tuple of the wanted fields is the same program. A module has no type: dependency order is not unique, and a written type breaks at each added `public` |
 | A5 Attributes | LUS1014, LUS1015 | `inline` beside `noinline` kept: one written attribute would be false, and GCC and LLVM refuse the pair. An unknown name kept: ignored, a later name would change old programs. Narrowed: `cold` stands before an `external` function that runs; before a definition with no code an attribute of compilation has no effect |
@@ -87,10 +87,10 @@ memory, concurrency and backend `f_hq1x9l4kaq` (C); warnings `f_mlga8mlczr`
 | A9 `-> Frozen(at, _)` | none | Kept. `-> (frozen: Frozen(at, _))` is the same program, byte for byte. A bare result has no place beside it for the new binder: the result itself would stop being `Frozen` |
 | A10 `(e)`, `()`, chained comparisons | LUS0001 | Kept. `(x)` is the one-field tuple; `()` is both `Unit` and `.Unit`; `a == b == c` has two typed readings in a type, and in code would be a hidden test |
 | B1 Positivity: a stuck term other than a `match` | LUS5004 | Narrowed: an application or projection whose head is a stuck `match` is read inside each branch. A variable applied stays refused: `Mu(Negate)` proves `Empty` |
-| B2 `self` of a `loop` inside a lambda | LUS5002 | Held: the design of `loop` is decided apart |
+| B2 `self` of a `loop` inside a lambda | LUS5002 | Narrowed: `self` names no loop. A call of a loop's name stands at the end of its path in code that runs; where nothing runs it may stand where any call may, and comes back as a run of the loop from the current values |
 | B3 Several hypotheses answer one proposition | LUS2002 | Removed: the innermost first, the next tried where a later proposition of the statement is left with no answer |
 | B4 An empty branch body under contradicting hypotheses | none | Removed: it reads as `absurd()` |
-| B5 A tuple or loop type naming a local held by two fields | LUS2002 | Held: the design of `loop` is decided apart |
+| B5 A tuple or loop type naming a local held by two fields | LUS2002 | Narrowed: the type names the first field that holds the local at every exit, and gains an erased field with no name stating that each other one equals it |
 | B6 A branch for a constructor that unification omits | LUS2003 | Removed: its fields are bound, its index equations are its hypotheses, and it is no code. The code left the table |
 | B7 A `match` on an `Exited` | LUS2042 | Removed: the checker writes that `match` itself. The code left the table |
 | B8 A `ghost function` written to run with a sized value | LUS6001 | No rule is missing: erasure and LUS4002 cover it |

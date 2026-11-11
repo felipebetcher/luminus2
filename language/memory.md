@@ -154,9 +154,12 @@ in a `ghost` or `tracked` field, is a cell in the frame:
 - In an erased position `x` is the content of its access (rule 1 of
   [Rules](theory.md#rules)).
 - The cell ends at the `}` of its scope, before the value of the block is given
-  or a tail call is made ([`loop`](values.md#loop)), and its whole access must
-  be there (LUS4019) with a content its end accepts (LUS4006). So an address
-  may leave, but an access to it cannot: it is LUS4018.
+  or a jump of a loop leaves the scope ([`loop`](values.md#loop)), and its
+  whole access must be there (LUS4019) with a content its end accepts
+  (LUS4006). So an address may leave, but an access to it cannot: it is
+  LUS4018.
+- A loop whose body writes it carries its cell from turn to turn, full of the
+  current value where it was full at the entry ([`loop`](values.md#loop)).
 
 Any other local has no address; `mutable x = e;` rebinds it, and `x` takes
 the type of the new value, whatever it is: a local with no address is a value,

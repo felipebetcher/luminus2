@@ -106,8 +106,8 @@ broken, so it is no LUS7001.
 | LUS2008 | wrong number of arguments | [Application](syntax.md#application) |
 | LUS2009 | no binder or field of that name | [Application](syntax.md#application), [`match`](syntax.md#match) |
 | LUS2010 | a value that is not a function is called | [Application](syntax.md#application) |
-| LUS2011 | a value has no such field | [Modules and visibility](syntax.md#modules-and-visibility), [Cells and paths](memory.md), [Tuple types](syntax.md#tuple-types) |
-| LUS2012 | a block has no value, and one is expected here | [Blocks](syntax.md#blocks) |
+| LUS2011 | a value has no such field | [Modules and visibility](syntax.md#modules-and-visibility), [Cells and paths](memory.md), [Tuple types](syntax.md#tuple-types), [`loop`](values.md#loop) |
+| LUS2012 | a block has no value, and one is expected here | [Blocks](syntax.md#blocks), [`loop`](values.md#loop) |
 | LUS2013 | a match on a value whose type has no constructors to look at | [`match`](syntax.md#match) |
 | LUS2014 | a constructor has no branch | [`match`](syntax.md#match) |
 | LUS2015 | an integer literal does not fit | [Literals](values.md#literals) |
@@ -116,11 +116,11 @@ broken, so it is no LUS7001.
 | LUS2018 | a mark that does not fit, or that changes a class where it cannot stand, or `constant` out of its place | [Where marks are written](theory.md#where-marks-are-written), [Inductive types](syntax.md#inductive-types), [Constants and keys](values.md#constants-and-keys) |
 | LUS2019 | a class argument does not fit | [Where marks are written](theory.md#where-marks-are-written), [Rules](theory.md#rules) |
 | LUS2021 | a hole in a runtime position | [Application](syntax.md#application) |
-| LUS2022 | a default on a binder the call cannot leave out | [Application](syntax.md#application) |
+| LUS2022 | a default on a binder the call cannot leave out, or an invariant of a loop that runs | [Application](syntax.md#application), [`loop`](values.md#loop) |
 | LUS2023 | a tuple type where a value is expected | [Tuple types](syntax.md#tuple-types) |
 | LUS2024 | an unknown constructor | [Application](syntax.md#application) |
 | LUS2025 | a constructor with nothing to give its type | [Application](syntax.md#application) |
-| LUS2027 | a block has a value, and none is expected here | [Blocks](syntax.md#blocks) |
+| LUS2027 | a block has a value, and none is expected here | [Blocks](syntax.md#blocks), [`loop`](values.md#loop) |
 | LUS2029 | a `constant` is stuck | [Constants and keys](values.md#constants-and-keys) |
 | LUS2030 | a key or a constant given a term that is not closed | [Constants and keys](values.md#constants-and-keys) |
 | LUS2031 | a declared value that nothing can give | [Definitions](syntax.md#definitions) |
@@ -146,7 +146,7 @@ broken, so it is no LUS7001.
 | LUS3006 | the depth of a type is not below a level | [Depth](proofs.md#depth) |
 | LUS3007 | `Objective` fails | [`Objective`](proofs.md#objective) |
 | LUS3008 | an arithmetic hole is not decided | [Decided arithmetic](proofs.md#decided-arithmetic) |
-| LUS4001 | usage of a binder does not match its class | [Classes](theory.md#classes), [`main`](library.md#main) |
+| LUS4001 | usage of a binder does not match its class | [Classes](theory.md#classes), [`loop`](values.md#loop), [`main`](library.md#main) |
 | LUS4002 | an erased definition is used at runtime | [Where marks are written](theory.md#where-marks-are-written) |
 | LUS4003 | a runtime match on an erased value | [Rules](theory.md#rules) |
 | LUS4004 | a lambda or a local function captures a runtime variable | [Functions](syntax.md#functions) |
@@ -166,7 +166,7 @@ broken, so it is no LUS7001.
 | LUS4029 | an instruction that a sequential invariant does not admit | [Invariants](concurrency.md#invariants) |
 | LUS4030 | a write in an erased position to a local bound outside it | [Blocks](syntax.md#blocks) |
 | LUS5001 | recursion is not structural | [Termination](syntax.md#termination) |
-| LUS5002 | a call to a loop is not in tail position | [`loop`](values.md#loop) |
+| LUS5002 | a call of a loop in code that runs is not in tail position, or the name of a loop is used as a value | [`loop`](values.md#loop), [Functions](syntax.md#functions) |
 | LUS5003 | something that may not end is in an erased position | [Termination](syntax.md#termination) |
 | LUS5004 | a type mentions itself where it is not strictly positive | [Inductive types](syntax.md#inductive-types) |
 | LUS5005 | cannot prove that it ends | [`loop`](values.md#loop) |

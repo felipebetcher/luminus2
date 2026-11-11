@@ -116,8 +116,10 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
   cycle of forward declarations, is a jump, so such calls run in constant
   stack. A recursive call anywhere else uses the stack in a `function` and is
   LUS5002 in a `loop`.
-- A `loop` is compiled in place: its state is in registers, and `self`, or a
-  call of its label, jumps to the top.
+- A `loop` is compiled in place: its written variables are in registers, a
+  call of its name jumps to the top, and a call of its `break` past its end.
+  The code after a `match`, block or loop that a call of a loop jumps out of
+  is a label its ends jump to, not a function ([`loop`](values.md#loop)).
 
 **Values.**
 

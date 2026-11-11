@@ -34,18 +34,24 @@ built yet, and what is open.
    the rules the compiler keeps on the names it knows, and what the files
    of the library offer. What a file offers goes to the top of that file;
    the rules stay in `language/`.
-1. The codes of `language/errors.md` become data of `luminus_diagnostics`,
+1. The loops of `library/` and `examples/` (236 lines in 25 files name
+   `loop`) take the form of [`loop`](../../language/values.md#loop): a name,
+   the variables bound before the loop and written with `mutable`, the list
+   holding only invariants, `name()` and `name.break(...)` for `self` and the
+   exits, the `Host` and the accesses the body changes as invariants. Until
+   then those files keep the old form, and a test drawn from them waits.
+2. The codes of `language/errors.md` become data of `luminus_diagnostics`,
    and the file goes when that crate holds them.
-2. `language/` against the earlier compiler: write each rule that code
+3. `language/` against the earlier compiler: write each rule that code
    has and the document lacks.
-3. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
+4. The library: 4 of the 36 files name `async` or `await` (`driver`, `io`,
    `group`, `channel`). What else rests on them is not measured.
-4. The tests: the earlier repository has 4,141 programs, 126 of them with
+5. The tests: the earlier repository has 4,141 programs, 126 of them with
    `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
    what the earlier compiler answers for each.
-5. The interfaces: every crate with its public types and signatures, no
+6. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-6. The bodies.
+7. The bodies.
 
 ## Open
 

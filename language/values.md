@@ -509,85 +509,145 @@ stands to bind it in front, is LUS2016.
 ## `loop`
 
 ```
-loop (lower: u64 = 0, upper = count, upper_ok: upper <= length(items)) {
+lower: u64 = 0;
+upper = count;
+loop search (upper_ok: upper <= length(items)) {
     .Yes = lower < upper else {
         .No { .None }
     };
     mid = lower + { upper - lower } / 2;
     ...
     match ord.less(a = key, b = probe) {
-        .Yes { self(lower, upper = mid) }
-        .No { self(lower = mid + 1, upper) }
+        .Yes { mutable upper = mid; search() }
+        .No { mutable lower = mid + 1; search() }
     }
 }
 ```
 
-A `loop` is a function called where it is written. Its parameters are the
-state; a call to `self`, the innermost `loop` or `function`, is the back edge.
-The optional name after `loop` is a label
-([Definitions](syntax.md#definitions)).
+A `loop` is a function called where it is written, and every call of it in
+code that runs is a jump. Its name is required, and is in scope in its body
+only: `search()` is the next turn, and `search.break(value)` leaves the loop
+with `value`, from any depth inside it. `self` names the innermost `function`,
+never a loop ([Definitions](syntax.md#definitions)).
 
-- **State.** Each state is held at the class of its type and takes a mark
-  ([Classes](theory.md#classes),
-  [Where marks are written](theory.md#where-marks-are-written)); the list is a
-  telescope, and the types together are the invariant. A state is `name`
-  (`name = name`), `name: T`, `name = e` or `name: T = e`. `name: T` with no
-  variable of that name is found by the checker at the entry and at every
-  `self` where it is `ghost` (an invariant), and by the search where it is
-  `tracked` ([The search for tokens](tokens.md#the-search-for-tokens)); a
-  `linear` or `free` one always has a start value. In a start value the earlier
-  states are in scope, and the state's own name is the outer one.
-- **Types left out.** A state started by a literal takes its type from the
-  body, as a literal does ([Application](syntax.md#application)). A type left
-  out that turns out too narrow is a type error at the first call that does not
-  fit.
-- **Continue and exit.** `self` gives every state a new value and jumps to the
-  top: `linear` and `free` states are written by name, `tracked` and `ghost`
-  ones are found or written ([Application](syntax.md#application)). Any other
-  value in tail position leaves the loop as its value. There is no `break` or
-  `continue`: a binding with exits ([Blocks](syntax.md#blocks)) leaves early.
-- **The result** is the expected type, the same at every turn; with none it is
-  an unknown made outside the loop ([`match`](syntax.md#match)). Where no value
-  is expected the loop is a statement. A loop with no exit has any type and
-  agrees with any tokens, as a `match` with no branch does. An exit whose value
-  holds an `Exited` gives nothing beside it ([`match`](syntax.md#match)).
-- **Tail position.** `self` and a loop's label are called in tail position only
-  (LUS5002), and are no values. The tail positions of a block are its last
-  expression, or last statement where it has no value, the branches after
-  `else` of its bindings with exits, and those of a last `match`, block or
-  `loop`. An argument and the body of a lambda are not. Nothing runs after
-  such a call ([Cells and paths](memory.md)), so it is a real tail call.
-- **Nested loops.** A loop that is the last statement of another's body may
-  call the outer label in its tail positions: an exit for the inner loop, and a
-  `self` of the outer one.
-- **Capture.** The body captures the variables of the scope held at `free` or
-  `ghost`, and the tokens in scope; what is used once is a state. A captured
-  token has at every `self` and every exit the type it had at the entry, but
-  where the value of the loop takes it as a `tracked` field, or several where
-  it is split by part
-  ([The search for tokens](tokens.md#the-search-for-tokens)); every exit takes
-  the same ones. A token the body leaves with another type is LUS4023, "carry
-  it as a state": a token that changes is a `tracked` state.
-- **Effects.** The `Host` of a body that does an effect is a state, with what
-  the turns did before it: `ran: List(Event) = .Nil, host: Host(append(ran,
-  done))`, `ran` found at each `self`. A loop that carries the `Host` and is not
-  the end of its body gives it back beside its value at every exit.
-- **Writes.** A write through an address, or `mutable x = e;` on a local with
-  an address from outside ([Cells and paths](memory.md)), changes an access,
-  which is then a state. `mutable x = e;` on any other local from outside is
-  LUS4023 too: the value that changes is a state.
+- **Written variables.** What changes from turn to turn is held in locals of
+  the scope, bound before the loop. The body writes them with `mutable`
+  ([Blocks](syntax.md#blocks)), not through an address, at any depth, inner
+  loops included: these are the loop's **written variables**, and no list
+  declares them. At the head of a turn each holds what the turn before left.
+  They form a telescope in the order of their bindings: the type of each is its
+  type at the entry, and a type that names another written variable reads its
+  current value. At every call and every exit a written variable has that type
+  (LUS2001 at the first that does not fit). One bound to a literal with no type
+  takes its type as a literal does, from its uses in the body too
+  ([Literals](#literals)).
+- **A local with an address** that the body writes keeps its cell, made where
+  it was bound ([Cells and paths](memory.md)). Where its content at the entry
+  is `.Initialized` of its value, it is `.Initialized` of its current value at
+  every call and every exit. Any other content, a buffer the body fills cell by
+  cell, is a token the body changes (below).
+- **Invariants.** The list after the name holds the invariants: binders that do
+  not run, facts, erased values and tokens, stated over the current values of
+  the written variables. Each is held at the class of its type
+  ([Classes](theory.md#classes)), and the list is a telescope. At the entry and
+  at every call, an invariant left out is found as a binder with `= _` is
+  ([Application](syntax.md#application)), a token by the search
+  ([The search for tokens](tokens.md#the-search-for-tokens)), and a default
+  `= e` is that of a parameter. A call may write one by name:
+  `search(upper_ok = proof)`. In the body each is a local of its name. An
+  invariant that runs is LUS2022: it would be a hidden argument, where a value
+  that runs is a written variable. With no invariant the parentheses are left
+  out.
+- **Calls.** `name()` jumps to the top of the body, with the written variables
+  as they are and the invariants found or written. `name.break(e)` leaves the
+  loop with the value `e`, and `name.break()` leaves a loop that gives none
+  (LUS2012 and LUS2027 where these do not fit). Each ends its path: it is the
+  last expression, or the last statement, of its block. A block or a branch
+  that ends in one agrees with any type, as a `match` with no branch does
+  ([`match`](syntax.md#match)); a value used once in scope there goes to the
+  turn or the exit it jumps to (LUS4001).
+- **Where a call stands.** A path from the body down to a call goes only
+  through blocks, branches and the bodies of inner loops. A `match`, block or
+  loop inside an expression that holds a call is bound in front of its
+  statement ([Blocks](syntax.md#blocks)), so it stands as a statement. A call
+  anywhere else in code that runs, as an argument, inside a lambda or under
+  `constant`, is LUS5002: it would read as a call that comes back, and it
+  would not. A loop's name is no value, and `break` is its only field
+  (LUS2011).
+- **Jumps.** Maurer et al. compile a local function as a join point, a label
+  and no closure, when every call of it is saturated and stands in a tail
+  context of its scope, with no lambda in between: such a call leaves nothing
+  on the stack. The translation (below) makes the code after each `match`,
+  block and loop on the path to a call a local function called at its ends, so
+  the paths above are tail contexts, and every call of a loop in code that
+  runs is a jump.
+- **Where nothing runs**, in an erased or a tracked function or an erased
+  position, `name()` may also stand where any call may. It then comes back: it
+  is a run of the loop from the current values, which gives the value of the
+  loop, and after it the written variables hold what that run left, as after
+  the loop. It ends by the measure as any call does. `name.break(...)` ends its
+  path there too.
+- **Exits.** A path of the body that ends in no call of a loop leaves the
+  innermost loop, with the value at its end or with none; `name.break` leaves
+  the loop it names. A binding with exits ([Blocks](syntax.md#blocks)) leaves
+  early. The value has the expected type, the same at every exit; with none it
+  is an unknown made outside the loop ([`match`](syntax.md#match)). Where no
+  value is expected the loop is a statement. A loop with no exit has any type
+  and agrees with any tokens, as a `match` with no branch does. An exit whose
+  value holds an `Exited` gives nothing beside it ([`match`](syntax.md#match)).
+- **After the loop** each written variable holds the value it had at the exit
+  taken, at its type read over those values, and the type of the value may name
+  them. What else is known is what the value of the exit says: an invariant
+  need not hold at an exit, and what the body learned stays in it.
+- **Tokens.** A value used once from outside that the body uses and does not
+  write enters the loop. At every call, and at every exit that does not take
+  it, it is in scope at its type at the entry read over the current values of
+  the written variables, as a written variable is. So the body takes it only on
+  a path that leaves (LUS4001 otherwise), and a token that has another type
+  there is LUS4023, whose fix states it as an invariant. A token of an
+  invariant leaves at an exit in the value, or as a token of the scope after
+  the loop with the type the first exit gives it, as a token leaves a `match`
+  ([`match`](syntax.md#match)). Where the value takes a token as a `tracked`
+  field, or several where it is split by part
+  ([The search for tokens](tokens.md#the-search-for-tokens)), every exit takes
+  the same ones. The tokens a loop takes come back after it with no name, as
+  what a call gives back.
+- **The `Host`** of a body that does an effect is a token the body changes.
+  Where the list does not state it, its invariant is `Host(append(did, t))`,
+  with `t` its trace at the entry and `did`, what the turns did, an erased
+  invariant with no name ([The trace](library.md#the-trace)).
 - **Locals of the body** are new at every turn; the cell of one with an address
-  ends at the `}` of the body, before the `self`
+  ends at the `}` of its block, before a jump leaves the block
   ([Cells and paths](memory.md)).
 
-An array filled by a loop carries the access to it as a state:
+Loops nest, and a call may jump to or leave any loop around it:
+
+```
+row: u64 = 0;
+found = loop rows {
+    .Yes = row < height else { .No { .None } };
+    column: u64 = 0;
+    loop columns {
+        .Yes = column < width else { .No { } };
+        ...
+        match hit {
+            .Yes { rows.break(.Some(cell)) }
+            .No { mutable column = column + 1; columns() }
+        }
+    };
+    mutable row = row + 1;
+    rows()
+};
+```
+
+A buffer filled by a loop has its access as an invariant:
 
 ```lus
 fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(buffer, [.Uninitialized; n]) = _,
                  count: u64, same: count == n = _, value: u64)
     -> (access: Access(buffer, [value; n])) {
-    loop (
-        i: u64 = 0,
+    i: u64 = 0;
+    loop cells (
         i_ok: i <= n,
         access: Access(buffer, append([Content.Initialized(value); i], [.Uninitialized; truncated_difference(n, i)])),
     ) {
@@ -600,7 +660,8 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
         mutable buffer[i] = value;
         next = i + 1;
         step = writing_next_cell_grows_filled_prefix(value, next, _, _, k = i, spare = truncated_difference(n, i), rest = truncated_difference(n, next));
-        self(i = next)                 // `access` is found, with the content `step` names
+        mutable i = next;
+        cells()                        // `access` is found, with the content `step` names
     }
 };
 ```
@@ -608,52 +669,78 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
 **How it ends.** A `loop` marked `unbounded` owes nothing. A `function` with a
 body, or a `loop`, that calls itself is accepted by the first that holds:
 
-1. **Structural.** The first parameter, in order, to which every self call
-   passes a piece ([Termination](syntax.md#termination)). `fuel.below(p)` is a
-   piece of `fuel: Accessible(less, x)`.
-2. **Inferred measure.** The first of these that goes down at every self call:
+1. **Structural.** The first parameter of a function, or written variable of a
+   loop, in order, to which every call passes a piece
+   ([Termination](syntax.md#termination)): for a loop, a piece of what it held
+   at the head of the turn. `fuel.below(p)` is a piece of
+   `fuel: Accessible(less, x)`.
+2. **Inferred measure.** The first of these that goes down at every call:
    `truncated_difference(natural(b), natural(a))` for each test `a < b` with a
-   side that leaves; `natural(x)` for each state or parameter of an unsigned
-   type; `x` for each `Natural` one; `length(x)` for each `List` one; `nodes(x)`
-   for each one of another inductive type, the number of its constructors. Else
-   an order of them, the first counting most, where at each call one goes down
-   and each before it stays the same by computation. Which one is found changes
-   nothing. A candidate that a limit of the checker kept undecided is not ruled
-   out: where none goes down and one stopped at a limit, the error is its
-   LUS9002. In a cycle of forward-declared functions, each has its candidates
-   and its place in the cycle as one more, and the order goes down at every
-   call inside the cycle; a cycle with none writes its fuel (LUS5001).
+   side that leaves; `natural(x)` for each written variable or parameter of an
+   unsigned type; `x` for each `Natural` one; `length(x)` for each `List` one;
+   `nodes(x)` for each one of another inductive type, the number of its
+   constructors. Else an order of them, the first counting most, where at each
+   call one goes down and each before it stays the same by computation. Which
+   one is found changes nothing. A candidate that a limit of the checker kept
+   undecided is not ruled out: where none goes down and one stopped at a limit,
+   the error is its LUS9002. In a cycle of forward-declared functions, each has
+   its candidates and its place in the cycle as one more, and the order goes
+   down at every call inside the cycle; a cycle with none writes its fuel
+   (LUS5001).
 3. **Error.** LUS5005, "cannot prove that it ends": what was tried, the
    counterexample of the best candidate, and the two ways out, a written
    `fuel` or `unbounded`.
 
-A written fuel is a state or a parameter that starts at
-`every_natural_is_accessible(n = measure)` and that every `self` writes:
+A loop's measure goes down from the head of its turn to each call of it. A call
+from inside an inner loop that writes a variable knows of it what that loop's
+invariants state: a `ghost` copy bound before the inner loop names the value at
+the head of the outer turn.
+
+A written fuel is a written variable bound to
+`every_natural_is_accessible(n = measure)`, which every turn writes before it
+calls:
 
 ```
-loop (node, rest, fuel = every_natural_is_accessible(n = length(rest))) {
+fuel = every_natural_is_accessible(n = length(rest));
+loop walk {
     ...
-    self(node = next, rest = tail, fuel = fuel.below(shorter(tail)))
+    mutable node = next;
+    mutable rest = tail;
+    mutable fuel = fuel.below(shorter(tail));
+    walk()
 }
 ```
 
-**`unbounded`**, after the state list of a `loop`, has no measure. The loop may
-still leave, and the definition around it may not end
+**`unbounded`**, after the name and the invariants of a `loop`, has no measure.
+The loop may still leave, and the definition around it may not end
 ([Termination](syntax.md#termination)).
 
-**The translation.** `loop (x1: T1 = e1, ..., xn: Tn = en) { body }` is the
-function
+**The translation.** A `loop name (p1: P1, ..., pk: Pk) { body }` whose
+written variables are `x1: T1, ..., xn: Tn`, and that takes from outside the
+values used once `c1: C1, ..., cm: Cm`, is the function
 
 ```
-function (x1: T1, ..., xn: Tn, fuel: Accessible(NaturalLess, m)) -> R {
+function (x1: T1, ..., xn: Tn, c1: C1, ..., cm: Cm, p1: P1, ..., pk: Pk,
+          fuel: Accessible(NaturalLess, m)) -> (x1: T1, ..., xn: Tn, value: R, ...) {
     body
 }
 ```
 
-applied to the start values and `every_natural_is_accessible()`, with `m` the
-measure, `R` the result, and every `self(a1, ..., an)` written `self(a1, ...,
-an, fuel = fuel.below(_))`.
+named `name#fuel`, with `m` the measure and `R` the type of the value. It is
+applied at the entry to the current values, the invariants found there and
+`every_natural_is_accessible()`. Its result holds the written variables, the
+value and the tokens that leave beside it; after the loop each `xi` is bound
+to its field. In the body every `name(a1, ..., ak)` is `name#fuel(x1, ..., xn,
+c1, ..., cm, a1, ..., ak, fuel = fuel.below(_))` over the current values, and
+every exit and every `name.break(e)` is that result, with `e` as `value`. A
+call that comes back is the same call: the written variables are bound to the
+fields of its result, and its value is the call's value.
 
+- **Join points.** On the path from the body to a call of a loop, the code
+  after each `match`, block or loop, to the end of the body, is a local
+  function of the values it reads, called at each end of that `match`, block or
+  loop. So every call of a loop is a tail call of the core, and a jump of the
+  machine ([Compilation](compilation.md)).
 - An order of measures is one measure over nested pairs, `Lexicographic` at
   each ([Termination](syntax.md#termination)); its first fuel is
   `lexicographic_accessible` of the first fuels, with
@@ -662,13 +749,13 @@ an, fuel = fuel.below(_))`.
   the members call one another's with `fuel.below(_)`.
 - The body takes the fuel apart first, `.Accessible(below) = fuel;`, so a call
   computes only on a fuel that is a constructor
-  ([Termination](syntax.md#termination)).
+  ([Termination](syntax.md#termination)). An inner loop calls an outer one
+  with the outer fuel's `below`.
 - A `function` whose measure was found is the same, on an inner function the
   declared one calls with `every_natural_is_accessible()`.
 - An `unbounded` loop is the same without `fuel`: the one recursion the core
   takes on trust.
-- A captured token is one more parameter; one the value takes is a field of
-  `R`, and any other is given back beside `R`.
+- The `did` of a `Host` is an erased field of the result.
 
 ## Constants and keys
 
@@ -722,9 +809,9 @@ checker runs, at value forms, whose value holds a lambda whose body runs an
 action, is its own value form.
 
 **What is closed.** A term is **closed** when it mentions no variable of the
-program: a parameter, a loop state, or a name bound by a binding or a pattern,
-held at `linear` or `free`. A variable held at `ghost` is none, nor a top-level
-name, nor a key or another binder of type `constant T`, nor a binder the type
+program: a parameter, or a name bound by a binding or a pattern, held at
+`linear` or `free`. A variable held at `ghost` is none, nor a top-level name,
+nor a key or another binder of type `constant T`, nor a binder the type
 of its function calls through (rule 6 of [Rules](theory.md#rules)). A term that
 mentions a token is not closed. A binding is transparent
 ([Blocks](syntax.md#blocks)), so a name bound to a closed term is closed; a
@@ -952,6 +1039,11 @@ value where code runs does not make a definition erased
   C and Java*, NFM 2011. The frame of a loop ([`loop`](#loop)).
 - Müller, Schwerhoff and Summers, *Viper: A Verification Infrastructure for
   Permission-Based Reasoning*, VMCAI 2016. [`loop`](#loop).
+- Maurer, Downen, Ariola and Peyton Jones, *Compiling without Continuations*,
+  PLDI 2017. Calls of a loop as jumps ([`loop`](#loop)).
+- Ullrich and de Moura, *`do` Unchained: Embracing Local Imperativity in a
+  Purely Functional Language*, ICFP 2022. Written variables as the state of the
+  function of a loop ([`loop`](#loop)).
 - Davies and Pfenning, *A Modal Analysis of Staged Computation*, JACM 2001,
   and Kovács, *Staged Compilation with Two-Level Type Theory*, ICFP 2022.
   [Constants and keys](#constants-and-keys).

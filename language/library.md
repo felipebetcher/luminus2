@@ -86,8 +86,9 @@ something in front. A function whose caller needs its events writes them, `->
 (host: Host(.Prepend(.Put("b"), .Prepend(.Put("a"), done))))`, and conversion
 checks them.
 
-Where a result or a state of a loop asks `Host(append(did, done))` with `did`
-not written, and the `Host` in scope is `Host(held)`, `did` is what `held` has
+Where a result, an invariant of a loop or an exit of a loop asks
+`Host(append(did, done))` with `did` not written, and the `Host` in scope is
+`Host(held)`, `did` is what `held` has
 in front of `done`: each `.Prepend` is taken off in turn; an `append` whose
 front is stuck, what a callee did, is one layer; a `match` stuck on its
 scrutinee is a `match` in `did`; and on a path that gives an `Exited`, `did` is
@@ -99,6 +100,15 @@ checker proves `Equal(held, append(did, done))` with the lemmas
 ([Equal types](proofs.md#equal-types)). It never reduces `append` over a trace
 the program holds (rule 6 of [Rules](theory.md#rules)). Nothing is inferred
 across functions.
+
+**In a loop.** A body that does an effect changes its `Host`. Where the
+invariants do not state it, the checker does: `Host(append(did, entry))`, with
+`entry` the trace at the entry and `did` an erased invariant with no name,
+found at every call as above ([`loop`](values.md#loop)). At the entry `did` is
+`.Nil`. After the loop the trace is `append(did, entry)`, with `did` what the
+turns did up to the exit taken, an erased value with no name, as after a
+`match`. A function whose result asks `Host(append(_, done))` finds `did` in
+front of `done` across the loop as across any statement.
 
 Where a statement ends, each index of a token it made that is built over the
 index before, `.Prepend(e, done)` of a trace or `with_last(items, item)` of
