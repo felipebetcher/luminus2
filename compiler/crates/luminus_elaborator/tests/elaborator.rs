@@ -852,3 +852,134 @@ fn what_a_program_states_of_its_levels_grows_with_what_it_reads() {
         }
     }
 }
+
+/// A `cast` and an `ap` are terms only the checker writes. Written by
+/// hand over blocks the elaborator made, the kernel admits one that is
+/// right and refuses each that is wrong: a proof of another equality, a
+/// value of another type, a family of two binders, and a side that is no
+/// value of the type the family takes.
+#[test]
+fn the_kernel_checks_a_cast_and_an_ap_written_by_hand() {
+    use luminus_kernel::{Wrong, record_levels};
+    use luminus_terms::{Binder, Default, Kind, Member, Target, Term, TermBuilder};
+    use std::sync::Arc;
+
+    let prelude = elaborated(
+        "Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+Natural = type { Zero, Successor(predecessor: Self) };
+external Family: function (n: Natural) -> free Type;
+external Grid: function (n: Natural, m: Natural) -> free Type;
+",
+    );
+    let named = |name: &str| -> (Arc<luminus_terms::Block>, Member) {
+        prelude
+            .iter()
+            .find_map(|found| {
+                let export = found.exports.iter().find(|export| export.name == name)?;
+                Some((found.block.clone()?, export.member?))
+            })
+            .unwrap()
+    };
+    #[derive(Clone, Copy, PartialEq)]
+    enum Written {
+        Right,
+        ProofOfAnother,
+        ValueOfAnother,
+        FamilyOfTwo,
+        SideOfAnother,
+    }
+    let admitted = |written: Written| -> Result<(), Wrong> {
+        let mut builder = TermBuilder::new();
+        let mention = |builder: &mut TermBuilder, name: &str| -> Term {
+            let (block, member) = named(name);
+            let target: Target = builder.import(&block, member);
+            let site = block.has_levels().then(|| builder.site());
+            builder.mention(target, site)
+        };
+        // `(a: Natural, b: Natural, e: Equal(Natural, a, b), v: Family(a))`,
+        // and what stands under them.
+        let binders = |builder: &mut TermBuilder,
+                       under: &dyn Fn(&mut TermBuilder, [Term; 4]) -> Term| {
+            let plain = |type_| Binder {
+                type_,
+                name: None,
+                mark: None,
+                default: Default::Written,
+            };
+            let natural = mention(builder, "Natural");
+            let a = builder.bind();
+            let b = builder.bind();
+            let (at_a, at_b) = (builder.variable(a), builder.variable(b));
+            let equal = mention(builder, "Equal");
+            let right = if written == Written::ProofOfAnother {
+                at_a
+            } else {
+                at_b
+            };
+            let proved = builder.application(equal, &[natural, at_a, right]);
+            let e = builder.bind();
+            let family = mention(builder, "Family");
+            // A variable is written where it stands: under one more
+            // binder it is another term.
+            let held = if written == Written::ValueOfAnother {
+                b
+            } else {
+                a
+            };
+            let held = builder.variable(held);
+            let held = builder.application(family, &[held]);
+            let v = builder.bind();
+            let variables = [a, b, e, v].map(|variable| builder.variable(variable));
+            let inside = under(builder, variables);
+            let bound = [
+                (a, plain(natural)),
+                (b, plain(natural)),
+                (e, plain(proved)),
+                (v, plain(held)),
+            ];
+            (bound, inside)
+        };
+        let (bound, result) = binders(&mut builder, &|builder, [_, b, _, _]| {
+            let family = mention(builder, "Family");
+            builder.application(family, &[b])
+        });
+        let type_ = builder.function_type(Kind::Runs, &bound, result);
+        let (bound, body) = binders(&mut builder, &|builder, [a, b, e, v]| {
+            let family = mention(builder, "Family");
+            let (from, to) = (
+                builder.application(family, &[a]),
+                builder.application(family, &[b]),
+            );
+            let over = match written {
+                Written::FamilyOfTwo => mention(builder, "Grid"),
+                _ => family,
+            };
+            let left = match written {
+                Written::SideOfAnother => mention(builder, "Natural"),
+                _ => a,
+            };
+            let proof = builder.ap(over, left, b, e);
+            builder.cast(from, to, proof, v)
+        });
+        let function = builder.function(Kind::Runs, &bound, body);
+        let member = builder.reserve();
+        builder.define(member, type_, function);
+        let mut block = builder.freeze().unwrap();
+        let _ = record_levels(&mut block, &mut Region::new(), Limits::default());
+        let mut kernel = Kernel::default();
+        for found in &prelude {
+            kernel.admit(found.block.clone().unwrap()).unwrap();
+        }
+        kernel
+            .admit(Arc::new(block))
+            .map(|_| ())
+            .map_err(|refused| refused.reason)
+    };
+    assert_eq!(admitted(Written::Right), Ok(()));
+    assert_eq!(admitted(Written::ProofOfAnother), Err(Wrong::Mismatch));
+    assert_eq!(admitted(Written::ValueOfAnother), Err(Wrong::Mismatch));
+    assert_eq!(admitted(Written::FamilyOfTwo), Err(Wrong::ArgumentCount));
+    assert_eq!(admitted(Written::SideOfAnother), Err(Wrong::Mismatch));
+}
