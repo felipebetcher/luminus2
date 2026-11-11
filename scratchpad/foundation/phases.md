@@ -100,8 +100,13 @@ What is asked of the process:
 
 ## The phases
 
-A phase is marked done here by the coordinator. The list after block 1 is
-adjusted when block 1 closes.
+A phase is marked done here by the coordinator. From phase 5 on a phase
+is one part of the language taken whole: its rule in `luminus_kernel`, its
+driver in `luminus_elaborator`, its errors, and its programs in `tests/`.
+The sections named are where `language/` states it. A session may move
+the boundary of its phase, with the reason in its plan: take from a later
+phase what its own cannot stand without, or leave to one what does not
+fit.
 
 ### Block 1: the slice
 
@@ -114,8 +119,8 @@ by the kernel and the elaborator, and how a test runs.
 2. Done. `luminus_syntax`: the lexer and the parser of the whole grammar.
 3. Done. `luminus_diagnostics`, `luminus_cli`, `tests/`: errors as data,
    and the runner of the tests.
-4. `luminus_elaborator`: the slice from source to terms, on the kernel's
-   rules, with unification.
+4. Done. `luminus_elaborator`: the slice from source to terms, on the
+   kernel's rules, with unification.
 
 What phase 1 leaves to those after it:
 
@@ -166,41 +171,89 @@ What phase 4 leaves to those after it:
 
 ### Block 2: the whole theory
 
-`luminus_kernel`, `luminus_elaborator`, `luminus_structures`. Classes,
-marks and the count of uses; universe levels; inductive types in full
-(parameters, indices, positivity, records, some-types); `match` in full;
-termination; the rest of conversion and equality; modules and visibility.
+5. Bindings and sequences. A block of statements as one form of many
+   bindings, walked by a loop in the elaborator, the kernel, quote and
+   freeze; bindings by pattern; projections; a `type` of one constructor
+   as a record, and tuple types; the exact grouping of statements into
+   blocks; a call of a function written in place. `syntax.md`: Blocks,
+   Definitions, Tuple types; `theory.md`: eta.
+6. Classes, marks and the count of uses. `theory.md`: Classes, Where marks
+   are written, Rules; `tokens.md`: Private constructors, Copyable data,
+   Returning a token with a result, Lambdas.
+7. The rule of a call in full: implicit binders, defaults, entries by name
+   and by position, holes left to be decided, an unknown read outside the
+   environment of its scope, and a walk that waits on an unknown.
+   `syntax.md`: Application, Functions.
+8. Universe levels: sites and paths, the facts the elaborator's run
+   records and the kernel's run checks, cycles by block, variance.
+   `theory.md`: Universes; `levels.md` beside this file.
+9. Inductive types and `match` in full: parameters, indices, positivity,
+   some-types, nested patterns, refinement, the scrutinee bound by a
+   branch, branches under a contradiction. `syntax.md`: Inductive types,
+   `match`.
+10. Termination: recursion, `self`, measures, `unbounded`, and when a
+    member declared ahead unfolds inside its own cycle. `syntax.md`:
+    Termination.
+11. The rest of conversion and equality: propositions, lemmas, tokens,
+    `cast` and `ap`, quotients, two `match`es that wait. `theory.md`:
+    Conversion and equality; `proofs.md`: Equal types, The classical
+    module.
+12. Modules and visibility: roots, imports, `public`, the order of a run
+    by modules, what is not checked, tests of several files. `syntax.md`:
+    Modules and visibility; `errors.md`.
 
 ### Block 3: the surface
 
-`luminus_elaborator`, `luminus_terms`. Application with implicit
-parameters and holes; literals, fixed integers and operators; blocks,
-`mutable` and `loop`; constants and keys; tuple types, traits and
-instances.
+13. Literals, numbers in binary, fixed integers and operators.
+    `values.md`: Literals, Operators.
+14. Constants and keys. `values.md`: Constants and keys.
+15. Traits and instances. `tokens.md`: Traits and instances.
+16. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
 
-`luminus_decide`, `luminus_kernel`. The two decided arithmetics with
-certificates the kernel checks; decided equality; the judgments (no size,
-depth, `Splits`, `Objective`); `Valid` and bytes.
+`luminus_decide`, with the certificates checked in `luminus_kernel`.
+
+17. Decided arithmetic, first part, and how a hole is decided and its
+    proof handed to the kernel. `proofs.md`: the opening, Decided
+    arithmetic.
+18. Decided arithmetic, second part.
+19. Decided equality, equal types, no size. `proofs.md`.
+20. `Valid` and bytes. `proofs.md`: `Valid`.
+21. Depth, `Splits`, `Objective`. `proofs.md`.
 
 ### Block 5: memory and tokens
 
-`luminus_elaborator`, `luminus_kernel`. Cells and paths; the search for
-tokens; the `Effects`, `main`, invariants and atomics; the rule of waits
-once `language/` states it.
+22. Cells and paths, first part: addresses, accesses, reads and writes.
+    `memory.md`.
+23. Cells and paths, second part: locals with an address, fields, arrays,
+    static memory.
+24. The search for tokens. `tokens.md`: The search for tokens.
+25. The `Effects`, `main`, the target, invariants and atomics.
+    `library.md`, `concurrency.md`.
+26. The rule of waits, once `language/` states it (to do 2 of
+    `README.md`).
 
 ### Block 6: the backend
 
-`luminus_backend`, `luminus_cli`. Erasure and monomorphization; layout;
-code for arm64 and x86-64; atomics and threads.
+`luminus_backend`, `luminus_cli`.
+
+27. Erasure, monomorphization and layout. `compilation.md`.
+28. Code for arm64 and x86-64, and the tests that run and print.
+29. The C calling convention, externals and linking.
+30. Atomics and threads.
 
 ### Block 7: the cache and the command
 
-`luminus_cache`, `luminus_terms`, `luminus_cli`. What a run keeps for the
-next; the whole command (`check`, `build`, `--fix`, warnings, JSON).
+`luminus_cache`, `luminus_cli`.
+
+31. The order of work of a run and the records a block leaves: design and
+    the store. `cache.md` beside this file.
+32. Records of costly questions inside a block, and the rule of cost.
+33. The whole command: `check`, `build`, `--fix`, warnings, JSON, dumps.
 
 ### Block 8: acceptance
 
 Every crate. The compiler over `library/` and `examples/`, the loops of
-the library in their new form, and what that shows.
+the library in their new form, the tests of the earlier repository, and
+what that shows.
