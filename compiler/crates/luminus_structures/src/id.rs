@@ -138,6 +138,25 @@ impl<T> Table<T> {
     }
 }
 
+impl<T: Copy> Table<T> {
+    /// Slides the kept values down over the others, in their order, and
+    /// drops the rest: each kept value is given to `moved` first, to
+    /// rename what it holds. O(the values from the base of the marks).
+    pub fn keep(&mut self, marks: &crate::Marks, mut moved: impl FnMut(&mut T)) {
+        let base = marks.base().min(self.values.len());
+        let mut to = base;
+        for from in base..self.values.len() {
+            if marks.is_marked(from) {
+                let mut value = self.values[from];
+                moved(&mut value);
+                self.values[to] = value;
+                to += 1;
+            }
+        }
+        self.values.truncate(to);
+    }
+}
+
 impl<T> Default for Table<T> {
     fn default() -> Self {
         Self::new()

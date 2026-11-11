@@ -10,6 +10,9 @@
 //! found for a type before a variable of it was defined. Whoever asks
 //! under such a definition reads only the answers kept since a floor, and
 //! keeps a new one over the stale one (`get_since`, `insert_since`).
+//!
+//! Whoever renames or drops what the keys name asks again about each
+//! answer added since a mark (`keep_since`): O(1) for each.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -77,6 +80,36 @@ impl<K: Copy + Eq + Hash, V: Copy> Memo<K, V> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    /// Asks again about every answer added after the memo held `length`
+    /// of them, in their order: `kept` gives the key and the answer to
+    /// keep in its place, or none to forget it. O(those answers).
+    pub fn keep_since(&mut self, length: usize, mut kept: impl FnMut(K, V) -> Option<(K, V)>) {
+        let tail: Vec<K> = self.order.drain(length.min(self.order.len())..).collect();
+        // Every answer of the tail leaves before one comes back: a key
+        // given back may be the key another answer of the tail had.
+        let mut back = Vec::with_capacity(tail.len());
+        for (offset, key) in tail.into_iter().enumerate() {
+            // A key kept twice has its answer at its later place.
+            if let Some(&(answer, at)) = self.answers.get(&key)
+                && at as usize == length + offset
+            {
+                self.answers.remove(&key);
+                back.extend(kept(key, answer));
+            }
+        }
+        for (key, answer) in back {
+            self.insert_since(key, answer, length);
+        }
+    }
+
+    /// The keys of the answers added after the memo held `length` of
+    /// them, with their answers.
+    pub fn since(&self, length: usize) -> impl Iterator<Item = (K, V)> + '_ {
+        self.order[length.min(self.order.len())..]
+            .iter()
+            .filter_map(|key| self.answers.get(key).map(|(answer, _)| (*key, *answer)))
     }
 
     /// Forgets every answer added after the memo held `length` of them.

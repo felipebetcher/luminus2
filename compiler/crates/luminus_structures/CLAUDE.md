@@ -8,7 +8,10 @@ uses it. Nothing here knows a term or a rule.
 - `InternTable<T>`: makes equal things one id, for things their owner
   holds. The caller gives the hash and says whether a candidate is the one.
 - `Names`: each text once, as a `Name`.
-- `Memo<K, V>`: a map of answers that forgets what was added since a mark.
+- `Memo<K, V>`: a map of answers that forgets what was added since a mark,
+  or asks again about each.
+- `Marks`: which entries of the young end of a table are kept, and where
+  each goes when the kept ones slide down; `Table::keep` slides them.
 - `PersistentMap<K, V>`: a map that is never changed; adding a key gives
   another map that shares all but one path with the first.
 - `Lines`: where each line of a text starts, to turn an offset into a line
