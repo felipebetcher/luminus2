@@ -156,10 +156,25 @@ built yet, and what is open.
   writes the kind the constructors so far give and refuses where the
   whole `type` gives another; `language/` does not say which is the
   rule.
-- A definition declared ahead does not unfold for the elaborator until
-  its body is written, and unfolds for the kernel, which reads a whole
-  block. The elaborator so refuses a comparison the kernel would accept,
-  never the reverse. `language/` does not say which is the rule.
+- Two cycles of forward declarations whose statements interleave, where
+  a member of the first mentions a plain definition that mentions the
+  second, are two blocks, and the first comes before the block it
+  mentions: a valid program the compiler refuses (LUS1004). A
+  declaration a member mentions or defines joins its cycle; a plain
+  definition that waits on another cycle does not (`luminus_elaborator`,
+  `blocks.rs`). Pulling every such definition in would make it share the
+  levels of the block.
+- Termination is argued on paper only: that the order of pieces is well
+  founded for every `type` the kernel admits, a piece applied included,
+  and that a block typed with the definitions of an open cycle opaque
+  has a model once the lists are checked.
+- A recursion the lists do not show writes a fuel: one that goes down by
+  several parameters together (a swap of two lists), by what a call
+  gives back, or through a parameter of a lambda given to another
+  function. A list of sets of parameters compared as multisets would
+  take the first, and a summary "this binder is called only on pieces of
+  that one" the last; with either, finding the lists is no longer one
+  column fixed by one choice.
 - Which shortcuts of evaluation enter the rules, where each is trusted.
   In the rules: the skip on one object, the pairs found equal, two calls of
   one definition tried as written, the higher definition opened first, and
@@ -258,6 +273,25 @@ built yet, and what is open.
   `rustc_pattern_analysis`. Recalled, not read: Goguen, McBride and
   McKinna, "Eliminating dependent pattern matching", 2006; Dybjer,
   "Inductive families", 1994.
+- Termination. Read, each through a fetch that quotes it: Agda
+  `TypeChecking/Reduce.hs`, `unfoldDefinitionStep` (a function whose
+  termination is not confirmed unfolds: the guard is commented out; one
+  that failed the check does not); Lean 4
+  `Elab/PreDefinition/WF/GuessLex.lean` (one measure for each function of
+  a cycle, the combinations bounded at 32, a rank for each function, the
+  greedy choice of a column); Rocq `kernel/inductive.ml` (the size a
+  variable has, a nested `fix` given a strict argument, reduction inside
+  the guard). Read: the head of the earlier compiler's
+  `lus_kernel/ending.rs`, and Board file `f_tbycm6t13a`, points 2, 5 and
+  10. Abstract only: C. S. Lee, "Program termination analysis in
+  polynomial time", GPCE 2002 (graphs where an argument comes from one
+  parameter at most). Recalled, not read: Lee, Jones and Ben-Amram, "The
+  size-change principle for program termination", POPL 2001; Bulwahn,
+  Krauss and Nipkow, "Finding lexicographic orders for termination
+  proofs in Isabelle/HOL", TPHOLs 2007; Abel and Altenkirch's `foetus`
+  and Abel's sized types; Ben-Amram and Codish on SCNP, TACAS 2008;
+  Dafny's and F*'s `decreases`; Tarjan 1972; the Rocq guard and
+  propositional extensionality.
 - A loop's carried tokens. Read at the source: Verus
   `source/vir/src/sst_to_air.rs` (a loop havocs its modified variables and
   assumes only their type invariants; `loop_isolation` keeps the loop's

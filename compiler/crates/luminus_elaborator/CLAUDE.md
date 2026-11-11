@@ -38,6 +38,10 @@ language. Where a rule does not serve it, the rule changes in
 - `actions`: which definitions of a block are actions, found in one walk
   of the reasons the rules logged, and whether the block is to be written
   a second time under that answer.
+- `termination`: which cycles of calls of the block are whole, closed
+  when the statement that gives their last body stands, and the list
+  each definition goes down by, found by strongly connected parts and
+  one column at a time; LUS5001 where there is none.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
@@ -97,8 +101,9 @@ without a type to take, a field of a value, a `match` on a record, a mark
 at the head of the type of a binder or of a statement, `ghost
 function` and `tracked function`, a call that is no term as an argument,
 as a callee, as the value a field is read of, a pattern opens or a
-`match` looks at, and a function written as a field of a record at the
-top level.
+`match` looks at, a function written as a field of a record at the
+top level, and a function that calls itself or others of its cycle,
+`self` inside a lambda included.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision, an instance or a hypothesis in scope fills; the
@@ -115,20 +120,24 @@ states where
 two fields hold one local that a later type names; a mark on a
 declaration; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
-modules. A term in a message is not written: a mismatch says no more than
+`self` in a function written in a body, and the label of a function,
+which wait for `loop`; modules. A term in a message is not written: a mismatch says no more than
 its code and its place.
 
 A test of what the compiler says of a program is a program of
 `tests/elaboration/`, of `tests/usage/` for the classes, the marks and
 the count of uses, of `tests/actions/` for rule 6 of Rules, of
 `tests/levels/` for universe levels, of `tests/inductive/` for a `type`
-with indices, positivity and some-types, and of `tests/matching/` for
-the rows of a `match`, refinement and `else`.
+with indices, positivity and some-types, of `tests/matching/` for
+the rows of a `match`, refinement and `else`, and of
+`tests/termination/` for recursion, cycles, a fuel and when a definition
+unfolds inside its block.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
 of thousands of statements under the default bound of depth, thousands of
 calls that each leave a binder out and hold a part that waits, a
-cycle of thousands of actions with the rank of each, a `match` of a few
+cycle of thousands of actions with the rank of each, which ends by a
+list the block states, the lists found for a cycle, a `match` of a few
 rows over a type of thousands of constructors, thousands of bindings
 with `else` in one sequence, a pattern nested sixty deep, and programs shaped
 like mathematics at a size and at twice it, with what their blocks state

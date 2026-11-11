@@ -62,6 +62,19 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   action and says where it leaned on that: the verdict `Undecided`, the
   binding marked provisional and whether its value was opened, and
   `Run::leans`.
+- `termination.rs` is termination. A block states for each definition a
+  list of parameters and ranks and the position its cycle of calls was
+  whole at. The rule of a mention logs a mention, in a body, of a
+  definition of the block whose cycle is not whole (`Run::whole`); the
+  rule of a call adds what each argument is of the parameters of the
+  definition in work, read off its value; `stated_termination` compares
+  each with the lists. A driver says which body it walks
+  (`caller_begins`, `caller_ends`). A definition of the block in work
+  unfolds only where its cycle is whole, and a call of one whose list
+  names a parameter does not unfold where the argument there is a
+  projection or an application of a variable (`evaluate.rs`). The
+  answers kept are forgotten where the position moves
+  (`position_moved`).
 - `level.rs` is universe levels. A level is a sort of a block read under
   an instance, and one path is one level and one instance. A sort holds
   the level a rule found for it: one level, one above, or a `max`. A rule
@@ -167,10 +180,12 @@ function type and of a tuple type, fit against conversion, a `type` at
 least at the level of each field with its sort defined as their `max`,
 instances at each mention, variance and two mentions that are one, the
 lowest level as an end of a fact, and LUS2006. A type belongs to a marked
-sort by its class.
+sort by its class. Termination: the list each definition goes down by,
+pieces read by value, cycles of definitions, and when a definition
+unfolds inside its block.
 Not there yet, of rule 6: a call under `constant`, a key and a function
 the checker runs; a local with an address; that what a binder its type
-calls through is given ends. A field a pattern binds out of a value held
+calls through is given ends, which waits for what may not end. A field a pattern binds out of a value held
 `ghost`, where code runs, is not known to be held `ghost`. Of levels: the
 levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told only where the term is in a type of a
@@ -181,6 +196,7 @@ to it; with a default branch the constructors that have no branch count
 as fitting, so rule 5 may refuse a `match` on an erased value whose
 default takes only constructors that cannot be. Of positivity: a
 declared former is positive in each argument of a sort, and nothing
-states one that is not. Beyond it: what a proposition holds;
-termination, propositions, tokens, arithmetic, the rules of
-computation.
+states one that is not. Of termination: `unbounded` and what may not
+end; a function in a body that calls itself, whose term is that of a
+`loop`. Beyond it: what a proposition holds; propositions, tokens,
+arithmetic, the rules of computation.

@@ -1097,19 +1097,50 @@ used once with nowhere to go is LUS4001: an `Allocation` left there is a leak.
 Code ends unless a `loop` says `unbounded` ([`loop`](values.md#loop)). The core
 accepts one kind of recursion: structural recursion on an inductive argument.
 
-**Structural.** A function recurses on a list of its parameters: every
-recursive call passes, at the first place of the list where its argument is
-not the parameter itself, a piece of that parameter. A **piece** is a
+**Structural.** A function recurses on a **list**: parameters of the
+function, and ranks, which are numbers the checker gives. Every recursive
+call is smaller: at the first place of the list where its argument is not
+the parameter itself, it passes a piece of that parameter. A **piece** is a
 variable a pattern bound while taking the parameter, or a piece of it, apart
-(in a `match`, a binding or a path), a binding of a piece, or a piece of
-function type applied to any arguments (`fuel.below(less)`). A value that
-went into a tuple, a constructor or a call and came back is not a piece. In
-a cycle of forward declarations each function has its own list, and every
-call in the cycle passes the caller's parameters at the callee's list up to
-one place, where it passes a piece. Such lists exist, or the recursion is
-LUS5001. Every occurrence of `self`, a label, or a forward-declared name in
-its own cycle must be such a call: the name is not a value there. LUS5001
-says to write a `fuel` or a `loop`. The core keeps the function as written.
+(in a `match`, a binding or a path), or a piece of function type applied to
+any arguments (`fuel.below(less)`). The parameter itself applied is no
+piece. The argument is read by its value: a binding of a piece is a piece,
+and so is what a tuple, a constructor or a call computes back to one, as
+`pair.first` of a pair built over a piece. A value built over a piece, and a
+call that does not compute, are no pieces.
+
+In a cycle of forward declarations each function has its own list, and
+every call in the cycle is smaller by the lists of the caller and of the
+callee read together: at each place the callee's parameter is passed the
+caller's, or the two ranks are equal, up to one place, where it is passed a
+piece or the callee's rank is lower. So each function may go down on
+another of its parameters, and a call may pass every parameter as it is
+where the function it calls goes down before it calls back. Such lists
+exist, or the recursion is LUS5001; which lists the checker finds changes
+nothing. Every occurrence of `self`, a label, or a forward-declared name in
+its own cycle must be such a call: the name is not a value there. A
+definition whose cycle is whole (below) is mentioned as any name. LUS5001
+stands at the call that is not seen to be smaller and says to write a
+`fuel` or a `loop`. The core keeps the function as written.
+
+No list shows a descent that only several parameters together show, as
+`merge(right, rest_of_left)`, one through what a call gives back, as
+`self(n / 2)`, or one through a parameter of a lambda given to another
+function, as `map(children, function (child) { self(child) })`: these pass
+a fuel, and the last is also written as two functions of one cycle.
+
+**When a definition unfolds.** The **cycle** of a definition is whole at
+the statement that writes the last body among its own and those of every
+definition of its block that it mentions, itself or through others. From
+the next statement on it unfolds, in its block as outside it. Before, it
+does not, since it is not known to end: inside its own body, and in a
+statement between its declaration and the last of those bodies, a call of
+it is compared as it is written. A call of a function whose list holds a
+parameter does not unfold where the argument at such a parameter is a
+projection or an application of a variable, alone or under further ones:
+the call would go down without taking a constructor apart, and so would
+the next. So a function with a fuel computes on a fuel that is known, and
+`ackermann(.Zero, n)` computes for a variable `n`.
 
 **Fuel.** Recursion on a measure is built in the prelude. `Accessible(less, x)`
 is the accessibility predicate of an order `less` over any type: one
@@ -1128,8 +1159,8 @@ at `Natural` ([`Objective`](proofs.md#objective)). More measures nest.
 
 A written fuel is a parameter with a default, so a caller leaves it out and
 gets `every_natural_is_accessible()`, and is part of the function's type; a
-fuel the checker infers ([`loop`](values.md#loop)) is not. The checker does not
-unfold such a function past taking an unknown fuel apart.
+fuel the checker infers ([`loop`](values.md#loop)) is not. Such a function
+does not unfold on a fuel that is not known (above).
 
 ```
 log2 = function (n: u64, fuel: Accessible(NaturalLess, n) = every_natural_is_accessible()) -> u64 {

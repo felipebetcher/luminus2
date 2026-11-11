@@ -415,7 +415,9 @@ they are at every level, as in CIC^obs
 ## Conversion and equality
 
 Two terms are **convertible** when computation brings them to one form, up to
-the rules below. Computation unfolds a definition, takes a `match` on a
+the rules below. Computation unfolds a definition, where its cycle is whole
+and no argument it goes down on waits
+([Termination](syntax.md#termination)), takes a `match` on a
 constructor, calls a lambda, reads a field written out, and reduces the
 externals of [Constants and keys](values.md#constants-and-keys) on literals.
 The names of binders, their defaults, which are implicit and whether an entry

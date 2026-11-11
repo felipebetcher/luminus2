@@ -424,6 +424,42 @@ What phase 9 leaves to those after it:
   parameters a `type` states are the longest run it could state
   (`scratchpad/foundation/README.md`, Open).
 
+What phase 10 leaves to those after it:
+
+- A definition ends by what its block states (`luminus_terms`,
+  `Termination`): a list of parameters and ranks, and the position its
+  cycle of calls was whole at. A rule that makes a call go down in a new
+  way is a new `Measure`, compared in `goes_down` (`luminus_kernel`,
+  `termination.rs`), and a new answer of `Check::passed` for what an
+  argument is. A driver that walks the body of a definition says so
+  (`caller_begins`, `caller_ends`), and the body's function gives the
+  parameters.
+- A definition unfolds inside its block only after the statement that
+  closes its cycle (`Run::whole`), and a call of one whose list names a
+  parameter does not unfold on a projection or an application of a
+  variable there. A rule that keeps an answer across statements of a
+  block forgets it in `Region::forget_answers`: the kernel takes the
+  types then the bodies, so its positions go back.
+- Phase 16: `unbounded`, what may not end and what holds it (the table of
+  Board file `f_tbycm6t13a`, points 5 and 10, whose fixed depth was a
+  soundness hole), LUS5003, and "and ends" for what a binder its type
+  calls through is given: nothing may fail to end before a `loop` says
+  `unbounded`, and `Termination` takes the variant then. A function
+  written in a body that calls itself by `self`, and the label of a
+  function, which are LUS9003 today: its term is the term of a `loop`,
+  and its list is checked by `goes_down` against the binders of that
+  term. A measure the checker infers (LUS5005, `values.md`, How it ends)
+  is a fuel it writes, so the kernel's rule does not change. LUS5002 is
+  of a loop.
+- Phase 11: a lemma never unfolds, whatever its list; a proof by
+  induction is a lemma that calls itself, and its calls are checked as
+  any call. `cast` on a piece is a piece only where it computes to one.
+- Phase 12: the prelude's `Accessible` is a `type` whose field is a
+  function, and `fuel.below(y, proof)` is a piece of `fuel`
+  (`tests/termination/fuel.lus`).
+- Phase 12b: two cycles whose statements interleave and that depend one
+  way are two blocks in the wrong order (`README.md`, Open).
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

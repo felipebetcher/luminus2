@@ -175,6 +175,39 @@ A function written whole as a field of a record, in the value of a
 top-level definition, is written as a member of its own, and the field
 holds its name: the record is no action whatever the function runs.
 
+## Termination
+
+Each definition of a frozen block states how it ends (`luminus_terms`,
+`Termination`): a list of its parameters and of ranks, and the position at
+which its cycle of calls was whole. The elaborator writes it and the
+kernel checks it with no search. While a body is typed, the rule of a
+mention logs each mention of a definition of the block whose cycle is not
+whole, and the rule of a call adds what each argument is of the
+parameters of the definition in work: the parameter itself, a piece of
+it, or neither, read off the value of the argument. A call inside a cycle
+stands where the two lists, compared place by place, come to a place
+where the argument is a piece or the rank is lower
+(`luminus_kernel`, `termination.rs`).
+
+A block has a clock, which advances at each declaration, each body and
+each cycle closed, and it states where each member was written. A
+definition unfolds inside its block only at a position after the one its
+cycle was closed at: whoever runs the rules answers it (`Run::whole`), the
+kernel from what the block states, the elaborator from the cycles it has
+closed. So nothing unfolds before it is known to end, the typing of a
+body does not lean on whether its own cycle ends, and the kernel and the
+elaborator compare the same. The kernel takes the types of a block and
+then its bodies, so it keeps no answer from one position to another.
+
+The elaborator closes a cycle when the statement that gives its last body
+stands: the strongly connected parts of the definitions still open, each
+after those it mentions. It finds the lists of a part one column at a
+time: a parameter of one definition, followed back along the calls, which
+fixes that of every other; the calls that pass a piece are done, and what
+is left is split again, with a rank to tell its parts apart
+(`luminus_elaborator`, `termination.rs`). A part with no lists is
+LUS5001, and its definitions are left assumed at their types.
+
 ## Universe levels
 
 A level is never written. A sort writes a site, a number of its block,

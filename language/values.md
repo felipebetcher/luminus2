@@ -746,8 +746,8 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
 **How it ends.** A `loop` marked `unbounded` owes nothing. A `function` with a
 body, or a `loop`, that calls itself is accepted by the first that holds:
 
-1. **Structural.** The first parameter of a function, or written variable of a
-   loop, in order, to which every call passes a piece
+1. **Structural.** A list of the parameters of a function, or of the written
+   variables of a loop, by which every call is smaller
    ([Termination](syntax.md#termination)): for a loop, a piece of what it held
    at the head of the turn. `fuel.below(p)` is a piece of
    `fuel: Accessible(less, x)`.

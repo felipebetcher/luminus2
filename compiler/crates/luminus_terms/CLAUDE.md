@@ -22,10 +22,17 @@ only way to make one, and the block a finished one is frozen into.
   A former states how many of its binders are parameters. A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value
   and the number of a field.
-- A member is declared ahead of its body (`declare_ahead`): it has a type
-  and does not unfold until `define`.
+- A member is declared ahead of its body (`declare_ahead`): it has a type,
+  and gets its body with `define`.
 - A definition states whether it is an action, with a rank (`Acts`):
   whoever writes the block says so (`set_acts`), and the kernel checks it.
+- A definition states how it ends (`Termination`): the position at which
+  its cycle of calls was whole and the list its calls go down by.
+  Whoever writes the block says so (`close_cycle`), and the kernel
+  checks it. A builder has a clock, which advances at each declaration,
+  each body and each cycle closed; a member holds where its type and its
+  body were written (`Written`). A definition nobody closed is closed
+  alone when the block is frozen.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
   terms they reach. It is immutable and shared by `Arc`.
