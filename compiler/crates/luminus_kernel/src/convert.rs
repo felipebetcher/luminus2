@@ -85,6 +85,7 @@
 use luminus_terms::{Declaration, OneKind};
 
 use crate::check::Check;
+use crate::evaluate::Arm;
 use crate::run::{Conversion, Part, Run, Wrong};
 use crate::value::{Arguments, Closure, Elimination, Environment, Global, Head, Neutral, Value};
 
@@ -265,6 +266,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some((unknown, flexible, other)) = flexible {
             if mode == Mode::AsWritten {
                 return Ok(Next::Answer(Conversion::Different));
+            }
+            if !self.state.solving {
+                return Ok(Next::Answer(Conversion::Stuck(unknown)));
             }
             return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
         }
@@ -803,8 +807,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(Elimination::Match(closure)) => {
                     let node = self.state.region.closures[closure.0];
                     self.state
-                        .enter_branch(&self.run, node, None, &[eliminated])?
+                        .enter_branch(&self.run, node, Arm::Motive, &[eliminated])?
                 }
+                // A sequence that stopped holds no motive: its type is
+                // that expected of it, which the value does not say.
+                Some(Elimination::Take(..)) => return Ok(None),
                 Some(Elimination::Project(field)) => {
                     let Some(record) = self.record(before)? else {
                         return Ok(None);
@@ -870,7 +877,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.compare_arguments(left, right, left.count, mode)?
             }
             (Some(Elimination::Match(left)), Some(Elimination::Match(right))) => {
-                self.compare_matches(left, right, mode)?
+                self.compare_matches(left, right, 0, mode)?
+            }
+            (Some(Elimination::Take(left, stopped)), Some(Elimination::Take(right, other)))
+                if stopped == other =>
+            {
+                // The names bound before the statement stand in front of
+                // what the sequence reads of its scope.
+                let node = self.state.region.closures[left.0];
+                let before = self.state.names_before(&self.run, node, stopped)?;
+                self.compare_matches(left, right, before, mode)?
             }
             (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
                 equal_if(left == right)
@@ -943,11 +959,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Two `match`es that wait are one where they are one term and their
-    /// environments agree on what the term can see.
+    /// environments agree on what the term can see, and on the `inner`
+    /// values that stand in front of that.
     fn compare_matches(
         &mut self,
         left: Closure,
         right: Closure,
+        inner: u32,
         mode: Mode,
     ) -> Answer<Conversion<R::Unknown>> {
         let (left, right) = (
@@ -958,7 +976,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Conversion::Different);
         }
         let mut answer = Conversion::Equal;
-        for index in 0..self.state.free_range(&self.run, left) {
+        for index in 0..inner + self.state.free_range(&self.run, left) {
             let left = self.state.lookup(left.environment, index)?;
             let right = self.state.lookup(right.environment, index)?;
             answer = answer.and(self.compare(left, right, mode)?);

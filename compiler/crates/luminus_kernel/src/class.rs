@@ -14,8 +14,9 @@
 //!   and `ghost` otherwise.
 //! - A tuple type and a `type` that states no class join their fields,
 //!   each as its mark holds it: the whole is in the program where a field
-//!   is and used once where a field is. A `type` of several constructors
-//!   that is used once needs a tag, and so is in the program.
+//!   is and used once where a field is. A `type` that is used once and
+//!   needs a tag, two of its constructors meeting at some indices, is in
+//!   the program (`matching.rs`, `needs_tag`).
 //! - A declared type, and a `type` that states its class, have the class
 //!   the sort that ends their declared type writes.
 //! - Any type that waits, a variable, an applied variable, a projection,
@@ -39,6 +40,7 @@
 use luminus_terms::{Class, Declaration, Kind};
 
 use crate::check::Check;
+use crate::evaluate::Arm;
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::value::{Arguments, ClosureNode, Elimination, Global, Head, RigidNode, Value};
 
@@ -232,13 +234,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the bound of the check.
     pub fn class_of(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
         let type_ = self.weak_head(type_)?;
-        if let Some(known) = self.state.region.classes.get(type_) {
+        // A class found before a variable was defined may be less than
+        // the type has under the definition.
+        let floor = self.state.region.class_floor().0;
+        if let Some(known) = self.state.region.classes.get_since(type_, floor) {
             return Ok(known);
         }
         let depth = self.classes_inside.len();
         let class = self.nested(|check| check.class_of_head(type_))?;
         if self.class_met_again >= depth {
-            self.state.region.classes.insert(type_, class);
+            self.state.region.classes.insert_since(type_, class, floor);
         }
         Ok(class)
     }
@@ -350,28 +355,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn constructors_class(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
         let constructors = self.state.constructors(&self.run, node.global);
-        let parameters = node.arguments.unwrap_or(Arguments::NONE);
         let mut class = TypeClass::GHOST;
         for &constructor in &constructors {
             let constructor = Global {
                 source: node.global.source,
                 member: constructor,
             };
-            let declared = self
-                .state
-                .declared_type(&self.run, constructor, node.at, node.site)?;
-            let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                continue;
-            };
-            let mut telescope = self.telescope_of(closure)?;
-            for position in 0..parameters.count {
-                let value = self.state.region.value(parameters.start + position);
-                self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
-                    .map_err(|_| Wrong::FieldCount)?;
+            if let (Some(telescope), _) = self.fields_of(node, constructor)? {
+                class = self.fields_class(telescope, class)?;
             }
-            class = self.fields_class(telescope, class)?;
         }
-        if constructors.len() > 1 {
+        if self.needs_tag(node.global)? {
             class.in_program = class.in_program.max(class.used_once);
         }
         Ok(class)
@@ -461,25 +455,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         closure: ClosureNode,
     ) -> Rule<'s, Option<TypeClass>, R> {
         let constructors = self.state.constructors(&self.run, former.global);
+        let (written, default) = self.state.match_branches(&self.run, closure)?;
         let mut shared: Option<TypeClass> = None;
-        for (number, constructor) in constructors.into_iter().enumerate() {
-            let Some(fields) = self.state.branch_fields(&self.run, closure, number)? else {
-                continue;
-            };
+        let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
+        for (number, _) in written {
             let constructor = Global {
                 source: former.global.source,
-                member: constructor,
+                member: *constructors.get(number as usize).ok_or(Wrong::Malformed)?,
             };
-            let (_, _, bound) = self.constructed::<Refusal<R::Unknown>>(
-                former,
-                constructor,
-                closure.environment,
-                |_, _| Ok(fields),
-            )?;
-            let bound: Vec<Value<R::Unknown>> = bound.into_iter().map(|field| field.0).collect();
-            let branch = self
-                .state
-                .enter_branch(&self.run, closure, Some(number), &bound)?;
+            let constructed = self.constructed(former, constructor, closure.environment)?;
+            let bound = constructed
+                .fields
+                .into_iter()
+                .map(|field| field.0)
+                .collect();
+            arms.push((Arm::Constructor(number), bound));
+        }
+        if default {
+            arms.push((Arm::Default, Vec::new()));
+        }
+        for (arm, bound) in arms {
+            let branch = self.state.enter_branch(&self.run, closure, arm, &bound)?;
             let branch = self.weak_head(branch)?;
             if let Value::Neutral(neutral) = branch
                 && let Some(Elimination::Match(inner)) =

@@ -363,6 +363,12 @@ enum Event<U, P> {
     },
     Branches,
     Branch,
+    /// A variable a branch learns the value of: it is defined from here
+    /// to the end of the branch (`value.rs`, Refinements).
+    Refine {
+        local: Local<U>,
+        value: Value<U>,
+    },
     EndBranch {
         place: P,
     },
@@ -520,7 +526,7 @@ struct FunctionFrame {
     never_returns: bool,
 }
 
-struct Join<P> {
+struct Join<U, P> {
     number: u32,
     trail: usize,
     /// The slots made before it: a slot made inside is of one branch.
@@ -532,6 +538,8 @@ struct Join<P> {
     never_returns: bool,
     /// Where the first branch that returns ends.
     first_end: Option<P>,
+    /// The refinement in force where the branch in work began.
+    refined: Option<crate::value::Refinement<U>>,
 }
 
 struct Replay<U, P> {
@@ -540,7 +548,7 @@ struct Replay<U, P> {
     nodes: Vec<Node<P>>,
     positions: Vec<At<U>>,
     functions: Vec<FunctionFrame>,
-    joins: Vec<Join<P>>,
+    joins: Vec<Join<U, P>>,
     join_number: u32,
     /// The slots filled since the innermost `match` started.
     trail: Vec<u32>,
@@ -1154,6 +1162,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::Branch);
     }
 
+    /// A variable the branch in work learns the value of, which the
+    /// rule has defined: the replay defines it again where the branch
+    /// stands, since a class may be asked there.
+    pub(crate) fn refined(&mut self, local: Local<R::Unknown>, value: Value<R::Unknown>) {
+        self.log(Event::Refine { local, value });
+    }
+
+    /// How many constructors fit the type of a subject taken apart, once
+    /// its rule knows.
+    pub(crate) fn subject_fits(&mut self, subject: Option<u32>, fitting: u32) {
+        if let Some(event) = subject
+            && let Some(Event::EnterSubject {
+                kind: SubjectKind::Taken { constructors, .. },
+                ..
+            }) = self.count.events.get_mut(event as usize)
+        {
+            *constructors = fitting;
+        }
+    }
+
     pub(crate) fn branch_ends(&mut self) {
         let place = self.count.place;
         self.log(Event::EndBranch { place });
@@ -1303,6 +1331,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.tracked = 0;
         let mut replay = Replay::new();
         let mut outcome = Ok(());
+        let refined = self.state.region.refined();
         // The events of a part walked later are replayed where the part
         // stands: `returns` holds where to go on after each, and where
         // the events around it end.
@@ -1341,6 +1370,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             index += 1;
         }
+        self.state.region.restore(refined);
         events.clear();
         self.count.events = events;
         self.count.kinds.clear();
@@ -1538,13 +1568,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     touched: Vec::new(),
                     never_returns: replay.never_returns,
                     first_end: None,
+                    refined: None,
                 });
             }
             Event::Branch => {
-                let join = replay.joins.last().ok_or(Wrong::Malformed)?;
+                let refined = self.state.region.refined();
+                let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
                 replay.never_returns = join.never_returns;
+                join.refined = refined;
             }
-            Event::EndBranch { place } => self.branch_ended(replay, place)?,
+            Event::Refine { local, value } => {
+                self.state.region.refine(local, value);
+            }
+            Event::EndBranch { place } => {
+                let refined = replay.joins.last().ok_or(Wrong::Malformed)?.refined;
+                let ended = self.branch_ended(replay, place);
+                self.state.region.restore(refined);
+                ended?;
+            }
             Event::EndBranches => {
                 let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
                 if join.returning == 0 {

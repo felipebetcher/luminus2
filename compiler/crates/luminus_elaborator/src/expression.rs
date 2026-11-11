@@ -60,12 +60,13 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use std::cell::Cell;
 
-use luminus_kernel::{Asked, Refusal, Sequence, Shape, Sign, Subject, Value};
+use luminus_kernel::{Arm, Asked, Refusal, Sequence, Shape, Sign, Subject, Value};
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
 use luminus_terms::{
-    Binder, Bound, Class, Default, Form, Kind, Member, Name, Read, Target, Term, Unknown, Variable,
+    Binder, Bound, Branch, Class, Default, Form, Kind, Member, Name, Read, Target, Term, Unknown,
+    Variable,
 };
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
@@ -2259,20 +2260,9 @@ pub(crate) fn match_on<'s>(
             body: branch.body,
         });
     }
-    let mut complete = Vec::with_capacity(rows.len());
-    for (row, constructor) in rows.into_iter().zip(&constructors) {
-        match row.or_else(|| any.clone()) {
-            Some(row) => complete.push(row),
-            None => {
-                return Err(check.run_mut().error(
-                    Code::ConstructorHasNoBranch,
-                    at_node(node),
-                    Message::new("`.{name}` has no branch")
-                        .with("name", text(constructor.name.as_deref().unwrap_or(""))),
-                ));
-            }
-        }
-    }
+    let own: Vec<u32> = (0..rows.len() as u32)
+        .filter(|number| rows[*number as usize].is_some())
+        .collect();
 
     let callee = builds(check, scrutinee_type)?;
     let variable = check.run_mut().builder.bind();
@@ -2280,25 +2270,34 @@ pub(crate) fn match_on<'s>(
     let run = check.run_mut();
     let motive = run.builder.branch(&[(variable, None)], motive);
     let depth = run.scope.len();
-    let written = run.written_branches.len();
+    let mut written: Vec<(u32, Branch)> = Vec::new();
+    let mut default = None;
     stand_at(check, at_node(scrutinee));
     check.eliminate(
         scrutinee_type,
         scrutinee_value,
         subject,
         environment,
-        complete.len(),
+        &own,
+        any.is_some(),
         |_, _, _| Ok::<_, Stop>(Value::sort(None)),
         |_, _| Ok(expected),
-        |check, number, telescope| {
-            let signs = match telescope {
-                Some(telescope) => {
-                    let all = check.signature(telescope)?;
-                    all[telescope.given() as usize..].to_vec()
-                }
-                None => Vec::new(),
+        |check, offer| {
+            let row = match offer.arm {
+                Arm::Constructor(number) => rows[number as usize].as_ref(),
+                Arm::Default | Arm::Motive => any.as_ref(),
             };
-            let row = &complete[number];
+            let row = row.ok_or(luminus_kernel::Wrong::Malformed)?;
+            let signs = match offer.arm {
+                Arm::Constructor(number) => match check.fields_at(scrutinee_type, number)? {
+                    Some(telescope) => {
+                        let all = check.signature(&telescope)?;
+                        all[telescope.given() as usize..].to_vec()
+                    }
+                    None => Vec::new(),
+                },
+                Arm::Default | Arm::Motive => Vec::new(),
+            };
             let fields = match row.fields {
                 Some(fields) => read_entries(
                     check,
@@ -2312,45 +2311,51 @@ pub(crate) fn match_on<'s>(
                 None => vec![None; signs.len()],
             };
             let statement = check.run().statement;
+            let mut names = Vec::with_capacity(fields.len());
             for field in &fields {
-                let name = match field.map(|field| statement.pattern(field)) {
+                names.push(match field.map(|field| statement.pattern(field)) {
                     None | Some(Pattern::Hole) => None,
                     Some(Pattern::Name(name)) => Some(statement.token_text(name)),
                     Some(_) => {
                         return Err(not_read(check, row.pattern, "a pattern inside a pattern"));
                     }
-                };
-                check.run_mut().written_names.push(name);
+                });
             }
             // The fields are blamed at the pattern that binds them.
             stand_at(check, at_node(row.pattern));
-            Ok(fields.len())
-        },
-        |check, number, inside, fields, expected| {
             let run = check.run_mut();
-            run.environment = inside;
-            let names = run
-                .written_names
-                .split_off(run.written_names.len() - fields.len());
-            let mut bound = Vec::with_capacity(fields.len());
-            for (name, field) in names.iter().zip(fields) {
+            run.environment = offer.inside;
+            let mut bound = Vec::with_capacity(offer.fields.len());
+            for (name, field) in names.iter().zip(offer.fields) {
                 let variable = run.builder.bind();
                 let written = name.map(|name| run.builder.name(name));
                 bound.push((variable, written));
                 run.enter(*name, *field);
             }
             let body = front::body(check, |check| {
-                check_against(check, complete[number].body, expected)
-            })?;
+                check_against(check, row.body, offer.expected)
+            });
             let run = check.run_mut();
             run.leave(depth);
             run.environment = environment;
-            let branch = run.builder.branch(&bound, body);
-            run.written_branches.push(Some(branch));
+            let branch = run.builder.branch(&bound, body?);
+            match offer.arm {
+                Arm::Constructor(number) => written.push((number, branch)),
+                Arm::Default | Arm::Motive => default = Some(branch),
+            }
             Ok(())
+        },
+        |check, number| {
+            let name = constructors[number as usize].name.as_deref().unwrap_or("");
+            check.run_mut().error(
+                Code::ConstructorHasNoBranch,
+                at_node(node),
+                Message::new("`.{name}` has no branch").with("name", text(name)),
+            )
         },
     )?;
     let run = check.run_mut();
-    let branches = run.written_branches.split_off(written);
-    Ok(run.builder.match_(scrutinee_term, motive, &branches))
+    Ok(run
+        .builder
+        .match_(scrutinee_term, motive, &written, default))
 }

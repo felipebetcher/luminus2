@@ -956,7 +956,7 @@ pub fn places(block: &Block) -> Vec<Place> {
             continue;
         };
         match declaration {
-            Declaration::Former { type_ } | Declaration::External { type_ } => {
+            Declaration::Former { type_, .. } | Declaration::External { type_ } => {
                 work.push((type_, Standing::Irrelevant, false));
             }
             Declaration::Constructor { type_, former, .. } => {
@@ -1093,13 +1093,14 @@ pub fn places(block: &Block) -> Vec<Place> {
                 scrutinee,
                 motive,
                 branches,
+                default,
             } => {
                 work.push((scrutinee, inside, false));
-                work.push((block.branch_form(motive).body, inside, false));
-                for number in 0..branches.len() {
-                    if let Some(branch) = branches.get(number) {
-                        work.push((block.branch_form(branch).body, inside, false));
-                    }
+                let arms = std::iter::once(motive)
+                    .chain(branches.iter().map(|(_, branch)| branch))
+                    .chain(default);
+                for branch in arms {
+                    work.push((block.branch_form(branch).body, inside, false));
                 }
             }
             Form::Sequence { statements, result } => {
@@ -1111,6 +1112,17 @@ pub fn places(block: &Block) -> Vec<Place> {
                         }
                         SequenceStatement::Open { value, .. } => {
                             work.push((value, inside, false));
+                        }
+                        SequenceStatement::Take {
+                            value,
+                            others,
+                            default,
+                            ..
+                        } => {
+                            work.push((value, inside, false));
+                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
+                                work.push((block.branch_form(branch).body, inside, false));
+                            }
                         }
                     }
                 }

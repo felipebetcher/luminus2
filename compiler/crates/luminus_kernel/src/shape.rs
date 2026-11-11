@@ -14,11 +14,12 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor,
+    Block, Class, Declaration, Default, Form, Member, SequenceStatement, Site, StatementCursor,
 };
 
 use crate::check::Check;
-use crate::run::{Refusal, Run, Wrong};
+use crate::evaluate::Arm;
+use crate::run::{Part, Refusal, Run, Wrong};
 use crate::typing::{Sequence, Telescope};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
@@ -87,8 +88,11 @@ pub struct NeutralShape<'s, U> {
 pub enum EliminationShape {
     Apply(Arguments),
     /// The `match` whose scrutinee is the neutral, read through
-    /// `branch_count`, `branch_fields` and `branch_body`.
+    /// `branches` and `branch_body`.
     Match(Closure),
+    /// The sequence that stopped at a statement which takes the neutral
+    /// apart, read from that statement on through `stopped_sequence`.
+    Take(Closure, u32),
     /// The field of that number.
     Project(u32),
 }
@@ -130,9 +134,35 @@ pub enum StatementShape<U> {
         names: Vec<Option<String>>,
         bindings: Vec<Value<U>>,
     },
-    /// A statement that opens a tuple written out: each name is that
-    /// field itself, and there is nothing to write.
+    /// A statement that takes apart a value which waits: its names are
+    /// variables, and its other branches are read through
+    /// `Check::other_branch`.
+    Take {
+        value: Value<U>,
+        constructor: u32,
+        names: Vec<Option<String>>,
+        bindings: Vec<Value<U>>,
+        /// The other constructors that have a branch, each with how many
+        /// fields its branch binds, in order.
+        others: Vec<(u32, usize)>,
+        default: bool,
+        arms: Arms,
+    },
+    /// A statement that opens a tuple written out, or takes apart a
+    /// value written with its constructor: each name is that field
+    /// itself, and there is nothing to write.
     Fields,
+    /// A statement that takes apart a value written with another
+    /// constructor: the sequence is the branch of that one.
+    Other(Body),
+}
+
+/// The other branches of a statement that takes a value apart.
+#[derive(Clone, Copy, Debug)]
+pub struct Arms {
+    sequence: ClosureNode,
+    cursor: StatementCursor,
+    inside: Environment,
 }
 
 /// A binder at which two environments of one scope differ.
@@ -261,6 +291,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             elimination: node.elimination.map(|elimination| match elimination {
                 Elimination::Apply(arguments) => EliminationShape::Apply(arguments),
                 Elimination::Match(closure) => EliminationShape::Match(closure),
+                Elimination::Take(closure, cursor) => EliminationShape::Take(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
             }),
         }
@@ -495,24 +526,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.closures[closure.0]
     }
 
-    /// How many branches the `match` of an elimination has.
+    /// The branches of the `match` of an elimination: the number of the
+    /// constructor of each with how many fields it binds, in the order
+    /// of the numbers, and whether there is a default branch.
     ///
     /// # Errors
     ///
     /// `Malformed` where the closure is of no `match`.
-    pub fn branch_count(&self, closure: Closure) -> Result<usize, Wrong> {
-        self.state.match_parts(&self.run, self.match_of(closure))
-    }
-
-    /// How many fields a branch of the `match` of an elimination binds;
-    /// none for a constructor that has no branch.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the closure is of no `match`.
-    pub fn branch_fields(&self, closure: Closure, number: usize) -> Result<Option<usize>, Wrong> {
-        self.state
-            .branch_fields(&self.run, self.match_of(closure), number)
+    pub fn branches(&self, closure: Closure) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+        self.state.match_branches(&self.run, self.match_of(closure))
     }
 
     /// The body of a function, once every binder has a value, not
@@ -536,22 +558,111 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
-    /// A branch of the `match` of an elimination at values for its
-    /// fields, or its motive where `number` is none, not evaluated.
+    /// An arm of the `match` of an elimination at values for the names
+    /// it binds, not evaluated.
     ///
     /// # Errors
     ///
-    /// `Malformed` where the closure is of no `match`.
+    /// `Malformed` where the closure is of no `match`, or has no such
+    /// arm.
     pub fn branch_body(
         &mut self,
         closure: Closure,
-        number: Option<usize>,
+        arm: Arm,
         values: &[Value<R::Unknown>],
     ) -> Result<Body, Wrong> {
         let node = self.match_of(closure);
-        Ok(Body(
-            self.state.branch_body(&self.run, node, number, values)?,
-        ))
+        Ok(Body(self.state.branch_body(&self.run, node, arm, values)?))
+    }
+
+    /// Another branch of a statement that takes a value apart, at values
+    /// for the names it binds, not evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the statement has no such branch.
+    pub fn other_branch(
+        &mut self,
+        arms: &Arms,
+        arm: Arm,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Body, Wrong> {
+        let sequence = arms.sequence;
+        let Form::Sequence { statements, .. } =
+            self.state.form(&self.run, sequence.instance, sequence.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let Some((
+            SequenceStatement::Take {
+                others, default, ..
+            },
+            _,
+        )) = statements.read(arms.cursor)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let branch = match arm {
+            Arm::Constructor(number) => others.get(number),
+            Arm::Default => default,
+            Arm::Motive => None,
+        };
+        let form = self.state.branch_form(
+            &self.run,
+            sequence.instance,
+            branch.ok_or(Wrong::Malformed)?,
+        );
+        if form.names.len() != values.len() {
+            return Err(Wrong::Malformed);
+        }
+        let body = form.body;
+        let given = self.state.region.reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.state
+                .region
+                .give(given.start + position as u32, *value);
+        }
+        let frame = self.state.region.frame_over(arms.inside, given.start);
+        Ok(Body(ClosureNode {
+            instance: sequence.instance,
+            term: body,
+            environment: Environment::of(arms.inside, frame, given.count),
+        }))
+    }
+
+    /// A sequence that stopped at a statement, to read from that
+    /// statement on: the names bound before it stand for their values.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the closure is of no sequence.
+    pub fn stopped_sequence(
+        &mut self,
+        closure: Closure,
+        cursor: u32,
+    ) -> Result<SequenceReader, Wrong> {
+        let stopped = self.state.region.closures[closure.0];
+        let Form::Sequence { statements, .. } =
+            self.state.form(&self.run, stopped.instance, stopped.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let (slots, at) = (statements.slots() as usize, statements.at(cursor));
+        let before = self.state.names_before(&self.run, stopped, cursor)?;
+        let outside = self.state.outside(stopped.environment, before)?;
+        let mut sequence = self.sequence(outside, slots);
+        for name in (0..before).rev() {
+            let bound = self.state.lookup(stopped.environment, name)?;
+            self.give_value(&mut sequence, bound)?;
+        }
+        Ok(SequenceReader {
+            closure: ClosureNode {
+                environment: outside,
+                ..stopped
+            },
+            sequence,
+            cursor: at,
+        })
     }
 
     /// A body one level deep: a sequence to read, or its value.
@@ -602,6 +713,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((statement, next)) = statements.read(reader.cursor) else {
             return Ok(None);
         };
+        let at = reader.cursor;
         reader.cursor = next;
         let inside = reader.sequence.inside();
         let text = |check: &Self, name: Option<luminus_terms::Name>| {
@@ -669,6 +781,110 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     value,
                     names,
                     bindings,
+                }))
+            }
+            SequenceStatement::Take {
+                value,
+                constructor,
+                names,
+                others,
+                default,
+            } => {
+                let names: Vec<Option<String>> = (0..names.len())
+                    .map(|at| text(self, names.get(at)))
+                    .collect();
+                let others: Vec<(u32, usize)> = others
+                    .iter()
+                    .map(|(number, branch)| {
+                        let form = self.state.branch_form(&self.run, closure.instance, branch);
+                        (number, form.names.len())
+                    })
+                    .collect();
+                let arms = Arms {
+                    sequence: closure,
+                    cursor: at,
+                    inside,
+                };
+                let value = self
+                    .state
+                    .evaluate(&self.run, closure.instance, value, inside)?;
+                let value = self.force(value)?;
+                if let Value::Rigid(rigid) = value {
+                    let rigid = self.state.region.rigids[rigid.0];
+                    let Some(Declaration::Constructor { number, .. }) =
+                        self.state.declaration(&self.run, rigid.global, Part::Kind)
+                    else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let given = rigid.arguments.unwrap_or(Arguments::NONE);
+                    if number != constructor {
+                        let arm = match others.binary_search_by_key(&number, |other| other.0) {
+                            Ok(found) => (Arm::Constructor(number), others[found].1),
+                            Err(_) => (Arm::Default, 0),
+                        };
+                        let fields = (given.count as usize)
+                            .checked_sub(arm.1)
+                            .ok_or(Wrong::Malformed)?;
+                        let values: Vec<_> = (fields as u32..given.count)
+                            .map(|at| self.state.region.value(given.start + at))
+                            .collect::<Option<_>>()
+                            .ok_or(Wrong::Malformed)?;
+                        return Ok(Some(StatementShape::Other(
+                            self.other_branch(&arms, arm.0, &values)?,
+                        )));
+                    }
+                    let parameters = (given.count as usize)
+                        .checked_sub(names.len())
+                        .ok_or(Wrong::Malformed)?;
+                    for field in parameters as u32..given.count {
+                        let field = self.state.region.value(given.start + field);
+                        self.give_value(&mut reader.sequence, field.ok_or(Wrong::Malformed)?)?;
+                    }
+                    return Ok(Some(StatementShape::Fields));
+                }
+                // The fields of the constructor at the type of the value,
+                // where that type is found.
+                let mut telescope = match self.type_of_waiting(value)? {
+                    Some(type_) => match self.weak_head(type_)? {
+                        Value::Rigid(former) => {
+                            let former = self.state.region.rigids[former.0];
+                            let constructors = self.state.constructors(&self.run, former.global);
+                            match constructors.get(constructor as usize) {
+                                Some(&member) => {
+                                    let global = Global {
+                                        source: former.global.source,
+                                        member,
+                                    };
+                                    self.fields_of(former, global)?.0
+                                }
+                                None => None,
+                            }
+                        }
+                        _ => None,
+                    },
+                    None => None,
+                };
+                let mut bindings = Vec::with_capacity(names.len());
+                for _ in 0..names.len() {
+                    let type_ = match &telescope {
+                        Some(telescope) => self.parameter(telescope)?,
+                        None => Value::sort(None),
+                    };
+                    let variable = self.state.region.local(type_);
+                    self.give_value(&mut reader.sequence, variable)?;
+                    if let Some(telescope) = &mut telescope {
+                        self.give(telescope, variable)?;
+                    }
+                    bindings.push(variable);
+                }
+                Ok(Some(StatementShape::Take {
+                    value,
+                    constructor,
+                    names,
+                    bindings,
+                    others,
+                    default: default.is_some(),
+                    arms,
                 }))
             }
         }

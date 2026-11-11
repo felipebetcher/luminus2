@@ -41,20 +41,17 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Declaration, Form, Kind, Member, Read, SequenceStatement, Site,
-    Target, Term,
+    Binder, Block, BranchForm, Declaration, Form, Kind, Read, SequenceStatement, Site,
+    StatementCursor, Target, Term,
 };
 
-use std::collections::HashMap;
 use std::sync::Arc;
-
-use luminus_structures::WordBuildHasher;
 
 use crate::run::{Limits, Part, Run, Wrong};
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Global,
-    Head, Instance, InstanceNode, Neutral, Region, RigidNode, Source, Suspended, SuspensionNode,
-    Value,
+    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
+    Global, Head, Instance, InstanceNode, Neutral, Region, RigidNode, Source, Suspended,
+    SuspensionNode, Value,
 };
 
 struct SourceNode<'s> {
@@ -62,9 +59,6 @@ struct SourceNode<'s> {
     block: Option<&'s Arc<Block>>,
     /// For each slot of the block's imports read so far, what it names.
     resolved: Vec<Option<Global>>,
-    /// For each former whose constructor was projected, how many
-    /// parameters it has.
-    parameters: HashMap<Member, u32, WordBuildHasher>,
 }
 
 /// The state of one check, apart from who runs it.
@@ -78,6 +72,19 @@ pub(crate) struct State<'s, U> {
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::convert_at_last`).
     pub(crate) at_last: bool,
+    /// Whether a comparison that meets an unknown asks whoever runs the
+    /// rules to solve it. The unification of indices solves none
+    /// (`unify.rs`).
+    pub(crate) solving: bool,
+}
+
+/// An arm of a `match`: its motive, the branch a constructor takes, or
+/// the default branch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arm {
+    Motive,
+    Constructor(u32),
+    Default,
 }
 
 /// What an elimination comes to: a value, or a term to go on with.
@@ -98,12 +105,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             sources: vec![SourceNode {
                 block: None,
                 resolved: Vec::new(),
-                parameters: HashMap::default(),
             }],
             root,
             steps: limits.steps,
             depth: limits.depth,
             at_last: false,
+            solving: true,
         }
     }
 
@@ -191,23 +198,32 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// The branch a `match` takes for the constructor of a number: its
+    /// own, or the default one.
     fn branch<'a, R: Run<'s, Unknown = U>>(
         &self,
         run: &'a R,
         closure: ClosureNode,
-        number: usize,
+        arm: Arm,
     ) -> Result<BranchForm<'a>, Wrong>
     where
         's: 'a,
     {
-        let Form::Match { branches, .. } = self.form(run, closure.instance, closure.term) else {
+        let Form::Match {
+            motive,
+            branches,
+            default,
+            ..
+        } = self.form(run, closure.instance, closure.term)
+        else {
             return Err(Wrong::Malformed);
         };
-        let branch = branches.get(number).ok_or(Wrong::Malformed)?;
-        Ok(match self.block(closure.instance) {
-            None => run.root().branch_form(branch),
-            Some(block) => block.branch_form(branch),
-        })
+        let branch = match arm {
+            Arm::Motive => Some(motive),
+            Arm::Constructor(number) => branches.get(number).or(default),
+            Arm::Default => default,
+        };
+        Ok(self.branch_form(run, closure.instance, branch.ok_or(Wrong::Malformed)?))
     }
 
     /// The kind of a function or of a function type, how many binders it
@@ -268,74 +284,53 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// How many branches the `match` of a closure has.
-    pub(crate) fn match_parts<R: Run<'s, Unknown = U>>(
+    /// The branches of the `match` of a closure: the number of the
+    /// constructor of each and how many fields it binds, in the order of
+    /// the numbers, and whether there is a default one.
+    pub(crate) fn match_branches<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
         closure: ClosureNode,
-    ) -> Result<usize, Wrong> {
-        match self.form(run, closure.instance, closure.term) {
-            Form::Match { branches, .. } => Ok(branches.len()),
-            _ => Err(Wrong::Malformed),
-        }
-    }
-
-    /// How many fields a branch of the `match` of a closure binds; none
-    /// for a constructor that has no branch.
-    pub(crate) fn branch_fields<R: Run<'s, Unknown = U>>(
-        &self,
-        run: &R,
-        closure: ClosureNode,
-        number: usize,
-    ) -> Result<Option<usize>, Wrong> {
-        let Form::Match { branches, .. } = self.form(run, closure.instance, closure.term) else {
+    ) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+        let Form::Match {
+            branches, default, ..
+        } = self.form(run, closure.instance, closure.term)
+        else {
             return Err(Wrong::Malformed);
         };
-        if number >= branches.len() {
-            return Err(Wrong::Malformed);
-        }
-        if branches.get(number).is_none() {
-            return Ok(None);
-        }
-        Ok(Some(self.branch(run, closure, number)?.names.len()))
+        let written = branches
+            .iter()
+            .map(|(number, branch)| {
+                let form = self.branch_form(run, closure.instance, branch);
+                (number, form.names.len())
+            })
+            .collect();
+        Ok((written, default.is_some()))
     }
 
-    /// The body of a branch of the `match` of a closure, or of its motive
-    /// where `number` is none, at values for the names it binds.
+    /// The body of an arm of the `match` of a closure at values for the
+    /// names it binds.
     pub(crate) fn enter_branch<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         closure: ClosureNode,
-        number: Option<usize>,
+        arm: Arm,
         values: &[Value<U>],
     ) -> Result<Value<U>, Wrong> {
-        let body = self.branch_body(run, closure, number, values)?;
+        let body = self.branch_body(run, closure, arm, values)?;
         self.evaluate(run, body.instance, body.term, body.environment)
     }
 
-    /// The body of a branch of the `match` of a closure, or of its motive
-    /// where `number` is none, with the environment of values for the
-    /// names it binds, not evaluated.
+    /// The body of an arm of the `match` of a closure, with the
+    /// environment of values for the names it binds, not evaluated.
     pub(crate) fn branch_body<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         closure: ClosureNode,
-        number: Option<usize>,
+        arm: Arm,
         values: &[Value<U>],
     ) -> Result<ClosureNode, Wrong> {
-        let form = match number {
-            Some(number) => self.branch(run, closure, number)?,
-            None => {
-                let Form::Match { motive, .. } = self.form(run, closure.instance, closure.term)
-                else {
-                    return Err(Wrong::Malformed);
-                };
-                match self.block(closure.instance) {
-                    None => run.root().branch_form(motive),
-                    Some(block) => block.branch_form(motive),
-                }
-            }
-        };
+        let form = self.branch(run, closure, arm)?;
         if form.names.len() != values.len() {
             return Err(Wrong::Malformed);
         }
@@ -412,7 +407,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.sources.push(SourceNode {
             block: Some(block),
             resolved: Vec::new(),
-            parameters: HashMap::default(),
         });
         let resolved = &mut self.sources[source.0 as usize].resolved;
         if resolved.len() <= import.index() {
@@ -554,44 +548,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         self.nested(|state| state.evaluate(run, instance, value, environment))?;
                     return self.project(run, value, field);
                 }
-                Form::Sequence { statements, result } => {
-                    let slots = statements.slots();
-                    let frame = self.region.frame(environment, slots as usize);
-                    let start = self.region.frames[frame.0].start;
-                    let mut given = 0;
-                    for statement in statements.iter() {
-                        let inside = Environment::of(environment, frame, given);
-                        let (value, fields) = match statement {
-                            SequenceStatement::Bind { value, .. } => (value, None),
-                            SequenceStatement::Open { value, names } => {
-                                (value, Some(names.len() as u32))
-                            }
-                        };
-                        self.step()?;
-                        let value =
-                            self.nested(|state| state.evaluate(run, instance, value, inside))?;
-                        match fields {
-                            None => {
-                                self.region.give(start + given, value);
-                                given += 1;
-                            }
-                            Some(fields) => {
-                                for field in 0..fields {
-                                    let projected = self.project(run, value, field)?;
-                                    self.region.give(start + given + field, projected);
-                                }
-                                given += fields;
-                            }
-                        }
-                    }
-                    if given != slots {
-                        return Err(Wrong::Malformed);
-                    }
-                    Step::Enter(ClosureNode {
-                        instance,
-                        term: result,
-                        environment: Environment::of(environment, frame, slots),
-                    })
+                Form::Sequence { statements, .. } => {
+                    let frame = self.region.frame(environment, statements.slots() as usize);
+                    self.sequence_from(run, closure, frame, 0, statements.start(), None)?
                 }
                 Form::Unknown { unknown, under } => {
                     let environment = self.outside(environment, under)?;
@@ -635,6 +594,224 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Step::Enter(next) => closure = next,
             }
         }
+    }
+
+    /// A sequence from one of its statements on: each statement is
+    /// evaluated into its names, in a loop, and the result goes on.
+    /// `closure` is the sequence in the environment around it, `frame`
+    /// holds its names, of which `given` have their values, and `taken`
+    /// is the value of the statement at `cursor` where it is known
+    /// already. A statement that takes apart a value which waits stops
+    /// the sequence there, as a neutral.
+    fn sequence_from<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        frame: Frame,
+        mut given: u32,
+        mut cursor: StatementCursor,
+        mut taken: Option<Value<U>>,
+    ) -> Result<Step<U>, Wrong> {
+        let ClosureNode {
+            instance,
+            term,
+            environment,
+        } = closure;
+        let Form::Sequence { statements, result } = self.form(run, instance, term) else {
+            return Err(Wrong::Malformed);
+        };
+        let slots = statements.slots();
+        let start = self.region.frames[frame.0].start;
+        while let Some((statement, next)) = statements.read(cursor) {
+            let inside = Environment::of(environment, frame, given);
+            let written = match statement {
+                SequenceStatement::Bind { value, .. }
+                | SequenceStatement::Open { value, .. }
+                | SequenceStatement::Take { value, .. } => value,
+            };
+            self.step()?;
+            let value = match taken.take() {
+                Some(value) => value,
+                None => self.nested(|state| state.evaluate(run, instance, written, inside))?,
+            };
+            match statement {
+                SequenceStatement::Bind { .. } => {
+                    self.region.give(start + given, value);
+                    given += 1;
+                }
+                SequenceStatement::Open { names, .. } => {
+                    let fields = names.len() as u32;
+                    for field in 0..fields {
+                        let projected = self.project(run, value, field)?;
+                        self.region.give(start + given + field, projected);
+                    }
+                    given += fields;
+                }
+                SequenceStatement::Take {
+                    constructor,
+                    names,
+                    others,
+                    default,
+                    ..
+                } => {
+                    let fields = names.len() as u32;
+                    let rigid = match self.force(run, value)? {
+                        Value::Rigid(rigid) => self.region.rigids[rigid.0],
+                        stuck => {
+                            let stopped = self.region.closure(ClosureNode {
+                                instance,
+                                term,
+                                environment: inside,
+                            });
+                            return self
+                                .eliminated(stuck, Elimination::Take(stopped, cursor.word()));
+                        }
+                    };
+                    let Some(Declaration::Constructor { number, .. }) =
+                        self.declaration(run, rigid.global, Part::Kind)
+                    else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let arguments = rigid.arguments.unwrap_or(Arguments::NONE);
+                    if number != constructor {
+                        let branch = others.get(number).or(default).ok_or(Wrong::Malformed)?;
+                        let form = self.branch_form(run, instance, branch);
+                        return Ok(Step::Enter(self.under_fields(
+                            instance,
+                            form.body,
+                            inside,
+                            arguments,
+                            form.names.len() as u32,
+                        )?));
+                    }
+                    // The fields are the last arguments: the parameters
+                    // of the type come before them.
+                    let parameters = arguments
+                        .count
+                        .checked_sub(fields)
+                        .ok_or(Wrong::Malformed)?;
+                    for field in 0..fields {
+                        let value = self.region.value(arguments.start + parameters + field);
+                        self.region
+                            .give(start + given + field, value.ok_or(Wrong::Malformed)?);
+                    }
+                    given += fields;
+                }
+            }
+            cursor = next;
+        }
+        if given != slots {
+            return Err(Wrong::Malformed);
+        }
+        Ok(Step::Enter(ClosureNode {
+            instance,
+            term: result,
+            environment: Environment::of(environment, frame, slots),
+        }))
+    }
+
+    /// A sequence that stopped at a statement, taken up now that the
+    /// value the statement takes apart is known: the names bound before
+    /// the statement are copied into a frame of its own, since the frame
+    /// they stand in may be taken up again at another value. O(those
+    /// names) beside the statements that follow.
+    fn sequence_taken_up<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        stopped: ClosureNode,
+        cursor: u32,
+        value: Value<U>,
+    ) -> Result<Step<U>, Wrong> {
+        let Form::Sequence { statements, .. } = self.form(run, stopped.instance, stopped.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let given = self.names_before(run, stopped, cursor)?;
+        let cursor = statements.at(cursor);
+        // The environment of the names bound before is the frame of the
+        // sequence with those names visible, or, with none, the
+        // environment around the sequence.
+        let (outside, before) = if given == 0 {
+            (stopped.environment, 0)
+        } else {
+            let frame = stopped.environment.frame.ok_or(Wrong::Malformed)?;
+            let node = self.region.frames[frame.0];
+            (node.parent, node.start)
+        };
+        let frame = self.region.frame(outside, statements.slots() as usize);
+        let start = self.region.frames[frame.0].start;
+        for name in 0..given {
+            let bound = self.region.value(before + name).ok_or(Wrong::Malformed)?;
+            self.region.give(start + name, bound);
+        }
+        let closure = ClosureNode {
+            environment: outside,
+            ..stopped
+        };
+        self.sequence_from(run, closure, frame, given, cursor, Some(value))
+    }
+
+    /// How many names the statements of a sequence bind before the
+    /// statement at a cursor. O(those statements).
+    pub(crate) fn names_before<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        sequence: ClosureNode,
+        cursor: u32,
+    ) -> Result<u32, Wrong> {
+        let Form::Sequence { statements, .. } = self.form(run, sequence.instance, sequence.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let cursor = statements.at(cursor);
+        let mut names = 0;
+        let mut at = statements.start();
+        while at != cursor {
+            let (statement, next) = statements.read(at).ok_or(Wrong::Malformed)?;
+            names += statement.slots();
+            at = next;
+        }
+        Ok(names)
+    }
+
+    /// A branch of a block read at an instance.
+    pub(crate) fn branch_form<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        instance: Instance,
+        branch: luminus_terms::Branch,
+    ) -> BranchForm<'a>
+    where
+        's: 'a,
+    {
+        match self.block(instance) {
+            None => run.root().branch_form(branch),
+            Some(block) => block.branch_form(branch),
+        }
+    }
+
+    /// The body of a branch that binds the last `fields` of some
+    /// arguments, inside an environment.
+    fn under_fields(
+        &mut self,
+        instance: Instance,
+        body: Term,
+        environment: Environment,
+        arguments: Arguments,
+        fields: u32,
+    ) -> Result<ClosureNode, Wrong> {
+        let parameters = arguments
+            .count
+            .checked_sub(fields)
+            .ok_or(Wrong::Malformed)?;
+        let frame = self
+            .region
+            .frame_over(environment, arguments.start + parameters);
+        Ok(ClosureNode {
+            instance,
+            term: body,
+            environment: Environment::of(environment, frame, fields),
+        })
     }
 
     /// The value of a term that stands as an argument.
@@ -747,29 +924,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.finish(run, step)
     }
 
-    /// How many parameters the former of a constructor has: the binders of
-    /// its declared type. O(1) after the first time for a former.
+    /// How many parameters a former has, as it states. O(1).
     pub(crate) fn parameters<R: Run<'s, Unknown = U>>(
-        &mut self,
+        &self,
         run: &R,
         former: Global,
-        at: Instance,
-        site: Option<Site>,
     ) -> Result<u32, Wrong> {
-        let source = former.source.0 as usize;
-        if let Some(count) = self.sources[source].parameters.get(&former.member) {
-            return Ok(*count);
+        match self.declaration(run, former, Part::Kind) {
+            Some(Declaration::Former { parameters, .. }) => Ok(parameters),
+            _ => Err(Wrong::Malformed),
         }
-        let declared = self.declared_type(run, former, at, site)?;
-        let count = match self.weak_head(run, declared)? {
-            Value::FunctionType(closure) => {
-                let closure = self.region.closures[closure.0];
-                self.shape(run, closure)?.1 as u32
-            }
-            _ => 0,
-        };
-        self.sources[source].parameters.insert(former.member, count);
-        Ok(count)
     }
 
     /// The field of that number of a value: the field itself where the
@@ -794,7 +958,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     source: rigid.global.source,
                     member: former,
                 };
-                let parameters = self.parameters(run, former, rigid.at, rigid.site)?;
+                let parameters = self.parameters(run, former)?;
                 (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
             }
             stuck => {
@@ -830,20 +994,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 else {
                     return Err(Wrong::Malformed);
                 };
-                let branch = self.branch(run, closure, number as usize)?;
-                let fields = branch.names.len() as u32;
+                let branch = self.branch(run, closure, Arm::Constructor(number))?;
+                let (body, fields) = (branch.body, branch.names.len() as u32);
                 let given = rigid.arguments.unwrap_or(Arguments::NONE);
                 // The fields are the last arguments: the parameters of the
-                // type come before them.
-                let parameters = given.count.checked_sub(fields).ok_or(Wrong::Malformed)?;
-                let frame = self
-                    .region
-                    .frame_over(closure.environment, given.start + parameters);
-                Ok(Step::Enter(ClosureNode {
-                    instance: closure.instance,
-                    term: branch.body,
-                    environment: Environment::of(closure.environment, frame, fields),
-                }))
+                // type come before them. The default branch binds none.
+                Ok(Step::Enter(self.under_fields(
+                    closure.instance,
+                    body,
+                    closure.environment,
+                    given,
+                    fields,
+                )?))
             }
             stuck => {
                 let made = made.unwrap_or_else(|| self.region.closure(closure));
@@ -966,18 +1128,34 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Some(opened) = opened else {
             return Ok(None);
         };
-        let step = match node.elimination {
-            None => Step::Done(opened),
-            Some(Elimination::Apply(arguments)) => self.apply(run, opened, arguments)?,
-            Some(Elimination::Match(made)) => {
-                let closure = self.region.closures[made.0];
-                self.scrutinize(run, opened, closure, Some(made))?
-            }
-            Some(Elimination::Project(field)) => Step::Done(self.project(run, opened, field)?),
+        let value = match node.elimination {
+            None => opened,
+            Some(elimination) => self.eliminate_value(run, opened, elimination)?,
         };
-        let value = self.finish(run, step)?;
         self.region.unfold(neutral, value);
         Ok(Some(value))
+    }
+
+    /// What an elimination comes to on a value.
+    pub(crate) fn eliminate_value<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        elimination: Elimination,
+    ) -> Result<Value<U>, Wrong> {
+        let step = match elimination {
+            Elimination::Apply(arguments) => self.apply(run, value, arguments)?,
+            Elimination::Match(made) => {
+                let closure = self.region.closures[made.0];
+                self.scrutinize(run, value, closure, Some(made))?
+            }
+            Elimination::Take(stopped, cursor) => {
+                let stopped = self.region.closures[stopped.0];
+                self.sequence_taken_up(run, stopped, cursor, value)?
+            }
+            Elimination::Project(field) => Step::Done(self.project(run, value, field)?),
+        };
+        self.finish(run, step)
     }
 
     /// The value with definitions and bindings opened until its head is

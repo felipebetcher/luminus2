@@ -22,7 +22,7 @@
 //! | tuple | tuple | its fields |
 //! | local | | a variable of the check; its type, and its value where it is bound, are in the table of locals |
 //! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
-//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match` or a projection), and a cell for the value once the head is opened |
+//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened |
 //! | suspended | suspension | a closure and a cell for its value |
 //!
 //! A local is made once and never used again for another variable, which
@@ -36,6 +36,23 @@
 //! `src/kernel/type_checker.cpp`; Rocq's `FFlex (RelKey _)`,
 //! `kernel/cClosure.ml`). So a type that mentions a binding holds the
 //! binding and not its value.
+//!
+//! **Refinements.** A branch of a `match` learns what some variables
+//! are: the scrutinee is its constructor, and an index of its type is
+//! what the constructor fixes (`unify.rs`). Such a variable is given the
+//! value for the extent of the branch, and is a binding there: nothing is
+//! substituted in the types that mention it, where Agda and Lean's
+//! `subst` rewrite the context. The refinements made so far are a tree,
+//! of which those in force are one path, so that whoever takes up work it
+//! left under a branch stands under that branch again (`restore`), as a
+//! persistent array is rerooted (Baker, "Shallow binding makes functional
+//! arrays fast", 1991). What a refinement let the region find is
+//! forgotten when it ends: the unfolding kept for a neutral whose head is
+//! a variable, and each answer kept since. An answer found before it
+//! stays right under it, but for the class of a type, which a refinement
+//! may let compute further: under a refinement only the classes found
+//! since it are read. O(1) to define a variable, and O(1) for each cell
+//! and each answer written under it to end it.
 //!
 //! **Environments.** A frame is a run of values and the environment
 //! outside it; an environment is a frame and how many of its values are
@@ -145,6 +162,10 @@ handle!(
     Flexible<U>, FlexibleNode
 );
 handle!(Frame, FrameNode);
+handle!(
+    /// The variables defined on the way into a branch, the last of them.
+    Refinement<U>, RefinementNode
+);
 handle!(
     /// One reading of a block in a check.
     Instance, InstanceNode
@@ -279,6 +300,10 @@ pub(crate) enum Elimination {
     Apply(Arguments),
     /// The `match` whose scrutinee is the neutral.
     Match(Closure),
+    /// The sequence that stopped at a statement which takes the neutral
+    /// apart: the sequence in the environment of the names bound before
+    /// that statement, and the cursor of the statement.
+    Take(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),
 }
@@ -321,6 +346,26 @@ pub(crate) struct InstanceNode {
     pub(crate) source: Source,
     /// The mention this reading is under; none for the block in work.
     pub(crate) under: Option<(Instance, Option<Site>)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RefinementNode<U> {
+    /// The refinement this one was made under.
+    parent: Option<Refinement<U>>,
+    local: Local<U>,
+    value: Value<U>,
+}
+
+/// A refinement in force, with where the region stood when it came into
+/// force.
+struct InForce<U> {
+    refinement: Refinement<U>,
+    trail: usize,
+    equal: usize,
+    types: usize,
+    neutral_types: usize,
+    classes: usize,
+    codes: usize,
 }
 
 /// A cell of the region that was written after a checkpoint.
@@ -372,6 +417,9 @@ pub struct Region<U> {
     /// Whether a declared function is an action by its type, by its block
     /// and its member.
     pub(crate) by_type: HashMap<(u32, Member), bool, WordBuildHasher>,
+    /// Whether a `type` needs a tag, by its block and its member
+    /// (`matching.rs`).
+    pub(crate) tags: HashMap<(u32, Member), bool, WordBuildHasher>,
     /// The binders the type of a function calls through, for each
     /// function type read: a range of `called_positions`.
     pub(crate) called: HashMap<(u32, Term), (u32, u32), WordBuildHasher>,
@@ -380,6 +428,10 @@ pub struct Region<U> {
     pub(crate) provisional: Vec<Member>,
     trail: Vec<Cell<U>>,
     checkpoints: u32,
+    /// Every refinement made, each under the one it was made under.
+    refinements: Table<RefinementNode<U>>,
+    /// Those in force, outermost first.
+    in_force: Vec<InForce<U>>,
 }
 
 /// The state of a region to come back to.
@@ -417,11 +469,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             codes: Memo::new(),
             ran: HashMap::default(),
             by_type: HashMap::default(),
+            tags: HashMap::default(),
             called: HashMap::default(),
             called_positions: Vec::new(),
             provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
+            refinements: Table::new(),
+            in_force: Vec::new(),
         }
     }
 
@@ -432,11 +487,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.atoms.clear();
         self.ran.clear();
         self.by_type.clear();
+        self.tags.clear();
         self.called.clear();
         self.called_positions.clear();
         self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;
+        self.refinements.truncate(0);
+        self.in_force.clear();
     }
 
     fn lengths(&self) -> [usize; 18] {
@@ -527,29 +585,133 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     fn close(&mut self) {
         self.checkpoints -= 1;
-        if self.checkpoints == 0 {
+        if !self.noting() {
             self.trail.clear();
         }
     }
 
+    /// Whether each cell written is noted: for a checkpoint to come back
+    /// to, or for a refinement to end.
+    fn noting(&self) -> bool {
+        self.checkpoints > 0 || !self.in_force.is_empty()
+    }
+
     pub(crate) fn unfold(&mut self, neutral: Neutral<U>, value: Value<U>) {
         self.neutrals[neutral.0].unfolded = Some(value);
-        if self.checkpoints > 0 {
+        if self.noting() {
             self.trail.push(Cell::Unfolded(neutral));
         }
     }
 
     pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
         self.suspensions[suspended.0].forced = Some(value);
-        if self.checkpoints > 0 {
+        if self.noting() {
             self.trail.push(Cell::Forced(suspended));
         }
     }
 
     pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {
         self.flexibles[flexible.0].solved = Some(value);
-        if self.checkpoints > 0 {
+        if self.noting() {
             self.trail.push(Cell::Solved(flexible));
+        }
+    }
+
+    /// The refinement in force, the innermost.
+    pub(crate) fn refined(&self) -> Option<Refinement<U>> {
+        self.in_force.last().map(|in_force| in_force.refinement)
+    }
+
+    /// How many classes were kept when the innermost refinement came into
+    /// force: those kept before it are not read under it.
+    pub(crate) fn class_floor(&self) -> (usize, usize) {
+        self.in_force
+            .last()
+            .map_or((0, 0), |in_force| (in_force.classes, in_force.codes))
+    }
+
+    /// Defines a variable for what is checked from here to the `restore`
+    /// that ends it. O(1).
+    pub(crate) fn refine(&mut self, local: Local<U>, value: Value<U>) -> Refinement<U> {
+        let refinement = Refinement(self.refinements.push(RefinementNode {
+            parent: self.refined(),
+            local,
+            value,
+        }));
+        self.enforce(refinement);
+        refinement
+    }
+
+    fn enforce(&mut self, refinement: Refinement<U>) {
+        let node = self.refinements[refinement.0];
+        self.locals[node.local.0].value = Some(node.value);
+        self.in_force.push(InForce {
+            refinement,
+            trail: self.trail.len(),
+            equal: self.equal.len(),
+            types: self.types.len(),
+            neutral_types: self.neutral_types.len(),
+            classes: self.classes.len(),
+            codes: self.codes.len(),
+        });
+    }
+
+    /// Ends the innermost refinement in force: its variable has no value,
+    /// and what was found under it is forgotten.
+    fn lift(&mut self) {
+        let Some(in_force) = self.in_force.pop() else {
+            return;
+        };
+        let node = self.refinements[in_force.refinement.0];
+        self.locals[node.local.0].value = None;
+        for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
+            // Only an unfolding through a variable reads what a variable
+            // is defined as: evaluation opens no binding.
+            if let Cell::Unfolded(neutral) = cell
+                && let Some(node) = self.neutrals.get_mut(neutral.0)
+                && matches!(node.head, Head::Local(_))
+            {
+                node.unfolded = None;
+            }
+        }
+        if self.checkpoints == 0 {
+            self.trail.truncate(in_force.trail);
+        }
+        self.equal.truncate(in_force.equal);
+        self.types.truncate(in_force.types);
+        self.neutral_types.truncate(in_force.neutral_types);
+        self.classes.truncate(in_force.classes);
+        self.codes.truncate(in_force.codes);
+    }
+
+    /// Makes the refinements in force those on the way to `to`: the ones
+    /// down to the first the two ways share are ended, and those of the
+    /// other come into force again. O(the refinements between the two),
+    /// beside what ending one forgets.
+    pub(crate) fn restore(&mut self, to: Option<Refinement<U>>) {
+        let mut entered = Vec::new();
+        let mut at = to;
+        // A refinement is made after the one it stands under, so the two
+        // ways are walked down by the greater of their ends.
+        loop {
+            let here = self.refined();
+            if here == at {
+                break;
+            }
+            match (here, at) {
+                (Some(inner), Some(target)) if target.0 > inner.0 => {
+                    entered.push(target);
+                    at = self.refinements[target.0].parent;
+                }
+                (None, Some(target)) => {
+                    entered.push(target);
+                    at = self.refinements[target.0].parent;
+                }
+                _ => self.lift(),
+            }
+        }
+        for refinement in entered.into_iter().rev() {
+            self.enforce(refinement);
         }
     }
 

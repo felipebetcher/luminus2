@@ -27,8 +27,8 @@ use crate::form::{
     Read, Site, Target, Term, Unknown,
 };
 use crate::store::{
-    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
-    SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class, pack_kind,
+    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN, PROJECTION,
+    SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class, pack_kind,
     pack_mark_and_default, pack_target, read_store,
 };
 
@@ -44,7 +44,7 @@ pub struct Variable {
 
 /// A statement of a sequence being written. Its names are given beside
 /// it, with the binders they close.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Bound {
     /// Binds one name to a value of a type.
     Bind {
@@ -54,6 +54,16 @@ pub enum Bound {
     },
     /// Binds `count` names, one for each field of a value.
     Open { value: Term, count: u32 },
+    /// Binds `count` names, one for each field of the constructor of
+    /// that number, where the value is of it; `others` and `default` are
+    /// the branches of the other constructors, as in a `match`.
+    Take {
+        value: Term,
+        constructor: u32,
+        count: u32,
+        others: Vec<(u32, Branch)>,
+        default: Option<Branch>,
+    },
 }
 
 pub struct TermBuilder {
@@ -164,9 +174,10 @@ impl TermBuilder {
         self.declare(member, Declaration::External { type_ });
     }
 
-    /// Declares a type or a type former.
-    pub fn former(&mut self, member: Member, type_: Term) {
-        self.declare(member, Declaration::Former { type_ });
+    /// Declares a type or a type former, whose first `parameters`
+    /// binders are its parameters and the rest its indices.
+    pub fn former(&mut self, member: Member, type_: Term, parameters: u32) {
+        self.declare(member, Declaration::Former { type_, parameters });
     }
 
     /// Declares the next constructor of a former.
@@ -465,6 +476,29 @@ impl TermBuilder {
         let mut before = 0;
         for statement in statements {
             match *statement {
+                Bound::Take {
+                    value,
+                    constructor,
+                    count: fields,
+                    ref others,
+                    default,
+                } => {
+                    range = range.max(self.under(value, before));
+                    self.store.extra.extend([
+                        fields << 2 | TAKE,
+                        value.0.word(),
+                        constructor,
+                        default.map_or(0, |branch| branch.0.word()),
+                    ]);
+                    if let Some(default) = default {
+                        range = range.max(self.branch_under(default, before));
+                    }
+                    range = range.max(self.branches(others, before));
+                    for (_, name) in &names[before..before + fields as usize] {
+                        self.store.extra.push(name.map_or(0, Id::word));
+                    }
+                    before += fields as usize;
+                }
                 Bound::Bind { type_, mark, value } => {
                     range = range
                         .max(self.under(type_, before))
@@ -484,7 +518,9 @@ impl TermBuilder {
                     count: fields,
                 } => {
                     range = range.max(self.under(value, before));
-                    self.store.extra.extend([fields << 1 | 1, value.0.word()]);
+                    self.store
+                        .extra
+                        .extend([fields << 2 | OPEN, value.0.word()]);
                     for (_, name) in &names[before..before + fields as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
@@ -541,26 +577,61 @@ impl TermBuilder {
         Branch(self.large(BRANCH, range, start))
     }
 
-    /// A `match`, with one branch for each constructor of the type of the
-    /// scrutinee, in their order.
-    pub fn match_(&mut self, scrutinee: Term, motive: Branch, branches: &[Option<Branch>]) -> Term {
+    /// A `match`: the branch of each constructor that has one, by the
+    /// number of the constructor, and the branch of every other
+    /// constructor, which binds no name.
+    ///
+    /// # Panics
+    ///
+    /// When two branches are of one constructor.
+    pub fn match_(
+        &mut self,
+        scrutinee: Term,
+        motive: Branch,
+        branches: &[(u32, Branch)],
+        default: Option<Branch>,
+    ) -> Term {
         let start = self.store.extra.len();
         let mut range = self
             .store
             .free_range(scrutinee.0)
             .max(self.store.free_range(motive.0));
-        self.store.extra.push(scrutinee.0.word());
-        self.store.extra.push(motive.0.word());
-        self.store.extra.push(count(branches.len()));
-        for branch in branches {
-            if let Some(branch) = branch {
-                range = range.max(self.store.free_range(branch.0));
-            }
-            self.store
-                .extra
-                .push(branch.map_or(0, |branch| branch.0.word()));
+        self.store.extra.extend([
+            scrutinee.0.word(),
+            motive.0.word(),
+            default.map_or(0, |branch| branch.0.word()),
+        ]);
+        if let Some(default) = default {
+            range = range.max(self.store.free_range(default.0));
         }
+        range = range.max(self.branches(branches, 0));
         Term(self.large(MATCH, range, start))
+    }
+
+    /// Writes the count of some branches, then each with the number of
+    /// its constructor, in the order of the numbers. The answer is their
+    /// free range seen from outside `binders` binders.
+    fn branches(&mut self, branches: &[(u32, Branch)], binders: usize) -> u32 {
+        let mut sorted = branches.to_vec();
+        sorted.sort_unstable_by_key(|(number, _)| *number);
+        assert!(
+            sorted.windows(2).all(|pair| pair[0].0 != pair[1].0),
+            "a constructor has one branch"
+        );
+        self.store.extra.push(count(sorted.len()));
+        let mut range = 0;
+        for (number, branch) in sorted {
+            range = range.max(self.branch_under(branch, binders));
+            self.store.extra.extend([number, branch.0.word()]);
+        }
+        range
+    }
+
+    /// The free range of a branch seen from outside `binders` binders.
+    fn branch_under(&self, branch: Branch, binders: usize) -> u32 {
+        self.store
+            .free_range(branch.0)
+            .saturating_sub(count(binders))
     }
 
     /// The free range of a term seen from outside `binders` binders.

@@ -25,7 +25,7 @@
 //! typing asks is then looked up in it: O(depth) for each. The place the
 //! block states for each site is compared with the one the terms give.
 //!
-//! Indices, positivity and termination are not checked yet.
+//! Termination is not checked yet.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -81,7 +81,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         let levels = typed?;
         match declaration {
-            Declaration::Former { type_ } => self.former(type_),
+            Declaration::Former { type_, parameters } => self.former(type_, parameters),
             Declaration::Constructor { type_, former, .. } => {
                 self.constructor(type_, former, &levels)
             }
@@ -162,7 +162,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `MarkDoesNotFit`, and what `class_of` refuses.
     pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal<R::Unknown>> {
-        let Some(Declaration::Former { type_ }) = self.run.root().declaration(former) else {
+        let Some(Declaration::Former { type_, .. }) = self.run.root().declaration(former) else {
             return Ok(());
         };
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
@@ -226,17 +226,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    fn former(&mut self, type_: Term) -> Result<(), Refusal<R::Unknown>> {
+    /// The rule of a former: its type ends in a sort, under binders of
+    /// which the first `parameters` are its parameters.
+    fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal<R::Unknown>> {
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
                 let mut telescope = self.telescope(type_)?;
+                if telescope.count() < parameters {
+                    return Err(Wrong::FormerType.into());
+                }
                 while telescope.given() < telescope.count() {
                     self.bind(&mut telescope)?;
                 }
                 self.result(&telescope)?
             }
-            other => other,
+            other if parameters == 0 => other,
+            _ => return Err(Wrong::FormerType.into()),
         };
         match self.weak_head(result)? {
             Value::Sort(_, level) => {
@@ -249,9 +255,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The rule of a constructor. `levels` holds the level of the sort
-    /// of each of its binders: the `type` is at least at the level of
-    /// every field, its parameters not counting.
+    /// The rule of a constructor: its first binders are the parameters
+    /// of its former, of the same types; the rest are its fields; and
+    /// its result is the former at those parameters, as variables, and
+    /// at an index for each binder the former has beyond them. `levels`
+    /// holds the level of the sort of each of its binders: the `type` is
+    /// at least at the level of every field, its parameters not counting.
     fn constructor(
         &mut self,
         type_: Term,
@@ -260,38 +269,50 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<(), Refusal<R::Unknown>> {
         let root = self.state.root;
         let former = self.state.resolve(&self.run, root, Target::Own(former));
+        let stated = self.state.parameters(&self.run, former)?;
         let former_type = self.state.declared_type(&self.run, former, root, None)?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
-        let mut sort = former_type;
+        let mut of_former = match self.weak_head(former_type)? {
+            Value::FunctionType(_) => Some(self.telescope(former_type)?),
+            _ => None,
+        };
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
                 let mut own = self.telescope(type_)?;
-                if let Value::FunctionType(_) = self.weak_head(former_type)? {
-                    let mut of_former = self.telescope(former_type)?;
-                    if own.count() < of_former.count() {
-                        return Err(Wrong::ConstructorResult.into());
-                    }
-                    for _ in 0..of_former.count() {
-                        let expected = self.parameter(&of_former)?;
-                        let found = self.parameter(&own)?;
-                        self.fits(found, expected)?;
-                        let variable = self.bind(&mut own)?;
-                        self.give(&mut of_former, variable)?;
-                        parameters.push(variable);
-                    }
-                    sort = self.result(&of_former)?;
+                if own.count() < stated {
+                    return Err(Wrong::ConstructorResult.into());
+                }
+                for _ in 0..stated {
+                    let of_former = of_former.as_mut().ok_or(Wrong::ConstructorResult)?;
+                    let expected = self.parameter(of_former)?;
+                    let found = self.parameter(&own)?;
+                    self.fits(found, expected)?;
+                    let variable = self.bind(&mut own)?;
+                    self.give(of_former, variable)?;
+                    parameters.push(variable);
                 }
                 while own.given() < own.count() {
                     self.bind(&mut own)?;
                 }
                 self.result(&own)?
             }
-            other => other,
+            other if stated == 0 => other,
+            _ => return Err(Wrong::ConstructorResult.into()),
         };
-        if !self.is_former_at(result, former, &parameters)? {
+        let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
+        if !self.is_former_at(result, former, &parameters, binders)? {
             return Err(Wrong::ConstructorResult.into());
         }
+        let sort = match &mut of_former {
+            Some(of_former) => {
+                while of_former.given() < of_former.count() {
+                    self.bind(of_former)?;
+                }
+                self.result(of_former)?
+            }
+            None => former_type,
+        };
         let Value::Sort(_, sort) = self.weak_head(sort)? else {
             return Err(Wrong::FormerType.into());
         };
@@ -299,12 +320,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.fields_at_most(fields, sort)
     }
 
-    /// Whether a type is a former at exactly these variables.
+    /// Whether a type is a former at exactly these variables for its
+    /// parameters, and at `binders` arguments in all.
     fn is_former_at(
         &mut self,
         type_: Value<R::Unknown>,
         former: Global,
         parameters: &[Value<R::Unknown>],
+        binders: u32,
     ) -> Result<bool, Wrong> {
         let Value::Rigid(rigid) = self.weak_head(type_)? else {
             return Ok(false);
@@ -312,8 +335,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let rigid = self.state.region.rigids[rigid.0];
         let (start, count) = rigid
             .arguments
-            .map_or((0, 0), |given| (given.start, given.count as usize));
-        if !self.state.same_global(rigid.global, former) || count != parameters.len() {
+            .map_or((0, 0), |given| (given.start, given.count));
+        if !self.state.same_global(rigid.global, former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {
@@ -600,6 +623,21 @@ impl Kernel {
         check.declaring(false);
         if let Some(last) = block.members().last() {
             settle(check, last)?;
+        }
+        // Positivity is asked of the types of the block together, once
+        // each is declared with its constructors.
+        let formers: Vec<Member> = block
+            .members()
+            .filter(|member| matches!(block.declaration(*member), Some(Declaration::Former { .. })))
+            .collect();
+        if let Some(last) = formers.last() {
+            let broken = check.positive(&formers).map_err(refused(*last))?;
+            if let Some((constructor, _)) = broken {
+                return Err(Refused {
+                    member: Some(constructor),
+                    reason: Wrong::Positivity,
+                });
+            }
         }
         // A declared type runs nothing.
         check.take_reasons();

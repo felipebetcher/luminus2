@@ -828,6 +828,12 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             }
             Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, ""),
             Wrong::BranchCount | Wrong::MissingBranch => (Code::ConstructorHasNoBranch, ""),
+            Wrong::NeverFits => (
+                Code::TypeMismatch,
+                "no value of this type is of the constructor the pattern names",
+            ),
+            Wrong::SequenceUnexpected => (Code::CannotInfer, "declare the type of the block"),
+            Wrong::Positivity => (Code::NotStrictlyPositive, ""),
             Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
             | Wrong::ActionNotStated

@@ -157,8 +157,12 @@ pub enum Declaration {
     External {
         type_: Term,
     },
+    /// A `type`. The first `parameters` binders of its type are its
+    /// parameters, the same variables in the result of every
+    /// constructor; the rest are its indices.
     Former {
         type_: Term,
+        parameters: u32,
     },
     /// The constructor `number` of `former`, counted from zero.
     Constructor {
@@ -175,7 +179,7 @@ impl Declaration {
             Self::Declared { type_ }
             | Self::Definition { type_, .. }
             | Self::External { type_ }
-            | Self::Former { type_ }
+            | Self::Former { type_, .. }
             | Self::Constructor { type_, .. } => type_,
         }
     }
@@ -209,9 +213,12 @@ pub enum Form<'t, U> {
         scrutinee: Term,
         /// The type of the `match`, under one name: the scrutinee.
         motive: Branch,
-        /// One for each constructor of the type of the scrutinee, in their
-        /// order; none for a constructor that cannot be.
+        /// The branch of each constructor that has one, by the number of
+        /// the constructor.
         branches: Branches<'t>,
+        /// The branch of every constructor that has none of its own. It
+        /// binds no name.
+        default: Option<Branch>,
     },
     /// Statements that each bind names for those after them, then a
     /// result under all of them.
@@ -277,10 +284,12 @@ impl<'t, U> Form<'t, U> {
                 scrutinee,
                 motive,
                 branches,
+                default,
             } => Form::Match {
                 scrutinee,
                 motive,
                 branches,
+                default,
             },
             Self::Sequence { statements, result } => Form::Sequence { statements, result },
             Self::TupleType { binders } => Form::TupleType { binders },
@@ -343,6 +352,17 @@ pub enum SequenceStatement<'t> {
     /// Binds one name for each field of a value of a tuple type or of a
     /// `type` of one constructor, in the order of the fields.
     Open { value: Term, names: BranchNames<'t> },
+    /// Binds one name for each field of a constructor of a `type`, for
+    /// the statements after it, where the value is of that constructor.
+    /// Where it is of another, the sequence is the branch of that one,
+    /// which stands under the names before the statement.
+    Take {
+        value: Term,
+        constructor: u32,
+        names: BranchNames<'t>,
+        others: Branches<'t>,
+        default: Option<Branch>,
+    },
 }
 
 impl SequenceStatement<'_> {
@@ -351,7 +371,7 @@ impl SequenceStatement<'_> {
     pub fn slots(&self) -> u32 {
         match self {
             Self::Bind { .. } => 1,
-            Self::Open { names, .. } => names.len() as u32,
+            Self::Open { names, .. } | Self::Take { names, .. } => names.len() as u32,
         }
     }
 }
@@ -359,6 +379,15 @@ impl SequenceStatement<'_> {
 /// Where a statement of a sequence starts among the statements.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementCursor(pub(crate) u32);
+
+impl StatementCursor {
+    /// The cursor as a number, for whoever keeps where a sequence
+    /// stopped.
+    #[must_use]
+    pub fn word(self) -> u32 {
+        self.0
+    }
+}
 
 /// The statements of a sequence. They are read in order, each in O(1).
 #[derive(Clone, Copy, Debug)]
@@ -399,29 +428,57 @@ impl<'t> Statements<'t> {
         let at = cursor.0 as usize;
         let head = *self.words.get(at)?;
         let term = |word: u32| Term(Id::from_word(word).expect("a statement holds terms"));
-        if head & 1 == 0 {
-            let words = &self.words[at..at + 5];
-            Some((
-                SequenceStatement::Bind {
-                    type_: term(words[1]),
-                    name: Id::from_word(words[2]),
-                    mark: crate::store::unpack_class(words[3]),
-                    value: term(words[4]),
-                },
-                StatementCursor(cursor.0 + 5),
-            ))
-        } else {
-            let count = (head >> 1) as usize;
-            Some((
-                SequenceStatement::Open {
-                    value: term(self.words[at + 1]),
-                    names: BranchNames {
-                        words: &self.words[at + 2..at + 2 + count],
+        match head & 3 {
+            crate::store::BIND => {
+                let words = &self.words[at..at + 5];
+                Some((
+                    SequenceStatement::Bind {
+                        type_: term(words[1]),
+                        name: Id::from_word(words[2]),
+                        mark: crate::store::unpack_class(words[3]),
+                        value: term(words[4]),
                     },
-                },
-                StatementCursor(cursor.0 + 2 + count as u32),
-            ))
+                    StatementCursor(cursor.0 + 5),
+                ))
+            }
+            crate::store::OPEN => {
+                let count = (head >> 2) as usize;
+                Some((
+                    SequenceStatement::Open {
+                        value: term(self.words[at + 1]),
+                        names: BranchNames {
+                            words: &self.words[at + 2..at + 2 + count],
+                        },
+                    },
+                    StatementCursor(cursor.0 + 2 + count as u32),
+                ))
+            }
+            _ => {
+                let count = (head >> 2) as usize;
+                let others = 2 * self.words[at + 4] as usize;
+                let names = at + 5 + others;
+                Some((
+                    SequenceStatement::Take {
+                        value: term(self.words[at + 1]),
+                        constructor: self.words[at + 2],
+                        names: BranchNames {
+                            words: &self.words[names..names + count],
+                        },
+                        others: Branches {
+                            words: &self.words[at + 5..names],
+                        },
+                        default: Id::from_word(self.words[at + 3]).map(Branch),
+                    },
+                    StatementCursor((names + count) as u32),
+                ))
+            }
         }
+    }
+
+    /// The cursor that has a word, as `StatementCursor::word` gave it.
+    #[must_use]
+    pub fn at(self, word: u32) -> StatementCursor {
+        StatementCursor(word)
     }
 
     pub fn iter(self) -> impl Iterator<Item = SequenceStatement<'t>> {
@@ -434,16 +491,18 @@ impl<'t> Statements<'t> {
     }
 }
 
-/// The branches of a `match`.
+/// The branches of a `match`, each with the number of its constructor,
+/// in the order of the numbers.
 #[derive(Clone, Copy, Debug)]
 pub struct Branches<'t> {
     pub(crate) words: &'t [u32],
 }
 
 impl Branches<'_> {
+    /// How many constructors have a branch.
     #[must_use]
     pub fn len(self) -> usize {
-        self.words.len()
+        self.words.len() / 2
     }
 
     #[must_use]
@@ -451,9 +510,28 @@ impl Branches<'_> {
         self.words.is_empty()
     }
 
+    /// The branch of the constructor of a number. O(log branches).
     #[must_use]
-    pub fn get(self, index: usize) -> Option<Branch> {
-        Id::from_word(*self.words.get(index)?).map(Branch)
+    pub fn get(self, number: u32) -> Option<Branch> {
+        let (mut low, mut high) = (0, self.len());
+        while low < high {
+            let middle = (low + high) / 2;
+            match self.words[2 * middle].cmp(&number) {
+                std::cmp::Ordering::Less => low = middle + 1,
+                std::cmp::Ordering::Greater => high = middle,
+                std::cmp::Ordering::Equal => {
+                    return Id::from_word(self.words[2 * middle + 1]).map(Branch);
+                }
+            }
+        }
+        None
+    }
+
+    /// Each branch with the number of its constructor, in order.
+    pub fn iter(self) -> impl Iterator<Item = (u32, Branch)> {
+        self.words
+            .chunks_exact(2)
+            .filter_map(|pair| Id::from_word(pair[1]).map(|branch| (pair[0], Branch(branch))))
     }
 }
 

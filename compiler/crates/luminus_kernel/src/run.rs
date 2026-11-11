@@ -205,9 +205,20 @@ pub enum Wrong {
     Mark,
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
-    /// A `match` has more or fewer branches than the type has constructors.
+    /// The branches of a `match` are not in the order of the
+    /// constructors of the type, or name none of them.
     BranchCount,
+    /// A constructor that fits the type of the scrutinee has no branch.
     MissingBranch,
+    /// The constructor of a statement that takes a value apart does not
+    /// fit the type of the value.
+    NeverFits,
+    /// A sequence that takes a value apart stands where no type is
+    /// expected of it.
+    SequenceUnexpected,
+    /// A type of the block stands where it may not in a field of a
+    /// constructor: not strictly positive, or in an index.
+    Positivity,
     /// A branch binds more or fewer names than the constructor has fields.
     FieldCount,
     /// A tuple stands where no tuple type is expected.

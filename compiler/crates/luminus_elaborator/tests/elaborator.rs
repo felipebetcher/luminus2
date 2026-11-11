@@ -509,14 +509,13 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                 scrutinee,
                 motive,
                 branches,
+                default,
             } => {
                 work.push(scrutinee);
-                work.push(block.branch_form(motive).body);
-                for number in 0..branches.len() {
-                    if let Some(branch) = branches.get(number) {
-                        work.push(block.branch_form(branch).body);
-                    }
-                }
+                let arms = std::iter::once(motive)
+                    .chain(branches.iter().map(|(_, branch)| branch))
+                    .chain(default);
+                work.extend(arms.map(|branch| block.branch_form(branch).body));
             }
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
@@ -525,6 +524,16 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
                             work.extend([type_, value]);
                         }
                         SequenceStatement::Open { value, .. } => work.push(value),
+                        SequenceStatement::Take {
+                            value,
+                            others,
+                            default,
+                            ..
+                        } => {
+                            work.push(value);
+                            let arms = others.iter().map(|(_, branch)| branch).chain(default);
+                            work.extend(arms.map(|branch| block.branch_form(branch).body));
+                        }
                     }
                 }
                 work.push(result);

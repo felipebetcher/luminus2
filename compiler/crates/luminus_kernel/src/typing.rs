@@ -74,7 +74,7 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Branch, Class, Declaration, Default, Form, Kind, Member, Read, SequenceStatement, Site,
+    Binder, Class, Declaration, Default, Form, Kind, Member, Read, SequenceStatement, Site,
     StatementCursor, Target, Term,
 };
 
@@ -82,7 +82,9 @@ use crate::action::{Ran, Verdict};
 use crate::check::Check;
 use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::evaluate::Arm;
 use crate::level::Found;
+use crate::matching::{Offer, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -240,6 +242,13 @@ enum Statement {
         value: Term,
         count: usize,
     },
+    Take {
+        value: Term,
+        constructor: u32,
+        count: usize,
+        own: Vec<u32>,
+        default: bool,
+    },
 }
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -311,11 +320,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
             _ => return Ok(None),
         };
-        let Some(Declaration::Former { .. }) =
+        let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.run, former.global, Part::Kind)
         else {
             return Ok(None);
         };
+        // A `type` with an index has no eta: which constructor a value
+        // is of says what its indices are.
+        if former.arguments.map_or(0, |given| given.count) != parameters {
+            return Ok(None);
+        }
         let [constructor] = self.state.constructors(&self.run, former.global)[..] else {
             return Ok(None);
         };
@@ -323,26 +337,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             source: former.global.source,
             member: constructor,
         };
-        let parameters = former.arguments.unwrap_or(Arguments::NONE);
-        let declared = self
-            .state
-            .declared_type(&self.run, constructor, former.at, former.site)?;
-        let telescope = match self.weak_head(declared)? {
-            Value::FunctionType(closure) => {
-                let mut telescope = self.telescope_of(closure)?;
-                for position in 0..parameters.count {
-                    let value = self.state.region.value(parameters.start + position);
-                    self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
-                        .map_err(|_| Wrong::FieldCount)?;
-                }
-                Some(telescope)
-            }
-            _ if parameters.count == 0 => None,
-            _ => return Err(Wrong::FieldCount),
-        };
+        let (telescope, _) = self.fields_of(former, constructor)?;
         Ok(Some(Record {
             telescope,
-            parameters: parameters.count,
+            parameters,
             constructor: Some(constructor),
         }))
     }
@@ -1417,191 +1415,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((body?, ran))
     }
 
-    /// The rule of a `match`: the type of the scrutinee is a `type` of no
-    /// constructor or of several, with one branch for each. A `type` of
-    /// one constructor has eta and is taken apart by its fields
-    /// (`open_statement`, `projection`), so that a record is read one way. The motive is a type under a
-    /// variable of that type; each branch has the motive at its
-    /// constructor over variables for the fields; the `match` has the
-    /// motive at the scrutinee. `motive_sort` is given the environment
-    /// with the variable and the variable, and answers the type of the
-    /// motive; `motive` answers the motive at a value; `fields` is given
-    /// the number of a constructor and its binders, those of the type's
-    /// parameters given, and answers how many fields its branch binds;
-    /// `branch` is given the number, the environment with the fields, the
-    /// fields and the type expected of the branch.
-    ///
-    /// The scrutinee is what the driver walked as `subject`. A `match` on
-    /// a value in the program is one use of it; one that runs looks at a
-    /// value out of the program only where its type has no constructor
-    /// (rule 5 of Rules). Each field a branch binds is held as the
-    /// scrutinee holds it, and the branches agree on what they use of the
-    /// values used once. A `match` with no branch never returns.
-    ///
-    /// # Errors
-    ///
-    /// `NotAnInductive`, `BranchCount`, `FieldCount`, `NotAType`, the
-    /// unknown a type waits on, and what the parts refuse.
-    #[expect(clippy::too_many_arguments, reason = "a `match` has that many parts")]
-    pub fn eliminate<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        scrutinee_type: Value<R::Unknown>,
-        scrutinee: Value<R::Unknown>,
-        subject: &Subject,
-        environment: Environment,
-        branches: usize,
-        motive_sort: impl FnOnce(
-            &mut Self,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
-        mut motive: impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-        mut fields: impl FnMut(&mut Self, usize, Option<&Telescope>) -> Result<usize, E>,
-        mut branch: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            &[Value<R::Unknown>],
-            Value<R::Unknown>,
-        ) -> Result<(), E>,
-    ) -> Result<Value<R::Unknown>, E> {
-        let former = match self.weak_head(scrutinee_type).map_err(refusal)? {
-            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
-            other => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
-        };
-        let Some(luminus_terms::Declaration::Former { .. }) =
-            self.state.declaration(&self.run, former.global, Part::Kind)
-        else {
-            return Err(refusal(Wrong::NotAnInductive));
-        };
-        let constructors = self.state.constructors(&self.run, former.global);
-        if constructors.len() == 1 {
-            return Err(refusal(Wrong::RecordMatched));
-        }
-        if constructors.len() != branches {
-            return Err(refusal(Wrong::BranchCount));
-        }
-
-        let variable = self.state.region.local(scrutinee_type);
-        let frame = self.state.region.frame(environment, 1);
-        let start = self.state.region.frames[frame.0].start;
-        self.state.region.give(start, variable);
-        let with_variable = Environment::of(environment, frame, 1);
-        self.names_its_value(subject).map_err(refusal)?;
-        let taken = self.take_subject(
-            subject,
-            SubjectKind::Taken {
-                type_: scrutinee_type,
-                constructors: constructors.len() as u32,
-            },
-        );
-        self.enter_erased();
-        let sort = motive_sort(self, with_variable, variable);
-        self.leave();
-        self.is_sort(sort?)?;
-
-        self.branches_begin();
-        for (number, constructor) in constructors.into_iter().enumerate() {
-            let global = Global {
-                source: former.global.source,
-                member: constructor,
-            };
-            self.branch_begins();
-            let (constructed, inside, bound) =
-                self.constructed(former, global, environment, |check, telescope| {
-                    fields(check, number, telescope)
-                })?;
-            let mut variables = Vec::with_capacity(bound.len());
-            for (field, (variable, mark)) in bound.into_iter().enumerate() {
-                self.bound(variable, mark, taken, field as u32);
-                variables.push(variable);
-            }
-            let expected = motive(self, constructed)?;
-            branch(self, number, inside, &variables, expected)?;
-            self.branch_ends();
-        }
-        self.branches_end();
-        motive(self, scrutinee)
-    }
-
-    /// A constructor of the type of a scrutinee over new variables for its
-    /// fields, the environment of its branch, which is the variables
-    /// inside the environment of the `match`, and the variables, each
-    /// with the mark of its field.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the three things a branch is checked with"
-    )]
-    pub(crate) fn constructed<E: From<Refusal<R::Unknown>>>(
-        &mut self,
-        former: RigidNode,
-        constructor: Global,
-        environment: Environment,
-        fields: impl FnOnce(&mut Self, Option<&Telescope>) -> Result<usize, E>,
-    ) -> Result<
-        (
-            Value<R::Unknown>,
-            Environment,
-            Vec<(Value<R::Unknown>, Option<Class>)>,
-        ),
-        E,
-    > {
-        let parameters = former.arguments.unwrap_or(Arguments::NONE);
-        let declared = self
-            .state
-            .declared_type(&self.run, constructor, former.at, former.site)
-            .map_err(refusal)?;
-        let mut telescope = match self.weak_head(declared).map_err(refusal)? {
-            Value::FunctionType(closure) => Some(self.telescope_of(closure).map_err(refusal)?),
-            _ => None,
-        };
-        if let Some(telescope) = &mut telescope {
-            for position in 0..parameters.count {
-                let value = self.state.region.value(parameters.start + position);
-                let value = value.ok_or(Wrong::Malformed).map_err(refusal)?;
-                self.give(telescope, value)
-                    .map_err(|_| refusal(Wrong::FieldCount))?;
-            }
-        }
-        let fields = fields(self, telescope.as_ref())?;
-        let count = parameters.count as usize + fields;
-        let given = self.state.region.reserve(count);
-        let frame = self
-            .state
-            .region
-            .frame_over(environment, given.start + parameters.count);
-        let inside = Environment::of(environment, frame, fields as u32);
-        let mut bound = Vec::with_capacity(fields);
-        let arguments = match &mut telescope {
-            Some(telescope) => {
-                if telescope.count as usize != count {
-                    return Err(refusal(Wrong::FieldCount));
-                }
-                for position in 0..given.count {
-                    let value = if position < parameters.count {
-                        let value = self.state.region.value(parameters.start + position);
-                        value.ok_or(Wrong::Malformed).map_err(refusal)?
-                    } else {
-                        let mark = self.next_binder(telescope).map_err(refusal)?.mark;
-                        let variable = self.bind(telescope).map_err(refusal)?;
-                        bound.push((variable, mark));
-                        variable
-                    };
-                    self.state.region.give(given.start + position, value);
-                }
-                Some(given)
-            }
-            None if count == 0 => None,
-            None => return Err(refusal(Wrong::FieldCount)),
-        };
-        let constructed = self.state.region.rigid(RigidNode {
-            global: constructor,
-            arguments,
-            ..former
-        });
-        Ok((constructed, inside, bound))
-    }
-
     /// The type of a term of the block in work, in an environment whose
     /// values are variables.
     ///
@@ -1673,7 +1486,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(self.projection(value_type, value, &subject, field)?.0)
             }
             Form::Sequence { .. } => {
-                let (inside, result) = self.statements(term, environment)?;
+                let (inside, result, _) = self.statements(term, environment, None)?;
                 self.infer(result, inside)
             }
             Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
@@ -1705,9 +1518,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 scrutinee,
                 motive,
                 branches,
+                default,
             } => {
-                let branches: Vec<Option<Branch>> =
-                    (0..branches.len()).map(|at| branches.get(at)).collect();
+                let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
                 let motive = self.run.root().branch_form(motive);
                 if motive.names.len() != 1 {
                     return Err(Wrong::BinderCount.into());
@@ -1718,27 +1531,63 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let value = self
                     .state
                     .argument(&self.run, root, scrutinee, environment)?;
-                let branch = |check: &Self, number: usize| {
-                    let branch = branches[number].ok_or(Wrong::MissingBranch)?;
-                    let form = check.run.root().branch_form(branch);
-                    Ok::<_, Wrong>((form.names.len(), form.body))
-                };
                 self.eliminate(
                     scrutinee_type,
                     value,
                     &subject,
                     environment,
-                    branches.len(),
+                    &own,
+                    default.is_some(),
                     |check, inside, _| check.infer(motive, inside),
                     |check, value| Ok(check.under(motive, environment, value)?),
-                    |check, number, _| Ok(branch(check, number)?.0),
-                    |check, number, inside, _, expected| {
-                        let body = branch(check, number)?.1;
-                        check.check(body, inside, expected)
-                    },
+                    |check, offer| check.branch(term, None, &offer),
+                    |_, _| Wrong::MissingBranch.into(),
                 )
             }
         }
+    }
+
+    /// A branch a rule offers, of a `match` of a finished term or of the
+    /// statement at a cursor of a sequence of one: it binds the fields
+    /// offered, and its body has the type expected.
+    fn branch(
+        &mut self,
+        term: Term,
+        statement: Option<StatementCursor>,
+        offer: &Offer<'_, R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        let (branches, default) = match (self.run.root().form(term), statement) {
+            (
+                Form::Match {
+                    branches, default, ..
+                },
+                None,
+            ) => (branches, default),
+            (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
+                Some((
+                    SequenceStatement::Take {
+                        others, default, ..
+                    },
+                    _,
+                )) => (others, default),
+                _ => return Err(Wrong::Malformed.into()),
+            },
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        let branch = match offer.arm {
+            Arm::Constructor(number) => branches.get(number),
+            Arm::Default => default,
+            Arm::Motive => None,
+        };
+        let form = self
+            .run
+            .root()
+            .branch_form(branch.ok_or(Wrong::MissingBranch)?);
+        if form.names.len() != offer.fields.len() {
+            return Err(Wrong::FieldCount.into());
+        }
+        let body = form.body;
+        self.check(body, offer.inside, offer.expected)
     }
 
     /// The rule of a function type over a finished term. The kind the
@@ -1793,19 +1642,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The statements of a sequence of a finished term, each by its rule,
-    /// in a loop: the environment of all its names, and its result. One
-    /// level of nesting whatever their number.
+    /// in a loop: the environment of all its names, its result, and the
+    /// statements that took a value apart, which end with the sequence.
+    /// One level of nesting whatever their number. `expected` is the type
+    /// of the sequence where it is checked against one.
     fn statements(
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, (Environment, Term), R> {
+        expected: Option<Value<R::Unknown>>,
+    ) -> Rule<'s, (Environment, Term, Vec<Taking<R::Unknown>>), R> {
         let root = self.state.root;
         let Form::Sequence { statements, result } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let (slots, mut cursor) = (statements.slots() as usize, statements.start());
         let mut sequence = self.sequence(environment, slots);
+        let mut taken = Vec::new();
         loop {
             // The statement is read again from its place, so that nothing
             // of the term is held while a rule runs.
@@ -1819,6 +1672,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             SequenceStatement::Open { value, names } => Statement::Open {
                                 value,
                                 count: names.len(),
+                            },
+                            SequenceStatement::Take {
+                                value,
+                                constructor,
+                                names,
+                                others,
+                                default,
+                            } => Statement::Take {
+                                value,
+                                constructor,
+                                count: names.len(),
+                                own: others.iter().map(|(number, _)| number).collect(),
+                                default: default.is_some(),
                             },
                         };
                         (statement, next)
@@ -1864,13 +1730,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         |_, _, _| {},
                     )?;
                 }
+                Statement::Take {
+                    value,
+                    constructor,
+                    count,
+                    own,
+                    default,
+                } => {
+                    // The other branches give the value of the sequence,
+                    // which has a type only where one is expected.
+                    let expected = expected.ok_or(Wrong::SequenceUnexpected)?;
+                    let inside = sequence.inside();
+                    let subject = self.subject();
+                    let value_type = self.infer(value, inside)?;
+                    let value = self.state.argument(&self.run, root, value, inside)?;
+                    let mut fields = 0;
+                    let taking = self.take_statement(
+                        &mut sequence,
+                        value_type,
+                        value,
+                        &subject,
+                        constructor,
+                        &own,
+                        default,
+                        expected,
+                        |_, _, _| fields += 1,
+                        |check, offer| check.branch(term, Some(cursor), &offer),
+                        |_, _| Wrong::MissingBranch.into(),
+                    );
+                    // A statement that failed left its branches open: the
+                    // member is refused whole.
+                    taken.push(taking?);
+                    if fields != count {
+                        return Err(Wrong::FieldCount.into());
+                    }
+                }
             }
             cursor = next;
         }
         if sequence.given != sequence.slots {
             return Err(Wrong::Malformed.into());
         }
-        Ok((sequence.inside(), result))
+        Ok((sequence.inside(), result, taken))
     }
 
     /// One binder of a function or of a function type of a finished term,
@@ -1957,8 +1858,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Form::Sequence { .. } => {
                 return self.nested(|check| {
-                    let (inside, result) = check.statements(term, environment)?;
-                    check.check(result, inside, expected)
+                    let (inside, result, taken) =
+                        check.statements(term, environment, Some(expected))?;
+                    let checked = check.check(result, inside, expected);
+                    for taking in taken.into_iter().rev() {
+                        check.take_ends(taking);
+                    }
+                    checked
                 });
             }
             _ => {}

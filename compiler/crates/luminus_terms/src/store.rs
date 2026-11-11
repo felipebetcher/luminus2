@@ -16,17 +16,22 @@
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
 //! | branch | free range | start | count, body, names |
-//! | `match` | free range | start | scrutinee, motive, count, branches |
+//! | `match` | free range | start | scrutinee, motive, default branch or zero, count, then the number of a constructor and its branch for each |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
 //! | tuple type | free range | start | as a function type, with no result |
 //! | tuple | free range | start | count, fields |
 //! | projection | free range | start | value, field |
 //!
-//! A statement of a sequence that binds one name is five words: zero, its
-//! type, its name, its mark, its value. One that opens a value is one more
-//! than twice the count of its names, the value, then the names. So a
-//! sequence of n statements is one node and O(n) words, and its statements
-//! are read in order, each in O(1).
+//! A statement of a sequence starts with a word whose low two bits say
+//! what it is. One that binds a name is five words: zero, its type, its
+//! name, its mark, its value. One that opens a value is the count of its
+//! names above the two bits, the value, then the names. One that takes a
+//! value apart by a constructor is the count of its names above the two
+//! bits, the value, the number of the constructor, the default branch or
+//! zero, the count of the other branches, those branches as in a `match`,
+//! then the names. So a sequence of n statements is one node and O(n)
+//! words beside the other branches, and its statements are read in order,
+//! each in O(1).
 //!
 //! The free range of a term is one more than its highest free variable,
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
@@ -65,6 +70,11 @@ pub(crate) const SEQUENCE: u32 = 9;
 pub(crate) const TUPLE_TYPE: u32 = 10;
 pub(crate) const TUPLE: u32 = 11;
 pub(crate) const PROJECTION: u32 = 12;
+
+/// The low two bits of the first word of a statement of a sequence.
+pub(crate) const BIND: u32 = 0;
+pub(crate) const OPEN: u32 = 1;
+pub(crate) const TAKE: u32 = 2;
 
 /// The greatest value of the field of a node.
 pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
@@ -255,15 +265,16 @@ impl Store {
                 }
             }
             MATCH => {
-                let count = self.extra[start + 2] as usize;
+                let count = self.extra[start + 3] as usize;
                 Form::Match {
                     scrutinee: term_at(0),
                     motive: Branch(
                         Id::from_word(self.extra[start + 1]).expect("a match has a motive"),
                     ),
                     branches: Branches {
-                        words: &self.extra[start + 3..start + 3 + count],
+                        words: &self.extra[start + 4..start + 4 + 2 * count],
                     },
+                    default: Id::from_word(self.extra[start + 2]).map(Branch),
                 }
             }
             SEQUENCE => Form::Sequence {

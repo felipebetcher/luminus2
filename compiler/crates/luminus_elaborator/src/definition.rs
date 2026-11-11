@@ -626,7 +626,8 @@ fn type_definition(
     finish(check, first)?;
     let former = reserve(check, at_token(name));
     let run = check.run_mut();
-    run.builder.former(former, former_type);
+    run.builder
+        .former(former, former_type, parameters.len() as u32);
     run.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
 

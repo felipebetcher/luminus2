@@ -48,7 +48,7 @@
 //! the call stands where nothing runs. The kernel's run decides every
 //! member, so none of this is reached in it.
 
-use luminus_terms::{Acts, Branch, Declaration, Form, Kind, Member, Read, Term};
+use luminus_terms::{Acts, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::check::Check;
 use crate::class::Held;
@@ -390,14 +390,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// others. O(the fields), once for each type value.
     pub(crate) fn holds_code(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
         let type_ = self.weak_head(type_)?;
-        if let Some(known) = self.state.region.codes.get(type_) {
+        let floor = self.state.region.class_floor().1;
+        if let Some(known) = self.state.region.codes.get_since(type_, floor) {
             return Ok(known);
         }
         let depth = self.codes_inside.len();
         let holds = self.nested(|check| check.holds_code_head(type_))?;
         self.codes_inside.truncate(depth);
         if depth == 0 {
-            self.state.region.codes.insert(type_, holds);
+            self.state.region.codes.insert_since(type_, holds, floor);
         }
         Ok(holds)
     }
@@ -612,17 +613,15 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
                 scrutinee,
                 motive,
                 branches,
+                default,
             } => {
                 part(scrutinee, 0);
-                let mut branch = |branch: Branch| {
+                let arms = std::iter::once(motive)
+                    .chain(branches.iter().map(|(_, branch)| branch))
+                    .chain(default);
+                for branch in arms {
                     let form = reader.branch_form(branch);
                     part(form.body, form.names.len() as u32);
-                };
-                branch(motive);
-                for at in 0..branches.len() {
-                    if let Some(found) = branches.get(at) {
-                        branch(found);
-                    }
                 }
             }
             Form::Sequence { statements, result } => {
@@ -636,6 +635,20 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
                         }
                         luminus_terms::SequenceStatement::Open { value, names: more } => {
                             part(value, names);
+                            names += more.len() as u32;
+                        }
+                        luminus_terms::SequenceStatement::Take {
+                            value,
+                            names: more,
+                            others,
+                            default,
+                            ..
+                        } => {
+                            part(value, names);
+                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
+                                let form = reader.branch_form(branch);
+                                part(form.body, names + form.names.len() as u32);
+                            }
                             names += more.len() as u32;
                         }
                     }

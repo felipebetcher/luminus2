@@ -57,7 +57,7 @@ fn naturals(kernel: &mut Kernel) -> Naturals {
     let mut builder = TermBuilder::new();
     let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(natural, type_);
+    builder.former(natural, type_, 0);
     let itself = builder.mention(Target::Own(natural), None);
     builder.constructor(zero, natural, itself);
     let successor_type = arrow(&mut builder, &[itself], itself);
@@ -112,7 +112,7 @@ fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
     let successor = builder.mention(successor, None);
     let next = builder.application(successor, &[rest]);
     let successor = builder.branch(&[(p, None)], next);
-    let chosen = builder.match_(scrutinee, motive, &[Some(zero), Some(successor)]);
+    let chosen = builder.match_(scrutinee, motive, &[(0, zero), (1, successor)], None);
     let body = builder.function(
         Kind::Erased,
         &[(a, binder(natural)), (b, binder(natural))],
@@ -138,7 +138,7 @@ fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
     let natural = naturals.type_(&mut builder);
     let type_ = plain_type(&mut builder);
     let former_type = arrow(&mut builder, &[natural], type_);
-    builder.former(sized, former_type);
+    builder.former(sized, former_type, 1);
     let size = builder.bind();
     let itself = builder.mention(Target::Own(sized), None);
     let size_term = builder.variable(size);
@@ -253,7 +253,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let (option, none, some) = (builder.reserve(), builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
     let former_type = arrow(&mut builder, &[type_], type_);
-    builder.former(option, former_type);
+    builder.former(option, former_type, 1);
     let itself = builder.mention(Target::Own(option), None);
     let t = builder.bind();
     let t_term = builder.variable(t);
@@ -308,7 +308,12 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let value = builder.bind();
     let value_term = builder.variable(value);
     let some_branch = builder.branch(&[(value, None)], value_term);
-    let chosen = builder.match_(scrutinee, motive, &[Some(none_branch), Some(some_branch)]);
+    let chosen = builder.match_(
+        scrutinee,
+        motive,
+        &[(0, none_branch), (1, some_branch)],
+        None,
+    );
     let body = builder.function(Kind::Erased, &binders, chosen);
     builder.define(or, or_type, body);
 
@@ -358,7 +363,37 @@ fn what_does_not_stand_is_refused_with_its_reason() {
         refused(member, Wrong::ArgumentCount)
     );
 
-    // A `match` with a branch for one constructor of two.
+    // A `match` on a variable with a branch for one constructor of two:
+    // the other fits, and has none.
+    let one_branch = |builder: &mut TermBuilder, default: bool| {
+        let member = builder.reserve();
+        let natural = naturals.type_(builder);
+        let type_ = arrow(builder, &[natural], natural);
+        let zero = naturals.number(builder, 0);
+        let n = builder.bind();
+        let scrutinee = builder.variable(n);
+        let scrutinized = builder.bind();
+        let motive = builder.branch(&[(scrutinized, None)], natural);
+        let only = builder.branch(&[], zero);
+        let other = default.then(|| builder.branch(&[], zero));
+        let chosen = builder.match_(scrutinee, motive, &[(0, only)], other);
+        let body = builder.function(Kind::Erased, &[(n, binder(natural))], chosen);
+        builder.define(member, type_, body);
+        member
+    };
+    let mut builder = TermBuilder::new();
+    let member = one_branch(&mut builder, false);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::MissingBranch)
+    );
+    // With a default branch every constructor has one.
+    let mut builder = TermBuilder::new();
+    one_branch(&mut builder, true);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+
+    // A `match` on a value written with its constructor: no other
+    // constructor fits, so that one branch is all of them.
     let mut builder = TermBuilder::new();
     let member = builder.reserve();
     let natural = naturals.type_(&mut builder);
@@ -366,18 +401,15 @@ fn what_does_not_stand_is_refused_with_its_reason() {
     let scrutinized = builder.bind();
     let motive = builder.branch(&[(scrutinized, None)], natural);
     let only = builder.branch(&[], zero);
-    let chosen = builder.match_(zero, motive, &[Some(only)]);
+    let chosen = builder.match_(zero, motive, &[(0, only)], None);
     builder.define(member, natural, chosen);
-    assert_eq!(
-        admit(&mut kernel, builder),
-        refused(member, Wrong::BranchCount)
-    );
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
 
     // A constructor whose type ends in another type.
     let mut builder = TermBuilder::new();
     let (former, constructor) = (builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(former, type_);
+    builder.former(former, type_, 0);
     let natural = naturals.type_(&mut builder);
     builder.constructor(constructor, former, natural);
     assert_eq!(
@@ -594,7 +626,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let mut builder = TermBuilder::new();
     let (boxed, make) = (builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(boxed, type_);
+    builder.former(boxed, type_, 0);
     let natural = naturals.type_(&mut builder);
     let itself = builder.mention(Target::Own(boxed), None);
     let make_type = arrow(&mut builder, &[natural], itself);
@@ -639,7 +671,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let size = builder.bind();
     let size_term = builder.variable(size);
     let branch = builder.branch(&[(size, None)], size_term);
-    let matched = builder.match_(scrutinee, motive, &[Some(branch)]);
+    let matched = builder.match_(scrutinee, motive, &[(0, branch)], None);
     let body = builder.function(Kind::Erased, &[(made, binder(record))], matched);
     builder.define(member, type_, body);
     assert_eq!(

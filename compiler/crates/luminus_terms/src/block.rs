@@ -30,8 +30,8 @@ use luminus_structures::WordBuildHasher;
 use crate::form::{Declaration, Import, Member, Site, Term, Unknown};
 use crate::levels::Levels;
 use crate::store::{
-    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
-    SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
+    APPLICATION, BIND, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
+    PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
 };
 
 pub struct Block {
@@ -204,9 +204,10 @@ impl TermBuilder {
                     },
                     0,
                 ),
-                Declaration::Former { type_ } => (
+                Declaration::Former { type_, parameters } => (
                     Declaration::Former {
                         type_: root(type_)?,
+                        parameters,
                     },
                     0,
                 ),
@@ -374,21 +375,34 @@ impl Freezer<'_> {
             MATCH => {
                 word(extra[0], 0);
                 word(extra[1], 0);
-                for &branch in &extra[3..3 + extra[2] as usize] {
-                    word(branch, 0);
+                word(extra[2], 0);
+                for pair in extra[4..4 + 2 * extra[3] as usize].chunks(2) {
+                    word(pair[1], 0);
                 }
             }
             SEQUENCE => {
                 let (mut at, mut before) = (4, 0);
                 for _ in 0..extra[2] {
-                    if extra[at] & 1 == 0 {
-                        word(extra[at + 1], before);
-                        word(extra[at + 4], before);
-                        (at, before) = (at + 5, before + 1);
-                    } else {
-                        let names = extra[at] >> 1;
-                        word(extra[at + 1], before);
-                        (at, before) = (at + 2 + names as usize, before + names);
+                    let names = extra[at] >> 2;
+                    match extra[at] & 3 {
+                        BIND => {
+                            word(extra[at + 1], before);
+                            word(extra[at + 4], before);
+                            (at, before) = (at + 5, before + 1);
+                        }
+                        OPEN => {
+                            word(extra[at + 1], before);
+                            (at, before) = (at + 2 + names as usize, before + names);
+                        }
+                        _ => {
+                            word(extra[at + 1], before);
+                            word(extra[at + 3], before);
+                            let others = 2 * extra[at + 4] as usize;
+                            for pair in extra[at + 5..at + 5 + others].chunks(2) {
+                                word(pair[1], before);
+                            }
+                            (at, before) = (at + 5 + others + names as usize, before + names);
+                        }
                     }
                 }
                 word(extra[1], extra[0]);
@@ -507,12 +521,15 @@ impl Freezer<'_> {
                 let motive = self.copied(piece, extra[1], 0);
                 height = self.height(scrutinee).max(self.height(motive));
                 range = self.range(scrutinee, 0).max(self.range(motive, 0));
-                self.to.extra.extend([scrutinee, motive, extra[2]]);
-                for &branch in &extra[3..3 + extra[2] as usize] {
-                    let branch = self.copied(piece, branch, 0);
+                let default = self.copied(piece, extra[2], 0);
+                height = height.max(self.height(default));
+                range = range.max(self.range(default, 0));
+                self.to.extra.extend([scrutinee, motive, default, extra[3]]);
+                for pair in extra[4..4 + 2 * extra[3] as usize].chunks(2) {
+                    let branch = self.copied(piece, pair[1], 0);
                     height = height.max(self.height(branch));
                     range = range.max(self.range(branch, 0));
-                    self.to.extra.push(branch);
+                    self.to.extra.extend([pair[0], branch]);
                 }
                 Node::new(MATCH, range, start as u32)
             }
@@ -528,22 +545,44 @@ impl Freezer<'_> {
                         range = range.max(freezer.range(copy, before));
                         copy
                     };
-                    if extra[at] & 1 == 0 {
-                        let type_ = part(self, extra[at + 1]);
-                        let value = part(self, extra[at + 4]);
-                        let name = self.name(extra[at + 2]);
-                        self.to.extra.extend([0, type_, name, extra[at + 3], value]);
-                        (at, before) = (at + 5, before + 1);
-                    } else {
-                        let names = extra[at] >> 1;
-                        let value = part(self, extra[at + 1]);
-                        self.to.extra.extend([extra[at], value]);
-                        for &name in &extra[at + 2..at + 2 + names as usize] {
-                            let name = self.name(name);
-                            self.to.extra.push(name);
+                    let names = extra[at] >> 2;
+                    let first_name = match extra[at] & 3 {
+                        BIND => {
+                            let type_ = part(self, extra[at + 1]);
+                            let value = part(self, extra[at + 4]);
+                            let name = self.name(extra[at + 2]);
+                            self.to.extra.extend([0, type_, name, extra[at + 3], value]);
+                            (at, before) = (at + 5, before + 1);
+                            continue;
                         }
-                        (at, before) = (at + 2 + names as usize, before + names);
+                        OPEN => {
+                            let value = part(self, extra[at + 1]);
+                            self.to.extra.extend([extra[at], value]);
+                            at + 2
+                        }
+                        _ => {
+                            let value = part(self, extra[at + 1]);
+                            let default = part(self, extra[at + 3]);
+                            self.to.extra.extend([
+                                extra[at],
+                                value,
+                                extra[at + 2],
+                                default,
+                                extra[at + 4],
+                            ]);
+                            let others = 2 * extra[at + 4] as usize;
+                            for pair in extra[at + 5..at + 5 + others].chunks(2) {
+                                let branch = part(self, pair[1]);
+                                self.to.extra.extend([pair[0], branch]);
+                            }
+                            at + 5 + others
+                        }
+                    };
+                    for &name in &extra[first_name..first_name + names as usize] {
+                        let name = self.name(name);
+                        self.to.extra.push(name);
                     }
+                    (at, before) = (first_name + names as usize, before + names);
                 }
                 Node::new(SEQUENCE, range, start as u32)
             }

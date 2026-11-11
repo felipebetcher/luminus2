@@ -27,8 +27,9 @@
 //! each unknown O(1). Space: the term. Nothing costs in the scope.
 
 use luminus_kernel::{
-    Arguments, Body, BodyShape, DefaultShape, EliminationShape, Environment, HeadShape, Instance,
-    Local, Mentioned, Neutral, Refusal, Shape, StatementShape, Value, Wrong,
+    Arguments, Arm, Body, BodyShape, DefaultShape, EliminationShape, Environment, HeadShape,
+    Instance, Local, Mentioned, Neutral, Refusal, SequenceReader, Shape, StatementShape, Value,
+    Wrong,
 };
 use luminus_terms::{Binder, Bound, Default, Site, Target as Mention, Term, Unknown};
 
@@ -314,12 +315,35 @@ impl Quote {
     /// A body: its value, or where it is a sequence its statements in a
     /// loop, each name a binder of the sequence written, then its result.
     fn body<'s>(&mut self, check: &mut Ck<'s>, body: Body) -> Result<Term, Escape> {
-        let mut reader = match check.read_body(body)? {
-            BodyShape::Value(value) => return self.value(check, value),
-            BodyShape::Sequence(reader) => reader,
-        };
+        match check.read_body(body)? {
+            BodyShape::Value(value) => self.value(check, value),
+            BodyShape::Sequence(reader) => self.sequence(check, reader),
+        }
+    }
+
+    /// A new variable for a name of a branch, bound in the builder. The
+    /// variables of a branch are read by no rule here, so their type is
+    /// not asked: a sort stands for it.
+    fn variable(&mut self, check: &mut Ck<'_>) -> (Value<Unknown>, luminus_terms::Variable) {
+        let local = check.variable(Value::sort(None));
+        let builder = &mut check.run_mut().builder;
+        let variable = builder.bind();
+        if let Value::Local(local) = local {
+            self.bound.push((local, builder.depth() - 1));
+        }
+        (local, variable)
+    }
+
+    /// The statements of a sequence from where its reader stands, in a
+    /// loop, then its result.
+    fn sequence<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        mut reader: SequenceReader,
+    ) -> Result<Term, Escape> {
         let bound = self.bound.len();
         let (mut statements, mut names) = (Vec::new(), Vec::new());
+        let mut other = None;
         while let Some(statement) = check.next_statement(&mut reader)? {
             let (written, bindings) = match statement {
                 StatementShape::Bind {
@@ -344,7 +368,50 @@ impl Quote {
                     let written = Bound::Open { value, count };
                     (written, names.into_iter().zip(bindings).collect())
                 }
+                StatementShape::Take {
+                    value,
+                    constructor,
+                    names,
+                    bindings,
+                    others,
+                    default,
+                    arms,
+                } => {
+                    let value = self.value(check, value)?;
+                    let inside = self.bound.len();
+                    let mut written = Vec::with_capacity(others.len());
+                    for (number, fields) in others {
+                        let (locals, variables): (Vec<_>, Vec<_>) =
+                            (0..fields).map(|_| self.variable(check)).unzip();
+                        let body = check.other_branch(&arms, Arm::Constructor(number), &locals)?;
+                        let body = check.nested(|check| self.body(check, body))?;
+                        self.bound.truncate(inside);
+                        let bound: Vec<_> =
+                            variables.into_iter().map(|bound| (bound, None)).collect();
+                        written.push((number, check.run_mut().builder.branch(&bound, body)));
+                    }
+                    let default = match default {
+                        true => {
+                            let body = check.other_branch(&arms, Arm::Default, &[])?;
+                            let body = check.nested(|check| self.body(check, body))?;
+                            Some(check.run_mut().builder.branch(&[], body))
+                        }
+                        false => None,
+                    };
+                    let taken = Bound::Take {
+                        value,
+                        constructor,
+                        count: bindings.len() as u32,
+                        others: written,
+                        default,
+                    };
+                    (taken, names.into_iter().zip(bindings).collect())
+                }
                 StatementShape::Fields => continue,
+                StatementShape::Other(body) => {
+                    other = Some(body);
+                    break;
+                }
             };
             statements.push(written);
             let builder = &mut check.run_mut().builder;
@@ -356,7 +423,10 @@ impl Quote {
                 names.push((variable, name.map(|name| builder.name(&name))));
             }
         }
-        let result = check.sequence_result(&reader)?;
+        let result = match other {
+            Some(other) => other,
+            None => check.sequence_result(&reader)?,
+        };
         let result = check.nested(|check| self.body(check, result))?;
         self.bound.truncate(bound);
         if statements.is_empty() {
@@ -536,42 +606,44 @@ impl Quote {
                 Ok(check.run_mut().builder.projection(inner, field))
             }
             Some(EliminationShape::Match(closure)) => {
-                // The variables of a branch are read by no rule here, so
-                // their type is not asked: a sort stands for it.
-                let placeholder = Value::sort(None);
                 let bound = self.bound.len();
-                let variable = |quote: &mut Self, check: &mut Ck<'s>| {
-                    let local = check.variable(placeholder);
-                    let builder = &mut check.run_mut().builder;
-                    let variable = builder.bind();
-                    if let Value::Local(local) = local {
-                        quote.bound.push((local, builder.depth() - 1));
-                    }
-                    (local, variable)
-                };
-                let (local, bound_variable) = variable(self, check);
-                let motive = check.branch_body(closure, None, &[local])?;
+                let (local, bound_variable) = self.variable(check);
+                let motive = check.branch_body(closure, Arm::Motive, &[local])?;
                 let motive = self.body(check, motive)?;
                 self.bound.truncate(bound);
                 let motive = check
                     .run_mut()
                     .builder
                     .branch(&[(bound_variable, None)], motive);
-                let mut branches = Vec::new();
-                for number in 0..check.branch_count(closure)? {
-                    let Some(fields) = check.branch_fields(closure, number)? else {
-                        branches.push(None);
-                        continue;
-                    };
+                let (written, default) = check.branches(closure)?;
+                let mut branches = Vec::with_capacity(written.len());
+                for (number, fields) in written {
                     let (locals, variables): (Vec<_>, Vec<_>) =
-                        (0..fields).map(|_| variable(self, check)).unzip();
-                    let body = check.branch_body(closure, Some(number), &locals)?;
+                        (0..fields).map(|_| self.variable(check)).unzip();
+                    let body = check.branch_body(closure, Arm::Constructor(number), &locals)?;
                     let body = self.body(check, body)?;
                     self.bound.truncate(bound);
                     let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
-                    branches.push(Some(check.run_mut().builder.branch(&names, body)));
+                    branches.push((number, check.run_mut().builder.branch(&names, body)));
                 }
-                Ok(check.run_mut().builder.match_(inner, motive, &branches))
+                let default = match default {
+                    true => {
+                        let body = check.branch_body(closure, Arm::Default, &[])?;
+                        let body = self.body(check, body)?;
+                        Some(check.run_mut().builder.branch(&[], body))
+                    }
+                    false => None,
+                };
+                Ok(check
+                    .run_mut()
+                    .builder
+                    .match_(inner, motive, &branches, default))
+            }
+            // The statement stands for the neutral: its value is written
+            // by the reader, which reads it where the sequence stopped.
+            Some(EliminationShape::Take(closure, cursor)) => {
+                let reader = check.stopped_sequence(closure, cursor)?;
+                self.sequence(check, reader)
             }
         }
     }
