@@ -558,29 +558,41 @@ is `Array(T, b + a)`, while `Array(T, n)` against `Array(T, m)` with
 `Equal(n, m)` in scope is a `cast` ([Equal types](proofs.md#equal-types)).
 
 **Rules of computation.** A definition whose type is a function to
-`Computes(lhs, rhs)` of the prelude is a lemma and a rule: where two values
-differ and one matches `lhs`, it is read as `rhs` and the two are compared
-again. `lhs` is a call of a definition on patterns: parameters of the lemma,
-each appearing, constructors or calls on patterns, and literals, a `Natural`
-literal matching `.Zero` and `.Successor`. A parameter that appears twice
-matches where its two values convert. A rule does not fire in evaluation;
-conversion and the procedures of
+`Computes(lhs, rhs)` of the prelude is a lemma and a rule: a call that is
+stuck and matches `lhs` is read as `rhs`. `lhs` is a call of a definition or
+of a declared member on patterns: parameters of the lemma, each appearing,
+constructors, types or calls on patterns, and literals, a `Natural` literal
+matching `.Zero` and `.Successor`. A parameter that appears twice matches
+where its two values convert. A rule does not fire in evaluation. Conversion,
+whoever reads the head of a value, as the rule of a call does of the type of
+what is called, and the procedures of
 [Decided arithmetic](proofs.md#decided-arithmetic) and
-[Decided equality](proofs.md#decided-equality) read stuck calls by it. It
-computes only in the definitions declared after its lemma. A lemma whose type
-or proof reaches, through the definitions and types it names, a definition
-declared after it, or one not written yet, is LUS2051. A rule is also refused,
-LUS2051, unless it keeps conversion decidable:
+[Decided equality](proofs.md#decided-equality) read stuck calls by it: a call
+whose definition computes is computed, and one that waits is read by the
+rule, before what it waits on is looked at. A rule computes in the
+[blocks](#universes) that stand after the block of its lemma, in the order of
+the file, and in no other: so no proof rests on the rule it proves, whatever
+the lemma is proved by. A lemma that states a rule is refused, LUS2051,
+unless the rule keeps conversion decidable:
 
 - it ends: `rhs` is below `lhs` in the recursive path order with multiset
-  status, where a definition is above every one defined before it and
-  constructors and literals are below every definition;
-- it overlaps no other rule: no term matches two left sides, and no left
-  side holds a call of the head of another rule;
-- it joins the definitions: where `lhs` computes to a `match` on a
-  parameter, at each constructor of it `lhs` computes to a value that
-  converts with `rhs`, the rule read at the smaller instances; with no split,
-  what `lhs` computes to converts with `rhs`.
+  status, where a definition is above every one whose body is written before
+  its own, and constructors, types and literals are below every definition.
+  `rhs` is read as parameters and members applied: one that holds a
+  function, a `match` or a parameter applied is not shown to end;
+- its pairs with the rules join: where `lhs` and a call inside the left side
+  of a rule in force, or that left side whole, match one term, the term read
+  by each rule gives two values that convert. So does a call of the head of
+  `lhs` inside `lhs` itself. Two left sides that match no term together ask
+  nothing;
+- it joins the definitions: with each call of `lhs` computed one step by its
+  definition, what `lhs` comes to converts with `rhs`. Where a call computes
+  to a `match` on a parameter, the parameter is split into its constructors,
+  once, and the same is asked at each; a call that does not compute asks
+  nothing.
+
+The pairs are compared by conversion with every rule in force, the new one
+too.
 
 **A bound.** The checker compares within a bound of the compiler. A
 comparison that reaches it is refused with an error that says so, never

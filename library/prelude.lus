@@ -125,9 +125,9 @@ public congruence_with = function (
 // ---- Rules of computation ---------------------------------------------------
 
 // Computes(from, to): `from == to`, stated as a rule of computation. A lemma
-// whose result is a `Computes` is a rule: conversion reads `from` as `to`
-// wherever the two sides were found different, as it reads a definition
-// (lang.md 1.5). The lemma is its proof.
+// whose result is a `Computes` is a rule: a call that is stuck and matches
+// `from` is read as `to`, in the blocks after the lemma's (theory.md, Rules
+// of computation). The lemma is its proof.
 public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
     from == to
 };
