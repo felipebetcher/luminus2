@@ -27,15 +27,18 @@ use std::hash::Hash;
 
 use luminus_terms::{Binder, Block, BranchForm, Declaration, Form, Kind, Read, Site, Target, Term};
 
-use crate::run::{Limits, Run, Wrong};
+use std::sync::Arc;
+
+use crate::run::{Limits, Part, Run, Wrong};
 use crate::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Global, Head, Instance,
-    InstanceNode, Neutral, Region, RigidNode, Source, Suspended, SuspensionNode, Value,
+    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Global,
+    Head, Instance, InstanceNode, Neutral, Region, RigidNode, Source, Suspended, SuspensionNode,
+    Value,
 };
 
 struct SourceNode<'s> {
     /// None for the block in work.
-    block: Option<&'s Block>,
+    block: Option<&'s Arc<Block>>,
     /// For each slot of the block's imports read so far, what it names.
     resolved: Vec<Option<Global>>,
 }
@@ -48,6 +51,9 @@ pub(crate) struct State<'s, U> {
     pub(crate) root: Instance,
     steps: u64,
     depth: u32,
+    /// Whether two calls of one definition that wait are compared by their
+    /// arguments (`Check::convert_at_last`).
+    pub(crate) at_last: bool,
 }
 
 /// What an elimination comes to: a value, or a term to go on with.
@@ -72,6 +78,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             root,
             steps: limits.steps,
             depth: limits.depth,
+            at_last: false,
         }
     }
 
@@ -101,7 +108,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     fn block(&self, instance: Instance) -> Option<&'s Block> {
-        self.sources[self.region.instances[instance.0].source.0 as usize].block
+        self.sources[self.region.instances[instance.0].source.0 as usize]
+            .block
+            .map(|block| &**block)
+    }
+
+    /// The block of a member; none for the block in work.
+    pub(crate) fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
+        self.sources[global.source.0 as usize].block
+    }
+
+    /// The mention an instance is read under; none for the block in work.
+    pub(crate) fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+        self.region.instances[instance.0].under
     }
 
     pub(crate) fn form<'a, R: Run<'s, Unknown = U>>(
@@ -176,6 +195,96 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// The text of a name of the block a closure reads.
+    pub(crate) fn text<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        closure: ClosureNode,
+        name: luminus_terms::Name,
+    ) -> &'a str
+    where
+        's: 'a,
+    {
+        match self.block(closure.instance) {
+            None => run.root().text(name),
+            Some(block) => block.text(name),
+        }
+    }
+
+    /// How many branches the `match` of a closure has.
+    pub(crate) fn match_parts<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<usize, Wrong> {
+        match self.form(run, closure.instance, closure.term) {
+            Form::Match { branches, .. } => Ok(branches.len()),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// How many fields a branch of the `match` of a closure binds; none
+    /// for a constructor that has no branch.
+    pub(crate) fn branch_fields<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+        number: usize,
+    ) -> Result<Option<usize>, Wrong> {
+        let Form::Match { branches, .. } = self.form(run, closure.instance, closure.term) else {
+            return Err(Wrong::Malformed);
+        };
+        if number >= branches.len() {
+            return Err(Wrong::Malformed);
+        }
+        if branches.get(number).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.branch(run, closure, number)?.names.len()))
+    }
+
+    /// The body of a branch of the `match` of a closure, or of its motive
+    /// where `number` is none, at values for the names it binds.
+    pub(crate) fn enter_branch<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        number: Option<usize>,
+        values: &[Value<U>],
+    ) -> Result<Value<U>, Wrong> {
+        let form = match number {
+            Some(number) => self.branch(run, closure, number)?,
+            None => {
+                let Form::Match { motive, .. } = self.form(run, closure.instance, closure.term)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                match self.block(closure.instance) {
+                    None => run.root().branch_form(motive),
+                    Some(block) => block.branch_form(motive),
+                }
+            }
+        };
+        if form.names.len() != values.len() {
+            return Err(Wrong::Malformed);
+        }
+        let body = form.body;
+        let given = self.region.reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.region.give(given.start + position as u32, *value);
+        }
+        let frame = self.region.frame_over(closure.environment, given.start);
+        self.evaluate(
+            run,
+            closure.instance,
+            body,
+            Environment {
+                frame: Some(frame),
+                visible: given.count,
+            },
+        )
+    }
+
     /// The free range of the term of a closure.
     pub(crate) fn free_range<R: Run<'s, Unknown = U>>(&self, run: &R, closure: ClosureNode) -> u32 {
         match self.block(closure.instance) {
@@ -196,7 +305,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.sources[right.0 as usize].block,
         ) {
             (None, None) => true,
-            (Some(left), Some(right)) => std::ptr::eq(left, right),
+            (Some(left), Some(right)) => Arc::ptr_eq(left, right),
             _ => false,
         }
     }
@@ -224,7 +333,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         let (block, member) = match node.block {
             None => run.imported(import),
-            Some(block) => block.imported(import),
+            Some(block) => {
+                let block: &'s Block = block;
+                block.imported(import)
+            }
         };
         let global = Global {
             source: Source(self.sources.len() as u32),
@@ -242,14 +354,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         global
     }
 
+    /// What a member is, read for one part of it. Every read of a member
+    /// of another block goes through here and `constructors`, and is told
+    /// to whoever runs the rules.
     pub(crate) fn declaration<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
         global: Global,
+        part: Part,
     ) -> Option<Declaration> {
         match self.sources[global.source.0 as usize].block {
             None => run.declared(global.member),
-            Some(block) => block.declaration(global.member),
+            Some(block) => {
+                run.read(block, global.member, part);
+                block.declaration(global.member)
+            }
         }
     }
 
@@ -260,7 +379,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Vec<luminus_terms::Member> {
         match self.sources[former.source.0 as usize].block {
             None => run.root().constructors(former.member).to_vec(),
-            Some(block) => block.constructors(former.member).to_vec(),
+            Some(block) => {
+                run.read(block, former.member, Part::Constructors);
+                block.constructors(former.member).to_vec()
+            }
         }
     }
 
@@ -293,7 +415,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         at: Instance,
         site: Option<Site>,
     ) -> Result<Value<U>, Wrong> {
-        let declaration = self.declaration(run, global).ok_or(Wrong::Undeclared)?;
+        let declaration = self
+            .declaration(run, global, Part::Type)
+            .ok_or(Wrong::Undeclared)?;
         let instance = self.instance_of(global, at, site);
         self.evaluate(run, instance, declaration.type_(), Environment::EMPTY)
     }
@@ -312,6 +436,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             index -= environment.visible;
             environment = frame.parent;
         }
+    }
+
+    /// An environment without its `under` innermost values. O(1) for each
+    /// frame it leaves.
+    pub(crate) fn outside(
+        &self,
+        mut environment: Environment,
+        mut under: u32,
+    ) -> Result<Environment, Wrong> {
+        while under > environment.visible {
+            under -= environment.visible;
+            environment = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].parent;
+        }
+        environment.visible -= under;
+        Ok(environment)
     }
 
     pub(crate) fn evaluate<R: Run<'s, Unknown = U>>(
@@ -341,7 +480,24 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     return Ok(Value::FunctionType(self.region.closure(closure)));
                 }
                 Form::Function { .. } => return Ok(Value::Function(self.region.closure(closure))),
-                Form::Unknown(unknown) => return Ok(Value::Unknown(unknown)),
+                Form::Unknown { unknown, under } => {
+                    let environment = self.outside(environment, under)?;
+                    match run.solution(unknown) {
+                        Some(solution) => Step::Enter(ClosureNode {
+                            instance,
+                            term: solution,
+                            environment,
+                        }),
+                        None => {
+                            let flexible = self.region.flexibles.push(FlexibleNode {
+                                unknown,
+                                environment,
+                                solved: None,
+                            });
+                            return Ok(Value::Unknown(Flexible(flexible)));
+                        }
+                    }
+                }
                 Form::Application {
                     function,
                     arguments,
@@ -400,8 +556,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         site: Option<Site>,
     ) -> Result<Value<U>, Wrong> {
         let global = self.resolve(run, at, target);
-        match self.declaration(run, global).ok_or(Wrong::Undeclared)? {
-            Declaration::Definition { .. } => {
+        match self
+            .declaration(run, global, Part::Kind)
+            .ok_or(Wrong::Undeclared)?
+        {
+            Declaration::Definition { .. } | Declaration::Declared { .. } => {
                 let head = Head::Definition { global, at, site };
                 Ok(self.region.neutral(head, None, None))
             }
@@ -418,7 +577,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     fn eliminated(&mut self, value: Value<U>, elimination: Elimination) -> Result<Step<U>, Wrong> {
         let (head, of) = match value {
             Value::Local(local) => (Head::Local(local), None),
-            Value::Unknown(unknown) => (Head::Unknown(unknown), None),
+            Value::Unknown(flexible) => (Head::Unknown(flexible), None),
             Value::Neutral(neutral) => (self.region.neutrals[neutral.0].head, Some(neutral)),
             _ => return Err(Wrong::Malformed),
         };
@@ -475,7 +634,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Value::Rigid(rigid) => {
                 let rigid = self.region.rigids[rigid.0];
                 let Some(Declaration::Constructor { number, .. }) =
-                    self.declaration(run, rigid.global)
+                    self.declaration(run, rigid.global, Part::Kind)
                 else {
                     return Err(Wrong::Malformed);
                 };
@@ -545,8 +704,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         }
                     }
                 }
-                Value::Unknown(unknown) => match run.solution(unknown) {
-                    Some(solution) => solution,
+                Value::Unknown(flexible) => match self.solved(run, flexible)? {
+                    Some(solved) => solved,
                     None => return Ok(value),
                 },
                 Value::Neutral(neutral)
@@ -562,10 +721,30 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// The value of the solution of an unknown in its environment, once it
+    /// is solved. Computed once for each node.
+    fn solved<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        flexible: Flexible<U>,
+    ) -> Result<Option<Value<U>>, Wrong> {
+        let node = self.region.flexibles[flexible.0];
+        if node.solved.is_some() {
+            return Ok(node.solved);
+        }
+        let Some(solution) = run.solution(node.unknown) else {
+            return Ok(None);
+        };
+        let root = self.root;
+        let value = self.nested(|state| state.evaluate(run, root, solution, node.environment))?;
+        self.region.solve(flexible, value);
+        Ok(Some(value))
+    }
+
     /// A neutral with its head opened one step: the body of the definition
     /// or the solution of the unknown, under the neutral's eliminations.
-    /// None where the head is a local or an unsolved unknown. Computed once
-    /// for each neutral.
+    /// None where the head is a local, an unsolved unknown or a definition
+    /// whose body is not written yet. Computed once for each neutral.
     pub(crate) fn unfolded<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
@@ -578,14 +757,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let opened = match (node.of, node.head) {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
             (None, Head::Local(_)) => None,
-            (None, Head::Unknown(unknown)) => run.solution(unknown),
+            (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             (None, Head::Definition { global, at, site }) => {
-                let Some(Declaration::Definition { body, .. }) = self.declaration(run, global)
-                else {
-                    return Err(Wrong::Malformed);
-                };
-                let instance = self.instance_of(global, at, site);
-                Some(self.nested(|state| state.evaluate(run, instance, body, Environment::EMPTY))?)
+                match self.declaration(run, global, Part::Body) {
+                    Some(Declaration::Definition { body, .. }) => {
+                        let instance = self.instance_of(global, at, site);
+                        Some(self.nested(|state| {
+                            state.evaluate(run, instance, body, Environment::EMPTY)
+                        })?)
+                    }
+                    Some(Declaration::Declared { .. }) => None,
+                    _ => return Err(Wrong::Malformed),
+                }
             }
         };
         let Some(opened) = opened else {
@@ -626,9 +809,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// The unknown at the head of a forced value, if one is.
     pub(crate) fn flexible(&self, value: Value<U>) -> Option<U> {
         match value {
-            Value::Unknown(unknown) => Some(unknown),
+            Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
             Value::Neutral(neutral) => match self.region.neutrals[neutral.0].head {
-                Head::Unknown(unknown) => Some(unknown),
+                Head::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
                 _ => None,
             },
             _ => None,

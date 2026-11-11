@@ -43,7 +43,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match declaration {
             Declaration::Former { type_ } => self.former(type_),
             Declaration::Constructor { type_, former, .. } => self.constructor(type_, former),
-            Declaration::Definition { .. } | Declaration::External { .. } => Ok(()),
+            Declaration::Declared { .. }
+            | Declaration::Definition { .. }
+            | Declaration::External { .. } => Ok(()),
         }
     }
 
@@ -167,7 +169,7 @@ impl<'s> Run<'s> for Admission<'s> {
         self.block
     }
 
-    fn imported(&self, import: Import) -> (&'s Block, Member) {
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         self.block.imported(import)
     }
 
@@ -179,11 +181,7 @@ impl<'s> Run<'s> for Admission<'s> {
         }
     }
 
-    fn solution(&self, unknown: Never) -> Option<Value<Never>> {
-        match unknown {}
-    }
-
-    fn type_of(&self, unknown: Never) -> Value<Never> {
+    fn solution(&self, unknown: Never) -> Option<Term> {
         match unknown {}
     }
 

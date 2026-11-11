@@ -69,8 +69,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.commit();
     }
 
-    /// One level of nesting of the rules, refused at the bound.
-    pub(crate) fn nested<T, E: From<Wrong>>(
+    /// One level of nesting of the rules, or of whoever drives them,
+    /// refused at the bound.
+    ///
+    /// # Errors
+    ///
+    /// `Bound` at the bound of depth, and what `inside` refuses.
+    pub fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {

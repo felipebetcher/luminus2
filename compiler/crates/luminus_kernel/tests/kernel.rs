@@ -421,11 +421,13 @@ fn a_term_nested_past_the_bound_is_refused() {
 }
 
 /// Someone who runs the rules with unknowns: it solves an unknown that
-/// stands alone to the other side, and waits otherwise.
+/// stands alone to a term the test gives for the other side, and waits
+/// otherwise.
 struct Trial<'s> {
     builder: TermBuilder,
     blocks: &'s [Arc<Block>],
-    solutions: HashMap<Unknown, Value<Unknown>>,
+    /// The term of each value the test may solve an unknown to.
+    terms: HashMap<Value<Unknown>, Term>,
 }
 
 impl<'s> Run<'s> for Trial<'s> {
@@ -436,18 +438,14 @@ impl<'s> Run<'s> for Trial<'s> {
         &self.builder
     }
 
-    fn imported(&self, import: Import) -> (&'s Block, Member) {
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
         let (block, member) = self.builder.imported(import);
         let held = self.blocks.iter().find(|held| Arc::ptr_eq(held, block));
         (held.unwrap(), member)
     }
 
-    fn solution(&self, unknown: Unknown) -> Option<Value<Unknown>> {
-        self.solutions.get(&unknown).copied()
-    }
-
-    fn type_of(&self, unknown: Unknown) -> Value<Unknown> {
-        unreachable!("no test types {unknown:?}")
+    fn solution(&self, unknown: Unknown) -> Option<Term> {
+        self.builder.solution(unknown)
     }
 
     fn flexible(
@@ -456,11 +454,13 @@ impl<'s> Run<'s> for Trial<'s> {
         flexible: Value<Unknown>,
         other: Value<Unknown>,
     ) -> Result<Conversion<Unknown>, Wrong> {
-        if flexible == Value::Unknown(unknown) {
-            check.run_mut().solutions.insert(unknown, other);
-            Ok(Conversion::Equal)
-        } else {
-            Ok(Conversion::Stuck(unknown))
+        let solution = check.run().terms.get(&other).copied();
+        match (flexible, solution) {
+            (Value::Unknown(_), Some(solution)) => {
+                check.run_mut().builder.solve(unknown, solution);
+                Ok(Conversion::Equal)
+            }
+            _ => Ok(Conversion::Stuck(unknown)),
         }
     }
 }
@@ -483,10 +483,14 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let trial = Trial {
         builder,
         blocks: &blocks,
-        solutions: HashMap::new(),
+        terms: HashMap::new(),
     };
     let mut check = Check::new(trial, Region::new(), Limits::default());
-    let mut value = |term| check.evaluate(term, Environment::EMPTY).unwrap();
+    let mut value = |term| {
+        let value = check.evaluate(term, Environment::EMPTY).unwrap();
+        check.run_mut().terms.insert(value, term);
+        value
+    };
     let (unknown_value, zero, one, sum) =
         (value(unknown_term), value(zero), value(one), value(sum));
 
@@ -501,7 +505,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     // Given up, and solved to `1` instead: the sum is `1`, and nothing the
     // first attempt computed or found equal is left.
     check.rollback(checkpoint);
-    check.run_mut().solutions.clear();
+    check.run_mut().builder.unsolve(unknown);
     assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
     assert_eq!(check.convert(sum, zero), Ok(Conversion::Different));
     assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));

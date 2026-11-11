@@ -30,6 +30,14 @@
 //! Comparing the last arguments of two calls goes on in a loop, so two long
 //! chains of constructors cost no nesting.
 //!
+//! A definition whose body is not written yet does not open: two calls of
+//! it are compared by their arguments, and it differs from anything else.
+//! `convert_at_last` is the comparison an elaborator makes when a
+//! definition ends: two calls of one definition whose opened forms wait on
+//! an unknown are compared by their arguments, which may solve it
+//! (`language/syntax.md`, Unification). Whoever asks it gives the
+//! comparison up when it does not answer equal.
+//!
 //! Two functions are compared under their binders, two function types
 //! binder by binder with the marks, and two `match`es that wait by being
 //! one term over environments that agree. Eta, propositions, tokens,
@@ -76,6 +84,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         right: Value<R::Unknown>,
     ) -> Result<Conversion<R::Unknown>, Wrong> {
         self.compare(left, right, Mode::Lazy)
+    }
+
+    /// Whether two values convert, where two calls of one definition that
+    /// wait on an unknown are compared by their arguments.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn convert_at_last(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        self.state.at_last = true;
+        let answer = self.compare(left, right, Mode::Lazy);
+        self.state.at_last = false;
+        answer
     }
 
     fn compare(
@@ -188,11 +213,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !definition || mode == Mode::AsWritten {
                     return Ok(Next::Answer(Conversion::Different));
                 }
-                return Ok(Next::Pair {
-                    before: Conversion::Equal,
-                    left: self.opened(neutral)?,
-                    right: other,
-                    mode,
+                return Ok(match self.opened(neutral)? {
+                    Some(opened) => Next::Pair {
+                        before: Conversion::Equal,
+                        left: opened,
+                        right: other,
+                        mode,
+                    },
+                    None => Next::Answer(Conversion::Different),
                 });
             }
             _ => Conversion::Different,
@@ -200,10 +228,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Next::Answer(answer))
     }
 
-    fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
-        self.state
-            .unfolded(&self.run, neutral)?
-            .ok_or(Wrong::Malformed)
+    /// A neutral with its head opened; none where its head does not open.
+    fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        self.state.unfolded(&self.run, neutral)
     }
 
     fn compare_neutrals(
@@ -241,42 +268,69 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 },
             ) => {
                 let same = self.state.same_global(left_global, right_global);
-                match mode {
-                    Mode::AsWritten if same => {
-                        Next::Answer(self.compare_spines(left, right, mode)?)
+                if mode == Mode::AsWritten {
+                    return Ok(Next::Answer(if same {
+                        self.compare_spines(left, right, mode)?
+                    } else {
+                        Conversion::Different
+                    }));
+                }
+                if same
+                    && mode == Mode::Lazy
+                    && self.compare_spines(left, right, Mode::AsWritten)? == Conversion::Equal
+                {
+                    return Ok(Next::Answer(Conversion::Equal));
+                }
+                // Of two different definitions the higher is opened, and
+                // both at one height; of two calls of one, both.
+                let (open_left, open_right) = if same || mode == Mode::Opened {
+                    (true, true)
+                } else {
+                    let left_height = self.state.height(&self.run, left_global);
+                    let right_height = self.state.height(&self.run, right_global);
+                    (left_height >= right_height, right_height >= left_height)
+                };
+                let mut left_opened = if open_left { self.opened(left)? } else { None };
+                let mut right_opened = if open_right {
+                    self.opened(right)?
+                } else {
+                    None
+                };
+                if left_opened.is_none() && right_opened.is_none() && !same {
+                    // The one chosen does not open: the other may.
+                    left_opened = self.opened(left)?;
+                    right_opened = self.opened(right)?;
+                }
+                match (left_opened, right_opened) {
+                    (None, None) if same => Next::Answer(self.compare_spines(left, right, mode)?),
+                    (None, None) => Next::Answer(Conversion::Different),
+                    (Some(left_value), Some(right_value)) if same => {
+                        let opened = self.compare(left_value, right_value, Mode::Opened)?;
+                        Next::Answer(match opened {
+                            Conversion::Stuck(_) if self.state.at_last => {
+                                match self.compare_spines(left, right, Mode::Lazy)? {
+                                    Conversion::Equal => Conversion::Equal,
+                                    _ => opened,
+                                }
+                            }
+                            _ => opened,
+                        })
                     }
-                    Mode::AsWritten => Next::Answer(Conversion::Different),
-                    Mode::Lazy if same => {
-                        if self.compare_spines(left, right, Mode::AsWritten)? == Conversion::Equal {
-                            Next::Answer(Conversion::Equal)
-                        } else {
-                            pair(self.opened(left)?, self.opened(right)?, Mode::Opened)
-                        }
-                    }
-                    Mode::Lazy => {
-                        let left_height = self.state.height(&self.run, left_global);
-                        let right_height = self.state.height(&self.run, right_global);
-                        let left_value = if left_height >= right_height {
-                            self.opened(left)?
-                        } else {
-                            Value::Neutral(left)
-                        };
-                        let right_value = if right_height >= left_height {
-                            self.opened(right)?
-                        } else {
-                            Value::Neutral(right)
-                        };
-                        pair(left_value, right_value, mode)
-                    }
-                    Mode::Opened => pair(self.opened(left)?, self.opened(right)?, mode),
+                    (left_value, right_value) => pair(
+                        left_value.unwrap_or(Value::Neutral(left)),
+                        right_value.unwrap_or(Value::Neutral(right)),
+                        mode,
+                    ),
                 }
             }
-            (Head::Definition { .. }, _) if mode != Mode::AsWritten => {
-                pair(self.opened(left)?, Value::Neutral(right), mode)
-            }
-            (_, Head::Definition { .. }) if mode != Mode::AsWritten => {
-                pair(Value::Neutral(left), self.opened(right)?, mode)
-            }
+            (Head::Definition { .. }, _) if mode != Mode::AsWritten => match self.opened(left)? {
+                Some(opened) => pair(opened, Value::Neutral(right), mode),
+                None => Next::Answer(Conversion::Different),
+            },
+            (_, Head::Definition { .. }) if mode != Mode::AsWritten => match self.opened(right)? {
+                Some(opened) => pair(Value::Neutral(left), opened, mode),
+                None => Next::Answer(Conversion::Different),
+            },
             _ => Next::Answer(Conversion::Different),
         })
     }

@@ -5,13 +5,18 @@ mod check;
 mod convert;
 mod evaluate;
 mod run;
+mod shape;
 mod typing;
 mod value;
 
 pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
-pub use run::{Conversion, Limits, Refusal, Run, Wrong};
+pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
+pub use shape::{
+    BinderShape, DefaultShape, EliminationShape, HeadShape, Mentioned, NeutralShape, Shape,
+};
 pub use typing::Telescope;
 pub use value::{
-    Checkpoint, Closure, Environment, Local, Neutral, Region, Rigid, Suspended, Value,
+    Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Region, Rigid,
+    Suspended, Value,
 };

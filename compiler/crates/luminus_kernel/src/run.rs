@@ -3,7 +3,9 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use luminus_terms::{Block, Declaration, Import, Member, Read};
+use std::sync::Arc;
+
+use luminus_terms::{Block, Declaration, Import, Member, Read, Term};
 
 use crate::check::Check;
 use crate::value::Value;
@@ -23,18 +25,21 @@ pub trait Run<'s>: Sized {
 
     /// The block and the member a slot of the imports of the block in work
     /// names.
-    fn imported(&self, import: Import) -> (&'s Block, Member);
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
 
     /// What a member of the block in work is, where a mention may read it.
     fn declared(&self, member: Member) -> Option<Declaration> {
         self.root().declaration(member)
     }
 
-    /// The value an unknown was solved to.
-    fn solution(&self, unknown: Self::Unknown) -> Option<Value<Self::Unknown>>;
+    /// The term an unknown was solved to, of the block in work, under the
+    /// binders the unknown was made under.
+    fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
 
-    /// The type of an unknown.
-    fn type_of(&self, unknown: Self::Unknown) -> Value<Self::Unknown>;
+    /// Told each time a rule reads a part of a member of another block.
+    /// Every such read goes through here, so whoever keeps what a block
+    /// read of the others keeps it from this.
+    fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
 
     /// Compares two values where the head of `flexible` is the unsolved
     /// `unknown`. Whoever has unknowns solves here, or answers that the
@@ -49,6 +54,19 @@ pub trait Run<'s>: Sized {
         flexible: Value<Self::Unknown>,
         other: Value<Self::Unknown>,
     ) -> Result<Conversion<Self::Unknown>, Wrong>;
+}
+
+/// What a rule reads of a member of another block.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Part {
+    /// Which kind of member it is, and for a constructor its number.
+    Kind,
+    /// Its declared type.
+    Type,
+    /// The body of a definition: it was unfolded.
+    Body,
+    /// The constructors of a former.
+    Constructors,
 }
 
 /// What comparing two values answers.

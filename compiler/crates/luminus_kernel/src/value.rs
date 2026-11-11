@@ -1,10 +1,17 @@
 //! Values, and the region of one check that holds them.
 //!
 //! A value is 8 bytes: what it is and, for all but a sort, a local and an
-//! unknown, the index of its node in a table of the region. A table holds
-//! the nodes of one kind, so nothing is decoded and an unknown is a value
-//! of the type of unknowns of whoever runs the rules: in the kernel that
-//! type has no value, and every branch on an unknown is dead by type.
+//! a local, the index of its node in a table of the region. A table holds
+//! the nodes of one kind, so nothing is decoded. The node of an unknown
+//! holds a value of the type of unknowns of whoever runs the rules: in the
+//! kernel that type has no value, so no such node is ever made and every
+//! branch that reads one is dead by type.
+//!
+//! **Unknowns.** An unknown belongs to the binders it was made under and
+//! is applied to nothing: its value is the unknown and the environment it
+//! is read in, cut to those binders, and its solution is a term that is
+//! evaluated there. Making one is O(1) whatever the scope, since the
+//! environment is a frame that exists.
 //!
 //! | Value | Node | Holds |
 //! |---|---|---|
@@ -12,6 +19,7 @@
 //! | function, function type | closure | the instance, the term, the environment |
 //! | rigid | rigid | a former, a constructor or a declared member, its site, its arguments |
 //! | local | | a variable of the check; its type is in the table of locals |
+//! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
 //! | neutral | neutral | a head, the neutral it eliminates, the elimination, and a cell for the value once the head is opened |
 //! | suspended | suspension | a closure and a cell for its value |
 //!
@@ -50,7 +58,7 @@ pub enum Value<U> {
     Function(Closure),
     Rigid(Rigid),
     Local(Local<U>),
-    Unknown(U),
+    Unknown(Flexible<U>),
     Neutral(Neutral<U>),
     Suspended(Suspended<U>),
 }
@@ -101,8 +109,15 @@ handle!(
     /// A term whose value is computed when first asked.
     Suspended<U>, SuspensionNode
 );
+handle!(
+    /// An unknown read in an environment.
+    Flexible<U>, FlexibleNode
+);
 handle!(Frame, FrameNode);
-handle!(Instance, InstanceNode);
+handle!(
+    /// One reading of a block in a check.
+    Instance, InstanceNode
+);
 
 /// The values a term is read in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -130,15 +145,21 @@ pub(crate) struct Global {
     pub(crate) member: Member,
 }
 
-/// A run of values of the region.
+/// A run of values of the region: the arguments of a call.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Arguments {
+pub struct Arguments {
     pub(crate) start: u32,
     pub(crate) count: u32,
 }
 
 impl Arguments {
     pub(crate) const NONE: Self = Self { start: 0, count: 0 };
+
+    /// How many values the run has.
+    #[must_use]
+    pub fn count(self) -> usize {
+        self.count as usize
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,7 +187,7 @@ pub(crate) struct LocalNode<U> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Head<U> {
     Local(Local<U>),
-    Unknown(U),
+    Unknown(Flexible<U>),
     /// A definition mentioned at a site of an instance.
     Definition {
         global: Global,
@@ -195,6 +216,15 @@ pub(crate) struct NeutralNode<U> {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct FlexibleNode<U> {
+    pub(crate) unknown: U,
+    /// The values of the binders the unknown was made under.
+    pub(crate) environment: Environment,
+    /// The value of its solution here, once it is solved and asked.
+    pub(crate) solved: Option<Value<U>>,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct SuspensionNode<U> {
     pub(crate) closure: ClosureNode,
     pub(crate) forced: Option<Value<U>>,
@@ -210,7 +240,6 @@ pub(crate) struct FrameNode {
 pub(crate) struct InstanceNode {
     pub(crate) source: Source,
     /// The mention this reading is under; none for the block in work.
-    #[expect(dead_code, reason = "the rules of levels read the path of a site")]
     pub(crate) under: Option<(Instance, Option<Site>)>,
 }
 
@@ -218,6 +247,7 @@ pub(crate) struct InstanceNode {
 enum Cell<U> {
     Unfolded(Neutral<U>),
     Forced(Suspended<U>),
+    Solved(Flexible<U>),
 }
 
 /// The storage of the values of one check. It is handed from one check to
@@ -228,6 +258,7 @@ pub struct Region<U> {
     pub(crate) locals: Table<LocalNode<U>>,
     pub(crate) neutrals: Table<NeutralNode<U>>,
     pub(crate) suspensions: Table<SuspensionNode<U>>,
+    pub(crate) flexibles: Table<FlexibleNode<U>>,
     pub(crate) frames: Table<FrameNode>,
     pub(crate) instances: Table<InstanceNode>,
     /// The arguments of calls and the values of frames; none where a
@@ -244,7 +275,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 10],
+    lengths: [usize; 11],
     trail: usize,
 }
 
@@ -257,6 +288,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             locals: Table::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
+            flexibles: Table::new(),
             frames: Table::new(),
             instances: Table::new(),
             values: Vec::new(),
@@ -269,12 +301,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 10]);
+        self.release(&[0; 11]);
         self.trail.clear();
         self.checkpoints = 0;
     }
 
-    fn lengths(&self) -> [usize; 10] {
+    fn lengths(&self) -> [usize; 11] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -286,10 +318,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.values.len(),
             self.equal.len(),
             self.types.len(),
+            self.flexibles.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 10]) {
+    fn release(&mut self, lengths: &[usize; 11]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -300,6 +333,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.values.truncate(lengths[7]);
         self.equal.truncate(lengths[8]);
         self.types.truncate(lengths[9]);
+        self.flexibles.truncate(lengths[10]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -325,6 +359,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
                 Cell::Forced(suspended) => {
                     if let Some(node) = self.suspensions.get_mut(suspended.0) {
                         node.forced = None;
+                    }
+                }
+                Cell::Solved(flexible) => {
+                    if let Some(node) = self.flexibles.get_mut(flexible.0) {
+                        node.solved = None;
                     }
                 }
             }
@@ -356,6 +395,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.suspensions[suspended.0].forced = Some(value);
         if self.checkpoints > 0 {
             self.trail.push(Cell::Forced(suspended));
+        }
+    }
+
+    pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {
+        self.flexibles[flexible.0].solved = Some(value);
+        if self.checkpoints > 0 {
+            self.trail.push(Cell::Solved(flexible));
         }
     }
 
