@@ -45,11 +45,6 @@ impl Telescope {
     pub fn given(&self) -> u32 {
         self.given
     }
-
-    #[must_use]
-    pub fn kind(&self) -> Kind {
-        self.kind
-    }
 }
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;

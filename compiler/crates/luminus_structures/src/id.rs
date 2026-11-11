@@ -136,18 +136,6 @@ impl<T> Table<T> {
     pub fn truncate(&mut self, length: usize) {
         self.values.truncate(length);
     }
-
-    /// Drops every value and keeps the memory.
-    pub fn clear(&mut self) {
-        self.values.clear();
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = (Id<T>, &T)> {
-        self.values
-            .iter()
-            .enumerate()
-            .map(|(index, value)| (Id::from_index(index), value))
-    }
 }
 
 impl<T> Default for Table<T> {

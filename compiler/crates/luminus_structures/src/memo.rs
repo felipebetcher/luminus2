@@ -54,12 +54,6 @@ impl<K: Copy + Eq + Hash, V: Copy> Memo<K, V> {
             self.answers.remove(&key);
         }
     }
-
-    /// Forgets every answer and keeps the memory.
-    pub fn clear(&mut self) {
-        self.answers.clear();
-        self.order.clear();
-    }
 }
 
 impl<K: Copy + Eq + Hash, V: Copy> Default for Memo<K, V> {
