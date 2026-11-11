@@ -94,6 +94,66 @@ built yet, and what is open.
   logic of the model. The model proves each `external` and that the logic
   is sound for the machine; the rules of the checker, the pairing of an
   `external` with its lemma and the lowering to the machine are trusted.
+- Nothing proves that conversion ends with every rule the kernel has
+  together: proofs that are one, an equality that computes by the head of
+  a type, a `cast` that computes by two heads and is its value between
+  types that convert, every `type` with indices, and quotients. The
+  published proofs cover less. Pujet and Tabareau prove normalization and
+  decidable conversion for an impredicative sort of propositions with an
+  observational equality and `cast`, with the natural numbers alone and
+  without cast on reflexivity (POPL 2023); with cast on reflexivity as a
+  rule of conversion, again for the natural numbers, formalized in Agda,
+  and they expect the other inductive types to add no difficulty, which
+  is a conjecture (TOPLAS 2025, theorems 5.3 to 5.6). Their set model
+  covers the whole scheme of inductive types for consistency, and
+  canonicity is proved for types with no index. Quotients are implemented
+  there and proved nowhere. Abel and Coquand's loop (LMCS 2020) needs an
+  impredicative sort of propositions and a `cast` that is its value
+  between convertible types; they leave open whether it needs the first.
+  The language has no impredicative sort, the kernel reduces no term of a
+  proposition, and the bound of the check refuses what does not end and
+  accepts nothing at the bound. Read by session #866, whose report holds
+  the places.
+- A `cast` on a constructor of a `type` with an index waits unless the
+  type the constructor gives converts with the type cast to, and a
+  `match` on a cast that waits waits with it: a type that could
+  compute and does not. A closed program loses nothing. The route that regains it in an open context, for phase
+  12b to weigh: the observational calculus with inductive families
+  (TOPLAS 2025, sections 4.2 and 7.4) keeps, with each constructor, the
+  equations of its indices as proofs it carries; a cast on a constructor
+  then moves those proofs and never looks at an index, and a `match`
+  gives its branch the equations as hypotheses and casts the result, in
+  place of refining. Here a value holds no index, and a branch is typed
+  with the index defined in place, so the same value at an index it only
+  equals would be read at types its fields do not have.
+- What phase 11 planned and did not build:
+  - The hypotheses of a branch of a `match` are not bound: the equations
+    a unification leaves (`Offer::left`) and the equality of the
+    scrutinee with its constructor reach the driver and no local holds
+    them. A branch binds its fields, then its hypotheses, which changes
+    how many names a branch has for evaluation, for the rule of a branch
+    and for quote; the stage that finds a hypothesis in scope exists.
+  - A `match` on a class of a quotient whose type is no proposition is
+    refused (LUS9003): its branch owes the proof that related values give
+    one value, with the `cast` where the type depends on the class, and
+    the term of a `match` has no place for that proof yet.
+  - The rows of `Equal` at a sort for two function types of one shape,
+    two tuple types of one length and two applications of one former stay
+    as written: a field of such a row is a function type over some of the
+    binders of another, which no value is. Their casts compute.
+  - A `cast` the checker inserts where one former stands at two arguments
+    proved equal (`proofs.md`, Equal types), and the `Equal` field of a
+    tuple that makes its own type.
+  - A stuck `cast` between two function types is compared with another
+    function that waits by their parts and not at new variables.
+  - A `match` written as a `cast` has its branch walked against the type
+    at the other side with nothing refined, so a branch that names the
+    refined variable where the other side is asked is refused.
+  - A parameter with a default that the result of a constructor leaves
+    out is read as repeated; where unification would find another value
+    for it, the rule of a constructor refuses a valid program.
+  - What an `Equal` stands for is found again at each opening: nothing
+    keeps it for the equality.
 - Universe levels are checked for every program a file can write but one
   kind: the levels of the program, which the type of a cell of static
   memory names, wait for the phase that makes cells
@@ -311,6 +371,27 @@ built yet, and what is open.
   source of following a written variable; Bourdoncle, "Efficient chaotic
   iteration strategies with widenings", 1993 (an inner component kept
   between rounds of the outer one), the source of the cost of nested loops.
+- Conversion and equality. Read by sessions #866 and #867, whose
+  reports hold the places and the quotes, and by no one else: Pujet and
+  Tabareau, "Observational equality: now for good", POPL 2022 (the rules
+  of `cast` and of the equality by the head of a type, a `cast` between
+  two heads as a neutral, quotients); "Impredicative observational
+  equality", POPL 2023; "Observational Equality Meets CIC", TOPLAS 2025
+  (cast on reflexivity as a rule of conversion, fording of indices, what
+  the proofs cover); Abel and Coquand, "Failure of normalization in
+  impredicative type theory with proof-irrelevant propositional
+  equality", LMCS 2020; Gilbert, Cockx, Sozeau and Tabareau, "Definitional
+  proof-irrelevance without K", POPL 2019 (which propositions are taken
+  apart into data, marks against inferring a type); Altenkirch, McBride
+  and Swierstra, "Observational equality, now!", 2007; Lean 4
+  `src/kernel/type_checker.cpp` (`is_def_eq_proof_irrel` before any
+  reduction since PR #15103, `is_def_eq_unit_like`, `try_eta_struct`) and
+  `quot.cpp`; Rocq `kernel/conversion.ml`, `cClosure.ml` and
+  `relevanceops.ml` (a mark read at the head, `FIrrelevant`,
+  `case_inversion`), and the observational branch (cast on reflexivity by
+  a rule that calls conversion); Agda `TypeChecking/Conversion.hs`. Read
+  at the source: the heads of the earlier compiler's `lus_kernel/conv.rs`
+  and `equality.rs`, and its review, Board file `f_qguakz4i0q`.
 - Prompting Claude Fable 5.2:
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2
 - The components of agent memory:

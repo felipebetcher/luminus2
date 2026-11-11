@@ -23,7 +23,8 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   given the type of each part by whoever drives it: `call`, `function`,
   `function_type`, `eliminate`, `is_sort`, and for sequences, tuples and
   records `sequence` with `bind_statement`, `open_statement` and
-  `take_statement`, `tuple_type`, `tuple` and `projection`. The kernel's driver, `infer`
+  `take_statement`, `tuple_type`, `tuple` and `projection`, and `cast`
+  and `ap`. The kernel's driver, `infer`
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
@@ -137,6 +138,41 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   was learned holds to its end (`take_ends`), so a block of such
   statements is one frame. A sequence that holds one is checked against
   a type and never has its type found.
+- `known.rs` is the names the rules know. A block states which of its
+  members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient` and
+  `Objective`, each with the members its rule produces, and
+  `stated_known` checks the shape the rule reads: nothing is taken on
+  trust, and no table of the run holds them.
+- Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
+  whether it is a proposition, a function type to one and a tuple of
+  them included, and whether it is a token of one value. Two values that
+  are both known to be of such a type convert before either is opened:
+  a variable by the class of its type, what a member stated to give a
+  proof gives, and a call or a field of one of those, told by one bit
+  of the neutral. A definition that gives a proof never unfolds, and an
+  argument at a position declared of a proposition is never forced. The
+  type of a value that waits is asked last, where the answer would be
+  that two values differ.
+- Two `match`es that wait are compared by the value each waits on and by
+  what the term reads of its environment (`reads.rs`): a variable read
+  only through fields at those fields; two of two terms by their motives
+  and branches.
+- `equality.rs` is `Equal`, `cast` and `ap`. An `Equal` stays its former
+  as a value and `row` opens it by the head of the type of its sides. A
+  row over binders or fields is a telescope that gives the types of the
+  row (`RowNode`), so `telescope` and `record` answer for a proof and
+  the rules of a call, a function, a tuple and a field read it as any
+  value. Conversion opens a row only where two types would differ.
+- `cast.rs` is how a `cast` computes: by the heads of its two types and
+  on its value, never on its proof, and to its value between two types
+  that convert. A value holds a cast as a neutral whose head is the
+  cast. Its rules compare, so `Check::weak_head` and conversion open it
+  and evaluation alone does not.
+- `proposition.rs` is rule 4: what a proposition holds, what a `match`
+  and a field read out of a proof, and a `match` on a proof taken by its
+  indices.
+- A comparison that reads shapes and no level runs inside
+  `levels_aside`.
 - `positive.rs` is positivity, asked of the formers of a block together
   once each is declared: one read of the value of each field, with the
   parameters a `type` or a definition uses only positively found as the
@@ -188,15 +224,24 @@ the checker runs; a local with an address; that what a binder its type
 calls through is given ends, which waits for what may not end. A field a pattern binds out of a value held
 `ghost`, where code runs, is not known to be held `ghost`. Of levels: the
 levels of the program, which need a cell of static memory to name one;
-a level "only in a proof" is told only where the term is in a type of a
-`type` or of an `external`; `cast` and `ap`. Of a `match`: the equations
-a unification leaves are given to the driver and are no hypotheses of
-the branch yet, which need `Equal`; a closed `Natural` is no constructor
+a level "only in a proof" is told where the term is in a type of a
+`type` or of an `external`, in the body of a member that gives a proof,
+in what such a member is called on, and in the proof of a `cast` and in
+an `ap`. Of a `match`: the equations a unification leaves are given to
+the driver and are no hypotheses of the branch yet; a closed `Natural` is no constructor
 to it; with a default branch the constructors that have no branch count
 as fitting, so rule 5 may refuse a `match` on an erased value whose
 default takes only constructors that cannot be. Of positivity: a
 declared former is positive in each argument of a sort, and nothing
 states one that is not. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a
-`loop`. Beyond it: what a proposition holds; propositions, tokens,
-arithmetic, the rules of computation.
+`loop`. Of conversion and equality, there: propositions and the
+conversion of two proofs, lemmas, tokens, two `match`es that wait, `Equal`
+by rows, `cast` and `ap`, a `match` on a proof by its indices, a class of
+a quotient and the equality of two, and rule 4. Not there yet: the
+hypotheses of a branch as locals; a `match` on a quotient whose type is no
+proposition, which is refused; the rows of `Equal` at a sort for two
+function types, two tuple types and two applications of one former, which
+stay as written; a cast on a constructor of a `type` with an index whose
+indices do not convert, which waits; arithmetic, the rules of
+computation.

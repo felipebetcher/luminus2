@@ -467,7 +467,10 @@ or `Stake`, convert. Each is still used once.
 A field whose type mentions earlier fields is compared as CIC^obs compares a
 dependent pair: the field of `a` is cast along `ap` of its type over the
 earlier fields, and is equal there to the field of `b`. Where a side is stuck
-the equality is stuck, but at a type of one constructor. Two function types are
+the equality is stuck, but at a type of one constructor; there, where neither
+side is written with the constructor and the type reaches itself through its
+fields, the equality stays as written, since reading both sides by **Eta**
+would never end. Two function types are
 of one kind where conversion makes them one, and where a computed class is not
 known yet their equality stays as written. Integers are compared by their
 numbers, injective at a fixed width, so an `Equal` of two words and one of
@@ -505,22 +508,25 @@ refines a variable `b` to `a`, and where nothing else in scope names `b`, is
 prelude's `cast(Family, value, equal)` is such a `match`.
 
 **Ap.** `ap(F, a, b, e)`, with `F` a function of one binder to a sort `S`,
-proves `Equal(F(a), F(b))` at `S`. It has no level of its own and adds no
+proves `Equal(F(a), F(b))` at `S`. The proof `e` of a `cast` or of an `ap`
+states its two sides in either order: equality is symmetric, and no rule reads
+the proof. It has no level of its own and adds no
 constraint ([Universes](#universes)). Only the checker writes it, for the casts
 it writes.
 
 **Cast-Reflexivity.** Where `A` and `B` convert, `cast(A, B, e, x)` converts
-with `x`, whatever `e` is. A projection or a `match` on a constructor under a
-cast that does not compute reads through it, as indexed types below say.
+with `x`, whatever `e` is.
 
 **Indexed types.** A constructor whose result fixes an index holds the equality
 of that index with the index of the value. Where the program builds it, that
-equality is `.Reflexivity`, and nothing is written. A constructor at an index
-equal to that one but not convertible with it is a constructor under a `cast`.
-A `match` takes a constructor's branch where the indices of the value convert
-with those the constructor fixes, its fields cast along the equality, and a
-path reads a field the same way ([Cells and paths](memory.md)). Such a type has
-no eta. A `match` on a value of a type of one constructor that is a proof or
+equality is `.Reflexivity`, and nothing is written. A `cast` between two
+applications of such a type, on a value written with a constructor, computes
+where the type the constructor gives at the cast fields converts with the
+second type: the constructor then stands there, its fields cast. Otherwise the
+cast waits: it is a constructor under a `cast`, at an index equal to its own
+and not convertible with it, and a `match` or a path on it waits with it
+([Cells and paths](memory.md)). A closed equality of two indices computes, so
+a closed cast does not wait. Such a type has no eta. A `match` on a value of a type of one constructor that is a proof or
 has no field is that constructor's branch once the indices convert, whatever
 the value is: with `p: Equal(a, a)`, `match p { .Reflexivity { v } }` is `v`.
 Comparing indices there solves no unknown.

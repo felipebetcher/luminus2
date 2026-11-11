@@ -123,6 +123,34 @@ up under it.
 Some value of a type is a tuple type, and positivity is one read of the
 value of each field of the types of a block.
 
+## Propositions and equality
+
+Conversion is untyped, and three of its rules ask what a value is of:
+two proofs of one proposition are one, two tokens of one type are one,
+and a type of one value has eta. The first two are answered with no
+type found. The class of a type says whether it is a proposition or a
+token; a variable has the class of its type, a member states whether it
+gives a proof, and a neutral holds one bit that says each of its
+eliminations is a call or a projection. So two proofs are told in O(1),
+before either is opened, and no proof term is walked or unfolded. The
+type of a value that waits is found only where the answer would
+otherwise be that two values differ, and kept.
+
+The names the rules know, `Equal` among them, are members of ordinary
+blocks. A block states which of its members they are, and the kernel
+checks the shape each rule reads, so no table of the run holds them.
+
+`Equal(T, a, b)` stays that former as a value, and a `match` on a proof
+of it refines as on any `type` with an index. What it stands for by the
+head of `T` is found where a rule needs it: conversion at two types that
+would differ, and the rules of a call, a function, a tuple and a field
+on a proof, which get a telescope that gives the types of the row. A
+`cast` is a term the checker writes and a neutral as a value. It
+computes by the heads of its two types and on its value, never on its
+proof, and it is its value between two types that convert. Those rules
+compare, so they stand with conversion and not with evaluation: reading
+the head of a value opens a cast, and evaluating a term does not.
+
 ## Classes and the count of uses
 
 The class of a type is found on its value, after substitution: whether a

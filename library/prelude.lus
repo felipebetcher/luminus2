@@ -213,16 +213,17 @@ public external NoMask: function (S: Type) -> ghost Type;
 // do. A step of Equivalent holds a value of T, so `objective` says that a
 // value holds no fact of a thread; a call leaves it out and the checker
 // decides it at T (lang.md 1.3, rule 4). Quotient holds it too, for the
-// Equivalent that the equality of two classes computes to.
-public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
-    public Class(value: T),
-};
-
+// Equivalent that the equality of two classes computes to; Equivalent is
+// declared first, since the block of Quotient names it.
 public Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
     public Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
     public Same(x: T = _): Self(Related, x, x),
     public Back(x: T = _, y: T = _, forth: Self(Related, y, x)): Self(Related, x, y),
     public Through(x: T = _, y: T = _, z: T = _, first: Self(Related, x, y), then: Self(Related, y, z)): Self(Related, x, z),
+};
+
+public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
+    public Class(value: T),
 };
 
 // ---- Natural numbers -------------------------------------------------------

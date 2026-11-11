@@ -460,6 +460,51 @@ What phase 10 leaves to those after it:
 - Phase 12b: two cycles whose statements interleave and that depend one
   way are two blocks in the wrong order (`README.md`, Open).
 
+What phase 11 leaves to those after it:
+
+- A name the rules know is stated by its block and checked by shape
+  (`luminus_terms`, `Known`; `luminus_kernel`, `known.rs`): `Unit`,
+  `Empty`, `Equal`, `Equivalent`, `Quotient`, `Objective`. A rule that
+  reads another name adds a variant and a shape. Phase 12: the
+  elaborator states a top-level declaration by its name in any file
+  (`definition.rs`, `state_known`), which becomes "declared in the
+  prelude"; the prelude declares `Equivalent` before `Quotient`.
+- Whether two values convert as proofs or as tokens is `Check::single`
+  on a value and `TypeClass::single` on a type (`convert.rs`,
+  `class.rs`); a member states whether it gives a proof
+  (`Read::gives_proof`), and such a definition never unfolds. Phase 24
+  reads these for which tokens convert, and phase 27 for what is erased:
+  neither adds a rule.
+- A `cast` is a neutral whose head is the cast, opened by `cast_step`
+  (`cast.rs`), and a `match` on a proof by `match_step`
+  (`proposition.rs`). Both compare, so only `Check::weak_head` and
+  conversion open them; `State::weak_head` does not. A rule that reads
+  the head of a value goes through `Check::weak_head`.
+- An `Equal` stays its former as a value. A rule that needs what it
+  stands for asks `Check::row` (`equality.rs`); the rules of a call, a
+  function, a tuple and a field get it through `telescope` and `record`.
+  Phase 13 adds the rows of `FixedInteger`, floats, addresses and arrays
+  there, and the arithmetic of conversion beside `compare_heads`.
+- The decisions of block 4 give a proof to an unknown where
+  `settle` (`luminus_elaborator`, `unify.rs`) calls `hypothesis`: a
+  decided goal is one more answer at that stage. A type written under
+  binders that close before their statement ends is answered by
+  `settle_hypotheses` while they stand. Phase 19 writes the `cast` of
+  `proofs.md`, Equal types, with `Check::cast` and `Check::ap`, as
+  `transport` (`expression.rs`) does for a `match` on a proof of
+  `Equal`.
+- A comparison that reads shapes and no level runs inside
+  `Check::levels_aside`: the shape of a known name, the sides of the
+  equality of a `cast`, a type a row gives.
+- Phase 11a: the rules of computation. `Computes` is one more known
+  name, a rule fires in `compare_heads` where two values differ, and
+  LUS2051 is asked where the lemma is declared.
+- Phase 12b: the list of `scratchpad/foundation/README.md` under "What
+  phase 11 planned and did not build", with the route for a cast on a
+  constructor of a type with an index.
+- The default bound of depth is 320 (`Limits`): a level of the walk
+  takes near six kilobytes of stack in a build that is not optimized.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many
@@ -497,6 +542,11 @@ What phase 10 leaves to those after it:
 12. Modules and visibility: roots, imports, `public`, the order of a run
     by modules, what is not checked, tests of several files. `syntax.md`:
     Modules and visibility; `errors.md`.
+
+11a. The rules of computation: a lemma whose type is a function to
+    `Computes(lhs, rhs)` read as a rule where two values differ, and what
+    LUS2051 asks of it: that it ends, overlaps no other rule and joins
+    the definitions. `theory.md`: Rules of computation.
 
 12a. Evaluation on an explicit stack. A comparison that computes through
     a chain of bindings or of definitions nests one level a link on the

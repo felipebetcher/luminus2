@@ -33,6 +33,15 @@ only way to make one, and the block a finished one is frozen into.
   each body and each cycle closed; a member holds where its type and its
   body were written (`Written`). A definition nobody closed is closed
   alone when the block is frozen.
+- A member may be stated to be a name the rules know (`Known`): `Unit`,
+  `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
+  `Quotient` with its `Equivalent`, `Objective`. A member states whether
+  it gives a proof at any arguments (`gives_proof`). Whoever writes the
+  block says both, and the kernel checks the shape of the one and the
+  type of the other.
+- `Cast` and `Ap` are terms only the checker writes: a value seen at
+  another type along a proof that the two types are equal, and the proof
+  that a family gives equal types at two equal values.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
   terms they reach. It is immutable and shared by `Arc`.

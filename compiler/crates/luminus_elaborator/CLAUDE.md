@@ -77,9 +77,20 @@ said where nothing does.
 The end of a statement fills what the statement left open, in stages
 that each have one place in `unify.rs`: the value of a type that has
 one, the search for a token, the decisions of proofs with the instances
-and the hypotheses in scope, and the default. The second and the third
-have no filler yet: a later phase gives its answer there, and adds no
-other pass.
+and the hypotheses in scope, and the default. The second has no filler
+yet, and of the third the hypothesis in scope is built:
+an unknown whose type is a proposition, or a fact of a declared former,
+takes the innermost variable in scope whose type converts with it. A
+type written under binders that close before their statement ends, and
+the value of a block, are answered while their scope stands. A later
+phase gives its answer at its stage, and adds no other pass.
+
+A top-level declaration that has the name and the shape of a name the
+rules know is stated so in its block, and each member is stated to give
+a proof where the result of its type is a proposition. A `match` on a
+proof of `Equal` whose type expected is no proposition, whose branch
+refines a variable that nothing else in scope names, is written as a
+`cast` along an `ap` (`expression.rs`, `transport`).
 
 What is read of the language: definitions with and without a type, forward
 declarations, `external`, `type` with parameters, function types,
@@ -106,7 +117,9 @@ top level, and a function that calls itself or others of its cycle,
 `self` inside a lambda included.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
-binder that a decision, an instance or a hypothesis in scope fills; the
+binder that a decision or an instance fills; the hypotheses of a branch;
+a `match` on a quotient that gives data; the `cast` between two
+applications of one former at arguments proved equal; the
 warning for `= _` that no call can find (LUS2053); the value unification
 would give, in the message of LUS2021; the kind of a function type in a
 block whose result or binders are left to be found; a write; a path
@@ -129,7 +142,10 @@ A test of what the compiler says of a program is a program of
 the count of uses, of `tests/actions/` for rule 6 of Rules, of
 `tests/levels/` for universe levels, of `tests/inductive/` for a `type`
 with indices, positivity and some-types, of `tests/matching/` for
-the rows of a `match`, refinement and `else`, and of
+the rows of a `match`, refinement, `else` and two `match`es that wait,
+of `tests/propositions/` for proofs that convert, hypotheses in scope
+and rule 4, of `tests/equality/` for the rows of `Equal`, casts and
+quotients, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
 unfolds inside its block.
 `tests/elaborator.rs` holds what no program shows: the grouping, the

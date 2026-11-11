@@ -50,9 +50,41 @@
 //!
 //! Two functions are compared under their binders, two function types
 //! and two tuple types binder by binder with the marks, two tuples field
-//! by field, and two `match`es that wait by being one term over
-//! environments that agree. Propositions, tokens, arithmetic and the
-//! rules of computation are not here yet.
+//! by field. Arithmetic and the rules of computation are not here yet.
+//!
+//! **Proofs and tokens** (`language/theory.md`, Conversion and equality).
+//! Two proofs of one proposition convert, and two tokens of one type.
+//! After the test of one value and before anything is opened, two values
+//! that are both known to be such are equal (`single`): a variable by
+//! the class of its type, which is kept; what a member stated to give a
+//! proof gives; a call or a field of one of those, by one bit of the
+//! neutral. Lean runs its test at the same place and pays an inferred
+//! type (`is_def_eq_proof_irrel`, before any reduction since PR #15103);
+//! Rocq reads a mark stored on every binder (`kernel/conversion.ml`,
+//! `relevanceops.ml`). Here the answer is a bit on a node that exists
+//! and a class in a memo. A definition that gives a proof never unfolds,
+//! and an argument at a position declared of a proposition is not
+//! compared and so never forced (`skipped_positions`), unless it is an
+//! unknown the comparison could solve. A proof with no bit, as a `match`
+//! that waits, is told last, by its type (`unless_one_value`). What
+//! makes it sound: a proposition is told by its sort, which substitution
+//! keeps; no term of a proposition is reduced; and what is read out of a
+//! proof is what rule 4 allows (`proposition.rs`). Cost: O(1) for each
+//! pair of proofs, whatever their size.
+//!
+//! **Two `match`es that wait** are one where the values they wait on
+//! convert and they agree on what their term reads of its environment,
+//! a variable read only through fields at those fields (`reads.rs`); two
+//! of two terms where their motives and branches are one under the same
+//! new variables. A `match` on a proof is its branch once its indices
+//! convert (`proposition.rs`).
+//!
+//! **Equalities and casts.** Two `Equal`s are compared as written, and
+//! by what each stands for where that would say they differ
+//! (`equality.rs`). A `cast` at the head of a value is opened by its
+//! rules before anything around it (`cast.rs`); two casts that wait are
+//! compared by their two types and their value, and never by their
+//! proof.
 //!
 //! **Bindings.** A binding, a local that has a value, is compared as a
 //! definition is: as written first, and opened where that does not show
