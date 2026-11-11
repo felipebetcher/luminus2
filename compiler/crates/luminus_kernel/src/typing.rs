@@ -287,6 +287,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Value::Neutral(neutral) = value else {
                 return Ok(value);
             };
+            // A neutral found to open by nothing is told so again while
+            // no variable was defined and no unknown solved
+            // (`Region::stuck`).
+            let now = self.state.settled(&self.run);
+            if self.state.region.stuck.get(neutral) == Some(now << 1 | 1) {
+                return Ok(value);
+            }
             let stepped = match self.cast_step(neutral)? {
                 // It reads the weak head of a type, which may come back
                 // here.
@@ -296,6 +303,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             match stepped {
                 Some(stepped) => from = stepped,
                 None => {
+                    if !self.run.any_rules() && self.state.settled(&self.run) == now {
+                        self.waits_whole(neutral, now);
+                    }
                     value = Value::Neutral(neutral);
                     return Ok(value);
                 }

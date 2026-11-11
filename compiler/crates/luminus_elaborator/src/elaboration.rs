@@ -218,6 +218,8 @@ pub(crate) struct Written {
 
 pub(crate) struct Elaboration<'s> {
     pub(crate) builder: TermBuilder,
+    /// How many times an unknown was solved or its solution taken back.
+    solved: u64,
     pub(crate) statement: Statement<'s>,
     pub(crate) statement_index: u32,
     /// Where the walk last said it stands.
@@ -355,6 +357,7 @@ impl<'s> Elaboration<'s> {
             names_read: Vec::new(),
             names_seen: HashSet::new(),
             builder: TermBuilder::new(),
+            solved: 0,
             statement,
             statement_index: 0,
             standing_at: At::Node(statement.root()),
@@ -707,6 +710,7 @@ impl<'s> Elaboration<'s> {
     /// Solves an unknown and wakes what waits on it.
     pub(crate) fn solve(&mut self, unknown: Unknown, solution: Term) {
         self.builder.solve(unknown, solution);
+        self.solved += 1;
         let mut next = self.unknowns[unknown.index()].waiting.take();
         if self.attempts > 0 {
             self.trail.push(Undo::Solved(unknown));
@@ -727,7 +731,10 @@ impl<'s> Elaboration<'s> {
     fn undo(&mut self, attempt: &Attempt) {
         for undo in self.trail.drain(attempt.trail..).rev() {
             match undo {
-                Undo::Solved(unknown) => self.builder.unsolve(unknown),
+                Undo::Solved(unknown) => {
+                    self.builder.unsolve(unknown);
+                    self.solved += 1;
+                }
                 Undo::Woke(unknown, waiting) => self.unknowns[unknown.index()].waiting = waiting,
                 Undo::Made(unknown) => self.unknowns[unknown.index()].dead = true,
             }
@@ -873,6 +880,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
         self.builder.solution(unknown)
+    }
+
+    fn solved(&self) -> u64 {
+        self.solved
     }
 
     fn acts(&self, member: Member) -> Option<bool> {

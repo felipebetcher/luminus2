@@ -96,7 +96,12 @@ No walk is refused for the depth of the stack of a thread. Evaluation is
 a machine whose stack is in the heap (`luminus_kernel`, `evaluate.rs`):
 a chain of definitions or of bindings that each wait on the one before,
 and a function that calls itself and reads the answer, cost an entry of
-a few bytes a link, and the steps of the check are their bound. The
+a few bytes a link, and the steps of the check are their bound. Two
+values that both wait are compared in their depth: a side that waits
+through a spine of eliminations is opened to its weak head once, each
+elimination run once on what its head comes to, and a level found to
+wait is not walked to its head again while nothing it waits on
+changed. The
 parser, the scan of a file into blocks, freeze and the cycles of
 termination loop over stacks of their own. Every other walk nests as
 what it reads nests, a term, a value or a type, and is a recursion: the

@@ -10,7 +10,8 @@
 //! - a call nested in its own argument;
 //! - a value nested through its first field, compared with another;
 //! - a level read under a chain of mentions as long as a chain of
-//!   definitions.
+//!   definitions;
+//! - two values that each wait through a spine of `match`es, compared.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on.
@@ -156,4 +157,24 @@ fn a_level_is_read_under_as_many_mentions_as_a_chain_has() {
     }
     writeln!(text, "through: F{last}(F{last}(Type)) = Carrier;").unwrap();
     assert_eq!(diagnostics("levels", &text), 0);
+}
+
+#[test]
+fn two_values_that_wait_through_deep_spines_are_compared() {
+    // `not` of `not` of ... of a call that opens, on a variable: each
+    // side comes to a `match` on a `match`, as deep as it is written,
+    // over the variable. The two are compared level by level, and each
+    // level is opened and found to wait once.
+    const DEPTH: usize = 20_000;
+    let mut text = String::from(TYPES);
+    text.push_str("identity = function (b: Bool) -> Bool { b };\n");
+    text.push_str("same = function (x: Bool) -> Equal(");
+    for inner in ["identity(x)", "identity(identity(x))"] {
+        text.push_str(&"not(".repeat(DEPTH));
+        text.push_str(inner);
+        text.push_str(&")".repeat(DEPTH));
+        text.push_str(if inner == "identity(x)" { ", " } else { "" });
+    }
+    text.push_str(") { .Reflexivity };\n");
+    assert_eq!(diagnostics("spines", &text), 0);
 }

@@ -615,6 +615,36 @@ S0 = ghost type (T: Type) { S0(operation: ghost function (a: T, b: T) -> T) };
 i0: S0(Natural) = .S0(function (a, b) { a });
 ";
 
+/// Two values that wait through a spine of `match`es, each over a call
+/// that opens, are compared in their depth: a side is opened to its weak
+/// head once, and a level found to wait is not walked to its head again.
+/// The bound of steps is far below the square of the depth.
+#[test]
+fn two_spines_that_wait_are_compared_in_their_depth() {
+    const DEPTH: usize = 2_000;
+    let mut text = String::from(
+        "Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+Bool = type { No, Yes };
+not = function (b: Bool) -> Bool { match b { .No { .Yes } .Yes { .No } } };
+identity = function (b: Bool) -> Bool { b };
+same = function (x: Bool) -> Equal(",
+    );
+    for inner in ["identity(x)", "identity(identity(x))"] {
+        text.push_str(&"not(".repeat(DEPTH));
+        text.push_str(inner);
+        text.push_str(&")".repeat(DEPTH));
+        text.push_str(if inner == "identity(x)" { ", " } else { "" });
+    }
+    text.push_str(") { .Reflexivity };\n");
+    let limits = Limits {
+        steps: 200 * DEPTH as u64,
+        ..Limits::default()
+    };
+    assert_eq!(elaborated_within(&text, limits).len(), 7);
+}
+
 /// A function type nested in the result of another, thousands deep,
 /// costs its levels: the kind of each asks whether its result is in the
 /// program and used once, which a function type answers by its kind, and

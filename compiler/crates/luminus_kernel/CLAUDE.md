@@ -265,6 +265,11 @@ could stand here.
   gives is an answer of the region (`Region::through`), forgotten as
   the pairs found equal are. A rule of computation reads the calls
   opened on the way through both (`computation.rs`, `read_until`).
+  Conversion opens a value that waits through a spine to its weak head
+  in one pass, and a call one step (`convert.rs`, `opened_side`); a
+  neutral that nothing opens is kept as waiting until a variable is
+  defined or an unknown solved (`Region::stuck`, `Run::solved`), so a
+  spine that waits is walked to its head once and not once a level.
 - Every other walk that nests once for each level of what it reads
   goes through `Check::nested` or `State::nested`, which run the level
   on a stack that grows (`luminus_structures`, `GrowingStack`).

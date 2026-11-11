@@ -452,6 +452,7 @@ struct InForce<U> {
     types: usize,
     neutral_types: usize,
     through: usize,
+    stuck: usize,
     classes: usize,
     codes: usize,
 }
@@ -507,6 +508,18 @@ pub struct Region<U> {
     /// may read what a variable is defined as, so it is an answer and
     /// no cell: it is forgotten as the pairs found equal are.
     pub(crate) through: Memo<Neutral<U>, Value<U>>,
+    /// The neutrals found to open no further, each with the count of
+    /// `settled` it was found at, doubled: a spine that waits is told to
+    /// wait in O(1) while nothing it could wait on changed. The low bit
+    /// says that no rule that compares opens it either, a cast, a
+    /// `match` on a proof or a rule of computation (`convert.rs`,
+    /// `opened`); without it only evaluation was asked (`evaluate.rs`,
+    /// `towards_weak_head`).
+    pub(crate) stuck: Memo<Neutral<U>, u64>,
+    /// How many times what a value may wait on changed: a variable was
+    /// defined by a refinement, or whoever runs the rules solved an
+    /// unknown.
+    pub(crate) settled: u64,
     /// The class found for a type (`class.rs`).
     pub(crate) classes: Memo<Value<U>, TypeClass>,
     /// Whether a value of a type may hold a code address (`action.rs`).
@@ -551,7 +564,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 22],
+    lengths: [usize; 23],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -585,6 +598,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             types: Memo::new(),
             neutral_types: Memo::new(),
             through: Memo::new(),
+            stuck: Memo::new(),
+            settled: 0,
             classes: Memo::new(),
             codes: Memo::new(),
             ran: HashMap::default(),
@@ -606,7 +621,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 22]);
+        self.release(&[0; 23]);
+        self.settled = 0;
         self.maxes.clear();
         self.atoms.clear();
         self.ran.clear();
@@ -625,7 +641,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 22] {
+    fn lengths(&self) -> [usize; 23] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -649,10 +665,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.aps.len(),
             self.rows.len(),
             self.through.len(),
+            self.stuck.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 22]) {
+    fn release(&mut self, lengths: &[usize; 23]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -675,6 +692,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.aps.truncate(lengths[19]);
         self.rows.truncate(lengths[20]);
         self.through.truncate(lengths[21]);
+        self.stuck.truncate(lengths[22]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -793,6 +811,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     fn enforce(&mut self, refinement: Refinement<U>) {
         let node = self.refinements[refinement.0];
         self.locals[node.local.0].value = Some(node.value);
+        self.settled += 1;
         self.in_force.push(InForce {
             refinement,
             trail: self.trail.len(),
@@ -800,6 +819,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             types: self.types.len(),
             neutral_types: self.neutral_types.len(),
             through: self.through.len(),
+            stuck: self.stuck.len(),
             classes: self.classes.len(),
             codes: self.codes.len(),
         });
@@ -830,6 +850,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.types.truncate(in_force.types);
         self.neutral_types.truncate(in_force.neutral_types);
         self.through.truncate(in_force.through);
+        self.stuck.truncate(in_force.stuck);
         self.classes.truncate(in_force.classes);
         self.codes.truncate(in_force.codes);
     }
@@ -876,6 +897,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.types.truncate(0);
         self.neutral_types.truncate(0);
         self.through.truncate(0);
+        self.stuck.truncate(0);
         self.classes.truncate(0);
         self.codes.truncate(0);
         self.skipped.clear();

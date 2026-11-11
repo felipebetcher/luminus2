@@ -109,6 +109,9 @@ pub(crate) struct State<'s, U> {
     /// How many comparisons that set levels aside are in work
     /// (`Check::levels_aside`).
     pub(crate) levels_aside: u32,
+    /// What `Run::solved` answered when it was last asked
+    /// (`towards_weak_head`).
+    solved_seen: u64,
     /// The pairs of equalities whose rows a comparison is inside of, the
     /// outermost first (`convert.rs`, `compare_equalities`).
     pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
@@ -229,6 +232,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             own_blocks: Vec::new(),
             rows_in_work: Vec::new(),
             levels_aside: 0,
+            solved_seen: 0,
         }
     }
 
@@ -1015,8 +1019,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         self.pending.push(Pending::Eliminate(elimination));
                         Control::Deliver(value)
                     }
-                    // Nothing of what it eliminates opened.
-                    _ => Control::Kept(neutral),
+                    // Nothing of what it eliminates opened: it waits,
+                    // until what a value may wait on changes.
+                    _ => {
+                        let now = self.region.settled;
+                        if self.region.stuck.get(neutral).map(|kept| kept >> 1) != Some(now) {
+                            let floor = self.region.stuck.len();
+                            self.region.stuck.insert_since(neutral, now << 1, floor);
+                        }
+                        Control::Kept(neutral)
+                    }
                 }
             }
             Pending::Through(neutral) => {
@@ -1031,7 +1043,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Value::Neutral(neutral) => {
                     self.step()?;
                     self.pending.push(Pending::Opening);
-                    self.towards_weak_head(neutral)
+                    self.towards_weak_head(run, neutral)
                 }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(opened) => {
@@ -1670,6 +1682,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         })
     }
 
+    /// The count of the times what a value may wait on changed, with the
+    /// unknowns solved since it was last asked counted in.
+    pub(crate) fn settled<R: Run<'s, Unknown = U>>(&mut self, run: &R) -> u64 {
+        let solved = run.solved();
+        if solved != self.solved_seen {
+            self.solved_seen = solved;
+            self.region.settled += 1;
+        }
+        self.region.settled
+    }
+
     /// A neutral opened towards its weak head, for `Opening`. A neutral
     /// that eliminates an elimination waits on the stack while what it
     /// eliminates is opened to its weak head, and its own elimination
@@ -1683,7 +1706,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// way is found through it (`computation.rs`). What is found here
     /// may read a variable a branch defined, so it is kept as an answer
     /// (`Region::through`).
-    fn towards_weak_head(&mut self, neutral: Neutral<U>) -> Control<U> {
+    fn towards_weak_head<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> Control<U> {
         let node = self.region.neutrals[neutral.0];
         let spine = node
             .of
@@ -1693,6 +1720,14 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         };
         if let Some(kept) = self.region.through.get(neutral) {
             return Control::Return(kept);
+        }
+        // A spine found to wait is told so again while no variable was
+        // defined and no unknown solved since: without it, each level of
+        // a spine that waits is walked to its head each time it is
+        // asked, and a comparison asks at each level.
+        let now = self.settled(run);
+        if self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now) {
+            return Control::Kept(neutral);
         }
         self.pending.push(Pending::Weak(neutral));
         self.pending.push(Pending::Opening);

@@ -43,6 +43,13 @@ pub trait Run<'s>: Sized {
     /// binders the unknown was made under.
     fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
 
+    /// How many unknowns were solved or taken back so far: a number that
+    /// changes whenever a value that waited on an unknown may go on. The
+    /// kernel's has no unknown.
+    fn solved(&self) -> u64 {
+        0
+    }
+
     /// Whether a definition of the block in work is an action; none
     /// where whoever writes the block has not decided yet. A rule then
     /// goes on as if it were none, and says where it leaned on that

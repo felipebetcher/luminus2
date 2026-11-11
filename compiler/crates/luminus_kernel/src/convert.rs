@@ -26,7 +26,9 @@
 //! keep its pairs apart.
 //!
 //! Time: the nodes of the two values it reads, each pair of values with a
-//! node once in a check. Space: one entry for each such pair found equal.
+//! node once in a check, and for two values that wait the steps of their
+//! heads and one elimination for each level of their spines
+//! (`opened_side`, `Region::stuck`). Space: one entry for each such pair found equal.
 //! Comparing the last arguments of two calls goes on in a loop, so two long
 //! chains of constructors cost no nesting.
 //!
@@ -753,16 +755,55 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A neutral with its head opened; none where its head does not
     /// open. A call that is stuck is read by a rule of computation
     /// before it is opened to what it waits on (`computation.rs`).
+    ///
+    /// A neutral that nothing opens is kept as such until a variable is
+    /// defined or an unknown solved (`Region::stuck`): finding it out
+    /// walks its spine to the head, and a comparison of two spines asks
+    /// at each level, the square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let now = self.state.settled(&self.run);
+        if self.state.region.stuck.get(neutral) == Some(now << 1 | 1) {
+            return Ok(None);
+        }
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
             return Ok(Some(read));
         }
         if let Some(opened) = self.state.unfolded(&self.run, neutral)? {
             return Ok(Some(opened));
         }
-        match self.cast_step(neutral)? {
-            None => self.nested(|check| check.match_step(neutral)),
-            opened => Ok(opened),
+        let opened = match self.cast_step(neutral)? {
+            None => self.nested(|check| check.match_step(neutral))?,
+            opened => opened,
+        };
+        if opened.is_none() && self.state.settled(&self.run) == now {
+            self.waits_whole(neutral, now);
+        }
+        Ok(opened)
+    }
+
+    /// Keeps that nothing opens a neutral, found at the count `now` of
+    /// `settled`. What it eliminates has the same head, the same calls
+    /// on the way to it and the same `match` nearest it, so nothing
+    /// opens that either: the spine is marked to where it was marked
+    /// before, once for all its levels. A cast computes with what
+    /// eliminates it, and a rule of computation reads what is on the
+    /// way from where it is asked: there only the neutral asked is
+    /// known not to open.
+    pub(crate) fn waits_whole(&mut self, neutral: Neutral<R::Unknown>, now: u64) {
+        // A rule of computation reads the calls on the way from the
+        // neutral asked, so where rules are in force only that one is
+        // known not to open.
+        let rules = self.run.any_rules();
+        let region = &mut self.state.region;
+        let whole = !rules && !matches!(region.neutrals[neutral.0].head, Head::Cast(_));
+        let mut at = Some(neutral);
+        while let Some(here) = at {
+            if region.stuck.get(here) == Some(now << 1 | 1) {
+                break;
+            }
+            let floor = region.stuck.len();
+            region.stuck.insert_since(here, now << 1 | 1, floor);
+            at = region.neutrals[here.0].of.filter(|_| whole);
         }
     }
 
@@ -802,6 +843,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::FunctionType(closure) => Some(closure),
             _ => None,
         })
+    }
+
+    /// A value that waits, opened for a comparison of two that wait.
+    ///
+    /// A call of a definition, and a binding, are opened one step: the
+    /// comparison may then find the two to be one as written, which is
+    /// what opening the higher definition first is for (Lean,
+    /// `lazy_delta_reduction_step`, which steps only a constant at the
+    /// head of an application). A value that waits through a spine, a
+    /// `match`, a field or a sequence over what waits, is opened to its
+    /// weak head: its eliminations each run once on what the head comes
+    /// to (`evaluate.rs`, `towards_weak_head`). One step at a time would
+    /// build every level of the spine again at each step of its head,
+    /// the square of its depth where the head goes on as deep; Lean and
+    /// Rocq never step under a `match` either (`reduce_recursor` takes
+    /// the weak head of the major premise; `cClosure.ml` keeps the
+    /// stack and opens the head). Once a comparison opens every
+    /// definition it meets, nothing is tried as written again, and both
+    /// sides are opened so too.
+    ///
+    /// Time: for a spine, the steps of its head and one elimination a
+    /// level; O(1) and one new value for a call.
+    fn opened_side(
+        &mut self,
+        value: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let spine = match value {
+            Value::Neutral(neutral) => {
+                let node = self.state.region.neutrals[neutral.0];
+                node.of
+                    .is_some_and(|of| self.state.region.neutrals[of.0].of.is_some())
+            }
+            _ => false,
+        };
+        if !spine && mode != Mode::Opened {
+            return self.opened_value(value);
+        }
+        let weak = self.weak_head(value)?;
+        Ok((weak != value).then_some(weak))
     }
 
     /// When the head of a value that waits is opened, among heads that
@@ -892,19 +973,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (left_order >= right_order, right_order >= left_order)
         };
         let mut left_opened = if open_left {
-            self.opened_value(left)?
+            self.opened_side(left, mode)?
         } else {
             None
         };
         let mut right_opened = if open_right {
-            self.opened_value(right)?
+            self.opened_side(right, mode)?
         } else {
             None
         };
         if left_opened.is_none() && right_opened.is_none() && !same {
             // The one chosen does not open: the other may.
-            left_opened = self.opened_value(left)?;
-            right_opened = self.opened_value(right)?;
+            left_opened = self.opened_side(left, mode)?;
+            right_opened = self.opened_side(right, mode)?;
         }
         Ok(match (left_opened, right_opened) {
             (None, None) => {
