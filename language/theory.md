@@ -350,8 +350,8 @@ mentioned in erased positions only (LUS4002).
 `Type` has levels, inferred and never written. Each `Type` stands for an
 unknown level, and checking collects constraints `a + k <= b`. A `Type` used
 as a value of a `Type` lives one level up, and a type at one level is a type
-at every level above. A `type` is at least at the level of every field of
-its constructors; its parameters do not count. The types the checker writes,
+at every level above. A `type` is at the `max` of the levels of the fields
+of its constructors, the lowest level for none; its parameters do not count. The types the checker writes,
 of a binding left to inference, a parameter left out or a cell, count as the
 program's.
 
@@ -385,8 +385,8 @@ mention of the block itself not counting:
   of a `type`, or at an irrelevant level of another mention. Every level of
   an `external` is irrelevant;
 - *binder*: only in the types of the leading binders of the function a
-  definition's body is. It is irrelevant in a call that gives every argument,
-  and invariant elsewhere. The global of a `type` statement is its former
+  definition's body is, or of its declared type. It is irrelevant in a call
+  that gives every argument, and invariant elsewhere. The global of a `type` statement is its former
   applied to its parameters, whose binders are read nowhere;
 - *covariant*: only as a sort at a covariant place: the body of a
   definition, the type of a field, the result of a function type at such a

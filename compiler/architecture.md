@@ -140,6 +140,37 @@ A function written whole as a field of a record, in the value of a
 top-level definition, is written as a member of its own, and the field
 holds its name: the record is no action whatever the function runs.
 
+## Universe levels
+
+A level is never written. A sort writes a site, a number of its block,
+and a mention of a member of another block writes one too where that
+block has a level. Reading a block under a mention reads each of its
+sorts at a path: the sites of the mentions on the way, then the site of
+the sort. A path is the level a full instance would write at the mention,
+named by where it is and made only where a rule reads it.
+
+A rule that needs `lower + steps <= upper` asks whoever runs the rules,
+and so does the comparison that finds two mentions of one member to be
+one. A block states what its typing asked (`luminus_terms`, `Levels`):
+the facts, a rank for each level it raised, the pairs made one, the sort
+of each `type` as the `max` of the levels of its fields, and where each
+site stands. A path the block did not raise has the rank the block it
+reads gave it, so a block states what it raised and never an instance.
+
+The kernel keeps no graph. It checks that the ranks satisfy every fact
+stated, which shows that the facts go up a level around no cycle; that a
+path the block raised satisfies each edge that leaves it in the block it
+reads; and, as it types the terms, that each fact a rule asks is stated.
+Each is a lookup (`luminus_kernel`, `level.rs`).
+
+The elaborator's walk keeps no level. When a block stands, it is frozen
+and typed once more by the kernel's own driver, with a run that keeps
+each fact and the least rank of each level (`record.rs`); the table is
+written from that run before the block is shared. One driver over one
+block asks the same facts when the kernel admits it, so the block states
+what the kernel asks. A fact that closes a cycle is LUS2006 at the place
+its site was written.
+
 ## Unknowns
 
 An unknown belongs to the scope it was made in and is applied to nothing.

@@ -62,6 +62,29 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   action and says where it leaned on that: the verdict `Undecided`, the
   binding marked provisional and whether its value was opened, and
   `Run::leans`.
+- `level.rs` is universe levels. A level is a sort of a block read under
+  an instance, and one path is one level and one instance. A sort holds
+  the level a rule found for it: one level, one above, or a `max`. A rule
+  that needs `lower + steps <= upper` asks `Run::fact`, and two mentions
+  of one member whose arguments are one are one mention where `Run::one`
+  says so: the kernel's run looks both up in what the block states, with
+  no graph and no search. `check_table` checks what is stated before the
+  terms are typed: a rank for each level raised that satisfies every
+  edge, which shows the edges go up a level around no cycle, and for a
+  path raised each edge that leaves it in the block it reads. A path not
+  raised has the rank the block it reads gave it. The place of each site,
+  which gives its variance, is found by one walk of the terms and
+  compared with the one stated.
+- `record.rs` is what whoever proposes a block runs to write that table:
+  the kernel's driver over the frozen block with a run that keeps each
+  fact, and a solver that keeps the least rank of each level and refuses
+  the fact that closes a cycle. `Kernel::admit` never runs it. So what a
+  block states is what the kernel asks: one driver over one block asks
+  the same facts both times.
+- Fit is a direction of conversion (`convert_fit`): a sort at a level at
+  most the other's, a function type by its result, a `type` by its
+  covariant levels. `fits` and `has_type` ask it; `convert` makes two
+  sorts one level.
 - The rule of a statement that binds a name is `bind_type`, the walk of
   the value, then `bind_value`, so that a driver may bind other names of
   the sequence in front of it while it walks the value (`bind_in_front`).
@@ -105,11 +128,18 @@ three kinds of function, the count of uses of every local, the erased
 fragment, and rule 6 of Rules: a definition that is an action by its type
 or by what its body mentions, the verdict of a call, a call through a
 function value that is not known with its two exceptions, and a new value
-that a statement names. A sort is compared by its class alone, and a type
-belongs to a marked sort by its class.
+that a statement names. Universe levels: the level of a sort, of a
+function type and of a tuple type, fit against conversion, a `type` at
+least at the level of each field with its sort defined as their `max`,
+instances at each mention, variance and two mentions that are one, the
+lowest level as an end of a fact, and LUS2006. A type belongs to a marked
+sort by its class.
 Not there yet, of rule 6: a call under `constant`, a key and a function
 the checker runs; a local with an address; that what a binder its type
 calls through is given ends. A field a pattern binds out of a value held
-`ghost`, where code runs, is not known to be held `ghost`. Beyond it: what
-a proposition holds; levels, indices, positivity, termination,
-propositions, tokens, arithmetic, the rules of computation.
+`ghost`, where code runs, is not known to be held `ghost`. Of levels: the
+levels of the program, which need a cell of static memory to name one;
+a level "only in a proof" is told only where the term is in a type of a
+`type` or of an `external`; `cast` and `ap`. Beyond it: what a
+proposition holds; indices, positivity, termination, propositions,
+tokens, arithmetic, the rules of computation.

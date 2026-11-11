@@ -12,7 +12,13 @@ language. Where a rule does not serve it, the rule changes in
 - `definition`: `elaborate`, one block from its statements to an
   `Elaborated`: the frozen block, the names it gives, the place of each
   member, its diagnostics, what was not checked, and what it read of other
-  blocks.
+  blocks. A block that stands has its universe levels recorded before it
+  is shared (`luminus_kernel`, `record_levels`): the kernel's driver
+  types the frozen block once more and what the block states comes of
+  that run. The walk keeps no level: it writes a site on each sort and on
+  each mention of a block that has a level, and none on a mention of a
+  block with none. A cycle of levels is LUS2006 at the place the site
+  that closes it was written.
 - `expression`: the walk over an expression. Each form asks the kernel's
   rule for it and gives the rule the type of each part. A block is a loop
   over its statements and is written as one sequence; a pattern that
@@ -95,9 +101,12 @@ its code and its place.
 
 A test of what the compiler says of a program is a program of
 `tests/elaboration/`, of `tests/usage/` for the classes, the marks and
-the count of uses, and of `tests/actions/` for rule 6 of Rules.
+the count of uses, of `tests/actions/` for rule 6 of Rules, and of
+`tests/levels/` for universe levels.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
 of thousands of statements under the default bound of depth, thousands of
-calls that each leave a binder out and hold a part that waits, and a
-cycle of thousands of actions with the rank of each.
+calls that each leave a binder out and hold a part that waits, a
+cycle of thousands of actions with the rank of each, and programs shaped
+like mathematics at a size and at twice it, with what their blocks state
+of levels.
