@@ -14,13 +14,18 @@
 //! rustc's resolver, `rustc_resolve/src/late.rs`, kept as one stack since
 //! only the names of the cycle are followed).
 //!
+//! A declaration between that mentions no member is passed over, and
+//! joins when a member mentions or defines its name: two declarations
+//! whose definitions call one another are one cycle, whichever is written
+//! first. The statements after it are then looked at again.
+//!
 //! The blocks come in an order in which each stands after those it
 //! mentions: by the last statement of each, since a statement between that
 //! does not join a cycle is whole before the cycle ends.
 //!
 //! Time: O(the nodes of the file), each statement walked once for each
-//! cycle it stands inside, with a stack of its own and none of the
-//! thread. Space: the names of one cycle and the depth of one statement.
+//! cycle it stands inside and once more for each declaration passed over
+//! before it, with a stack of its own and none of the thread. Space: the names of one cycle and the depth of one statement.
 
 use std::collections::{HashMap, HashSet};
 
@@ -364,6 +369,9 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
         if let Role::Declares(name) = role(statements[first]) {
             let mut names = HashSet::from([name]);
             let mut end = definitions.get(name).copied().filter(|at| *at > first);
+            // The declarations passed over that are not of the cycle so
+            // far: one a member mentions or defines is of the cycle too.
+            let mut passed: Vec<(&str, usize)> = Vec::new();
             let mut next = first + 1;
             while end.is_some_and(|end| next <= end) {
                 let statement = statements[next];
@@ -373,23 +381,58 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
                     Role::Declares(name) | Role::Defines(name) => names.contains(name),
                     Role::Other => false,
                 };
-                if !taken[next] && (member || mentions(statement, &names)) {
-                    taken[next] = true;
-                    members.push(next as u32);
-                    match role(statement) {
-                        Role::Declares(name) => {
-                            names.insert(name);
-                            let defined = definitions.get(name).copied();
-                            end = end.max(defined.filter(|at| *at > next));
-                        }
-                        Role::Defines(name) => {
-                            names.insert(name);
-                        }
-                        Role::Other => {}
-                    }
+                if taken[next] {
+                    next += 1;
+                    continue;
                 }
-                next += 1;
+                if !(member || mentions(statement, &names)) {
+                    if let Role::Declares(name) = role(statement)
+                        && !passed.contains(&(name, next))
+                    {
+                        passed.push((name, next));
+                    }
+                    next += 1;
+                    continue;
+                }
+                taken[next] = true;
+                members.push(next as u32);
+                match role(statement) {
+                    Role::Declares(name) => {
+                        names.insert(name);
+                        let defined = definitions.get(name).copied();
+                        end = end.max(defined.filter(|at| *at > next));
+                    }
+                    Role::Defines(name) => {
+                        names.insert(name);
+                    }
+                    Role::Other => {}
+                }
+                // A declaration passed over that this member defines or
+                // mentions joins, and the statements after it are looked
+                // at again, since they may mention it.
+                let joins = passed.iter().position(|&(name, at)| {
+                    at < next
+                        && (matches!(role(statement), Role::Defines(defined) if defined == name)
+                            || mentions(statement, &HashSet::from([name])))
+                });
+                match joins {
+                    Some(position) => {
+                        let (name, at) = passed.swap_remove(position);
+                        taken[at] = true;
+                        members.push(at as u32);
+                        names.insert(name);
+                        let defined = definitions.get(name).copied();
+                        end = end.max(defined.filter(|defined| *defined > at));
+                        // The member itself is looked at again too: it
+                        // may mention another declaration passed over.
+                        taken[next] = false;
+                        members.retain(|member| *member != next as u32);
+                        next = at + 1;
+                    }
+                    None => next += 1,
+                }
             }
+            members.sort_unstable();
         }
         found.push(BlockSource {
             statements: members,
