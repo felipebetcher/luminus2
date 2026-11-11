@@ -22,29 +22,8 @@ pub fn in_parallel<Item: Sync, Output: Send>(
     threads: usize,
     work: impl Fn(&Item) -> Output + Sync,
 ) -> Vec<Output> {
-    spread(items, threads, None, work)
-}
-
-/// As `in_parallel`, on threads that each have a stack of `stack` bytes,
-/// for work that nests as deep as what it reads. The caller's thread only
-/// waits, since its stack is what it is.
-pub fn in_parallel_with_stack<Item: Sync, Output: Send>(
-    items: &[Item],
-    threads: usize,
-    stack: usize,
-    work: impl Fn(&Item) -> Output + Sync,
-) -> Vec<Output> {
-    spread(items, threads, Some(stack), work)
-}
-
-fn spread<Item: Sync, Output: Send>(
-    items: &[Item],
-    threads: usize,
-    stack: Option<usize>,
-    work: impl Fn(&Item) -> Output + Sync,
-) -> Vec<Output> {
     let threads = threads.min(items.len());
-    if stack.is_none() && threads <= 1 {
+    if threads <= 1 {
         return items.iter().map(work).collect();
     }
     let next = AtomicUsize::new(0);
@@ -60,23 +39,8 @@ fn spread<Item: Sync, Output: Send>(
     };
     let mut outputs: Vec<Option<Output>> = items.iter().map(|_| None).collect();
     std::thread::scope(|scope| {
-        let spawned = if stack.is_some() {
-            threads
-        } else {
-            threads - 1
-        };
-        let workers: Vec<_> = (0..spawned)
-            .map(|_| {
-                let mut builder = std::thread::Builder::new();
-                if let Some(stack) = stack {
-                    builder = builder.stack_size(stack);
-                }
-                builder
-                    .spawn_scoped(scope, take)
-                    .expect("the system starts a thread")
-            })
-            .collect();
-        let mut made = if stack.is_some() { Vec::new() } else { take() };
+        let workers: Vec<_> = (1..threads).map(|_| scope.spawn(take)).collect();
+        let mut made = take();
         for worker in workers {
             match worker.join() {
                 Ok(more) => made.extend(more),

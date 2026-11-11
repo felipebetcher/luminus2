@@ -10,5 +10,5 @@ mod sources;
 
 pub use check::{NotChecked, Report, check, check_syntax};
 pub use command::run;
-pub use parallel::{available_threads, in_parallel, in_parallel_with_stack};
+pub use parallel::{available_threads, in_parallel};
 pub use sources::{ReadError, Sources};

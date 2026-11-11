@@ -30,10 +30,8 @@
 //! elaboration, both enter at the call of `elaborate`: what a block read
 //! of other modules is `Elaborated::names_read` and `Elaborated::reads`.
 //!
-//! The kernel and each elaboration nest on the stack of their thread as
-//! deep as what they read, so each runs on a thread with a stack of
-//! `STACK` bytes, and stops with LUS9002 at `DEPTH` levels, which that
-//! stack holds.
+//! The kernel and each elaboration run on a thread nothing sized: a
+//! walk that nests grows its own stack (`luminus_kernel`, `Limits`).
 //!
 //! Time: the order of the modules, the elaboration of the blocks over
 //! the threads a height at a time, the kernel's check of each, and the
@@ -49,12 +47,7 @@ use luminus_terms::Block;
 use std::sync::Arc;
 
 use crate::order::{Order, order};
-use crate::{Sources, available_threads, parallel::in_parallel_with_stack};
-
-/// The stack of a thread that elaborates or admits: a gigabyte, which
-/// holds 32,768 levels of the rules (`Limits::LEVEL`). It is reserved and
-/// not touched until a check nests that deep.
-const STACK: usize = 1 << 30;
+use crate::{Sources, available_threads, parallel::in_parallel};
 
 /// What could not be checked: a definition, behind the name of its
 /// module, and the first name it mentions that has no type; or a module
@@ -166,7 +159,7 @@ fn sorted(
 /// Checks the files.
 #[must_use]
 pub fn check(sources: &Sources) -> Report {
-    let limits = Limits::for_stack(STACK);
+    let limits = Limits::default();
     let order = order(sources);
     let count = sources.files().len();
     let mut diagnostics = sources.diagnostics().to_vec();
@@ -184,7 +177,6 @@ pub fn check(sources: &Sources) -> Report {
     let (to_kernel, proposed) = mpsc::channel::<Proposed>();
     let refused = std::thread::scope(|scope| {
         let kernel = std::thread::Builder::new()
-            .stack_size(STACK)
             .spawn_scoped(scope, move || {
                 let mut kernel = Kernel::new(limits);
                 let mut refused = Vec::new();
@@ -221,10 +213,9 @@ pub fn check(sources: &Sources) -> Report {
                     (*file, header)
                 })
                 .collect();
-            let found =
-                in_parallel_with_stack(&work, available_threads(), STACK, |(file, header)| {
-                    check_file(sources, *file, header.clone(), &program, limits, &to_kernel)
-                });
+            let found = in_parallel(&work, available_threads(), |(file, header)| {
+                check_file(sources, *file, header.clone(), &program, limits, &to_kernel)
+            });
             for ((file, _), (found, module)) in work.iter().zip(found) {
                 diagnostics.extend(found.diagnostics);
                 not_checked.extend(found.not_checked);

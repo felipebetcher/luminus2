@@ -47,6 +47,8 @@ use luminus_terms::{
 
 use std::sync::Arc;
 
+use luminus_structures::{GrowingStack, deeper};
+
 use crate::run::{Limits, Part, Run, Wrong};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
@@ -68,7 +70,8 @@ pub(crate) struct State<'s, U> {
     /// The reading of the block in work.
     pub(crate) root: Instance,
     steps: u64,
-    depth: u32,
+    /// The stack the walks of the check nest on (`nested`).
+    pub(crate) stack: GrowingStack,
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::convert_at_last`).
     pub(crate) at_last: bool,
@@ -119,7 +122,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }],
             root,
             steps: limits.steps,
-            depth: limits.depth,
+            stack: GrowingStack::new(limits.stack),
             at_last: false,
             solving: true,
             own_blocks: Vec::new(),
@@ -133,24 +136,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok(())
     }
 
-    /// One level of nesting, refused at the bound.
-    pub(crate) fn enter(&mut self) -> Result<(), Wrong> {
-        self.depth = self.depth.checked_sub(1).ok_or(Wrong::Bound)?;
-        Ok(())
-    }
-
-    pub(crate) fn leave(&mut self) {
-        self.depth += 1;
-    }
-
-    pub(crate) fn nested<T>(
+    /// One level of a walk that nests, on a stack that grows: refused
+    /// where the stack may grow no more.
+    pub(crate) fn nested<T, E: From<Wrong>>(
         &mut self,
-        inside: impl FnOnce(&mut Self) -> Result<T, Wrong>,
-    ) -> Result<T, Wrong> {
-        self.enter()?;
-        let result = inside(self);
-        self.leave();
-        result
+        inside: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        deeper(self, |state| &mut state.stack, inside).unwrap_or_else(|| Err(Wrong::Bound.into()))
     }
 
     pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {

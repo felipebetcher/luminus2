@@ -456,16 +456,25 @@ fn a_block_that_mentions_a_block_not_admitted_is_refused() {
     );
 }
 
+/// A numeral of a hundred thousand successors nests that deep, and is
+/// admitted on a stack that grows; with a stack that may grow by eight
+/// megabytes it is refused, and nothing else changes.
 #[test]
-fn a_term_nested_past_the_bound_is_refused() {
-    let mut kernel = Kernel::default();
-    let naturals = naturals(&mut kernel);
-    let mut builder = TermBuilder::new();
-    let member = builder.reserve();
-    let natural = naturals.type_(&mut builder);
-    let deep = naturals.number(&mut builder, 100_000);
-    builder.define(member, natural, deep);
-    assert_eq!(admit(&mut kernel, builder), refused(member, Wrong::Bound));
+fn a_term_nests_as_deep_as_the_stack_may_grow() {
+    for (stack, answer) in [(2 << 30, None), (8 << 20, Some(Wrong::Bound))] {
+        let mut kernel = Kernel::new(Limits {
+            stack,
+            ..Limits::default()
+        });
+        let naturals = naturals(&mut kernel);
+        let mut builder = TermBuilder::new();
+        let member = builder.reserve();
+        let natural = naturals.type_(&mut builder);
+        let deep = naturals.number(&mut builder, 100_000);
+        builder.define(member, natural, deep);
+        let expected = answer.map_or(Ok(()), |wrong| refused(member, wrong));
+        assert_eq!(admit(&mut kernel, builder), expected);
+    }
 }
 
 /// Someone who runs the rules with unknowns: it solves an unknown that

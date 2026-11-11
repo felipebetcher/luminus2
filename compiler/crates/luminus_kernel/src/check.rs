@@ -1,5 +1,6 @@
 //! One check: who runs the rules, and the state the rules work in.
 
+use luminus_structures::deeper;
 use luminus_terms::Term;
 
 use crate::class::Inside;
@@ -103,19 +104,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.commit();
     }
 
-    /// One level of nesting of the rules, or of whoever drives them,
-    /// refused at the bound.
+    /// One level of a walk of the rules, or of whoever drives them,
+    /// that nests once for each level of what it reads. It runs on a
+    /// stack that grows, so its depth is bounded by `Limits::stack`.
     ///
     /// # Errors
     ///
-    /// `Bound` at the bound of depth, and what `inside` refuses.
+    /// `Bound` where the stack may grow no more, and what `inside`
+    /// refuses.
     pub fn nested<T, E: From<Wrong>>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.state.enter()?;
-        let result = inside(self);
-        self.state.leave();
-        result
+        deeper(self, |check| &mut check.state.stack, inside)
+            .unwrap_or_else(|| Err(Wrong::Bound.into()))
     }
 }

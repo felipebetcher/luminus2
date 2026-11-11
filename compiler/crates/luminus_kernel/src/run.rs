@@ -322,42 +322,28 @@ impl<U> From<Wrong> for Refusal<U> {
     }
 }
 
-/// The bounds of one check.
+/// The bounds of one check. A bound only refuses: no answer depends on
+/// one.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// The steps of evaluation and of conversion.
     pub steps: u64,
-    /// How deep the rules nest on the stack of the thread that runs the
-    /// check.
-    pub depth: u32,
-}
-
-impl Limits {
-    /// The stack one level of nesting is given, in bytes. The largest
-    /// step between two levels, measured in a build that is not
-    /// optimized, is a `match` inside a branch of a `match`: near 21
-    /// kilobytes where an elaborator drives the rules and 14 where the
-    /// kernel does. A level of a value written with constructors takes 8
-    /// and 3.5, and an optimized build about a third of each. No large
-    /// value is on the stack: a frame holds the locals of every arm of
-    /// its function in such a build, so a level costs what its functions
-    /// are long.
-    pub const LEVEL: usize = 32 << 10;
-
-    /// The limits a thread with a stack of that many bytes holds: a
-    /// check refuses at its bound of depth before the stack is spent.
-    #[must_use]
-    pub fn for_stack(bytes: usize) -> Self {
-        Self {
-            steps: 1 << 28,
-            depth: u32::try_from(bytes / Self::LEVEL).unwrap_or(u32::MAX),
-        }
-    }
+    /// The bytes of stack the walks of the check may grow to, beyond the
+    /// stack of the thread it began on
+    /// (`luminus_structures::GrowingStack`). A walk that nests once for
+    /// each level of a term or of a value is refused past it.
+    pub stack: usize,
 }
 
 impl Default for Limits {
-    /// The limits of a thread whose stack nothing sized: two megabytes.
+    /// Two gigabytes of stack: what a term nested a hundred thousand
+    /// levels takes at the largest level measured, 21 kilobytes in a
+    /// build that is not optimized (a `match` inside a branch of a
+    /// `match`, where an elaborator drives the rules).
     fn default() -> Self {
-        Self::for_stack(2 << 20)
+        Self {
+            steps: 1 << 28,
+            stack: 2 << 30,
+        }
     }
 }
