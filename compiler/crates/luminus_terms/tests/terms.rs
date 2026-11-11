@@ -232,3 +232,83 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     };
     assert!(matches!(block.form(result), Form::Variable(1)));
 }
+
+/// `{ pair: (a: Type, b: a) = (Type, T); (first, second) = pair; second }`
+/// under a binder `T`, as the body of `function (T: Type) -> ...`.
+#[test]
+fn a_sequence_is_one_term_and_freezes_with_its_statements() {
+    use luminus_terms::{Bound, SequenceStatement};
+    let mut builder = TermBuilder::new();
+    let site = builder.site();
+    let sort = builder.sort(None, site);
+    let outer = builder.bind();
+    let outer_term = builder.variable(outer);
+
+    let a = builder.bind();
+    let a_term = builder.variable(a);
+    let b = builder.bind();
+    let tuple_type = builder.tuple_type(&[(a, binder(sort)), (b, binder(a_term))]);
+    let tuple = builder.tuple(&[sort, outer_term]);
+
+    let pair = builder.bind();
+    let pair_term = builder.variable(pair);
+    let pair_name = builder.name("pair");
+    let (first, second) = (builder.bind(), builder.bind());
+    let result = builder.variable(second);
+    let projected = builder.projection(pair_term, 1);
+    assert!(matches!(
+        builder.form(projected),
+        Form::Projection { field: 1, .. }
+    ));
+    let sequence = builder.sequence(
+        &[
+            Bound::Bind {
+                type_: tuple_type,
+                mark: None,
+                value: tuple,
+            },
+            Bound::Open {
+                value: pair_term,
+                count: 2,
+            },
+        ],
+        &[(pair, Some(pair_name)), (first, None), (second, None)],
+        result,
+    );
+    // The sequence sees the binder outside it and none of its own names.
+    assert_eq!(builder.free_range(sequence), 1);
+    let function = builder.function(Kind::Runs, &[(outer, binder(sort))], sequence);
+    let member = builder.reserve();
+    builder.define(member, sort, function);
+    let block = builder.freeze().expect("the block is closed");
+
+    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        panic!("the member is a definition");
+    };
+    let Form::Function { body, .. } = block.form(body) else {
+        panic!("the body is a function");
+    };
+    let Form::Sequence { statements, result } = block.form(body) else {
+        panic!("the body of the function is a sequence");
+    };
+    assert_eq!((statements.len(), statements.slots()), (2, 3));
+    assert!(matches!(block.form(result), Form::Variable(0)));
+    let read: Vec<_> = statements.iter().collect();
+    let SequenceStatement::Bind {
+        type_, name, value, ..
+    } = read[0]
+    else {
+        panic!("the first statement binds");
+    };
+    assert_eq!(name.map(|name| block.name(name)), Some("pair"));
+    assert!(matches!(block.form(type_), Form::TupleType { binders } if binders.len() == 2));
+    let Form::Tuple { fields } = block.form(value) else {
+        panic!("the value is a tuple");
+    };
+    assert!(matches!(block.form(fields.get(1)), Form::Variable(0)));
+    let SequenceStatement::Open { value, names } = read[1] else {
+        panic!("the second statement opens");
+    };
+    assert_eq!(names.len(), 2);
+    assert!(matches!(block.form(value), Form::Variable(0)));
+}

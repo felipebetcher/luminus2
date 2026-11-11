@@ -17,13 +17,23 @@
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
 //! | branch | free range | start | count, body, names |
 //! | `match` | free range | start | scrutinee, motive, count, branches |
+//! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
+//! | tuple type | free range | start | as a function type, with no result |
+//! | tuple | free range | start | count, fields |
+//! | projection | free range | start | value, field |
+//!
+//! A statement of a sequence that binds one name is five words: zero, its
+//! type, its name, its mark, its value. One that opens a value is one more
+//! than twice the count of its names, the value, then the names. So a
+//! sequence of n statements is one node and O(n) words, and its statements
+//! are read in order, each in O(1).
 //!
 //! The free range of a term is one more than its highest free variable,
 //! exact, and zero when it is closed (Lean's `looseBVarRange`,
 //! `src/Lean/Expr.lean`). Reading a form is O(1), and so is its free range.
 //!
-//! A tuple type, a projection, a binding, a literal, `cast`, `ap` and the
-//! forms of memory are new tags, and change none of these.
+//! A literal, `cast`, `ap` and the forms of memory are new tags, and change
+//! none of these.
 
 use std::sync::Arc;
 
@@ -32,7 +42,7 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Member, Site, Target, Term, Terms, Unknown,
+    Member, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::{Import, Read};
 
@@ -51,6 +61,10 @@ pub(crate) const FUNCTION_TYPE: u32 = 5;
 pub(crate) const FUNCTION: u32 = 6;
 pub(crate) const BRANCH: u32 = 7;
 pub(crate) const MATCH: u32 = 8;
+pub(crate) const SEQUENCE: u32 = 9;
+pub(crate) const TUPLE_TYPE: u32 = 10;
+pub(crate) const TUPLE: u32 = 11;
+pub(crate) const PROJECTION: u32 = 12;
 
 /// The greatest value of the field of a node.
 pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
@@ -122,7 +136,7 @@ pub(crate) fn pack_class(class: Option<Class>) -> u32 {
     }
 }
 
-fn unpack_class(word: u32) -> Option<Class> {
+pub(crate) fn unpack_class(word: u32) -> Option<Class> {
     match word {
         1 => Some(Class::Free),
         2 => Some(Class::Linear),
@@ -247,6 +261,34 @@ impl Store {
                     },
                 }
             }
+            SEQUENCE => Form::Sequence {
+                statements: Statements {
+                    words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
+                    count: self.extra[start + 2],
+                    slots: self.extra[start],
+                },
+                result: term_at(1),
+            },
+            TUPLE_TYPE => {
+                let count = (self.extra[start] >> 2) as usize;
+                Form::TupleType {
+                    binders: Binders {
+                        words: &self.extra[start + 2..start + 2 + 3 * count],
+                    },
+                }
+            }
+            TUPLE => {
+                let count = self.extra[start] as usize;
+                Form::Tuple {
+                    fields: Terms {
+                        words: &self.extra[start + 1..start + 1 + count],
+                    },
+                }
+            }
+            PROJECTION => Form::Projection {
+                value: term_at(0),
+                field: self.extra[start + 1],
+            },
             _ => unreachable!("a branch is no term"),
         }
     }

@@ -29,8 +29,8 @@ use luminus_structures::WordBuildHasher;
 
 use crate::form::{Declaration, Import, Member, Site, Term, Unknown};
 use crate::store::{
-    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, SORT, Store,
-    UNKNOWN, VARIABLE,
+    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
+    SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
 };
 
 pub struct Block {
@@ -291,7 +291,7 @@ impl Freezer<'_> {
                     word(argument, 0);
                 }
             }
-            FUNCTION_TYPE | FUNCTION => {
+            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => {
                 let count = extra[0] >> 2;
                 for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
                     word(binder[0], position as u32);
@@ -307,6 +307,27 @@ impl Freezer<'_> {
                     word(branch, 0);
                 }
             }
+            SEQUENCE => {
+                let (mut at, mut before) = (4, 0);
+                for _ in 0..extra[2] {
+                    if extra[at] & 1 == 0 {
+                        word(extra[at + 1], before);
+                        word(extra[at + 4], before);
+                        (at, before) = (at + 5, before + 1);
+                    } else {
+                        let names = extra[at] >> 1;
+                        word(extra[at + 1], before);
+                        (at, before) = (at + 2 + names as usize, before + names);
+                    }
+                }
+                word(extra[1], extra[0]);
+            }
+            TUPLE => {
+                for &field in &extra[1..1 + extra[0] as usize] {
+                    word(field, 0);
+                }
+            }
+            PROJECTION => word(extra[0], 0),
             _ => {}
         }
         Ok(())
@@ -385,7 +406,7 @@ impl Freezer<'_> {
                 }
                 Node::new(APPLICATION, range, start as u32)
             }
-            tag @ (FUNCTION_TYPE | FUNCTION) => {
+            tag @ (FUNCTION_TYPE | FUNCTION | TUPLE_TYPE) => {
                 let count = extra[0] >> 2;
                 let inside = self.copied(piece, extra[1], count);
                 (height, range) = (self.height(inside), self.range(inside, count));
@@ -432,6 +453,54 @@ impl Freezer<'_> {
                     self.to.extra.push(branch);
                 }
                 Node::new(MATCH, range, start as u32)
+            }
+            SEQUENCE => {
+                let result = self.copied(piece, extra[1], extra[0]);
+                (height, range) = (self.height(result), self.range(result, extra[0]));
+                self.to.extra.extend([extra[0], result, extra[2], extra[3]]);
+                let (mut at, mut before) = (4, 0);
+                for _ in 0..extra[2] {
+                    let mut part = |freezer: &mut Self, word: u32| {
+                        let copy = freezer.copied(piece, word, before);
+                        height = height.max(freezer.height(copy));
+                        range = range.max(freezer.range(copy, before));
+                        copy
+                    };
+                    if extra[at] & 1 == 0 {
+                        let type_ = part(self, extra[at + 1]);
+                        let value = part(self, extra[at + 4]);
+                        let name = self.name(extra[at + 2]);
+                        self.to.extra.extend([0, type_, name, extra[at + 3], value]);
+                        (at, before) = (at + 5, before + 1);
+                    } else {
+                        let names = extra[at] >> 1;
+                        let value = part(self, extra[at + 1]);
+                        self.to.extra.extend([extra[at], value]);
+                        for &name in &extra[at + 2..at + 2 + names as usize] {
+                            let name = self.name(name);
+                            self.to.extra.push(name);
+                        }
+                        (at, before) = (at + 2 + names as usize, before + names);
+                    }
+                }
+                Node::new(SEQUENCE, range, start as u32)
+            }
+            TUPLE => {
+                range = 0;
+                self.to.extra.push(extra[0]);
+                for &field in &extra[1..1 + extra[0] as usize] {
+                    let field = self.copied(piece, field, 0);
+                    height = height.max(self.height(field));
+                    range = range.max(self.range(field, 0));
+                    self.to.extra.push(field);
+                }
+                Node::new(TUPLE, range, start as u32)
+            }
+            PROJECTION => {
+                let value = self.copied(piece, extra[0], 0);
+                (height, range) = (self.height(value), self.range(value, 0));
+                self.to.extra.extend([value, extra[1]]);
+                Node::new(PROJECTION, range, start as u32)
             }
             _ => unreachable!("a node has one of the tags"),
         };

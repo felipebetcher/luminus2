@@ -27,8 +27,9 @@ use crate::form::{
     Site, Target, Term, Unknown,
 };
 use crate::store::{
-    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, SORT, Store,
-    UNKNOWN, VARIABLE, pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
+    APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, PROJECTION,
+    SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class, pack_kind,
+    pack_mark_and_default, pack_target, read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -39,6 +40,20 @@ pub struct Variable {
     /// Which `bind` made it, so that a closed binder is not taken for the
     /// one opened later at its level.
     serial: u32,
+}
+
+/// A statement of a sequence being written. Its names are given beside
+/// it, with the binders they close.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bound {
+    /// Binds one name to a value of a type.
+    Bind {
+        type_: Term,
+        mark: Option<Class>,
+        value: Term,
+    },
+    /// Binds `count` names, one for each field of a value.
+    Open { value: Term, count: u32 },
 }
 
 pub struct TermBuilder {
@@ -372,12 +387,96 @@ impl TermBuilder {
         binders: &[(Variable, Binder)],
         result: Term,
     ) -> Term {
-        Term(self.binding(FUNCTION_TYPE, kind, binders, result))
+        Term(self.binding(FUNCTION_TYPE, kind, binders, Some(result)))
     }
 
     /// A function, which closes its binders.
     pub fn function(&mut self, kind: Kind, binders: &[(Variable, Binder)], body: Term) -> Term {
-        Term(self.binding(FUNCTION, kind, binders, body))
+        Term(self.binding(FUNCTION, kind, binders, Some(body)))
+    }
+
+    /// A tuple type, which closes its binders: they are its fields.
+    pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Term {
+        Term(self.binding(TUPLE_TYPE, Kind::Runs, binders, None))
+    }
+
+    /// A value of a tuple type, one term for each field.
+    pub fn tuple(&mut self, fields: &[Term]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = 0;
+        self.store.extra.push(count(fields.len()));
+        for field in fields {
+            range = range.max(self.store.free_range(field.0));
+            self.store.extra.push(field.0.word());
+        }
+        Term(self.large(TUPLE, range, start))
+    }
+
+    /// The field `field`, counted from zero, of a value.
+    pub fn projection(&mut self, value: Term, field: u32) -> Term {
+        let start = self.store.extra.len();
+        let range = self.store.free_range(value.0);
+        self.store.extra.extend([value.0.word(), field]);
+        Term(self.large(PROJECTION, range, start))
+    }
+
+    /// A sequence, which closes the binders of its names. `names` holds
+    /// the names of every statement in order: one for a statement that
+    /// binds, and as many as it says for one that opens. Each statement
+    /// stands under the names before it, and the result under all.
+    /// O(the statements and the names).
+    ///
+    /// # Panics
+    ///
+    /// When the statements do not bind exactly `names`.
+    pub fn sequence(
+        &mut self,
+        statements: &[Bound],
+        names: &[(Variable, Option<Name>)],
+        result: Term,
+    ) -> Term {
+        self.close(names.iter().map(|(variable, _)| *variable));
+        let start = self.store.extra.len();
+        let mut range = self.under(result, names.len());
+        self.store.extra.extend([
+            count(names.len()),
+            result.0.word(),
+            count(statements.len()),
+            0,
+        ]);
+        let mut before = 0;
+        for statement in statements {
+            match *statement {
+                Bound::Bind { type_, mark, value } => {
+                    range = range
+                        .max(self.under(type_, before))
+                        .max(self.under(value, before));
+                    let name = names[before].1.map_or(0, Id::word);
+                    self.store.extra.extend([
+                        0,
+                        type_.0.word(),
+                        name,
+                        pack_class(mark),
+                        value.0.word(),
+                    ]);
+                    before += 1;
+                }
+                Bound::Open {
+                    value,
+                    count: fields,
+                } => {
+                    range = range.max(self.under(value, before));
+                    self.store.extra.extend([fields << 1 | 1, value.0.word()]);
+                    for (_, name) in &names[before..before + fields as usize] {
+                        self.store.extra.push(name.map_or(0, Id::word));
+                    }
+                    before += fields as usize;
+                }
+            }
+        }
+        assert!(before == names.len(), "the statements bind the names given");
+        self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
+        Term(self.large(SEQUENCE, range, start))
     }
 
     fn binding(
@@ -385,15 +484,17 @@ impl TermBuilder {
         tag: u32,
         kind: Kind,
         binders: &[(Variable, Binder)],
-        inside: Term,
+        inside: Option<Term>,
     ) -> Id<Node> {
         self.close(binders.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
-        let mut range = self.under(inside, binders.len());
+        let mut range = inside.map_or(0, |inside| self.under(inside, binders.len()));
         self.store
             .extra
             .push(count(binders.len()) << 2 | pack_kind(kind));
-        self.store.extra.push(inside.0.word());
+        self.store
+            .extra
+            .push(inside.map_or(0, |inside| inside.0.word()));
         for (position, (_, binder)) in binders.iter().enumerate() {
             range = range.max(self.under(binder.type_, position));
             if let Default::Given(default) = binder.default {

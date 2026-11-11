@@ -180,6 +180,26 @@ pub enum Form<'t, U> {
         /// order; none for a constructor that cannot be.
         branches: Branches<'t>,
     },
+    /// Statements that each bind names for those after them, then a
+    /// result under all of them.
+    Sequence {
+        statements: Statements<'t>,
+        result: Term,
+    },
+    /// A tuple type: its binders are its fields.
+    TupleType {
+        binders: Binders<'t>,
+    },
+    /// A value of a tuple type, one term for each field.
+    Tuple {
+        fields: Terms<'t>,
+    },
+    /// The field `field`, counted from zero among the fields, of a value
+    /// of a tuple type or of a `type` of one constructor.
+    Projection {
+        value: Term,
+        field: u32,
+    },
     /// An unknown, read in the scope it was made in: `under` binders were
     /// opened since, and stand between that scope and this mention.
     Unknown {
@@ -229,6 +249,10 @@ impl<'t, U> Form<'t, U> {
                 motive,
                 branches,
             },
+            Self::Sequence { statements, result } => Form::Sequence { statements, result },
+            Self::TupleType { binders } => Form::TupleType { binders },
+            Self::Tuple { fields } => Form::Tuple { fields },
+            Self::Projection { value, field } => Form::Projection { value, field },
             Self::Unknown { unknown, under } => Form::Unknown {
                 unknown: change(unknown),
                 under,
@@ -269,6 +293,111 @@ impl Terms<'_> {
 
     pub fn iter(self) -> impl Iterator<Item = Term> {
         (0..self.len()).map(move |index| self.get(index))
+    }
+}
+
+/// A statement of a sequence. Its terms stand under the names of the
+/// statements before it.
+#[derive(Clone, Copy, Debug)]
+pub enum SequenceStatement<'t> {
+    /// Binds one name to a value of a type.
+    Bind {
+        type_: Term,
+        name: Option<Name>,
+        mark: Option<Class>,
+        value: Term,
+    },
+    /// Binds one name for each field of a value of a tuple type or of a
+    /// `type` of one constructor, in the order of the fields.
+    Open { value: Term, names: BranchNames<'t> },
+}
+
+impl SequenceStatement<'_> {
+    /// How many names the statement binds.
+    #[must_use]
+    pub fn slots(&self) -> u32 {
+        match self {
+            Self::Bind { .. } => 1,
+            Self::Open { names, .. } => names.len() as u32,
+        }
+    }
+}
+
+/// Where a statement of a sequence starts among the statements.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StatementCursor(pub(crate) u32);
+
+/// The statements of a sequence. They are read in order, each in O(1).
+#[derive(Clone, Copy, Debug)]
+pub struct Statements<'t> {
+    pub(crate) words: &'t [u32],
+    pub(crate) count: u32,
+    pub(crate) slots: u32,
+}
+
+impl<'t> Statements<'t> {
+    /// How many statements there are.
+    #[must_use]
+    pub fn len(self) -> usize {
+        self.count as usize
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.count == 0
+    }
+
+    /// How many names the statements bind together.
+    #[must_use]
+    pub fn slots(self) -> u32 {
+        self.slots
+    }
+
+    /// Where the first statement starts.
+    #[must_use]
+    pub fn start(self) -> StatementCursor {
+        StatementCursor(0)
+    }
+
+    /// The statement at a cursor and where the next one starts; none past
+    /// the last.
+    #[must_use]
+    pub fn read(self, cursor: StatementCursor) -> Option<(SequenceStatement<'t>, StatementCursor)> {
+        let at = cursor.0 as usize;
+        let head = *self.words.get(at)?;
+        let term = |word: u32| Term(Id::from_word(word).expect("a statement holds terms"));
+        if head & 1 == 0 {
+            let words = &self.words[at..at + 5];
+            Some((
+                SequenceStatement::Bind {
+                    type_: term(words[1]),
+                    name: Id::from_word(words[2]),
+                    mark: crate::store::unpack_class(words[3]),
+                    value: term(words[4]),
+                },
+                StatementCursor(cursor.0 + 5),
+            ))
+        } else {
+            let count = (head >> 1) as usize;
+            Some((
+                SequenceStatement::Open {
+                    value: term(self.words[at + 1]),
+                    names: BranchNames {
+                        words: &self.words[at + 2..at + 2 + count],
+                    },
+                },
+                StatementCursor(cursor.0 + 2 + count as u32),
+            ))
+        }
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = SequenceStatement<'t>> {
+        let mut cursor = self.start();
+        std::iter::from_fn(move || {
+            let (statement, next) = self.read(cursor)?;
+            cursor = next;
+            Some(statement)
+        })
     }
 }
 
