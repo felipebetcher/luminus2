@@ -291,10 +291,6 @@ built yet, and what is open.
   takes a value apart defines what its unification solved; a scrutinee
   that is fields of records from a name is then the nested pattern on
   the name.
-- The kernel checks that each constructor repeats the parameters its
-  `type` states, and not that the `type` could state more. Stating fewer
-  makes an index of a parameter, which is sound and changes the level
-  and the eta of the type; only the elaborator makes it the longest run.
 - A part whose walk waited on an unknown, and which gives a new value
   once it is walked, is refused (LUS2002) unless it is the whole value of
   the statement still in work: terms were written around where it stood,

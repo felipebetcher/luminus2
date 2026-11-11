@@ -132,7 +132,11 @@ could stand here.
   taken apart by its fields alone: `eliminate` refuses it, and conversion
   has eta for it (`convert.rs`).
 - A `type` states how many of its binders are parameters; the rest are
-  indices, which the result of each constructor fixes. `matching.rs` is
+  indices, which the result of each constructor fixes. What it states is
+  what it is: a parameter left unstated is an index its constructors
+  give, a type the source can write too (`A(k: Natural): Self(k)`), so
+  that the longest run is stated is the elaborator's reading of the
+  source and nothing the terms can show. `matching.rs` is
   the rule of a `match`: it refines. For each constructor the indices of
   the type of the scrutinee are unified with those the constructor fixes,
   then the scrutinee with the constructor over its fields (`unify.rs`:
@@ -315,8 +319,10 @@ a level "only in a proof" is told where the term is in a type of a
 in what such a member is called on, and in the proof of a `cast` and in
 an `ap`. Of a `match`: a closed `Natural` is no constructor
 to it. Of positivity: a
-declared former is positive in each argument of a sort, and nothing
-states one that is not. Of termination: `unbounded` and what may not
+declared former is positive in each argument of a sort, but one the
+rules know to read a property of a type, `Objective`, which is positive
+in none; the other formers of the library that read a type so are known
+with the phases that give them their rules. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a
 `loop`. Of conversion and equality, there: propositions and the
 conversion of two proofs, lemmas, tokens, two `match`es that wait, `Equal`

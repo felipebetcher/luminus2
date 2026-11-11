@@ -42,3 +42,9 @@ Arrows = function (n: Natural, T: ghost Type) -> ghost Type {
 Through = ghost type {
     Through(count: Natural, calls: Arrows(count, Self)), //~ ERROR LUS5004
 };
+
+// A declared former the rules know to read a property of a type, and no
+// value of it, is positive in no argument.
+Judged = type {
+    Judged(objective: Objective(Self)), //~ ERROR LUS5004
+};

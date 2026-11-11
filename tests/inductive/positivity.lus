@@ -37,3 +37,9 @@ MailOf = function (k: Kind) -> ghost Type {
     }
 };
 Node = ghost type { (kind: Kind, box: List(MailOf(kind))) };
+
+// Any other declared former is positive in each argument of a sort, and
+// `Objective` of a parameter says nothing of the type being defined.
+external Box: function (T: Type) -> free Type;
+Boxed = type { Leaf, Inside(box: Box(Self)) };
+Listed = type (T: Type) { End, More(objective: Objective(T), rest: Self(T)) };

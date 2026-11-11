@@ -56,3 +56,10 @@ apply = function (step: function (word: Word) -> Word, word: Word) -> Word { ste
 h = function (word: Word, other: Word) -> Word {
     apply(function (inner) { other }, word) //~ ERROR LUS4004
 };
+
+// A field a tuple marked `ghost` for its value is erased where it is
+// read.
+noted = function (seen: Word, extra: ghost Word) -> Word {
+    both = (kept = seen, noted = extra);
+    both.noted //~ ERROR LUS4001
+};

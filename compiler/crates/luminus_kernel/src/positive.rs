@@ -343,11 +343,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let Value::FunctionType(closure) = self.weak_head(declared)? else {
                     return Ok(true);
                 };
+                // A declared former is positive in each argument of a
+                // sort, by assumption: its declaration is the trust
+                // boundary. One the rules know to read a property of the
+                // type, and no value of it, is positive in none.
+                let reads_a_property =
+                    self.known_name(node.global) == Some(luminus_terms::Known::Objective);
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..given.count {
                     let value = argument(self, position)?;
                     let binder = self.parameter(&telescope)?;
-                    let of_a_sort = matches!(self.weak_head(binder)?, Value::Sort(..));
+                    let of_a_sort =
+                        !reads_a_property && matches!(self.weak_head(binder)?, Value::Sort(..));
                     let stands = if of_a_sort {
                         self.strictly(reading, value)?
                     } else {

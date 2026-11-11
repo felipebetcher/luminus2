@@ -413,6 +413,14 @@ enum Event<U, P> {
     },
 }
 
+/// The events of a part that was walked before its place was known
+/// (`Check::apart`, `Check::stands`).
+#[derive(Clone, Copy, Debug)]
+pub struct Apart {
+    start: u32,
+    end: u32,
+}
+
 /// The log of the count of one member, as the rules write it.
 pub(crate) struct Count<U, P> {
     events: Vec<Event<U, P>>,
@@ -1018,6 +1026,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let raised = self.verdict_since(around);
         self.bound_since(around);
         (answer, raised)
+    }
+
+    /// Walks a part before the rule that says where it stands: the
+    /// events of the walk are passed over where they are, and replayed
+    /// where `stands` is told the answer. A tuple that makes its own type
+    /// walks its fields to find their types, and each stands in its
+    /// field once the type is made. O(1) beside the walk.
+    pub fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Apart) {
+        let head = self.count.events.len();
+        self.count.events.push(Event::Spliced { count: 0 });
+        let answer = walk(self);
+        let end = self.count.events.len();
+        self.count.events[head] = Event::Spliced {
+            count: (end - head - 1) as u32,
+        };
+        let apart = Apart {
+            start: head as u32 + 1,
+            end: end as u32,
+        };
+        (answer, apart)
+    }
+
+    /// Says that a part walked apart stands here.
+    pub fn stands(&mut self, apart: Apart) {
+        if self.count.erased == 0 && apart.start != apart.end {
+            self.count.events.push(Event::Splice {
+                start: apart.start,
+                end: apart.end,
+            });
+        }
     }
 
     /// Says that the value of the statement in work holds a call that is

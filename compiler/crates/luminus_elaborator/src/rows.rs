@@ -965,7 +965,7 @@ impl Rows {
             let (term, local) = self.named(check, place);
             let Place { type_, value, .. } = self.places[place];
             let depth = check.run().builder.depth();
-            fields.push((written, term, type_, value, local, depth));
+            fields.push((written, term, type_, value, local, depth, None));
         }
         let (term, found) = crate::expression::tuple_of(check, self.node, fields, true)?;
         crate::unify::fits(check, found, expected, at_node(self.node))?;

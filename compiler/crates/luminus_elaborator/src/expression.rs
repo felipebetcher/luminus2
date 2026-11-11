@@ -1543,7 +1543,10 @@ pub(crate) fn tuple_of_its_fields<'s>(
             ));
         };
         let raised = check.raised();
-        let (term, type_) = infer(check, form.value)?;
+        // The field stands in the tuple once its type is made: what its
+        // walk uses is counted there.
+        let (walked, apart) = check.apart(|check| infer(check, form.value));
+        let (term, type_) = walked?;
         let term = named(check, form.value, raised, term, type_)?;
         let run = check.run();
         let (depth, environment) = (run.builder.depth(), run.environment);
@@ -1552,14 +1555,22 @@ pub(crate) fn tuple_of_its_fields<'s>(
             (Some(_), Value::Local(local)) => Some(local),
             _ => None,
         };
-        fields.push((statement.token_text(name), term, type_, value, held, depth));
+        fields.push((
+            statement.token_text(name),
+            term,
+            type_,
+            value,
+            held,
+            depth,
+            Some(apart),
+        ));
     }
     tuple_of(check, node, fields, false)
 }
 
 /// A field of a tuple that makes its own type: its name, its term, its
-/// type and its value, the local it holds bare, and how many binders
-/// stood around the term.
+/// type and its value, the local it holds bare, how many binders stood
+/// around the term, and the events of its walk where it was walked.
 pub(crate) type TupleField<'s> = (
     &'s str,
     Term,
@@ -1567,6 +1578,7 @@ pub(crate) type TupleField<'s> = (
     Value<Unknown>,
     Option<luminus_kernel::Local<Unknown>>,
     u32,
+    Option<luminus_kernel::Apart>,
 );
 
 /// The tuple of these fields, with the type it makes of them. `uses`
@@ -1612,13 +1624,13 @@ pub(crate) fn tuple_of<'s>(
         if !names_it {
             continue;
         }
-        let (_, _, of, value, _, _) = fields[position];
+        let (_, _, of, value, _, _, _) = fields[position];
         let (stated, proof) = reflexivity(check, node, of, value)?;
         let depth = check.run().builder.depth();
         let proved = check.argument(proof, environment)?;
         for (added, other) in others.iter().enumerate() {
             let after = last + 1 + added;
-            fields.insert(after, ("", proof, stated, proved, None, depth));
+            fields.insert(after, ("", proof, stated, proved, None, depth, None));
             equal_to.insert(after, Some((position, *other)));
         }
     }
@@ -1635,7 +1647,7 @@ pub(crate) fn tuple_of<'s>(
         fields.len(),
         |check, position, inside| {
             check.run_mut().environment = inside;
-            let (name, _, type_, _, _, _) = fields[position];
+            let (name, _, type_, _, _, _, _) = fields[position];
             let type_term = match equal_to[position] {
                 // The other field equals the first, at the type of the
                 // first.
@@ -1659,6 +1671,19 @@ pub(crate) fn tuple_of<'s>(
             };
             let type_value = check.evaluate(type_term, inside)?;
             types.push(type_value);
+            // A field whose value is a local held `ghost` is marked so,
+            // where its type does not already say it.
+            let run = check.run();
+            let held_ghost = fields[position]
+                .4
+                .and_then(|local| run.locals.get(&local))
+                .is_some_and(|binder| run.binders[*binder as usize].mark == Some(Class::Ghost));
+            let mark = (held_ghost
+                && !matches!(
+                    check.held(None, type_value, luminus_kernel::Held::Linear),
+                    Ok(luminus_kernel::Held::Ghost)
+                ))
+            .then_some(Class::Ghost);
             let run = check.run_mut();
             let variable = run.builder.bind();
             let name = equal_to[position].is_none().then(|| run.builder.name(name));
@@ -1667,11 +1692,11 @@ pub(crate) fn tuple_of<'s>(
                 Binder {
                     type_: type_term,
                     name,
-                    mark: None,
+                    mark,
                     default: Default::Written,
                 },
             ));
-            Ok::<_, Stop>((None, (Value::sort(None), type_value)))
+            Ok::<_, Stop>((mark, (Value::sort(None), type_value)))
         },
         |_, _, _, _| Ok(Default::Written),
         |check, position, local| {
@@ -1693,7 +1718,10 @@ pub(crate) fn tuple_of<'s>(
     let type_term = run.builder.tuple_type(&binders);
     let type_ = check.evaluate(type_term, environment)?;
     check.tuple(type_, fields.len(), |check, parameter| {
-        let (_, _, found, value, held, _) = fields[parameter.position];
+        let (_, _, found, value, held, _, apart) = fields[parameter.position];
+        if let Some(apart) = apart {
+            check.stands(apart);
+        }
         if let (true, Some(local)) = (uses, held) {
             check.mention_local(local);
         }

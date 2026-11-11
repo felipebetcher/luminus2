@@ -31,7 +31,7 @@ pub use action::{Ran, Reason, Verdict};
 pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
 pub use class::{Answer, Held, TypeClass};
-pub use count::{Fault, FaultKind, Faults, Later, Raised, Standing, Subject};
+pub use count::{Apart, Fault, FaultKind, Faults, Later, Raised, Standing, Subject};
 pub use evaluate::Arm;
 pub use level::{Found, Level};
 pub use matching::{Hypothesis, Offer, Respects, Taking};
