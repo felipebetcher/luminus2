@@ -25,7 +25,8 @@
 // function of its arguments, and a call of one may stand in a type (lang.md
 // 1.3, rule 6). On literals the operations reduce (lang.md 2.15).
 //
-// The operators of lang.md 2.12 are these externs, private to this file:
+// The operators of lang.md 2.12 are these externs, which a program may also
+// call by name:
 //   +  fixed_integer_sum          <    decide_fixed_integer_less
 //   -  fixed_integer_difference   <=   decide_fixed_integer_less_or_equal
 //   *  fixed_integer_product      ==   decide_fixed_integer_equal
@@ -409,7 +410,7 @@ public ShiftedRight = function (
 // ---- The operators ---------------------------------------------------------
 
 // a + b, given that it fits.
-external fixed_integer_sum: function (
+public external fixed_integer_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
     a: FixedInteger(sign, width),
@@ -419,7 +420,7 @@ external fixed_integer_sum: function (
 ) -> (sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b));
 
 // a - b, given that it fits: on an unsigned type, that b is not above a.
-external fixed_integer_difference: function (
+public external fixed_integer_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
     a: FixedInteger(sign, width),
@@ -431,7 +432,7 @@ external fixed_integer_difference: function (
 // a * b, given that it fits. A product of two values that are not closed is an
 // atom to a hole: it takes a proof in scope that bounds it, or the program
 // calls mul_checked.
-external fixed_integer_product: function (
+public external fixed_integer_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
     a: FixedInteger(sign, width),
@@ -442,7 +443,7 @@ external fixed_integer_product: function (
 
 // a / b and a % b. On a signed type the quotient is rounded towards zero and
 // the remainder has the sign of `a`.
-external fixed_integer_quotient: function (
+public external fixed_integer_quotient: function (
     sign: constant Sign = _,
     width: constant Width = _,
     a: FixedInteger(sign, width),
@@ -451,7 +452,7 @@ external fixed_integer_quotient: function (
     divides: Divides(a, b),
 ) -> (quotient: FixedInteger(sign, width), same: Is(.Quotient, quotient, a, b));
 
-external fixed_integer_remainder: function (
+public external fixed_integer_remainder: function (
     sign: constant Sign = _,
     width: constant Width = _,
     a: FixedInteger(sign, width),
@@ -520,28 +521,28 @@ public external shift_right: function (
 // One comparison. The proof or the refutation is free: Dec is a tag. `a > b`
 // is `less` of `b` and `a`, and `a >= b` is `less_or_equal` of them: the operands are
 // bound in the order they are written before the comparison (lang.md 2.12).
-external decide_fixed_integer_less: function (
+public external decide_fixed_integer_less: function (
     sign: constant Sign,
     width: constant Width,
     a: FixedInteger(sign, width),
     b: FixedInteger(sign, width),
 ) -> Decision(a < b);
 
-external decide_fixed_integer_less_or_equal: function (
+public external decide_fixed_integer_less_or_equal: function (
     sign: constant Sign,
     width: constant Width,
     a: FixedInteger(sign, width),
     b: FixedInteger(sign, width),
 ) -> Decision(a <= b);
 
-external decide_fixed_integer_equal: function (
+public external decide_fixed_integer_equal: function (
     sign: constant Sign,
     width: constant Width,
     a: FixedInteger(sign, width),
     b: FixedInteger(sign, width),
 ) -> Decision(a == b);
 
-external decide_fixed_integer_not_equal: function (
+public external decide_fixed_integer_not_equal: function (
     sign: constant Sign,
     width: constant Width,
     a: FixedInteger(sign, width),
