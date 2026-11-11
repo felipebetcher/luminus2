@@ -5,12 +5,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Check, Conversion, Environment, Kernel, Limits, Refused, Region, Run, Value, Wrong,
+    Check, Conversion, Environment, Kernel, Limits, RecordError, Refused, Region, Run, Value,
+    Wrong, record_levels,
 };
 use luminus_terms::{
-    Binder, Block, Bound, Declaration, Default, Import, Kind, Member, Read, Target, Term,
+    Binder, Block, Bound, Declaration, Default, Import, Kind, Levels, Member, Read, Target, Term,
     TermBuilder, Unknown, Variable,
 };
+
+/// The block of a builder, with its levels recorded as whoever proposes
+/// a block records them. A block that does not stand states what was kept
+/// until it was refused, and the kernel refuses it there.
+fn frozen(builder: TermBuilder) -> Block {
+    let mut block = builder.freeze().unwrap();
+    let _ = record_levels(&mut block, &mut Region::new(), Limits::default());
+    block
+}
 
 fn binder(type_: Term) -> Binder {
     Binder {
@@ -52,7 +62,7 @@ fn naturals(kernel: &mut Kernel) -> Naturals {
     builder.constructor(zero, natural, itself);
     let successor_type = arrow(&mut builder, &[itself], itself);
     builder.constructor(successor, natural, successor_type);
-    let block = Arc::new(builder.freeze().unwrap());
+    let block = Arc::new(frozen(builder));
     kernel.admit(Arc::clone(&block)).unwrap();
     Naturals {
         block,
@@ -109,7 +119,7 @@ fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
         chosen,
     );
     builder.define(add, type_, body);
-    let block = Arc::new(builder.freeze().unwrap());
+    let block = Arc::new(frozen(builder));
     kernel.admit(Arc::clone(&block)).unwrap();
     (block, add)
 }
@@ -135,7 +145,7 @@ fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
     let result = builder.application(itself, &[size_term]);
     let make_type = builder.function_type(Kind::Erased, &[(size, binder(natural))], result);
     builder.constructor(make, sized, make_type);
-    let block = Arc::new(builder.freeze().unwrap());
+    let block = Arc::new(frozen(builder));
     kernel.admit(Arc::clone(&block)).unwrap();
     Sized { block, sized, make }
 }
@@ -156,9 +166,7 @@ impl Sized {
 }
 
 fn admit(kernel: &mut Kernel, builder: TermBuilder) -> Result<(), Refused> {
-    kernel
-        .admit(Arc::new(builder.freeze().unwrap()))
-        .map(|_| ())
+    kernel.admit(Arc::new(frozen(builder))).map(|_| ())
 }
 
 fn refused(member: Member, reason: Wrong) -> Result<(), Refused> {
@@ -263,7 +271,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
         result,
     );
     builder.constructor(some, option, some_type);
-    let options = Arc::new(builder.freeze().unwrap());
+    let options = Arc::new(frozen(builder));
     kernel.admit(Arc::clone(&options)).unwrap();
 
     // or = function (T: Type, option: Option(T), otherwise: T) -> T {
@@ -591,7 +599,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let itself = builder.mention(Target::Own(boxed), None);
     let make_type = arrow(&mut builder, &[natural], itself);
     builder.constructor(make, boxed, make_type);
-    let boxes = Arc::new(builder.freeze().unwrap());
+    let boxes = Arc::new(frozen(builder));
     kernel.admit(Arc::clone(&boxes)).unwrap();
     let box_type = |builder: &mut TermBuilder| {
         let former = builder.import(&boxes, boxed);
@@ -776,7 +784,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
         let binders = [(builder.bind(), binder(resource_type))];
         let eat_type = builder.function_type(Kind::Runs, &binders, word_type);
         builder.external(eat, eat_type);
-        let block = Arc::new(builder.freeze().unwrap());
+        let block = Arc::new(frozen(builder));
         kernel.admit(Arc::clone(&block)).unwrap();
         Library {
             block,
@@ -887,4 +895,166 @@ fn what_a_block_states_of_its_actions_is_checked() {
     );
     let (builder, _) = cycle(Acts::No, Acts::No);
     assert_eq!(admit(&mut kernel, builder), Ok(()));
+}
+
+#[test]
+fn what_a_block_states_of_its_levels_is_checked() {
+    let mut kernel = Kernel::default();
+    // `kind: Type = Type`: the sort that is the value is one level under
+    // the sort that is its type.
+    let kind_block = |tamper: fn(&Block) -> Levels| {
+        let mut builder = TermBuilder::new();
+        let kind = builder.reserve();
+        let (type_, body) = (plain_type(&mut builder), plain_type(&mut builder));
+        builder.define(kind, type_, body);
+        let mut block = frozen(builder);
+        let levels = tamper(&block);
+        block.set_levels(levels);
+        (Arc::new(block), kind)
+    };
+    let stated = |block: &Block| {
+        let levels = block.levels();
+        Levels::new(
+            levels.edges().to_vec(),
+            levels.ranks().to_vec(),
+            &[],
+            Vec::new(),
+            levels.places().to_vec(),
+        )
+    };
+    let (kind_of, kind) = kind_block(stated);
+    assert_eq!(kind_of.levels().edges().len(), 1);
+    assert_eq!(kind_of.levels().edges()[0].steps, 1);
+    assert_eq!(kind_of.levels().ranks().len(), 1);
+    kernel.admit(Arc::clone(&kind_of)).unwrap();
+
+    // A fact the typing asks and the block does not state.
+    let (block, member) = kind_block(|block| {
+        let levels = block.levels();
+        Levels::new(
+            Vec::new(),
+            levels.ranks().to_vec(),
+            &[],
+            Vec::new(),
+            levels.places().to_vec(),
+        )
+    });
+    assert_eq!(
+        kernel.admit(block).map(|_| ()),
+        refused(member, Wrong::Level)
+    );
+    // An edge the ranks do not satisfy: the edges would go up a level
+    // around a cycle for all the block shows.
+    let (block, _) = kind_block(|block| {
+        let levels = block.levels();
+        Levels::new(
+            levels.edges().to_vec(),
+            Vec::new(),
+            &[],
+            Vec::new(),
+            levels.places().to_vec(),
+        )
+    });
+    let refusal = kernel.admit(block).map(|_| ()).unwrap_err();
+    assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
+    // A place the terms do not give.
+    let (block, _) = kind_block(|block| {
+        let levels = block.levels();
+        Levels::new(
+            levels.edges().to_vec(),
+            levels.ranks().to_vec(),
+            &[],
+            Vec::new(),
+            Vec::new(),
+        )
+    });
+    let refusal = kernel.admit(block).map(|_| ()).unwrap_err();
+    assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
+
+    // `inside: kind = Type`: the sort that is the value of `kind`, read
+    // under the mention, is raised by one, and so is what `kind` puts
+    // above it: the sort that is its type.
+    let inside_block = |tamper: fn(&Block) -> Levels| {
+        let mut builder = TermBuilder::new();
+        let inside = builder.reserve();
+        let target = builder.import(&kind_of, kind);
+        let site = builder.site();
+        let type_ = builder.mention(target, Some(site));
+        let body = plain_type(&mut builder);
+        builder.define(inside, type_, body);
+        let mut block = frozen(builder);
+        let levels = tamper(&block);
+        block.set_levels(levels);
+        Arc::new(block)
+    };
+    let block = inside_block(stated);
+    let mut ranks: Vec<u32> = block.levels().ranks().iter().map(|rank| rank.1).collect();
+    ranks.sort_unstable();
+    assert_eq!(ranks, [1, 2]);
+    kernel.admit(block).unwrap();
+    // The path raised with what the block read puts above it left where
+    // it was: the kernel reads the edge that leaves the path in the block
+    // of `kind`.
+    let block = inside_block(|block| {
+        let levels = block.levels();
+        let lowest = levels.ranks().iter().map(|rank| rank.1).min();
+        let ranks = levels
+            .ranks()
+            .iter()
+            .copied()
+            .filter(|rank| Some(rank.1) == lowest)
+            .collect();
+        Levels::new(
+            levels.edges().to_vec(),
+            ranks,
+            &[],
+            Vec::new(),
+            levels.places().to_vec(),
+        )
+    });
+    let refusal = kernel.admit(block).map(|_| ()).unwrap_err();
+    assert_eq!((refusal.member, refusal.reason), (None, Wrong::Level));
+}
+
+#[test]
+fn levels_that_go_up_around_a_cycle_are_not_recorded() {
+    // `inside: local = local` where `local = Type` is a binding of one
+    // body: the sort is at least one above itself.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let local = builder.bind();
+    let sort = plain_type(&mut builder);
+    let sort_type = plain_type(&mut builder);
+    let first = Bound::Bind {
+        type_: sort_type,
+        mark: None,
+        value: sort,
+    };
+    let mention = builder.variable(local);
+    let second = Bound::Bind {
+        type_: mention,
+        mark: None,
+        value: mention,
+    };
+    let inside = builder.bind();
+    let result = builder.variable(local);
+    let body = builder.sequence(&[first, second], &[(local, None), (inside, None)], result);
+    let type_ = plain_type(&mut builder);
+    builder.define(member, type_, body);
+    let mut block = builder.freeze().unwrap();
+    let recorded = record_levels(&mut block, &mut Region::new(), Limits::default());
+    assert!(matches!(
+        recorded,
+        Err(RecordError::Cycle {
+            member: Some(found),
+            site: Some(_),
+        }) if found == member
+    ));
+    // The kernel is shown what was kept until the cycle, and refuses the
+    // fact that closes it.
+    let mut kernel = Kernel::default();
+    assert_eq!(
+        kernel.admit(Arc::new(block)).map(|_| ()),
+        refused(member, Wrong::Level)
+    );
 }

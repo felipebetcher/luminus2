@@ -1,7 +1,7 @@
 //! Values, and the region of one check that holds them.
 //!
-//! A value is 8 bytes: what it is and, for all but a sort, a local and an
-//! a local, the index of its node in a table of the region. A table holds
+//! A value is 8 bytes: what it is and the index of its node in a table of
+//! the region; a sort holds its class and its level in place. A table holds
 //! the nodes of one kind, so nothing is decoded. The node of an unknown
 //! holds a value of the type of unknowns of whoever runs the rules: in the
 //! kernel that type has no value, so no such node is ever made and every
@@ -15,7 +15,7 @@
 //!
 //! | Value | Node | Holds |
 //! |---|---|---|
-//! | sort | | its class |
+//! | sort | | its class and the level it stands at |
 //! | function, function type | closure | the instance, the term, the environment |
 //! | rigid | rigid | a former, a constructor or a declared member, its site, its arguments |
 //! | tuple type | closure | the instance, the term, the environment |
@@ -47,7 +47,9 @@
 //! block in work, or the block of a member mentioned, under the instance
 //! and the site of the mention. So the site of a value is a path, the
 //! instance and the site its term writes, and no path is made until a
-//! mention is opened. A sort holds no level yet: no rule here reads one.
+//! mention is opened. An instance is made once for each path, so one path
+//! is one instance, and a level is one instance and one site of its block
+//! (`level.rs`). A sort holds the level it stands at.
 //!
 //! **Space.** The region grows by O(1) for each step of evaluation and of
 //! conversion, whatever is still reachable, until the check of its block
@@ -67,10 +69,11 @@ use luminus_terms::{Class, Member, Site, Term};
 use crate::action::Ran;
 
 use crate::class::TypeClass;
+use crate::level::{Found, Level, LevelNode};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Value<U> {
-    Sort(Option<Class>),
+    Sort(Option<Class>, Found),
     FunctionType(Closure),
     Function(Closure),
     Rigid(Rigid),
@@ -339,6 +342,17 @@ pub struct Region<U> {
     pub(crate) flexibles: Table<FlexibleNode<U>>,
     pub(crate) frames: Table<FrameNode>,
     pub(crate) instances: Table<InstanceNode>,
+    /// The instance of each path: the instance it stands under, the word
+    /// of the site of the mention, and, for a mention with no site, one
+    /// more than its block.
+    pub(crate) instance_keys: Memo<(Instance, u32, u32), Instance>,
+    pub(crate) levels: Table<LevelNode>,
+    pub(crate) level_keys: Memo<(Instance, Site), Level>,
+    /// The levels that are a `max`: a range of `atoms` each.
+    pub(crate) maxes: Vec<(u32, u32)>,
+    /// The parts of the levels that are a `max`: a level, or the lowest
+    /// one, and how far above it.
+    pub(crate) atoms: Vec<(Option<Level>, u32)>,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
     values: Vec<Option<Value<U>>>,
@@ -371,7 +385,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 15],
+    lengths: [usize; 18],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -390,6 +404,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             flexibles: Table::new(),
             frames: Table::new(),
             instances: Table::new(),
+            instance_keys: Memo::new(),
+            levels: Table::new(),
+            level_keys: Memo::new(),
+            maxes: Vec::new(),
+            atoms: Vec::new(),
             values: Vec::new(),
             equal: Memo::new(),
             types: Memo::new(),
@@ -408,7 +427,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 15]);
+        self.release(&[0; 18]);
+        self.maxes.clear();
+        self.atoms.clear();
         self.ran.clear();
         self.by_type.clear();
         self.called.clear();
@@ -418,7 +439,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.checkpoints = 0;
     }
 
-    fn lengths(&self) -> [usize; 15] {
+    fn lengths(&self) -> [usize; 18] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -435,10 +456,13 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.neutral_types.len(),
             self.classes.len(),
             self.codes.len(),
+            self.instance_keys.len(),
+            self.levels.len(),
+            self.level_keys.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 15]) {
+    fn release(&mut self, lengths: &[usize; 18]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -454,6 +478,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.neutral_types.truncate(lengths[12]);
         self.classes.truncate(lengths[13]);
         self.codes.truncate(lengths[14]);
+        self.instance_keys.truncate(lengths[15]);
+        self.levels.truncate(lengths[16]);
+        self.level_keys.truncate(lengths[17]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell

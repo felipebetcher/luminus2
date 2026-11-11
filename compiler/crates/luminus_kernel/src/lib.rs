@@ -7,6 +7,8 @@ mod class;
 mod convert;
 mod count;
 mod evaluate;
+mod level;
+mod record;
 mod run;
 mod shape;
 mod typing;
@@ -17,6 +19,8 @@ pub use admit::{Admitted, Kernel, Refused};
 pub use check::Check;
 pub use class::{Answer, Held, TypeClass};
 pub use count::{Fault, FaultKind, Faults, Later, Raised, Standing, Subject};
+pub use level::{Found, Level};
+pub use record::{RecordError, record_levels};
 pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,

@@ -122,7 +122,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.depth += 1;
     }
 
-    fn nested<T>(
+    pub(crate) fn nested<T>(
         &mut self,
         inside: impl FnOnce(&mut Self) -> Result<T, Wrong>,
     ) -> Result<T, Wrong> {
@@ -132,7 +132,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         result
     }
 
-    fn block(&self, instance: Instance) -> Option<&'s Block> {
+    pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
         self.sources[self.region.instances[instance.0].source.0 as usize]
             .block
             .map(|block| &**block)
@@ -366,7 +366,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         left.term == right.term && self.same_block(source(left), source(right))
     }
 
-    fn same_block(&self, left: Source, right: Source) -> bool {
+    pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
         match (
             self.sources[left.0 as usize].block,
             self.sources[right.0 as usize].block,
@@ -461,20 +461,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// The reading of the block of a member mentioned at a site of an
-    /// instance: the instance itself for a member of its own block, which
-    /// stands at the block's levels, and a new reading under the mention
-    /// otherwise.
-    fn instance_of(&mut self, global: Global, at: Instance, site: Option<Site>) -> Instance {
-        if self.same_block(global.source, self.region.instances[at.0].source) {
-            return at;
-        }
-        Instance(self.region.instances.push(InstanceNode {
-            source: global.source,
-            under: Some((at, site)),
-        }))
-    }
-
     /// The declared type of a member mentioned at a site of an instance.
     pub(crate) fn declared_type<R: Run<'s, Unknown = U>>(
         &mut self,
@@ -486,7 +472,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let declaration = self
             .declaration(run, global, Part::Type)
             .ok_or(Wrong::Undeclared)?;
-        let instance = self.instance_of(global, at, site);
+        let instance = self.instance_of(run, global, at, site)?;
         self.evaluate(run, instance, declaration.type_(), Environment::EMPTY)
     }
 
@@ -545,7 +531,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             let step = match self.form(run, instance, term) {
                 Form::Variable(index) => return self.lookup(environment, index),
                 Form::Mention(target, site) => return self.mention(run, instance, target, site),
-                Form::Sort(class, _) => return Ok(Value::Sort(class)),
+                Form::Sort(class, site) => {
+                    return Ok(Value::Sort(class, self.sort_level(run, instance, site)?));
+                }
                 Form::FunctionType { .. } => {
                     return Ok(Value::FunctionType(self.region.closure(closure)));
                 }
@@ -965,7 +953,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Definition { global, at, site }) => {
                 match self.declaration(run, global, Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {
-                        let instance = self.instance_of(global, at, site);
+                        let instance = self.instance_of(run, global, at, site)?;
                         Some(self.nested(|state| {
                             state.evaluate(run, instance, body, Environment::EMPTY)
                         })?)

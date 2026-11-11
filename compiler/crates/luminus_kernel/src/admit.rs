@@ -20,20 +20,29 @@
 //! checked against the reasons the typing of its body found
 //! (`action.rs`): O(the reasons) for each member.
 //!
-//! Levels, indices, positivity and termination are not checked yet.
+//! What the block states of its levels is checked before its terms are
+//! typed (`level.rs`, `check_table`), and each fact about levels the
+//! typing asks is then looked up in it: O(depth) for each. The place the
+//! block states for each site is compared with the one the terms give.
+//!
+//! Indices, positivity and termination are not checked yet.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Block, Class, Declaration, Form, Import, Member, Never, Read, Target, Term};
+use luminus_terms::{
+    Block, Class, Declaration, Form, Import, Member, Never, One, OneKind, Read, Site, Target, Term,
+};
 
 use crate::action::Reason;
 use crate::check::Check;
 use crate::class::Answer;
 use crate::count::FaultKind;
+use crate::level::{Level, check_table, places, site_of};
+use crate::record::Solver;
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
-use crate::value::{Environment, Global, Region, Value};
+use crate::value::{Environment, Global, Instance, Region, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Checks the declared type of a member of the block in work: it is a
@@ -57,15 +66,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // every constructor is declared.
         let typed = match (declaration, self.run.root().form(type_)) {
             (Declaration::Constructor { .. }, Form::FunctionType { kind, .. }) => self
-                .infer_function_type(type_, Environment::EMPTY, Some(kind), true)
-                .and_then(|sort| self.is_sort(sort)),
-            _ => self.infer_sort(type_, Environment::EMPTY),
+                .infer_function_type_levels(type_, Environment::EMPTY, Some(kind), true)
+                .and_then(|(sort, levels)| self.is_sort(sort).map(|_| levels)),
+            _ => self
+                .infer_sort(type_, Environment::EMPTY)
+                .map(|()| Vec::new()),
         };
         self.leave();
-        typed?;
+        let levels = typed?;
         match declaration {
             Declaration::Former { type_ } => self.former(type_),
-            Declaration::Constructor { type_, former, .. } => self.constructor(type_, former),
+            Declaration::Constructor { type_, former, .. } => {
+                self.constructor(type_, former, &levels)
+            }
             Declaration::External { type_ } => {
                 let type_ = self.evaluate(type_, Environment::EMPTY)?;
                 self.declared_class(type_, true)
@@ -102,7 +115,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let under = self.result(&telescope)?;
             result = self.weak_head(under)?;
         }
-        if let Value::Sort(class) = result {
+        if let Value::Sort(class, _) = result {
             return match class {
                 None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
                 _ => Ok(()),
@@ -138,7 +151,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             result = self.weak_head(under)?;
             telescope = Some(binders);
         }
-        if result != Value::Sort(Some(Class::Free)) {
+        if !matches!(result, Value::Sort(Some(Class::Free), _)) {
             return Ok(());
         }
         let root = self.state.root;
@@ -200,17 +213,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             other => other,
         };
         match self.weak_head(result)? {
-            Value::Sort(_) => Ok(()),
+            Value::Sort(_, level) => {
+                if let Some(level) = self.one_level(level) {
+                    R::definable(self, level);
+                }
+                Ok(())
+            }
             other => Err(self.refuse(other, Wrong::FormerType)),
         }
     }
 
-    fn constructor(&mut self, type_: Term, former: Member) -> Result<(), Refusal<R::Unknown>> {
+    /// The rule of a constructor. `levels` holds the level of the sort
+    /// of each of its binders: the `type` is at least at the level of
+    /// every field, its parameters not counting.
+    fn constructor(
+        &mut self,
+        type_: Term,
+        former: Member,
+        levels: &[crate::level::Found],
+    ) -> Result<(), Refusal<R::Unknown>> {
         let root = self.state.root;
         let former = self.state.resolve(&self.run, root, Target::Own(former));
         let former_type = self.state.declared_type(&self.run, former, root, None)?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
+        let mut sort = former_type;
         let result = match self.weak_head(type_)? {
             Value::FunctionType(_) => {
                 let mut own = self.telescope(type_)?;
@@ -227,6 +254,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.give(&mut of_former, variable)?;
                         parameters.push(variable);
                     }
+                    sort = self.result(&of_former)?;
                 }
                 while own.given() < own.count() {
                     self.bind(&mut own)?;
@@ -235,11 +263,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             other => other,
         };
-        if self.is_former_at(result, former, &parameters)? {
-            Ok(())
-        } else {
-            Err(Wrong::ConstructorResult.into())
+        if !self.is_former_at(result, former, &parameters)? {
+            return Err(Wrong::ConstructorResult.into());
         }
+        let Value::Sort(_, sort) = self.weak_head(sort)? else {
+            return Err(Wrong::FormerType.into());
+        };
+        let fields = levels.get(parameters.len()..).unwrap_or(&[]);
+        self.fields_at_most(fields, sort)
     }
 
     /// Whether a type is a former at exactly these variables.
@@ -271,11 +302,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 /// The kernel's run of the rules: over a frozen block, with no unknown.
-struct Admission<'s> {
+pub(crate) struct Admission<'s> {
     block: &'s Block,
     /// How many members have their declared type checked. A mention reads
     /// only those.
     declared: usize,
+    pub(crate) levels: Keeping<'s>,
+}
+
+/// What a run over a frozen block does with a fact about levels.
+pub(crate) enum Keeping<'s> {
+    /// The kernel's: the fact is looked up in what the block states.
+    Stated,
+    /// The fact is kept, for whoever writes what the block states
+    /// (`record.rs`).
+    Recorded(Box<Solver<'s>>),
+}
+
+impl<'s> Admission<'s> {
+    pub(crate) fn new(block: &'s Block, levels: Keeping<'s>) -> Self {
+        Self {
+            block,
+            declared: 0,
+            levels,
+        }
+    }
 }
 
 impl<'s> Run<'s> for Admission<'s> {
@@ -301,6 +352,106 @@ impl<'s> Run<'s> for Admission<'s> {
 
     fn solution(&self, unknown: Never) -> Option<Term> {
         match unknown {}
+    }
+
+    fn fact(
+        check: &mut Check<'s, Self>,
+        lower: Option<Level>,
+        steps: u32,
+        upper: Option<Level>,
+    ) -> Result<bool, Wrong> {
+        // A level under a mention that writes no site has no name.
+        let sites = |level: Option<Level>| match level {
+            None => Some(None),
+            Some(level) => check.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
+            return Ok(false);
+        };
+        let block = check.run().block;
+        match &mut check.run_mut().levels {
+            Keeping::Recorded(solver) => solver.fact(lower.as_deref(), steps, upper.as_deref()),
+            Keeping::Stated => {
+                let site = |sites: Option<Vec<Site>>| match sites {
+                    None => Some(None),
+                    Some(sites) => site_of(block, &sites).map(Some),
+                };
+                let (Some(lower), Some(upper)) = (site(lower), site(upper)) else {
+                    return Ok(false);
+                };
+                let stated = block.levels().edge(lower, upper);
+                Ok(stated.is_some_and(|stated| stated >= steps))
+            }
+        }
+    }
+
+    fn one(
+        check: &mut Check<'s, Self>,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+        member: Member,
+    ) -> Result<bool, Wrong> {
+        let (Some(left), Some(right)) = (check.instance_sites(left), check.instance_sites(right))
+        else {
+            return Ok(false);
+        };
+        let block = check.run().block;
+        match &mut check.run_mut().levels {
+            Keeping::Recorded(solver) => solver.one(&left, &right, kind, member),
+            Keeping::Stated => {
+                let (Some(left), Some(right)) = (site_of(block, &left), site_of(block, &right))
+                else {
+                    return Ok(false);
+                };
+                Ok(block.levels().one(One {
+                    left,
+                    right,
+                    kind,
+                    member,
+                }))
+            }
+        }
+    }
+
+    fn field(
+        check: &mut Check<'s, Self>,
+        lower: Option<Level>,
+        steps: u32,
+        sort: Level,
+    ) -> Result<bool, Wrong> {
+        let lower = match lower {
+            None => Some(None),
+            Some(level) => check.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(sort)) = (lower, check.level_sites(sort)) else {
+            return Ok(false);
+        };
+        match &mut check.run_mut().levels {
+            Keeping::Recorded(solver) => Ok(solver.field(lower.as_deref(), steps, &sort)),
+            Keeping::Stated => Ok(false),
+        }
+    }
+
+    fn definable(check: &mut Check<'s, Self>, level: Level) {
+        if let Some(sites) = check.level_sites(level)
+            && let Keeping::Recorded(solver) = &mut check.run_mut().levels
+        {
+            solver.definable(&sites);
+        }
+    }
+
+    fn facts_mark(&mut self) -> usize {
+        match &self.levels {
+            Keeping::Recorded(solver) => solver.mark(),
+            Keeping::Stated => 0,
+        }
+    }
+
+    fn facts_undo(&mut self, mark: usize) {
+        if let Keeping::Recorded(solver) = &mut self.levels {
+            solver.undo(mark);
+        }
     }
 
     fn flexible(
@@ -369,10 +520,15 @@ impl Kernel {
                 reason: Wrong::NotAdmitted,
             });
         }
-        let run = Admission {
-            block: &block,
-            declared: 0,
+        let refused = |reason| Refused {
+            member: None,
+            reason,
         };
+        check_table(&block).map_err(refused)?;
+        if places(&block) != block.levels().places() {
+            return Err(refused(Wrong::Level));
+        }
+        let run = Admission::new(&block, Keeping::Stated);
         let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
         let result = Self::check_members(&mut check, &block);
         self.region = check.finish().1;
@@ -381,7 +537,8 @@ impl Kernel {
         Ok(Admitted { block })
     }
 
-    fn check_members<'s>(
+    /// Types every member of a block, by the rules of a declaration.
+    pub(crate) fn check_members<'s>(
         check: &mut Check<'s, Admission<'s>>,
         block: &Block,
     ) -> Result<(), Refused> {

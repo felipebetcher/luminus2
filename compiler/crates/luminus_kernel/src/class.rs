@@ -245,7 +245,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn class_of_head(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
         match type_ {
-            Value::Sort(_) => Ok(TypeClass::GHOST),
+            Value::Sort(..) => Ok(TypeClass::GHOST),
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
                 let (kind, _, _) = self.state.shape(&self.run, node)?;
@@ -289,7 +289,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(self.refuse(type_, Wrong::NotAType));
         };
         match self.weak_head(sort)? {
-            Value::Sort(class) => Ok(TypeClass::selected(class)),
+            Value::Sort(class, _) => Ok(TypeClass::selected(class)),
             other => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
@@ -312,7 +312,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         };
         match self.weak_head(result)? {
-            Value::Sort(class) => Ok(class),
+            Value::Sort(class, _) => Ok(class),
             other => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
@@ -616,7 +616,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         result: Value<R::Unknown>,
     ) -> Rule<'s, Kind, R> {
         let result = self.weak_head(result)?;
-        if let Value::Sort(_) = result {
+        if let Value::Sort(..) = result {
             return Ok(Kind::Erased);
         }
         if self.gives_nothing(result)? {

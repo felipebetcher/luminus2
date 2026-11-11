@@ -38,6 +38,16 @@
 //! (`language/syntax.md`, Unification). Whoever asks it gives the
 //! comparison up when it does not answer equal.
 //!
+//! **Fit.** A type found fits a type expected (`convert_fit`) where the
+//! two convert, but that a sort of the first is at a level at most that
+//! of the other, a function type fits by its result, and a `type` by its
+//! covariant levels: the direction is kept along those and nowhere else,
+//! as Rocq's `CUMUL` beside `CONV` (`kernel/conversion.ml`). Two sorts
+//! that convert are at one level. Two mentions of one member are one
+//! where their arguments are one and whoever runs the rules says their
+//! levels are (`level.rs`); what a comparison tried as written kept of
+//! levels goes with it where it does not answer.
+//!
 //! Two functions are compared under their binders, two function types
 //! and two tuple types binder by binder with the marks, two tuples field
 //! by field, and two `match`es that wait by being one term over
@@ -72,8 +82,10 @@
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
 
+use luminus_terms::{Declaration, OneKind};
+
 use crate::check::Check;
-use crate::run::{Conversion, Run, Wrong};
+use crate::run::{Conversion, Part, Run, Wrong};
 use crate::value::{Arguments, Closure, Elimination, Environment, Global, Head, Neutral, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,11 +103,14 @@ enum Mode {
 enum Next<U> {
     Answer(Conversion<U>),
     /// The answer is that of another pair, with `before` holding too.
+    /// `keeps` says the pair is the one asked, opened: it is compared in
+    /// the direction the first was.
     Pair {
         before: Conversion<U>,
         left: Value<U>,
         right: Value<U>,
         mode: Mode,
+        keeps: bool,
     },
 }
 
@@ -132,13 +147,53 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         answer
     }
 
+    /// Whether a type found fits a type expected: the two convert, but
+    /// that a sort of the first is at a level at most that of the other,
+    /// a function type fits by its result, and a `type` by its covariant
+    /// levels (`language/theory.md`, Universes).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn convert_fit(
+        &mut self,
+        found: Value<R::Unknown>,
+        expected: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        self.compare_towards(found, expected, Mode::Lazy, true)
+    }
+
     fn compare(
         &mut self,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
         mode: Mode,
     ) -> Answer<Conversion<R::Unknown>> {
-        self.nested(|check| check.compare_pairs(left, right, mode))
+        self.compare_towards(left, right, mode, false)
+    }
+
+    /// Compares two values; `fit` says the left one is to fit the right
+    /// one, and not to be it.
+    fn compare_towards(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+        fit: bool,
+    ) -> Answer<Conversion<R::Unknown>> {
+        self.nested(|check| check.compare_pairs(left, right, mode, fit))
+    }
+
+    /// A mark of what a comparison that is tried keeps: the facts about
+    /// levels and the pairs found equal.
+    fn trial(&mut self) -> (usize, usize) {
+        (self.run.facts_mark(), self.state.region.equal.len())
+    }
+
+    /// Gives up what a comparison kept since a mark.
+    fn give_up(&mut self, (facts, pairs): (usize, usize)) {
+        self.run.facts_undo(facts);
+        self.state.region.equal.truncate(pairs);
     }
 
     fn compare_pairs(
@@ -146,9 +201,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut left: Value<R::Unknown>,
         mut right: Value<R::Unknown>,
         mut mode: Mode,
+        mut fit: bool,
     ) -> Answer<Conversion<R::Unknown>> {
         let mut answer = Conversion::Equal;
         let mut first = None;
+        // A pair that fits is not kept as a pair that is equal.
+        let keeps_pairs = !fit;
         loop {
             self.state.step()?;
             left = self.state.force(&self.run, left)?;
@@ -165,10 +223,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if kept && self.state.region.equal.get(pair).is_some() {
                 break;
             }
-            if kept && first.is_none() {
+            if kept && keeps_pairs && first.is_none() {
                 first = Some(pair);
             }
-            match self.compare_heads(left, right, mode)? {
+            match self.compare_heads(left, right, mode, fit)? {
                 Next::Answer(found) => {
                     answer = answer.and(found);
                     break;
@@ -178,9 +236,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     left: next_left,
                     right: next_right,
                     mode: next_mode,
+                    keeps,
                 } => {
                     answer = answer.and(before);
                     (left, right, mode) = (next_left, next_right, next_mode);
+                    fit = fit && keeps;
                 }
             }
         }
@@ -195,6 +255,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
         mode: Mode,
+        fit: bool,
     ) -> Answer<Next<R::Unknown>> {
         let flexible = match (self.state.flexible(left), self.state.flexible(right)) {
             (Some(unknown), _) => Some((unknown, left, right)),
@@ -209,16 +270,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
         match (waits(left), waits(right)) {
-            (true, true) => return self.compare_waiting(left, right, mode),
-            (true, false) => return self.compare_with_waiting(left, right, mode),
-            (false, true) => return self.compare_with_waiting(right, left, mode),
+            (true, true) => return self.compare_waiting(left, right, mode, fit),
+            (true, false) => return self.compare_with_waiting(left, right, mode, false),
+            (false, true) => return self.compare_with_waiting(right, left, mode, true),
             (false, false) => {}
         }
         let answer = match (left, right) {
-            (Value::Sort(left), Value::Sort(right)) => equal_if(left == right),
-            (Value::FunctionType(left), Value::FunctionType(right))
-            | (Value::TupleType(left), Value::TupleType(right)) => {
-                self.compare_binders(left, right, mode)?
+            (Value::Sort(left, left_level), Value::Sort(right, right_level)) => {
+                let levels = if fit {
+                    self.levels_at_most(left_level, 0, right_level)?
+                } else {
+                    self.levels_equal(left_level, right_level)?
+                };
+                equal_if(left == right && levels)
+            }
+            (Value::FunctionType(left), Value::FunctionType(right)) => {
+                self.compare_binders(left, right, mode, fit)?
+            }
+            (Value::TupleType(left), Value::TupleType(right)) => {
+                self.compare_binders(left, right, mode, false)?
             }
             (Value::Function(left), Value::Function(right)) => {
                 self.compare_functions(left, right, mode)?
@@ -231,13 +301,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !self.state.same_global(left.global, right.global) {
                     return Ok(Next::Answer(Conversion::Different));
                 }
-                match (left.arguments, right.arguments) {
-                    (None, None) => Conversion::Equal,
-                    (Some(left), Some(right)) => {
-                        return self.compare_calls(left, right, mode);
-                    }
-                    _ => Conversion::Different,
+                let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
+                else {
+                    let bare = left.arguments.is_none() && right.arguments.is_none();
+                    return Ok(Next::Answer(equal_if(
+                        bare && self.rigids_one(left, right, fit)?,
+                    )));
+                };
+                // The arguments first: two mentions are one where their
+                // arguments are. Where the mentions read one instance
+                // nothing is asked, and the last pair is left to the loop.
+                let (left_at, right_at) = (
+                    self.state
+                        .instance_of(&self.run, left.global, left.at, left.site)?,
+                    self.state
+                        .instance_of(&self.run, right.global, right.at, right.site)?,
+                );
+                if left_at == right_at {
+                    return self.compare_calls(left_given, right_given, mode);
                 }
+                let trial = self.trial();
+                let mut answer =
+                    self.compare_arguments(left_given, right_given, left_given.count, mode)?;
+                if answer == Conversion::Equal && !self.rigids_one(left, right, fit)? {
+                    answer = Conversion::Different;
+                }
+                if answer != Conversion::Equal {
+                    self.give_up(trial);
+                }
+                answer
             }
             (Value::Tuple(left), Value::Tuple(right)) => {
                 let (left, right) = (
@@ -249,6 +341,84 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => Conversion::Different,
         };
         Ok(Next::Answer(answer))
+    }
+
+    /// Whether two mentions of one `type`, former or constructor are one:
+    /// a former fits another where its covariant levels are at most the
+    /// other's.
+    fn rigids_one(
+        &mut self,
+        left: crate::value::RigidNode,
+        right: crate::value::RigidNode,
+        fit: bool,
+    ) -> Answer<bool> {
+        let former = matches!(
+            self.state.declaration(&self.run, left.global, Part::Kind),
+            Some(Declaration::Former { .. })
+        );
+        let kind = if fit && former {
+            OneKind::Fits
+        } else {
+            OneKind::Mentions
+        };
+        self.mentions_one(
+            left.global,
+            (left.at, left.site),
+            (right.at, right.site),
+            kind,
+        )
+    }
+
+    /// Whether a value that waits is a call of its head.
+    fn is_call(&self, value: Value<R::Unknown>) -> bool {
+        let Value::Neutral(mut neutral) = value else {
+            return false;
+        };
+        loop {
+            let node = self.state.region.neutrals[neutral.0];
+            match node.of {
+                Some(of) => neutral = of,
+                None => return matches!(node.elimination, Some(Elimination::Apply(_))),
+            }
+        }
+    }
+
+    /// Two values that wait on one head, compared as written: what
+    /// eliminates them is one, and where the head is a definition the two
+    /// mentions of it are one, their levels equal by variance, binder
+    /// levels aside where both are calls.
+    fn written_one(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let written = self.compare_spines_of(left, right, mode)?;
+        if written != Conversion::Equal {
+            return Ok(written);
+        }
+        let (
+            Some(Head::Definition { global, at, site }),
+            Some(Head::Definition {
+                at: right_at,
+                site: right_site,
+                ..
+            }),
+        ) = (self.head(left), self.head(right))
+        else {
+            return Ok(written);
+        };
+        let kind = if self.is_call(left) && self.is_call(right) {
+            OneKind::Calls
+        } else {
+            OneKind::Mentions
+        };
+        Ok(equal_if(self.mentions_one(
+            global,
+            (at, site),
+            (right_at, right_site),
+            kind,
+        )?))
     }
 
     /// A neutral with its head opened; none where its head does not open.
@@ -297,6 +467,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
         mode: Mode,
+        fit: bool,
     ) -> Answer<Next<R::Unknown>> {
         let (Some(left_head), Some(right_head)) = (self.head(left), self.head(right)) else {
             return Err(Wrong::Malformed);
@@ -314,24 +485,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         if mode == Mode::AsWritten {
             return Ok(Next::Answer(if same {
-                self.compare_spines_of(left, right, mode)?
+                self.written_one(left, right, mode)?
             } else {
                 Conversion::Different
             }));
         }
         if left_order.is_none() && right_order.is_none() {
             let written = if same {
-                self.compare_spines_of(left, right, mode)?
+                self.written_one(left, right, mode)?
             } else {
                 Conversion::Different
             };
             return Ok(Next::Answer(self.unless_one_value(written, left)?));
         }
-        if same
-            && mode == Mode::Lazy
-            && self.compare_spines_of(left, right, Mode::AsWritten)? == Conversion::Equal
-        {
-            return Ok(Next::Answer(Conversion::Equal));
+        if same && mode == Mode::Lazy {
+            // Tried as written: what it kept goes where it does not show
+            // the two to be one.
+            let trial = self.trial();
+            if self.written_one(left, right, Mode::AsWritten)? == Conversion::Equal {
+                return Ok(Next::Answer(Conversion::Equal));
+            }
+            self.give_up(trial);
         }
         // Of two different heads the one that opens first is opened, and
         // both where neither comes first; of two of one head, both.
@@ -358,17 +532,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match (left_opened, right_opened) {
             (None, None) => {
                 let written = if same {
-                    self.compare_spines_of(left, right, mode)?
+                    self.written_one(left, right, mode)?
                 } else {
                     Conversion::Different
                 };
                 Next::Answer(self.unless_one_value(written, left)?)
             }
             (Some(left_value), Some(right_value)) if same => {
-                let opened = self.compare(left_value, right_value, Mode::Opened)?;
+                let opened = self.compare_towards(left_value, right_value, Mode::Opened, fit)?;
                 Next::Answer(match opened {
                     Conversion::Stuck(_) if self.state.at_last => {
-                        match self.compare_spines_of(left, right, Mode::Lazy)? {
+                        match self.written_one(left, right, Mode::Lazy)? {
                             Conversion::Equal => Conversion::Equal,
                             _ => opened,
                         }
@@ -381,27 +555,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 left: left_value.unwrap_or(left),
                 right: right_value.unwrap_or(right),
                 mode,
+                keeps: true,
             },
         })
     }
 
     /// A value that waits against one that does not: the first is opened
-    /// where it opens, and eta answers where it does not.
+    /// where it opens, and eta answers where it does not. `right` says
+    /// the value that waits is the right one of the pair asked.
     fn compare_with_waiting(
         &mut self,
         waiting: Value<R::Unknown>,
         other: Value<R::Unknown>,
         mode: Mode,
+        right: bool,
     ) -> Answer<Next<R::Unknown>> {
         if mode == Mode::AsWritten {
             return Ok(Next::Answer(Conversion::Different));
         }
         if let Some(opened) = self.opened_value(waiting)? {
+            let (left, right) = if right {
+                (other, opened)
+            } else {
+                (opened, other)
+            };
             return Ok(Next::Pair {
                 before: Conversion::Equal,
-                left: opened,
-                right: other,
+                left,
+                right,
                 mode,
+                keeps: true,
             });
         }
         let (fields, skipped) = match other {
@@ -451,6 +634,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     left: written,
                     right: projected,
                     mode,
+                    keeps: false,
                 });
             }
             answer = answer.and(self.compare(written, projected, mode)?);
@@ -483,6 +667,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             left: body,
             right: applied,
             mode,
+            keeps: false,
         })
     }
 
@@ -753,6 +938,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             left,
             right,
             mode,
+            keeps: false,
         })
     }
 
@@ -791,6 +977,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Closure,
         right: Closure,
         mode: Mode,
+        fit: bool,
     ) -> Answer<Conversion<R::Unknown>> {
         let (left, right) = (
             self.state.region.closures[left.0],
@@ -858,7 +1045,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             right_result,
             inside(right_frame, count),
         )?;
-        Ok(answer.and(self.compare(left_result, right_result, mode)?))
+        Ok(answer.and(self.compare_towards(left_result, right_result, mode, fit)?))
     }
 
     /// Two functions of one type are one where their bodies are, under the

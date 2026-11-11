@@ -77,6 +77,7 @@ use crate::action::{Ran, Verdict};
 use crate::check::Check;
 use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::level::Found;
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
@@ -218,6 +219,10 @@ type SortAndType<U> = (Value<U>, Value<U>);
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
 type Defaulted<U> = (Option<Class>, Value<U>, bool);
+
+/// The type of a function type, its kind, and the level of the sort of
+/// each of its binders.
+type FunctionTyped<U> = (Value<U>, Kind, Vec<Found>);
 
 /// A statement of a sequence of a finished term, with nothing borrowed.
 enum Statement {
@@ -441,18 +446,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .evaluate(&self.run, node.instance, result, Self::inside(telescope))
     }
 
-    /// Refuses unless a type found converts with the type expected.
+    /// Refuses unless a type found fits the type expected: it is that
+    /// type at levels as low or lower, a function type by its result
+    /// (`language/theory.md`, Universes).
     ///
     /// # Errors
     ///
-    /// `Mismatch`, and the unknown the comparison waits on.
+    /// `Mismatch`, `Level` where the levels refuse, and the unknown the
+    /// comparison waits on.
     pub fn fits(
         &mut self,
         found: Value<R::Unknown>,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, (), R> {
-        match self.convert(found, expected)? {
+        self.level_refused = false;
+        match self.convert_fit(found, expected)? {
             Conversion::Equal => Ok(()),
+            // A comparison that a fact about levels refused is refused
+            // over the levels.
+            Conversion::Different if self.level_refused => Err(Wrong::Level.into()),
             Conversion::Different => Err(Wrong::Mismatch.into()),
             Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
         }
@@ -478,25 +490,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.weak_head(found).map_err(refusal)?,
             self.weak_head(expected).map_err(refusal)?,
         );
-        match sorts {
-            (Value::Sort(_), Value::Sort(None)) => Ok(()),
-            (Value::Sort(_), Value::Sort(Some(sort))) => {
+        let (Value::Sort(_, found_level), Value::Sort(sort, expected_level)) = sorts else {
+            return Ok(self.fits(found, expected)?);
+        };
+        if !self
+            .levels_at_most(found_level, 0, expected_level)
+            .map_err(refusal)?
+        {
+            return Err(refusal(Wrong::Level));
+        }
+        match sort {
+            None => Ok(()),
+            Some(sort) => {
                 let type_ = value(self)?;
                 self.oblige(Obligation::Belongs { type_, sort })
                     .map_err(refusal)
             }
-            _ => Ok(self.fits(found, expected)?),
         }
     }
 
     /// The rule of a type: the type of what stands as a type is a sort.
+    /// The answer is the level the sort stands at.
     ///
     /// # Errors
     ///
     /// `NotAType`, and the unknown the type waits on.
-    pub fn is_sort(&mut self, type_: Value<R::Unknown>) -> Rule<'s, (), R> {
+    pub fn is_sort(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Found, R> {
         match self.weak_head(type_)? {
-            Value::Sort(_) => Ok(()),
+            Value::Sort(_, level) => Ok(level),
             other => Err(self.refuse(other, Wrong::NotAType)),
         }
     }
@@ -1144,6 +1165,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         stated: Option<Kind>,
         builds: bool,
+        binder: impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+        ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
+        default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
+        bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+        result: impl FnOnce(&mut Self, Environment) -> Result<SortAndType<R::Unknown>, E>,
+    ) -> Result<(Value<R::Unknown>, Kind), E> {
+        self.function_type_levels(
+            environment,
+            count,
+            stated,
+            builds,
+            binder,
+            default,
+            bound,
+            result,
+        )
+        .map(|(sort, kind, _)| (sort, kind))
+    }
+
+    /// The rule of a function type, which answers too the level of the
+    /// sort of each binder: the rule of a constructor reads those of its
+    /// fields.
+    #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
+    pub(crate) fn function_type_levels<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        environment: Environment,
+        count: usize,
+        stated: Option<Kind>,
+        builds: bool,
         mut binder: impl FnMut(
             &mut Self,
             usize,
@@ -1152,9 +1205,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         result: impl FnOnce(&mut Self, Environment) -> Result<SortAndType<R::Unknown>, E>,
-    ) -> Result<(Value<R::Unknown>, Kind), E> {
+    ) -> Result<FunctionTyped<R::Unknown>, E> {
         let mut binders = Vec::with_capacity(count);
         let mut defaults = Vec::new();
+        let mut levels = Vec::with_capacity(count + 1);
         self.enter_erased();
         let ghost = stated == Some(Kind::Erased);
         let typed = self
@@ -1167,11 +1221,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 &mut bound,
                 &mut binders,
                 &mut defaults,
+                &mut levels,
             )
             .and_then(|inside| result(self, inside));
         self.leave();
         let (sort, result) = typed?;
-        self.is_sort(sort)?;
+        let result_level = self.is_sort(sort)?;
         let kind = match stated {
             Some(kind) => kind,
             None => self.kind_of(binders, result)?,
@@ -1182,7 +1237,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .map_err(refusal)?;
             }
         }
-        Ok((Value::Sort(None), kind))
+        // A function type stands at the `max` of the levels of its parts.
+        let mut parts = levels.clone();
+        parts.push(result_level);
+        let level = self.state.region.highest(&parts);
+        Ok((Value::Sort(None, level), kind, levels))
     }
 
     /// The rule of a tuple type: each field's type is a type, under
@@ -1204,6 +1263,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
     ) -> Result<Value<R::Unknown>, E> {
+        let mut levels = Vec::with_capacity(count);
         self.enter_erased();
         let typed = self.binders(
             environment,
@@ -1214,10 +1274,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &mut bound,
             &mut Vec::new(),
             &mut Vec::new(),
+            &mut levels,
         );
         self.leave();
         typed?;
-        Ok(Value::Sort(None))
+        // A tuple type stands at the `max` of the levels of its fields,
+        // the lowest level for none.
+        let level = self.state.region.highest(&levels);
+        Ok(Value::Sort(None, level))
     }
 
     /// The binders of a function type or of a tuple type: each one's type
@@ -1243,13 +1307,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         bound: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>),
         typed: &mut Vec<(Option<Class>, Value<R::Unknown>)>,
         defaults: &mut Vec<Defaulted<R::Unknown>>,
+        levels: &mut Vec<Found>,
     ) -> Result<Environment, E> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
         let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
         for position in 0..count {
             let (mark, (sort, type_)) = binder(self, position, inside(position))?;
-            self.is_sort(sort)?;
+            levels.push(self.is_sort(sort)?);
             match mark {
                 Some(mark) => self.oblige(Obligation::Fits { mark, type_ }),
                 None if ghost => self.oblige(Obligation::NotCounted { type_ }),
@@ -1576,7 +1641,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => Err(Wrong::Malformed.into()),
             },
             Form::Mention(target, site) => Ok(self.mention_type(target, site)?),
-            Form::Sort(..) => Ok(Value::Sort(None)),
+            Form::Sort(_, site) => Ok(self.type_of_sort(site)?),
             // A finished term holds no unknown.
             Form::Unknown { .. } => Err(Wrong::Malformed.into()),
             Form::Function { .. } => Err(Wrong::FunctionUnexpected.into()),
@@ -1686,6 +1751,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         stated: Option<Kind>,
         builds: bool,
     ) -> Rule<'s, Value<R::Unknown>, R> {
+        self.infer_function_type_levels(term, environment, stated, builds)
+            .map(|(sort, _)| sort)
+    }
+
+    /// The rule of a function type over a finished term, with the level
+    /// of the sort of each binder.
+    pub(crate) fn infer_function_type_levels(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        stated: Option<Kind>,
+        builds: bool,
+    ) -> Rule<'s, (Value<R::Unknown>, Vec<Found>), R> {
         let Form::FunctionType {
             kind,
             binders,
@@ -1695,7 +1773,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let (sort, found) = self.function_type(
+        let (sort, found, levels) = self.function_type_levels(
             environment,
             binders.len(),
             stated,
@@ -1714,7 +1792,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if found != kind {
             return Err(Wrong::Kind.into());
         }
-        Ok(sort)
+        Ok((sort, levels))
     }
 
     /// The statements of a sequence of a finished term, each by its rule,
@@ -1801,7 +1879,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type of a term that must be a type.
     pub(crate) fn infer_sort(&mut self, term: Term, environment: Environment) -> Rule<'s, (), R> {
         let type_ = self.infer(term, environment)?;
-        self.is_sort(type_)
+        self.is_sort(type_).map(|_| ())
     }
 
     /// One binder of a function or of a function type of a finished term,

@@ -22,6 +22,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// The types inside which a type that may hold a code address is
     /// looked for (`action.rs`).
     pub(crate) codes_inside: Vec<Inside>,
+    /// Whether a fact about levels was refused since this was last
+    /// lowered (`level.rs`).
+    pub(crate) level_refused: bool,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -34,6 +37,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             classes_inside: Vec::new(),
             class_met_again: usize::MAX,
             codes_inside: Vec::new(),
+            level_refused: false,
         }
     }
 

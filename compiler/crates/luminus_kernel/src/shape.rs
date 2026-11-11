@@ -38,7 +38,7 @@ pub struct Mentioned<'s> {
 /// A value, one level deep.
 #[derive(Clone, Copy, Debug)]
 pub enum Shape<'s, U> {
-    Sort(Option<Class>),
+    Sort(Option<Class>, crate::level::Found),
     /// Read through `Check::open`.
     FunctionType,
     /// Read through `Check::open`.
@@ -214,7 +214,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn shape(&mut self, value: Value<R::Unknown>) -> Result<Shaped<'s, R::Unknown>, Wrong> {
         let value = self.force(value)?;
         let shape = match value {
-            Value::Sort(class) => Shape::Sort(class),
+            Value::Sort(class, level) => Shape::Sort(class, level),
             Value::FunctionType(_) => Shape::FunctionType,
             Value::Function(_) => Shape::Function,
             Value::TupleType(_) => Shape::TupleType,
@@ -339,6 +339,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .value(node.start + environment.visible - 1)?;
         *environment = Environment::of(node.parent, frame, environment.visible - 1);
         Some(value)
+    }
+
+    /// Whether an instance is a reading of this block.
+    #[must_use]
+    pub fn reads(&self, instance: Instance, block: &Block) -> bool {
+        self.state
+            .block(instance)
+            .is_some_and(|read| std::ptr::eq(read, block))
     }
 
     /// The mention the reading of a block stands under; none for the
@@ -646,7 +654,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 for field in 0..names.len() {
                     let type_ = match record.as_mut().and_then(|record| record.telescope.as_mut()) {
                         Some(telescope) => self.parameter(telescope)?,
-                        None => Value::Sort(None),
+                        None => Value::sort(None),
                     };
                     let projected = self.state.project(&self.run, value, field as u32)?;
                     let binding = self.give_name(&mut reader.sequence, type_, projected)?;

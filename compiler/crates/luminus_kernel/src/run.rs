@@ -5,11 +5,12 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Import, Member, Read, Term};
+use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Term};
 
 use crate::check::Check;
 use crate::count::FaultKind;
-use crate::value::Value;
+use crate::level::Level;
+use crate::value::{Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
 /// over the block it is writing, with its unknowns.
@@ -58,6 +59,71 @@ pub trait Run<'s>: Sized {
     /// Every such read goes through here, so whoever keeps what a block
     /// read of the others keeps it from this.
     fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
+
+    /// Asked whether `lower + steps <= upper` holds between two levels,
+    /// none being the lowest level (`level.rs`). The kernel looks the fact
+    /// up in what the block states; whoever records the levels of a block
+    /// keeps it, and answers no where it closes a cycle. Whoever keeps no
+    /// level answers yes.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of a level refuses.
+    fn fact(
+        _check: &mut Check<'s, Self>,
+        _lower: Option<Level>,
+        _steps: u32,
+        _upper: Option<Level>,
+    ) -> Result<bool, Wrong> {
+        Ok(true)
+    }
+
+    /// Asked whether two mentions of `member`, which read two instances,
+    /// are one mention: their levels are then equal, or the left ones at
+    /// most the right ones, by the variance of each.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of an instance refuses.
+    fn one(
+        _check: &mut Check<'s, Self>,
+        _left: Instance,
+        _right: Instance,
+        _kind: OneKind,
+        _member: Member,
+    ) -> Result<bool, Wrong> {
+        Ok(true)
+    }
+
+    /// Told that the sort of a `type` stands at this level, which its
+    /// block defines as the `max` of the levels of its fields.
+    fn definable(_check: &mut Check<'s, Self>, _level: Level) {}
+
+    /// Asked to keep `lower + steps` as a part of the `max` that the
+    /// sort of a `type`, at the level `sort`, is defined as: the level of
+    /// a field. Yes where the sort is being defined and the part is kept;
+    /// the rule asks `fact` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of a level refuses.
+    fn field(
+        _check: &mut Check<'s, Self>,
+        _lower: Option<Level>,
+        _steps: u32,
+        _sort: Level,
+    ) -> Result<bool, Wrong> {
+        Ok(false)
+    }
+
+    /// A mark of the facts kept so far, for a comparison that is tried.
+    fn facts_mark(&mut self) -> usize {
+        0
+    }
+
+    /// Forgets the facts kept since a mark: the comparison that asked
+    /// them was given up.
+    fn facts_undo(&mut self, _mark: usize) {}
 
     /// Compares two values where the head of `flexible` is the unsolved
     /// `unknown`. Whoever has unknowns solves here, or answers that the
@@ -166,6 +232,9 @@ pub enum Wrong {
     /// A part a rule looks at, or gives to a binder, holds a call that is
     /// no term: what such a call gives has a name, bound by a statement.
     NewValueInsideExpression,
+    /// A fact about universe levels that does not hold: it closes a
+    /// cycle, or the block does not state it (`level.rs`).
+    Level,
     /// The classes or the count of uses refuse (`count.rs`).
     Fault(FaultKind),
 }
