@@ -30,8 +30,8 @@ use luminus_structures::WordBuildHasher;
 use crate::form::{Declaration, Import, Known, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{
-    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
-    PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
+    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node,
+    OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
 };
 
 pub struct Block {

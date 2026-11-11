@@ -289,7 +289,10 @@ pub struct Limits {
     /// The steps of evaluation and of conversion.
     pub steps: u64,
     /// How deep the rules nest. A level of nesting takes about two
-    /// kilobytes of the stack of the thread that runs the check.
+    /// kilobytes of the stack of the thread that runs the check, and
+    /// near six in a build that is not optimized: the default stands
+    /// under the two megabytes a thread has where nothing sizes its
+    /// stack.
     pub depth: u32,
 }
 
@@ -297,7 +300,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             steps: 1 << 28,
-            depth: 400,
+            depth: 320,
         }
     }
 }

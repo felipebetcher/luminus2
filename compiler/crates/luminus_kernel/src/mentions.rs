@@ -229,9 +229,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         Head::Cast(cast) => {
                             let cast = check.state.region.casts[cast.0];
                             let mut mentions = Mentions::No;
-                            for part in [Some(cast.from), Some(cast.to), Some(cast.value), cast.proof]
-                                .into_iter()
-                                .flatten()
+                            for part in
+                                [Some(cast.from), Some(cast.to), Some(cast.value), cast.proof]
+                                    .into_iter()
+                                    .flatten()
                             {
                                 mentions = mentions.and(check.mentions(walk, part, false)?);
                             }

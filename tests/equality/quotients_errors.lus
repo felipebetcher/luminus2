@@ -1,0 +1,50 @@
+// What a quotient hides.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+external Objective: function (P: Type) -> ghost Type;
+
+Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
+    Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
+    Same(x: T = _): Self(Related, x, x),
+    Back(x: T = _, y: T = _, forth: Self(Related, y, x)): Self(Related, x, y),
+    Through(x: T = _, y: T = _, z: T = _, first: Self(Related, x, y), then: Self(Related, y, z)): Self(Related, x, z),
+};
+
+Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
+    Class(value: T),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+external Alike: function (a: Natural, b: Natural) -> proposition Type;
+
+// Two equal classes say nothing more of their values.
+values = function (
+    objective: Objective(Natural),
+    u: Natural,
+    v: Natural,
+    same: Equal(Quotient(Alike).Class(u), Quotient(Alike).Class(v)),
+) -> Equal(u, v) { same }; //~ ERROR LUS2001
+
+// A class is no record: it has no field to read.
+field = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
+    class.value //~ ERROR LUS2011
+};
+
+// A `match` on a class whose type is no proposition owes a proof that
+// related values give one value, which the compiler does not read yet.
+read = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
+    match class { //~ ERROR LUS9003
+        .Class(value) { value }
+    }
+};

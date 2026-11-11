@@ -698,6 +698,18 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             Form::TupleType { binders: written } => binders(written, &mut work),
             Form::Tuple { fields } => work.extend(fields.iter()),
             Form::Projection { value, .. } => work.push(value),
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => work.extend([from, to, proof, value]),
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => work.extend([family, left, right, proof]),
             Form::Match {
                 scrutinee,
                 motive,

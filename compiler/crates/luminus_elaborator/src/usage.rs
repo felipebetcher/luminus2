@@ -32,6 +32,9 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
         FaultKind::MarkDoesNotFit => Code::MarkDoesNotFit,
+        FaultKind::FieldNotObjective => Code::FieldNotObjective,
+        FaultKind::DataOutOfProof => Code::DataTakenOutOfProof,
+        FaultKind::QuotientRead => Code::CompilerFault,
         FaultKind::TrackedOnFree | FaultKind::CountedInGhostFunction => {
             Code::GhostBinderReadsAsCounted
         }
@@ -75,6 +78,13 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "the type of the function calls through this binder: give it a definition or a function that runs no action"
         }
         FaultKind::MarkDoesNotFit => "the type cannot have this mark",
+        FaultKind::FieldNotObjective => {
+            "a field of a proposition is a proposition, a value its indices fix, or a value of a type that has its `Objective`"
+        }
+        FaultKind::DataOutOfProof => "which proof a proposition has is no data",
+        FaultKind::QuotientRead => {
+            "the compiler does not read yet a `match` on a quotient whose type is no proposition"
+        }
         FaultKind::TrackedOnFree => {
             "`tracked` on a type known to be `free` means `ghost`: write `ghost`"
         }

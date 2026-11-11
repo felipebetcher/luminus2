@@ -526,7 +526,8 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
         let Some(declaration) = check.run().builder.declaration(member) else {
             continue;
         };
-        let Ok(type_) = check.evaluate(declaration.type_(), luminus_kernel::Environment::EMPTY) else {
+        let Ok(type_) = check.evaluate(declaration.type_(), luminus_kernel::Environment::EMPTY)
+        else {
             continue;
         };
         if matches!(check.class_of(type_), Ok(class) if class.proposition) {
@@ -806,15 +807,7 @@ fn type_definition(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let depth = check.run().scope.len();
         let result = |check: &mut Ck<'_>| match form.result {
-            // What the result leaves out is found while the parameters
-            // and the fields are in scope: a parameter of the type that
-            // is a fact is its own hypothesis.
-            Some(result) => {
-                let since = crate::unify::Since::begin(check);
-                let written = infer(check, result)?;
-                crate::unify::settle_hypotheses(check, since)?;
-                Ok(written)
-            }
+            Some(result) => infer(check, result),
             None if stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
@@ -861,6 +854,9 @@ fn type_definition(
     }
     check
         .stated_class_fits(former)
+        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))?;
+    check
+        .proposition_holds(former)
         .map_err(|refusal| blame(check, refusal.into(), at_token(name)))
 }
 
@@ -929,7 +925,10 @@ fn stated_parameters(check: &Ck<'_>, parameters: &[Node], constructors: &[Node])
             .iter()
             .take_while(|parameter| {
                 let named = entries.iter().find(|entry| {
-                    statement.entry(**entry).name.map(|written| statement.token_text(written))
+                    statement
+                        .entry(**entry)
+                        .name
+                        .map(|written| statement.token_text(written))
                         == name(**parameter)
                         && name(**parameter).is_some()
                 });

@@ -126,6 +126,17 @@ pub enum FaultKind {
     CalledThroughNotKnown,
     /// A mark the type cannot have.
     MarkDoesNotFit,
+    /// A field of a constructor of a proposition is no proposition, is
+    /// not fixed by the indices, and is of no type known to be objective
+    /// (`proposition.rs`).
+    FieldNotObjective,
+    /// Data is taken out of a proof: a `match` whose type is no
+    /// proposition on a proof that more than its indices tell apart, or a
+    /// field of a proof read that is no proposition.
+    DataOutOfProof,
+    /// A `match` whose type is no proposition reads the value of a class
+    /// of a quotient.
+    QuotientRead,
     /// `tracked` on a type known to be `free`, which means `ghost`.
     TrackedOnFree,
     /// A binder of a `ghost function` of a type known to be used once

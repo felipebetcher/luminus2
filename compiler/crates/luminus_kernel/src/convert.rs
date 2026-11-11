@@ -492,8 +492,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if let (Some(one), Some(other)) = (one, other) {
             let trial = self.trial();
-            let mut written =
-                equal_if(self.state.same_global(one.former.global, other.former.global));
+            let mut written = equal_if(
+                self.state
+                    .same_global(one.former.global, other.former.global),
+            );
             for (one, other) in [
                 (one.of, other.of),
                 (one.left, other.left),
@@ -529,7 +531,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         use crate::equality::Row;
         let mut compare = |check: &mut Self, one, other| check.compare(one, other, mode);
         match (left, right) {
-            (Row::Type(one), Row::Type(other)) => self.compare(one, other, mode),
+            // A type a row gives is mentioned at no level of its own: an
+            // equality is at every level.
+            (Row::Type(one), Row::Type(other)) => {
+                self.levels_aside(|check| check.compare(one, other, mode))
+            }
             (Row::Type(type_), row) | (row, Row::Type(type_)) => {
                 match self.row_of_binders(type_)? {
                     Some(binders) => self.nested(|check| check.rows_one(row, binders, mode)),
@@ -787,9 +793,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.compare_with_waiting_by_eta(waiting, other, mode, right)? {
             // A proof that waits, as a `match` does, against one that is
             // written.
-            Next::Answer(Conversion::Different) => {
-                Ok(Next::Answer(self.unless_one_value(Conversion::Different, waiting)?))
-            }
+            Next::Answer(Conversion::Different) => Ok(Next::Answer(
+                self.unless_one_value(Conversion::Different, waiting)?,
+            )),
             next => Ok(next),
         }
     }
@@ -1122,7 +1128,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 | (Some(Elimination::Take(..)), Some(Elimination::Take(..)))
         );
         let before = if by_value {
-            let (left, right) = (Self::eliminated_value(left)?, Self::eliminated_value(right)?);
+            let (left, right) = (
+                Self::eliminated_value(left)?,
+                Self::eliminated_value(right)?,
+            );
             self.compare(left, right, mode)?
         } else {
             match (left.of, right.of) {
@@ -1265,9 +1274,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Some(of), _) => Ok(Value::Neutral(of)),
             (None, Head::Local(local)) => Ok(Value::Local(local)),
             (None, Head::Unknown(flexible)) => Ok(Value::Unknown(flexible)),
-            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => {
-                Err(Wrong::Malformed)
-            }
+            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => Err(Wrong::Malformed),
         }
     }
 

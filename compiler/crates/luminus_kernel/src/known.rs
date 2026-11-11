@@ -104,6 +104,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    #[expect(
+        clippy::type_complexity,
+        reason = "the parts of a shape, read in place"
+    )]
     fn former_type(&mut self, global: Global) -> Rule<'s, Option<(Value<R::Unknown>, u32)>, R> {
         let Some(Declaration::Former { parameters, .. }) =
             self.state.declaration(&self.run, global, Part::Kind)
@@ -165,13 +169,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Opens a function type of exactly `count` binders, answering the
     /// type of each binder under the variables before it, the variables,
     /// and the result. None where the type is no such function type.
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "the parts of a shape, read in place"
+    )]
     fn opened_binders(
         &mut self,
         type_: Value<R::Unknown>,
         count: u32,
-    ) -> Rule<'s, Option<(Vec<Value<R::Unknown>>, Vec<Value<R::Unknown>>, Value<R::Unknown>)>, R>
-    {
+    ) -> Rule<
+        's,
+        Option<(
+            Vec<Value<R::Unknown>>,
+            Vec<Value<R::Unknown>>,
+            Value<R::Unknown>,
+        )>,
+        R,
+    > {
         if !matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
             return Ok(None);
         }
@@ -250,7 +264,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
-        Ok(self.same(types[0], of)? && self.same(types[1], of)? && self.is_proposition_sort(result)?)
+        Ok(self.same(types[0], of)?
+            && self.same(types[1], of)?
+            && self.is_proposition_sort(result)?)
     }
 
     /// `(T: Type, Related: relation on T, objective: _, a: T, b: T) ->
@@ -279,7 +295,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // pairs each proof field is at, then the pair of the result. A
         // proof field of the first constructor is of `Related`, and of
         // the others of the type itself.
-        let shapes: [(Value<R::Unknown>, u32, &[(usize, usize)], (usize, usize), bool); 4] = [
+        #[expect(
+            clippy::type_complexity,
+            reason = "the parts of a shape, read in place"
+        )]
+        let shapes: [(
+            Value<R::Unknown>,
+            u32,
+            &[(usize, usize)],
+            (usize, usize),
+            bool,
+        ); 4] = [
             (step, 2, &[(0, 1)], (0, 1), true),
             (same, 1, &[], (0, 0), false),
             (back, 2, &[(1, 0)], (0, 1), false),
@@ -352,7 +378,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The `objective` of the two formers is of one type, since a row
         // of `Equal` hands the one to the other.
         let root = self.state.root;
-        let of_equivalent = self.state.declared_type(&self.run, equivalent, root, None)?;
+        let of_equivalent = self
+            .state
+            .declared_type(&self.run, equivalent, root, None)?;
         let mut telescope = self.telescope(of_equivalent)?;
         self.give(&mut telescope, variables[0])?;
         self.give(&mut telescope, variables[1])?;
@@ -366,7 +394,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((types, own, result)) = self.opened_binders(constructor, 4)? else {
             return Ok(false);
         };
-        Ok(self.same(types[3], own[0])? && self.is_at(result, global, &[own[0], own[1], own[2]])?)
+        Ok(
+            self.same(types[3], own[0])?
+                && self.is_at(result, global, &[own[0], own[1], own[2]])?,
+        )
     }
 
     /// A declared former of one type.

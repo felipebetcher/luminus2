@@ -433,6 +433,10 @@ enum Cell<U> {
     Solved(Flexible<U>),
 }
 
+/// A term whose reads are kept: its block, the term, and whether the
+/// scrutinee of a `match` is passed over.
+pub(crate) type ReadsOf = (u32, Term, bool);
+
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region<U> {
@@ -496,7 +500,7 @@ pub struct Region<U> {
     /// `read_entries`, or none where it may read all it sees
     /// (`reads.rs`). By the block of the term, the term, and whether the
     /// scrutinee of a `match` is passed over.
-    pub(crate) reads: HashMap<(u32, Term, bool), Option<(u32, u32)>, WordBuildHasher>,
+    pub(crate) reads: HashMap<ReadsOf, Option<(u32, u32)>, WordBuildHasher>,
     /// The variables those terms read, each with a field or `WHOLE`.
     pub(crate) read_entries: Vec<(u32, u32)>,
     /// The members the provisional bindings lean on.

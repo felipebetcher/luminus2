@@ -1,0 +1,36 @@
+// Which proof a proposition has is no data.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+external Objective: function (P: Type) -> ghost Type;
+
+// A field that is no proposition, that no index fixes and that has no
+// `Objective`.
+Holds = proposition type { //~ ERROR LUS2047
+    Number(n: Natural),
+};
+
+Or = proposition type (P: proposition Type, Q: proposition Type) {
+    Left(p: P),
+    Right(q: Q),
+};
+
+// A `match` on a proof of two constructors gives no data.
+which = ghost function (P: proposition Type, Q: proposition Type, either: Or(P, Q)) -> Natural {
+    match either { //~ ERROR LUS2045
+        .Left(p) { .Zero }
+        .Right(q) { .Successor(.Zero) }
+    }
+};
+
+Nonempty = proposition type (T: Type, objective: Objective(T)) {
+    Value(value: T),
+};
+
+// A field of a proof that is no proposition is not read.
+out = ghost function (T: Type, objective: Objective(T), some: Nonempty(T, objective)) -> T {
+    some.value //~ ERROR LUS2045
+};

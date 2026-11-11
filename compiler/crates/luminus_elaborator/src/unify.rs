@@ -363,7 +363,8 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     if at_last {
         return Ok(());
     }
-    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) && hypothesis(check, unknown, type_)? {
+    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) && hypothesis(check, unknown, type_)?
+    {
         return drain(check);
     }
     let (owed, code) = match role {

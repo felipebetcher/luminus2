@@ -24,13 +24,12 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 use crate::block::Block;
 use crate::form::{
     Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Known,
-    Measure,
-    Member, Read, Site, Target, Term, Termination, Unknown, Written,
+    Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
-    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN, PROJECTION,
-    SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class, pack_kind,
-    pack_mark_and_default, pack_target, read_store,
+    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
+    PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class,
+    pack_kind, pack_mark_and_default, pack_target, read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.

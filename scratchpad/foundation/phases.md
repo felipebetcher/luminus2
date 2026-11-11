@@ -125,7 +125,7 @@ by the kernel and the elaborator, and how a test runs.
 What phase 1 leaves to those after it:
 
 - The rules nest on the stack of the thread, about two kilobytes a level,
-  and the bound on depth is 400 by default. A body of thousands of
+  and the bound on depth is 320 by default. A body of thousands of
   statements and a long chain are valid programs: where `Let` and blocks of
   statements come, a sequence goes by a loop and not by nesting, and the
   thread that runs a check gets a stack and a bound sized for what is left.

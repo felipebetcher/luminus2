@@ -50,6 +50,9 @@ use crate::value::{
 
 type Answer<T> = Result<T, Wrong>;
 
+/// Two values to compare.
+type Pair<U> = (Value<U>, Value<U>);
+
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value of the type `from` seen at the type `to`, where no proof
     /// is kept.
@@ -131,9 +134,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.is_proposition(to)? {
             return Ok(Some(node.value));
         }
-        Ok(self
-            .converts_as_it_stands(from, to)?
-            .then_some(node.value))
+        Ok(self.converts_as_it_stands(from, to)?.then_some(node.value))
     }
 
     /// A cast between two tuple types: field by field.
@@ -181,7 +182,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let written = self.state.region.rigids[written.0];
         if !matches!(
-            self.state.declaration(&self.run, written.global, Part::Kind),
+            self.state
+                .declaration(&self.run, written.global, Part::Kind),
             Some(Declaration::Constructor { .. })
         ) {
             return Ok(None);
@@ -193,9 +195,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let arguments = self.state.region.reserve(given.count as usize);
         for parameter in 0..parameters {
             let of_type = self.state.region.value(seen_at.start + parameter);
-            self.state
-                .region
-                .give(arguments.start + parameter, of_type.ok_or(Wrong::Malformed)?);
+            self.state.region.give(
+                arguments.start + parameter,
+                of_type.ok_or(Wrong::Malformed)?,
+            );
         }
         let result = match (source, target) {
             (Some(mut source), Some(mut target)) => {
@@ -219,13 +222,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let gives = match result {
                 Some(result) => result,
                 None => {
-                    let declared = self.state.declared_type(
-                        &self.run,
-                        written.global,
-                        written.at,
-                        written.site,
-                    )?;
-                    declared
+                    self.state
+                        .declared_type(&self.run, written.global, written.at, written.site)?
                 }
             };
             if !self.converts_as_it_stands(gives, to_type)? {
@@ -279,7 +277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &self,
         left: Cast<R::Unknown>,
         right: Cast<R::Unknown>,
-    ) -> [(Value<R::Unknown>, Value<R::Unknown>); 3] {
+    ) -> [Pair<R::Unknown>; 3] {
         let (left, right) = (
             self.state.region.casts[left.0],
             self.state.region.casts[right.0],

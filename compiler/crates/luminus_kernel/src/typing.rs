@@ -355,9 +355,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     parameters,
                     constructor: None,
                 })),
-                Some(crate::equality::Row::Type(type_)) => {
-                    self.nested(|check| check.record(type_))
-                }
+                Some(crate::equality::Row::Type(type_)) => self.nested(|check| check.record(type_)),
                 _ => Ok(None),
             };
         }
@@ -892,6 +890,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mark = self.next_binder(&telescope)?.mark;
         let type_ = self.parameter(&telescope)?;
+        // A field of a proof is read only where it is a proposition.
+        if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
+            return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
+        }
         self.names_its_value(subject)?;
         self.take_subject(
             subject,
@@ -1567,42 +1569,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 to,
                 proof,
                 value,
-            } => {
-                let part = |check: &mut Self, term| {
-                    let type_ = check.infer(term, environment)?;
-                    let value = check.state.argument(&check.run, root, term, environment)?;
-                    Ok::<_, Refusal<R::Unknown>>((value, type_))
-                };
-                self.cast(
-                    |check| part(check, from),
-                    |check| part(check, to),
-                    |check| check.infer(proof, environment),
-                    |check, expected| check.check(value, environment, expected),
-                )
-            }
+            } => self.infer_cast([from, to, proof, value], environment),
             Form::Ap {
                 family,
                 left,
                 right,
                 proof,
-            } => {
-                let argument = |check: &mut Self, term, expected| {
-                    check.check(term, environment, expected)?;
-                    Ok::<_, Refusal<R::Unknown>>(
-                        check.state.argument(&check.run, root, term, environment)?,
-                    )
-                };
-                self.ap(
-                    |check| {
-                        let type_ = check.infer(family, environment)?;
-                        let value = check.state.argument(&check.run, root, family, environment)?;
-                        Ok::<_, Refusal<R::Unknown>>((value, type_))
-                    },
-                    |check, expected| argument(check, left, expected),
-                    |check, expected| argument(check, right, expected),
-                    |check| check.infer(proof, environment),
-                )
-            }
+            } => self.infer_ap([family, left, right, proof], environment),
             Form::Variable(index) => match self.state.lookup(environment, index)? {
                 Value::Local(local) => Ok(self.mention_local(local)),
                 _ => Err(Wrong::Malformed.into()),
@@ -1694,6 +1667,60 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 )
             }
         }
+    }
+
+    /// The type of a `cast` of a finished term. It stands apart from the
+    /// walk of the forms so that the frame of that walk stays small: the
+    /// walk nests once for each level of a term.
+    #[inline(never)]
+    fn infer_cast(
+        &mut self,
+        [from, to, proof, value]: [Term; 4],
+        environment: Environment,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        let root = self.state.root;
+        let part = |check: &mut Self, term| {
+            let type_ = check.infer(term, environment)?;
+            let value = check.state.argument(&check.run, root, term, environment)?;
+            Ok::<_, Refusal<R::Unknown>>((value, type_))
+        };
+        self.cast(
+            |check| part(check, from),
+            |check| part(check, to),
+            |check| check.infer(proof, environment),
+            |check, expected| check.check(value, environment, expected),
+        )
+    }
+
+    /// The type of an `ap` of a finished term, apart as `infer_cast` is.
+    #[inline(never)]
+    fn infer_ap(
+        &mut self,
+        [family, left, right, proof]: [Term; 4],
+        environment: Environment,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        let root = self.state.root;
+        let argument = |check: &mut Self, term, expected| {
+            check.check(term, environment, expected)?;
+            Ok::<_, Refusal<R::Unknown>>(check.state.argument(
+                &check.run,
+                root,
+                term,
+                environment,
+            )?)
+        };
+        self.ap(
+            |check| {
+                let type_ = check.infer(family, environment)?;
+                let value = check
+                    .state
+                    .argument(&check.run, root, family, environment)?;
+                Ok::<_, Refusal<R::Unknown>>((value, type_))
+            },
+            |check, expected| argument(check, left, expected),
+            |check, expected| argument(check, right, expected),
+            |check| check.infer(proof, environment),
+        )
     }
 
     /// A branch a rule offers, of a `match` of a finished term or of the

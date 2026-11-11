@@ -183,6 +183,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let sort = motive_sort(self, with_variable, variable);
         self.leave();
         self.is_sort(sort?)?;
+        // What may be read out of a proof, and of a class of a quotient.
+        let at_variable = motive(self, variable)?;
+        self.match_reads(former, scrutinee_type, at_variable)?;
 
         self.branches_begin();
         let mut fitting = 0;
@@ -310,7 +313,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let constructors = self.state.constructors(&self.run, former.global);
         let given = former.arguments.map_or(0, |given| given.count);
-        if constructors.len() == 1 && given == parameters {
+        // A record is read by its fields. A class of a quotient is no
+        // record: a `match` alone reads its value.
+        let quotient = self.is_known(former.global, |known| {
+            matches!(known, luminus_terms::Known::Quotient { .. })
+        });
+        if constructors.len() == 1 && given == parameters && !quotient {
             return Err(refusal(Wrong::RecordMatched));
         }
         Ok((former, constructors))

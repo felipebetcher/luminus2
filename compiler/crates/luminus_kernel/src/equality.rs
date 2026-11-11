@@ -89,6 +89,18 @@ pub(crate) struct Equality<U> {
     pub(crate) right: Value<U>,
 }
 
+/// The value of a name the rules know, mentioned where an equality is.
+type KnownValue<'a, 's, R> =
+    dyn Fn(&mut Check<'s, R>, luminus_terms::Target) -> Answer<Value<<R as Run<'s>>::Unknown>> + 'a;
+
+/// How two values are compared, for whoever compares two telescopes.
+pub(crate) type Compare<'a, 's, R> = dyn FnMut(
+        &mut Check<'s, R>,
+        Value<<R as Run<'s>>::Unknown>,
+        Value<<R as Run<'s>>::Unknown>,
+    ) -> Answer<Conversion<<R as Run<'s>>::Unknown>>
+    + 'a;
+
 /// What an `Equal` stands for.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Row<U> {
@@ -196,7 +208,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     left: equality.left,
                     right: equality.right,
                 };
-                Ok(Some(Row::Pointwise(self.telescope_with_row(telescope, row))))
+                Ok(Some(Row::Pointwise(
+                    self.telescope_with_row(telescope, row),
+                )))
             }
             Value::Sort(..) => {
                 if self.is_proposition(equality.left)? && self.is_proposition(equality.right)? {
@@ -204,7 +218,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         self.both_ways(equality.left, equality.right)?,
                     )));
                 }
-                let (left, right) = (self.type_head(equality.left)?, self.type_head(equality.right)?);
+                let (left, right) = (
+                    self.type_head(equality.left)?,
+                    self.type_head(equality.right)?,
+                );
                 match (left, right) {
                     (Some(left), Some(right)) if left != right => {
                         Ok(Some(Row::Type(known(self, empty)?)))
@@ -233,7 +250,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         equality: Equality<R::Unknown>,
         type_: RigidNode,
-        known: &dyn Fn(&mut Self, luminus_terms::Target) -> Answer<Value<R::Unknown>>,
+        known: &KnownValue<'_, 's, R>,
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row<R::Unknown>>> {
         let Some(Declaration::Former { parameters, .. }) =
@@ -252,7 +269,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             )
             .then_some((node.global, node.arguments.unwrap_or(Arguments::NONE))))
         };
-        let (left, right) = (written(self, equality.left)?, written(self, equality.right)?);
+        let (left, right) = (
+            written(self, equality.left)?,
+            written(self, equality.right)?,
+        );
         let constructors = self.state.constructors(&self.run, type_.global);
         // Two classes of a quotient are equal where their values are
         // equivalent; a class is no record, so nothing else is read of
@@ -442,7 +462,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     source: at.source,
                     member,
                 };
-                let declared = self.state.declared_type(&self.run, constructor, root, None)?;
+                let declared = self
+                    .state
+                    .declared_type(&self.run, constructor, root, None)?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
@@ -453,13 +475,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         continue;
                     }
                     // The result of a constructor mentions its own type.
-                    if self.state.same_global(global, at) && !self.field_mentions(constructor, at)? {
+                    if self.state.same_global(global, at)
+                        && !self.field_mentions(constructor, at)?
+                    {
                         continue;
                     }
                     if self.state.same_global(global, former) {
                         return Ok(true);
                     }
-                    if !seen.iter().any(|other| self.state.same_global(*other, global)) {
+                    if !seen
+                        .iter()
+                        .any(|other| self.state.same_global(*other, global))
+                    {
                         seen.push(global);
                         work.push(global);
                     }
@@ -472,7 +499,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
         let root = self.state.root;
-        let declared = self.state.declared_type(&self.run, constructor, root, None)?;
+        let declared = self
+            .state
+            .declared_type(&self.run, constructor, root, None)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -481,7 +510,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let type_ = self.parameter(&telescope)?;
             let mut met = Vec::new();
             self.mentioned_globals(type_, &mut met)?;
-            if met.iter().any(|global| self.state.same_global(*global, sought)) {
+            if met
+                .iter()
+                .any(|global| self.state.same_global(*global, sought))
+            {
                 return Ok(true);
             }
             self.bind(&mut telescope)?;
@@ -497,11 +529,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut left: Telescope,
         mut right: Telescope,
         results: bool,
-        compare: &mut dyn FnMut(
-            &mut Self,
-            Value<R::Unknown>,
-            Value<R::Unknown>,
-        ) -> Answer<Conversion<R::Unknown>>,
+        compare: &mut Compare<'_, 's, R>,
     ) -> Answer<Conversion<R::Unknown>> {
         if left.count() - left.given() != right.count() - right.given()
             || (results && left.kind() != right.kind())
@@ -530,7 +558,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A function type or a tuple type as the row it would be.
-    pub(crate) fn row_of_binders(&mut self, type_: Value<R::Unknown>) -> Answer<Option<Row<R::Unknown>>> {
+    pub(crate) fn row_of_binders(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
         Ok(match self.weak_head(type_)? {
             Value::FunctionType(closure) => Some(Row::Pointwise(self.telescope_of(closure)?)),
             Value::TupleType(closure) => Some(Row::Fields(self.telescope_of(closure)?, 0)),
@@ -781,5 +812,4 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         proved
     }
-
 }

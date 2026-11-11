@@ -1180,7 +1180,11 @@ pub(crate) fn binders_to<'s>(
             let run = check.run_mut();
             run.environment = inside;
             run.result_parameters = Some(depth);
+            // A fact the result leaves out is found among the binders,
+            // while they are in scope.
+            let since = crate::unify::Since::begin(check);
             let (term, sort) = result(check)?;
+            crate::unify::settle_hypotheses(check, since)?;
             let run = check.run_mut();
             run.result_parameters = None;
             run.push_term(term);
@@ -2167,7 +2171,9 @@ fn transport<'s>(
     let run = check.run_mut();
     let from = run.builder.application(family, &[other_term]);
     let to = run.builder.application(family, &[variable_term]);
-    let proof = run.builder.ap(family, other_term, variable_term, scrutinee_term);
+    let proof = run
+        .builder
+        .ap(family, other_term, variable_term, scrutinee_term);
     let from_value = check.evaluate(from, environment)?;
     let proved = check.ap(
         |check| {

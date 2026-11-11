@@ -684,6 +684,7 @@ impl Kernel {
         // and so is the shape of a name the rules know.
         for member in block.members() {
             check.stated_class_fits(member).map_err(refused(member))?;
+            check.proposition_holds(member).map_err(refused(member))?;
             check.stated_known(member).map_err(refused(member))?;
         }
         // A declared type runs nothing.

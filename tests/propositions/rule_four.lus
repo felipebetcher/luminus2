@@ -1,0 +1,40 @@
+// What a proposition holds, and what is read out of a proof.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+external Objective: function (P: Type) -> ghost Type;
+
+// Fields that are propositions.
+And = proposition type (P: proposition Type, Q: proposition Type) {
+    Both(p: P, q: Q),
+};
+
+Or = proposition type (P: proposition Type, Q: proposition Type) {
+    Left(p: P),
+    Right(q: Q),
+};
+
+// A field the index of the result fixes.
+Reach = proposition type (from: Natural, to: Natural) {
+    Stay: Self(from, from),
+    Step(k: Natural, rest: Self(from, k)): Self(from, .Successor(k)),
+};
+
+// A value of a parameter that has its `Objective`.
+Nonempty = proposition type (T: Type, objective: Objective(T)) {
+    Value(value: T),
+};
+
+// A field of a proof that is a proposition is read.
+first = function (P: proposition Type, Q: proposition Type, both: And(P, Q)) -> P { both.p };
+
+// A `match` on a proof of several constructors gives a proof.
+swap = function (P: proposition Type, Q: proposition Type, either: Or(P, Q)) -> Or(Q, P) {
+    match either {
+        .Left(p) { .Right(p) }
+        .Right(q) { .Left(q) }
+    }
+};
