@@ -179,6 +179,10 @@ type ValueAndType<U> = (Value<U>, Value<U>);
 /// The type of a binder's type, and the binder's type.
 type SortAndType<U> = (Value<U>, Value<U>);
 
+/// The mark and the type of a binder that writes a default, and whether
+/// it gives one.
+type Defaulted<U> = (Option<Class>, Value<U>, bool);
+
 /// A statement of a sequence of a finished term, with nothing borrowed.
 enum Statement {
     Bind {
@@ -925,6 +929,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType`, the unknown a type waits on, and what the parts refuse.
+    #[expect(clippy::too_many_arguments, reason = "the parts of a function type")]
     pub fn function_type<E: From<Refusal<R::Unknown>>>(
         &mut self,
         environment: Environment,
@@ -936,12 +941,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
-        mut default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<Default, E>,
+        mut default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         result: impl FnOnce(&mut Self, Environment) -> Result<SortAndType<R::Unknown>, E>,
     ) -> Result<(Value<R::Unknown>, Kind), E> {
@@ -993,12 +993,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
-        mut default: impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<Default, E>,
+        mut default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
     ) -> Result<Value<R::Unknown>, E> {
         self.enter_erased();
@@ -1036,15 +1031,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
         ) -> Result<(Option<Class>, SortAndType<R::Unknown>), E>,
-        default: &mut impl FnMut(
-            &mut Self,
-            usize,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<Default, E>,
+        default: &mut impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         bound: &mut impl FnMut(&mut Self, usize, Value<R::Unknown>),
         typed: &mut Vec<(Option<Class>, Value<R::Unknown>)>,
-        defaults: &mut Vec<(Option<Class>, Value<R::Unknown>, bool)>,
+        defaults: &mut Vec<Defaulted<R::Unknown>>,
     ) -> Result<Environment, E> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;

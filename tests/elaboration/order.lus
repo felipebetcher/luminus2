@@ -71,3 +71,26 @@ no_constructor = function (word: Word) -> Word {
     kept = keep(.None); //~ ERROR LUS2002
     word
 };
+
+// A call whose callee has no type yet when its statement ends, and which
+// then turns out to give a value used once, is refused: the statement
+// bound its name as the value of the call, and such a call gives a new
+// value each time.
+both = function (A: Type = _, B: Type = _, C: Type = _, f: function (a: A, b: B) -> C, a: A, b: B) -> C {
+    f(a, b)
+};
+too_late = function (resource: Resource) -> Resource {
+    both(
+        function (g, taken) {
+            held = g(taken); //~ ERROR LUS2002
+            held
+        },
+        eat,
+        resource,
+    )
+};
+// Written so that the call is the value of the lambda, nothing is bound
+// before its type is known.
+in_time = function (resource: Resource) -> Resource {
+    both(function (g, taken) { g(taken) }, eat, resource)
+};

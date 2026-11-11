@@ -698,7 +698,15 @@ fn construct<'s>(
     let telescope = check.telescope(declared)?;
     let signs = check.signature(&telescope)?;
     let of_fields = signs.get(count..).unwrap_or(&[]);
-    let fields = read_entries(check, node, entries, of_fields, callee, Entries::Values, true)?;
+    let fields = read_entries(
+        check,
+        node,
+        entries,
+        of_fields,
+        callee,
+        Entries::Values,
+        true,
+    )?;
     let written_terms = check.run().written_terms.len();
     let subject = check.subject();
     let environment = check.run().environment;
@@ -906,8 +914,8 @@ impl<'a> SourceBinders<'a> {
                     .find_depth(written)
                     .filter(|depth| self.parameters.is_some_and(|from| *depth >= from))
                     .map(|depth| &run.scope[depth]);
-                let Some((Value::Local(local), mark)) = parameter
-                    .map(|entry| (entry.local, run.binders[entry.binder as usize].mark))
+                let Some((Value::Local(local), mark)) =
+                    parameter.map(|entry| (entry.local, run.binders[entry.binder as usize].mark))
                 else {
                     return Err(check.run_mut().error(
                         Code::TupleValueWhereTypeIsExpected,
@@ -1728,8 +1736,12 @@ pub(crate) fn function<'s>(
     };
     let binders: Vec<Node> = binders.collect();
     let binders = of_signature(check, &binders);
-    let (type_term, sort, kind) =
-        binders_to(check, stated, false, &binders, |check| match result {
+    let (type_term, sort, kind) = binders_to(
+        check,
+        stated,
+        false,
+        &binders,
+        |check| match result {
             Some(result) => {
                 // A result that is no tuple has no field to add.
                 let mut holes = Vec::new();
@@ -1752,7 +1764,8 @@ pub(crate) fn function<'s>(
                 let builder = &mut check.run_mut().builder;
                 Ok((builder.tuple_type(&[]), Value::Sort(None)))
             }
-        })?;
+        },
+    )?;
     let Some(body) = body else {
         return Ok(Written {
             term: type_term,

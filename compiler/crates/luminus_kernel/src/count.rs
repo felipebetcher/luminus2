@@ -749,7 +749,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.erased > 0 {
             return Standing::Erased;
         }
-        self.count.flows.last().copied().unwrap_or(Standing::Untyped)
+        self.count
+            .flows
+            .last()
+            .copied()
+            .unwrap_or(Standing::Untyped)
     }
 
     /// Enters the value of a name whose type is found from the value,

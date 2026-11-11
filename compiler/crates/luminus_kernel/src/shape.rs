@@ -333,7 +333,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn innermost(&self, environment: &mut Environment) -> Option<Value<R::Unknown>> {
         let frame = environment.frame?;
         let node = self.state.region.frames[frame.0];
-        let value = self.state.region.value(node.start + environment.visible - 1)?;
+        let value = self
+            .state
+            .region
+            .value(node.start + environment.visible - 1)?;
         *environment = Environment::of(node.parent, frame, environment.visible - 1);
         Some(value)
     }

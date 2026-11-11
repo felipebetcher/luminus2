@@ -529,20 +529,14 @@ fn at_parameters(
     let written = check.run().written_terms.len();
     let subject = check.subject();
     let applied = check.argument(head, check.run().environment)?;
-    let sort = check.call(
-        applied,
-        former_type,
-        &subject,
-        count,
-        |check, parameter| {
-            let run = check.run_mut();
-            let entry = &run.scope[depth + parameter.position];
-            let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
-            let term = run.builder.at(level);
-            run.written_terms.push(term);
-            Ok::<_, Stop>(local)
-        },
-    )?;
+    let sort = check.call(applied, former_type, &subject, count, |check, parameter| {
+        let run = check.run_mut();
+        let entry = &run.scope[depth + parameter.position];
+        let (local, level) = (entry.local, run.binders[entry.binder as usize].level);
+        let term = run.builder.at(level);
+        run.written_terms.push(term);
+        Ok::<_, Stop>(local)
+    })?;
     let run = check.run_mut();
     let terms = run.written_terms.split_off(written);
     Ok((run.builder.application(head, &terms), sort))

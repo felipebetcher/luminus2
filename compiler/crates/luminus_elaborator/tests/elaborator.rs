@@ -241,3 +241,32 @@ fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
     let all = elaborated(&text);
     assert_eq!(all.len(), 4);
 }
+
+/// Thousands of calls, each of which leaves a binder out and holds a part
+/// that waits on it, under a scope that grows by a name for each: a call
+/// costs its binders and what it wakes, and a walk taken up costs the
+/// binders between its scope and the one it is taken up from, whatever
+/// the names in scope around both.
+#[test]
+fn thousands_of_calls_that_leave_binders_out_cost_their_binders() {
+    use std::fmt::Write;
+    let mut text = String::from(
+        "Natural = type { Zero, Successor(predecessor: Self) };
+apply = function (T: Type = _, f: function (x: T) -> T, x: T) -> T { f(x) };
+long = function (start: Natural) -> Natural {
+    x0 = start;
+",
+    );
+    let statements = 20_000;
+    for index in 1..=statements {
+        writeln!(
+            text,
+            "    x{index} = apply(function (n) {{ .Successor(n) }}, x{});",
+            index - 1
+        )
+        .unwrap();
+    }
+    writeln!(text, "    x{statements}\n}};").unwrap();
+    let all = elaborated(&text);
+    assert_eq!(all.len(), 3);
+}

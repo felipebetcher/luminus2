@@ -45,12 +45,10 @@ use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong
 use luminus_syntax::Expression;
 use luminus_terms::Unknown;
 
-use crate::elaboration::{
-    Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep,
-};
-use crate::walk::take_up;
+use crate::elaboration::{Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep};
 use crate::names::{At, Place};
 use crate::quote::{Escape, Renaming, Target, quote, quote_renamed};
+use crate::walk::take_up;
 
 /// Compares two values where the head of `flexible` is the unsolved
 /// `unknown`.
@@ -330,7 +328,12 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     if entry.dead || check.run().builder.solution(entry.unknown).is_some() {
         return Ok(());
     }
-    let (unknown, type_, at, role) = (entry.unknown, entry.type_, entry.place.at, entry.role.clone());
+    let (unknown, type_, at, role) = (
+        entry.unknown,
+        entry.type_,
+        entry.place.at,
+        entry.role.clone(),
+    );
     match check.one_value(type_) {
         Ok(Some(only)) => {
             if solve(check, unknown, only)?.is_ok() {
