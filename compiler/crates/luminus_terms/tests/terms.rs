@@ -153,3 +153,82 @@ fn a_definition_is_one_higher_than_what_its_body_mentions() {
     builder.define(higher, type_, mention);
     assert_eq!(builder.freeze().unwrap().height(higher), 2);
 }
+
+#[test]
+fn an_unknown_freezes_as_its_solution_raised_by_the_binders_between() {
+    // function (T: Type) -> function (value: ?) -> T, with `?` made under
+    // `T` and solved to `T`.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let type_ = builder.sort(None, site);
+    let t = builder.bind();
+    let (unknown, unknown_here) = builder.unknown();
+    let value = builder.bind();
+    let result = builder.variable(t);
+    let inner = builder.function_type(Kind::Runs, &[(value, binder(unknown_here))], result);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    builder.external(member, outer);
+
+    // The solution is written under the binders of the unknown, after
+    // they closed.
+    let detached = builder.detach(builder.unknown_depth(unknown));
+    let solution = builder.at(0);
+    builder.attach(detached);
+    builder.solve(unknown, solution);
+
+    let block = builder.freeze().unwrap();
+    let Some(Declaration::External { type_ }) = block.declaration(member) else {
+        panic!("the member is declared with no body");
+    };
+    let Form::FunctionType { result, .. } = block.form(type_) else {
+        panic!("the type is a function type");
+    };
+    let Form::FunctionType {
+        binders, result, ..
+    } = block.form(result)
+    else {
+        panic!("its result is a function type");
+    };
+    // `T` is the innermost binder where `value` is declared, and one
+    // further out under `value`.
+    assert!(matches!(
+        block.form(binders.get(0).type_),
+        Form::Variable(0)
+    ));
+    assert!(matches!(block.form(result), Form::Variable(1)));
+    assert_eq!(block.free_range(type_), 0);
+}
+
+#[test]
+fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
+    // ? = Type at the top, mentioned under one binder; and a solution
+    // that is open is raised where it is mentioned deeper.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let type_ = builder.sort(None, site);
+    let t = builder.bind();
+    let (unknown, _) = builder.unknown();
+    let value = builder.bind();
+    let deeper = builder.unknown_mention(unknown);
+    let inner = builder.function_type(Kind::Runs, &[(value, binder(type_))], deeper);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    builder.external(member, outer);
+    let detached = builder.detach(1);
+    let solution = builder.at(0);
+    builder.attach(detached);
+    builder.solve(unknown, solution);
+
+    let block = builder.freeze().unwrap();
+    let Some(Declaration::External { type_ }) = block.declaration(member) else {
+        panic!("the member is declared with no body");
+    };
+    let Form::FunctionType { result, .. } = block.form(type_) else {
+        panic!("the type is a function type");
+    };
+    let Form::FunctionType { result, .. } = block.form(result) else {
+        panic!("its result is a function type");
+    };
+    assert!(matches!(block.form(result), Form::Variable(1)));
+}

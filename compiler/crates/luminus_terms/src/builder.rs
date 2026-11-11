@@ -231,6 +231,19 @@ impl TermBuilder {
         self.base = detached.base;
     }
 
+    /// Closes, with no term, every binder opened past `depth`: what was
+    /// being written under them is given up.
+    ///
+    /// # Panics
+    ///
+    /// When `depth` is inside the binders set aside.
+    pub fn abandon(&mut self, depth: u32) {
+        let kept = depth
+            .checked_sub(self.base)
+            .expect("the binders set aside are not closed");
+        self.scope.truncate(kept as usize);
+    }
+
     /// Opens a binder inside every binder open now.
     pub fn bind(&mut self) -> Variable {
         self.serials += 1;

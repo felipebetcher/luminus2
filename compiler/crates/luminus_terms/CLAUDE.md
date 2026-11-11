@@ -7,6 +7,13 @@ only way to make one, and the block a finished one is frozen into.
   constructor interns, so equal structure with equal names and sites is
   one `Term`. A variable is made from the `Variable` that `bind` gave and
   never from a number.
+- An unknown belongs to the binders open when it was made. A mention of it
+  says how many were opened since, its solution is a term under its own
+  binders, held by the builder, and `freeze` writes the solution where the
+  unknown stood. `detach` sets the open binders aside, to write a term at
+  another depth.
+- A member is declared ahead of its body (`declare_ahead`): it has a type
+  and does not unfold until `define`.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
   terms they reach. It is immutable and shared by `Arc`.
@@ -18,7 +25,8 @@ only way to make one, and the block a finished one is frozen into.
   A reader of a block sees no unknown, by type.
 - The place in the source is not in a term. A name is in a binder and in
   the table of names of its block. A site is a number of its block on a
-  mention and on a sort.
+  mention and on a sort; one read under a mention of another block is a
+  path, a pair in a table of the block.
 
 A form whose rule the kernel does not have yet is added as a new tag when
 its rule is; `store.rs` lists the layout.
