@@ -1,7 +1,14 @@
 //! A syntax error, as data: what it is and the bytes it stands at.
 //!
-//! No text of a message lives here. The kind holds what a message needs,
-//! and whoever prints one reads it.
+//! The parser makes a `SyntaxError`, two words and a kind, and formats
+//! nothing. `SyntaxError::diagnostic` makes of it the diagnostic that is
+//! reported: the code, the message of `language/syntax.md` (Messages) with
+//! what it names, and the fix where the bytes of the error alone decide
+//! it. O(the tokens expected), which is a few.
+
+use std::ops::Range;
+
+use luminus_diagnostics::{Code, Diagnostic, Message, Value};
 
 use crate::TokenKind;
 
@@ -83,15 +90,111 @@ pub enum Misplaced {
 }
 
 impl SyntaxErrorKind {
-    /// The number of the code of `language/errors.md`: 1 for LUS0001.
+    /// The code of the error.
     #[must_use]
-    pub fn code(self) -> u16 {
+    pub fn code(self) -> Code {
         match self {
-            Self::CharacterStartsNoToken => 2,
-            Self::StringNotClosed => 3,
-            Self::UnknownEscape => 4,
-            Self::NotAllowedHere(_) => 5,
-            _ => 1,
+            Self::CharacterStartsNoToken => Code::CharacterStartsNoToken,
+            Self::StringNotClosed => Code::StringNotClosed,
+            Self::UnknownEscape => Code::UnknownEscape,
+            Self::NotAllowedHere(_) => Code::StatementNotAllowedHere,
+            _ => Code::SyntaxError,
+        }
+    }
+
+    /// What the error says beyond the title of its code.
+    fn message(self) -> Message {
+        Message::new(match self {
+            Self::Unexpected { found, expected } => {
+                return Message::new("found {found}, expected {expected}")
+                    .with("found", Value::Text(written(found)))
+                    .with(
+                        "expected",
+                        Value::List(
+                            expected
+                                .iter()
+                                .map(|expectation| Value::Text(expectation.written()))
+                                .collect(),
+                        ),
+                    );
+            }
+            Self::Grouped => "a list of one entry is not a value: write `{ e }`",
+            Self::ArgumentByColon => "an argument by name is `name = e`",
+            Self::ListPattern => "write `.Prepend(a, rest)`",
+            Self::PathAsPattern => "a path is not a pattern: a write is `mutable x.f = e`",
+            Self::PointerInWrite => "`.pointer` is no step of a write: a write goes to a place",
+            Self::AsAfterScrutinee => "put `as` on the branch",
+            Self::LoopWithoutName => "a loop has a name: `loop name { ... }`",
+            Self::LoopWithResult => "a loop has no result type: the binding does",
+            Self::BreakAlone => "a loop is left by its name: `name.break(value)`",
+            Self::SemicolonAfterConstructor => "constructors are separated by `,`",
+            Self::UnnamedConstructorBesideAnother => {
+                "a constructor with no name is the only one of its type: name each"
+            }
+            Self::PublicBeforePattern => "`public` goes before each name",
+            Self::CharacterStartsNoToken | Self::StringNotClosed | Self::UnknownEscape => "",
+            Self::NotAllowedHere(Misplaced::TopLevelOnly) => {
+                "`public`, `external`, an attribute and a forward declaration stand at the top \
+                 level only"
+            }
+            Self::NotAllowedHere(Misplaced::BlockOnly) => {
+                "bind a module, or take the value apart inside a body: a write, an expression \
+                 and a pattern that is no tuple stand in a block only"
+            }
+            Self::NotAllowedHere(Misplaced::PublicInBlock) => {
+                "`public` stands before an entry of a pattern of the top level only"
+            }
+        })
+    }
+}
+
+/// A token as a message writes it: between backticks where it is always
+/// written the same, and by what it is otherwise.
+fn written(kind: TokenKind) -> String {
+    match kind.spelling() {
+        Some(spelling) => format!("`{spelling}`"),
+        None => match kind {
+            TokenKind::Name => "a name",
+            TokenKind::Number | TokenKind::Float => "a number",
+            TokenKind::String | TokenKind::UnclosedString => "a string",
+            TokenKind::Unknown => "a character that starts no token",
+            _ => "the end of the file",
+        }
+        .to_owned(),
+    }
+}
+
+impl Expectation {
+    fn written(self) -> String {
+        match self {
+            Self::Token(kind) => return written(kind),
+            Self::Expression => "an expression",
+            Self::Pattern => "a pattern",
+            Self::Statement => "a statement",
+            Self::Binder => "a binder",
+            Self::Constructor => "a constructor",
+            Self::Attribute => "an attribute",
+        }
+        .to_owned()
+    }
+}
+
+impl SyntaxError {
+    /// The error as it is reported, its places the bytes of its file.
+    #[must_use]
+    pub fn diagnostic(self) -> Diagnostic<Range<u32>> {
+        let Self { kind, start, end } = self;
+        let diagnostic = Diagnostic::new(kind.code(), start..end, kind.message());
+        match kind {
+            // The error stands at `(e)`, from its `(` to its `)`.
+            SyntaxErrorKind::Grouped => diagnostic
+                .with_edit(start..start + 1, "{ ")
+                .with_edit(end - 1..end, " }"),
+            // The error stands at `name :`, and ends with the `:`.
+            SyntaxErrorKind::ArgumentByColon => diagnostic.with_edit(end - 1..end, " ="),
+            // The error stands at the `;`.
+            SyntaxErrorKind::SemicolonAfterConstructor => diagnostic.with_edit(start..end, ","),
+            _ => diagnostic,
         }
     }
 }

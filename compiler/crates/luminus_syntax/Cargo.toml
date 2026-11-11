@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 luminus_structures = { workspace = true }
+luminus_diagnostics = { workspace = true }
