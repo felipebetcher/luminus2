@@ -50,7 +50,9 @@ use luminus_terms::{Atom, Block, Edge, Levels, Member, Never, One, OneKind, Site
 
 use crate::admit::{Admission, Keeping, Kernel, Refused};
 use crate::check::Check;
-use crate::level::{Relation, block_at, leaving, places, rank_at, read_whole, relation, variance};
+use crate::level::{
+    Relation, block_at, leaving, places, raised_under, rank_at, read_whole, relation, variance,
+};
 use crate::run::{Limits, Wrong};
 use crate::value::Region;
 
@@ -472,6 +474,20 @@ impl<'s> Solver<'s> {
                 .ones
                 .push((to, kind, member, is_left));
             self.trail.push(Undo::One(from));
+            // The levels a block on the way to the mention raised under
+            // it are named now: each has a rank the same path under the
+            // other mention is to have.
+            let mention = self.sites(from);
+            for (_, below) in raised_under(self.root, &mention)? {
+                let path: Vec<Site> = mention.iter().chain(&below).copied().collect();
+                let level = self.node(&path);
+                self.rank(level)?;
+                if !self.tie(level)? {
+                    self.undo(mark);
+                    self.blamed = Some(mention[0]);
+                    return Ok(false);
+                }
+            }
             // The levels named under the mention so far.
             let depth = self.sites(from).len();
             let mut work = self.nodes[from as usize].children.clone();

@@ -811,6 +811,38 @@ pub fn leaving(
     }
 }
 
+/// The levels under a mention that a block on the way to it raised: for a
+/// mention read through other blocks, each path below it that one of
+/// those blocks gave a rank, with the block the mention reads. None for a
+/// mention of the block itself. O(the ranks of the blocks on the way).
+///
+/// # Errors
+///
+/// `Malformed` where a site on the way is of no mention.
+pub(crate) fn raised_under<'b>(
+    block: &'b Block,
+    mention: &[Site],
+) -> Result<Vec<(&'b Block, Vec<Site>)>, Wrong> {
+    let mut raised = Vec::new();
+    let mut through = block;
+    for depth in 1..mention.len() {
+        through = block_at(through, mention[depth - 1])?.0;
+        let mut read = through;
+        for site in &mention[depth..] {
+            read = block_at(read, *site)?.0;
+        }
+        for &(site, _) in through.levels().ranks() {
+            let path = sites_of(through, site)?;
+            if let Some(below) = path.strip_prefix(&mention[depth..])
+                && !below.is_empty()
+            {
+                raised.push((read, below.to_vec()));
+            }
+        }
+    }
+    Ok(raised)
+}
+
 /// Checks what a block states of its levels, with no graph and no search:
 /// every edge holds under the ranks, and every level the block raised is
 /// at least what the block it reads gave it and satisfies every edge that
@@ -861,36 +893,21 @@ pub fn check_table(block: &Block) -> Result<(), Wrong> {
     // under both.
     for link in levels.links() {
         let (from, to) = (sites_of(block, link.from)?, sites_of(block, link.to)?);
-        let mut through = block;
-        for depth in 1..from.len() {
-            through = block_at(through, from[depth - 1])?.0;
-            let mut read = through;
-            for site in &from[depth..] {
-                read = block_at(read, *site)?.0;
-            }
-            for &(site, _) in through.levels().ranks() {
-                let raised = sites_of(through, site)?;
-                let Some(below) = raised.strip_prefix(&from[depth..]) else {
-                    continue;
-                };
-                if below.is_empty() {
-                    continue;
-                }
-                let related = relation(link.kind, link.member, variance(read, below)?);
-                let under = |mention: &[Site]| {
-                    let path: Vec<Site> = mention.iter().chain(below).copied().collect();
-                    rank_at(block, &path)
-                };
-                let (here, there) = (under(&from)?, under(&to)?);
-                let holds = match related {
-                    Relation::Unrelated => true,
-                    Relation::Equal => here == there,
-                    Relation::AtMost if link.forward => here <= there,
-                    Relation::AtMost => there <= here,
-                };
-                if !holds {
-                    return Err(Wrong::Level);
-                }
+        for (read, below) in raised_under(block, &from)? {
+            let related = relation(link.kind, link.member, variance(read, &below)?);
+            let under = |mention: &[Site]| {
+                let path: Vec<Site> = mention.iter().chain(&below).copied().collect();
+                rank_at(block, &path)
+            };
+            let (here, there) = (under(&from)?, under(&to)?);
+            let holds = match related {
+                Relation::Unrelated => true,
+                Relation::Equal => here == there,
+                Relation::AtMost if link.forward => here <= there,
+                Relation::AtMost => there <= here,
+            };
+            if !holds {
+                return Err(Wrong::Level);
             }
         }
     }
