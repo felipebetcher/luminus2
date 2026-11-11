@@ -285,11 +285,9 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         return Ok(postpone(check, step, Some(expected), on, at_node(node))?.0);
     }
     match statement.expression(node) {
-        Expression::Lambda { parameters, body } if lifts(check) => lifted(check, node, |check| {
-            let type_term = write_back(check, expected)?;
-            let function = lambda(check, node, parameters, body, expected)?;
-            Ok((type_term, expected, function))
-        }),
+        Expression::Lambda { parameters, body } if lifts(check) => {
+            lifted_lambda(check, node, parameters, body, expected)
+        }
         Expression::Function { body: Some(_), .. } if lifts(check) => {
             lifted_function(check, node, node, None, expected)
         }
@@ -310,26 +308,13 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         Expression::UnnamedConstructor { entries } => {
             construct(check, node, expected, None, Some(entries))
         }
-        Expression::Operand {
-            primary,
-            mut postfixes,
-        } if matches!(
-            statement.expression(primary),
-            Expression::Constructor { .. }
-        ) =>
+        Expression::Operand { primary, .. }
+            if matches!(
+                statement.expression(primary),
+                Expression::Constructor { .. }
+            ) =>
         {
-            let Expression::Constructor { name } = statement.expression(primary) else {
-                unreachable!("the guard saw a constructor");
-            };
-            match (
-                postfixes.next().map(|node| statement.postfix(node)),
-                postfixes.next(),
-            ) {
-                (Some(Postfix::Call(entries)), None) => {
-                    construct(check, node, expected, Some(name), Some(entries))
-                }
-                _ => Err(not_read(check, node, "what follows this constructor")),
-            }
+            construct_called(check, node, expected)
         }
         Expression::Match {
             scrutinee,
@@ -340,25 +325,55 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             Ok(block(check, node, items, has_value, Some(expected))?.0)
         }
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
-        _ => {
-            let (term, found) = infer(check, node)?;
-            let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
-            if let (Value::Sort(..), Value::Sort(..)) = sorts {
-                // A type belongs to a marked sort by its class.
-                stand_at(check, at_node(node));
-                check.has_type(found, expected, |check| {
-                    let environment = check.run().environment;
-                    Ok::<_, Stop>(check.evaluate(term, environment)?)
-                })?;
-            } else if let Some(packed) = crate::some::packed(check, node, term, found, expected)? {
-                // A value of the full type where some value of the type
-                // is expected.
-                return Ok(packed);
-            } else {
-                fits(check, found, expected, at_node(node))?;
-            }
-            Ok(term)
+        _ => check_inferred(check, node, expected),
+    }
+}
+
+/// A form whose type is found, against the type expected: the two fit.
+/// Apart from `check_form`, whose frame the walk nests on.
+#[inline(never)]
+fn check_inferred(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
+    let (term, found) = infer(check, node)?;
+    let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
+    if let (Value::Sort(..), Value::Sort(..)) = sorts {
+        // A type belongs to a marked sort by its class.
+        stand_at(check, at_node(node));
+        check.has_type(found, expected, |check| {
+            let environment = check.run().environment;
+            Ok::<_, Stop>(check.evaluate(term, environment)?)
+        })?;
+    } else if let Some(packed) = crate::some::packed(check, node, term, found, expected)? {
+        // A value of the full type where some value of the type
+        // is expected.
+        return Ok(packed);
+    } else {
+        fits(check, found, expected, at_node(node))?;
+    }
+    Ok(term)
+}
+
+/// A constructor called on its entries, against the type expected.
+#[inline(never)]
+fn construct_called(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
+    let statement = check.run().statement;
+    let Expression::Operand {
+        primary,
+        mut postfixes,
+    } = statement.expression(node)
+    else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let Expression::Constructor { name } = statement.expression(primary) else {
+        unreachable!("the guard saw a constructor");
+    };
+    match (
+        postfixes.next().map(|node| statement.postfix(node)),
+        postfixes.next(),
+    ) {
+        (Some(Postfix::Call(entries)), None) => {
+            construct(check, node, expected, Some(name), Some(entries))
         }
+        _ => Err(not_read(check, node, "what follows this constructor")),
     }
 }
 
@@ -404,6 +419,23 @@ fn lifted<'s>(
             Err(stop)
         }
     }
+}
+
+/// A lambda as a member of the block of its own, against the type
+/// expected of the field that holds it.
+#[inline(never)]
+fn lifted_lambda<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    parameters: Children<'s>,
+    body: Node,
+    expected: Value<Unknown>,
+) -> Elab<Term> {
+    lifted(check, node, |check| {
+        let type_term = write_back(check, expected)?;
+        let function = lambda(check, node, parameters, body, expected)?;
+        Ok((type_term, expected, function))
+    })
 }
 
 /// A `function` with its binders written, as a member of the block of
@@ -770,51 +802,12 @@ fn construct<'s>(
             construct(check, node, type_, name, entries)
         });
     }
-    let statement = check.run().statement;
-    let written = name.map(|name| statement.token_text(name));
-    let weak = check.weak_head(expected)?;
-    let (shape, _) = check.shape(weak)?;
-    let (mentioned, parameters) = match shape {
-        Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
-        Shape::Unknown { .. } => {
-            return Err(check.run_mut().error(
-                Code::ConstructorWithoutType,
-                at_node(node),
-                Message::new(""),
-            ));
-        }
-        _ => return Err(unknown_constructor(check, node, written, &[])),
-    };
-    let Some(constructors) = check
-        .run()
-        .constructors(mentioned.block, mentioned.member)
-        .map(<[Constructor]>::to_vec)
-    else {
-        return Err(unknown_constructor(check, node, written, &[]));
-    };
-    let Some(number) = constructors
-        .iter()
-        .position(|constructor| constructor.name.as_deref() == written)
-    else {
-        return Err(unknown_constructor(check, node, written, &constructors));
-    };
-    let constructor = &constructors[number];
-    // The parameters of the type come from the type expected; its
-    // indices are what the constructor gives.
-    let count = check
-        .fields_at(expected, number as u32)?
-        .map_or(0, |telescope| telescope.given() as usize);
-
-    let run = check.run_mut();
-    let (target, site) = match mentioned.block {
-        None => (Target::Own(constructor.member), None),
-        Some(block) => (
-            run.import(block, constructor.member),
-            block.has_levels().then(|| run.site()),
-        ),
-    };
-    let head = run.builder.mention(target, site);
-    let declared = check.mention_type(target, site)?;
+    let Constructing {
+        head,
+        declared,
+        count,
+        parameters,
+    } = constructing(check, node, expected, name)?;
     let weak = check.weak_head(declared)?;
     let callee = builds(check, expected)?;
     let entries = entries.into_iter().flatten();
@@ -867,6 +860,82 @@ fn construct<'s>(
     let run = check.run_mut();
     let terms = run.take_terms(written_terms);
     Ok(run.builder.application(head, &terms))
+}
+
+/// The constructor a value is written with, found in the type expected.
+struct Constructing {
+    /// The mention of the constructor.
+    head: Term,
+    /// Its declared type there.
+    declared: Value<Unknown>,
+    /// How many of its binders are parameters of the type.
+    count: usize,
+    /// The arguments of the type expected, which give those parameters.
+    parameters: Option<luminus_kernel::Arguments>,
+}
+
+/// Finds the constructor of a name among those of the type expected. It
+/// stands apart from `construct`, which nests once for each level of a
+/// value written with constructors, so that the frame of that walk holds
+/// none of this.
+#[inline(never)]
+fn constructing(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Value<Unknown>,
+    name: Option<Token>,
+) -> Elab<Constructing> {
+    let statement = check.run().statement;
+    let written = name.map(|name| statement.token_text(name));
+    let weak = check.weak_head(expected)?;
+    let (shape, _) = check.shape(weak)?;
+    let (mentioned, parameters) = match shape {
+        Shape::Rigid(mentioned, parameters) => (mentioned, parameters),
+        Shape::Unknown { .. } => {
+            return Err(check.run_mut().error(
+                Code::ConstructorWithoutType,
+                at_node(node),
+                Message::new(""),
+            ));
+        }
+        _ => return Err(unknown_constructor(check, node, written, &[])),
+    };
+    let Some(constructors) = check
+        .run()
+        .constructors(mentioned.block, mentioned.member)
+        .map(<[Constructor]>::to_vec)
+    else {
+        return Err(unknown_constructor(check, node, written, &[]));
+    };
+    let Some(number) = constructors
+        .iter()
+        .position(|constructor| constructor.name.as_deref() == written)
+    else {
+        return Err(unknown_constructor(check, node, written, &constructors));
+    };
+    let constructor = &constructors[number];
+    // The parameters of the type come from the type expected; its
+    // indices are what the constructor gives.
+    let count = check
+        .fields_at(expected, number as u32)?
+        .map_or(0, |telescope| telescope.given() as usize);
+
+    let run = check.run_mut();
+    let (target, site) = match mentioned.block {
+        None => (Target::Own(constructor.member), None),
+        Some(block) => (
+            run.import(block, constructor.member),
+            block.has_levels().then(|| run.site()),
+        ),
+    };
+    let head = run.builder.mention(target, site);
+    let declared = check.mention_type(target, site)?;
+    Ok(Constructing {
+        head,
+        declared,
+        count,
+        parameters,
+    })
 }
 
 pub(crate) fn unknown_constructor(

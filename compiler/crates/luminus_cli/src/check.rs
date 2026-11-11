@@ -38,12 +38,16 @@ use std::sync::Arc;
 
 use crate::{Sources, available_threads, parallel::in_parallel_with_stack};
 
-/// The stack of a thread that elaborates or admits.
-const STACK: usize = 256 << 20;
+/// How deep the rules nest on a thread that elaborates or admits.
+const DEPTH: u32 = 1 << 15;
 
-/// How deep the rules nest on such a thread: 8 kilobytes for each level,
-/// four times what a level of the rules takes.
-const DEPTH: u32 = (STACK / (8 << 10)) as u32;
+/// The stack of such a thread: 32 kilobytes for each level. The largest
+/// step between two levels, measured in a build that is not optimized, is
+/// a `match` inside a branch of a `match`: near 20 kilobytes in the
+/// elaborator and 12 in the kernel. A level of a value written with
+/// constructors takes 8 and 3.5. The stack is reserved and not touched
+/// until a check nests that deep.
+const STACK: usize = (DEPTH as usize) * (32 << 10);
 
 /// A definition that could not be checked, and the first name it mentions
 /// that has no type.
