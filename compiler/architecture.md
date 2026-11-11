@@ -84,9 +84,24 @@ type that names it holds the name, and it opens to its value where a rule
 needs it, as a definition does. A record, which is a tuple type or a
 `type` of one constructor, is read by its fields alone: a pattern on one
 is a statement that binds a name for each field, a field is a projection,
-and conversion has eta for it. What still nests is a comparison that has
-to compute through a chain of definitions or of bindings, one level for
-each link.
+and conversion has eta for it.
+
+## Depth
+
+No walk is refused for the depth of the stack of a thread. Evaluation is
+a machine whose stack is in the heap (`luminus_kernel`, `evaluate.rs`):
+a chain of definitions or of bindings that each wait on the one before,
+and a function that calls itself and reads the answer, cost an entry of
+a few bytes a link, and the steps of the check are their bound. The
+parser, the scan of a file into blocks, freeze and the cycles of
+termination loop over stacks of their own. Every other walk nests as
+what it reads nests, a term, a value or a type, and is a recursion: the
+typing rules under both drivers, quote, conversion outside the last
+argument of a call. Each level of those goes through `Check::nested`,
+which goes on to a new stack where the one in use is near its end
+(`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
+allows. So a check starts on any thread, and reserves nothing it does
+not reach.
 
 ## A match
 
@@ -433,10 +448,8 @@ elaborated after those it mentions, frozen, and handed to the kernel,
 which admits blocks on a thread of its own while elaboration goes on. A
 frozen block is final in every part and a cycle of forward declarations is
 one block, so nothing that may still change is handed over. A refusal of
-the kernel is LUS7001 at the member refused. The kernel and each
-elaboration run on threads whose stack is sized for how deep they nest,
-with the bound of depth that the stack holds (`luminus_kernel`,
-`Limits::for_stack`). The stages to come enter
+the kernel is LUS7001 at the member refused. No thread of a run is sized: a walk that nests
+grows its own stack (Depth). The stages to come enter
 inside `check`, and what builds a program takes a report with no error.
 The command line is one function, `run`, from the arguments to what is
 written and the exit status.

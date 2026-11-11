@@ -53,8 +53,8 @@
 //! they refuse.
 //!
 //! Time: one visit for each node, each O(1) beside the rule it asks and,
-//! where a type is written back, its quote. The walk nests on the stack
-//! as the source nests, within the bound of the check, and not as the
+//! where a type is written back, its quote. The walk nests as the source
+//! nests, on a stack that grows (`Check::nested`), and not as the
 //! statements of a block follow one another.
 
 use luminus_diagnostics::{Code, Message, Value as Named};

@@ -218,7 +218,7 @@ impl<U> Conversion<U> {
 /// Why a rule refuses.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wrong {
-    /// The check reached its bound of steps or of depth. Nothing is
+    /// The check reached its bound of steps or of stack. Nothing is
     /// accepted at the bound.
     Bound,
     /// A term that no typed term reduces to: a variable with no binder, a

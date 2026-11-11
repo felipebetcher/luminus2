@@ -206,7 +206,7 @@ the prelude, roots, cycles of modules and rules across modules, each a
 folder of several files.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
-of thousands of statements under the default bound of depth, thousands of
+of thousands of statements on a stack that may not grow, thousands of
 calls that each leave a binder out and hold a part that waits, a
 cycle of thousands of actions with the rank of each, which ends by a
 list the block states, the lists found for a cycle, a `match` of a few

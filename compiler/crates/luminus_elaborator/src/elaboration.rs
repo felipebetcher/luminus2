@@ -999,7 +999,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
         Refusal::Wrong(wrong) => match wrong {
             Wrong::Bound => (
                 Code::BudgetPassed,
-                "the check passed its bound of depth or of steps",
+                "the check passed its bound of stack or of steps",
             ),
             Wrong::Mismatch => (Code::TypeMismatch, ""),
             Wrong::Level => (Code::UniverseCycle, ""),

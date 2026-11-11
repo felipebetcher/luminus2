@@ -129,12 +129,6 @@ by the kernel and the elaborator, and how a test runs.
 
 What phase 1 leaves to those after it:
 
-- The rules nest on the stack of the thread, and the bound on depth is
-  what the stack holds at 32 kilobytes a level (`Limits::for_stack`): 64
-  levels for a thread nothing sized. A body of thousands of
-  statements and a long chain are valid programs: where `Let` and blocks of
-  statements come, a sequence goes by a loop and not by nesting, and the
-  thread that runs a check gets a stack and a bound sized for what is left.
 - A value made after a checkpoint is not used after its rollback, and
   nothing checks that yet.
 - Block 2: two `match`es that wait are compared more coarsely than
@@ -524,12 +518,10 @@ What phase 11b leaves to those after it:
   types, and where `respected` looks (`rows.rs`), for a `match` on a
   quotient; a hypothesis of a branch is a variable of the scope with no
   name, found by the stage that exists.
-- Phase 12a: evaluation starts from the cycles measured in
-  `Limits::LEVEL`. A walk that nests once for each level of a term keeps
-  each form in a function of its own, never inlined, since a frame holds
-  the locals of every arm in a build that is not optimized: a new form is
-  a new function beside `infer_application`. A test that nests deeper
-  than 64 levels runs on a thread it sizes (`elaborated_deep`).
+- A walk that nests once for each level of a term keeps each form in a
+  function of its own, never inlined, since a frame holds the locals of
+  every arm in a build that is not optimized: a new form is a new
+  function beside `infer_application`.
 - Phase 12b: the list of `scratchpad/foundation/README.md` under "What
   phase 11b left", and the two arguments above it that nothing proves.
 - What a member with no body gives is a head nothing opens
@@ -622,6 +614,42 @@ What phase 12 leaves to those after it:
 - The list of `scratchpad/foundation/README.md` under "What phase 12
   left".
 
+What phase 12a leaves to those after it:
+
+- Evaluation is a machine (`luminus_kernel`, `evaluate.rs`). A rule
+  that computes a new form adds a case to `enter`, and where the form
+  waits for a value, a variant of `Pending` with its case in `resume`:
+  it never calls `evaluate` or `force` from inside the machine. What
+  waits and what a neutral eliminates are one thing: a variant that
+  can meet a value which waits has an `Elimination`.
+- A walk that nests calls `Check::nested` once in each cycle of its
+  recursion, and a walk of plain data loops over a stack of its own. A
+  structure that holds others of its kind by `Arc`, in a chain as long
+  as a program, drops them in a loop (`Block`, `Module`, the tree of
+  the rules). A check is made on any thread, with a megabyte of stack
+  below it.
+- Phase 13: a list or a numeral written as nested constructors costs a
+  frame of the thread a level in both drivers and in quote, since the
+  rule of a call has work after its last argument: it closes where the
+  argument stands for the count, finds the result type under it and
+  the verdict of the call, and the elaborator writes the node. A
+  literal of n parts as one node is the loop.
+- Phase 12c: conversion opens two values that both wait one step at a
+  time, which runs each level of a spine again at each step of the
+  head; `towards_weak_head` and `Region::through` are what a comparison
+  with one value that waits uses. The region grows by about two
+  kilobytes for each call of a function run in a proof. A walk that
+  waits on an unknown is still kept by hand (`walk.rs`); the growing
+  stack does not save one.
+- Phase 31: no thread of a run is sized. A check that nests past a
+  megabyte starts threads of its own, parked while not in use and
+  ended with the check.
+- Phase 33: `Limits::stack` and `Limits::steps` have no option of the
+  command.
+- A function type nested n deep and a block nested n deep in blocks
+  cost the square of n, by what levels and variables do there, not by
+  depth.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many
@@ -674,11 +702,9 @@ What phase 12 leaves to those after it:
     rule and joins the definitions. `theory.md`: Rules of computation;
     `values.md`.
 
-12a. Evaluation on an explicit stack. A comparison that computes through
-    a chain of bindings or of definitions nests one level a link on the
-    thread's stack, and is refused past the bound of depth
-    (`luminus_kernel`, `evaluate.rs`). Generated code and a proof by
-    computation reach it. Rocq's lazy machine keeps its stack on the heap.
+12a. Depth that does not follow length. Evaluation as a machine with
+    its stack in the heap; every other walk on a stack that grows, with
+    a bound in bytes in place of a bound of depth.
 
 12b. What block 2 left. Each thing a phase of this block reported as
     left out or not built that no later phase is named for, in "What phase

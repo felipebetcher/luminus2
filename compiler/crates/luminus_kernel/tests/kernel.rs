@@ -612,11 +612,14 @@ fn counting(naturals: &Naturals, builder: &mut TermBuilder, count: u32) -> Term 
 }
 
 /// A sequence is typed, evaluated and compared in loops: thousands of
-/// statements stand under the default bound of depth, and the kernel
+/// statements stand on a stack that may not grow, and the kernel
 /// computes the number they come to.
 #[test]
 fn a_long_sequence_is_admitted_and_computes() {
-    let mut kernel = Kernel::default();
+    let mut kernel = Kernel::new(Limits {
+        stack: 0,
+        ..Limits::default()
+    });
     let naturals = naturals(&mut kernel);
     let sized = sized(&mut kernel, &naturals);
     let count = 3000;

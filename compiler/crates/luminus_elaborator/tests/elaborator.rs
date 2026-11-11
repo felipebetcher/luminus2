@@ -17,9 +17,15 @@ Sized = type (size: Natural) { Make };
 four: Sized(.Successor(.Successor(two))) = .Make;
 ";
 
-/// Elaborates a text, and has the kernel admit every block.
+/// Elaborates a text, and has the kernel admit every block, on a stack
+/// that may not grow: what stands here nests no deeper than the stack
+/// of the thread holds.
 fn elaborated(text: &str) -> Vec<Elaborated> {
-    elaborated_within(text, Limits::default())
+    let limits = Limits {
+        stack: 0,
+        ..Limits::default()
+    };
+    elaborated_within(text, limits)
 }
 
 fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
@@ -222,8 +228,8 @@ even = function (flag) { flag };
 }
 
 /// A body of many statements is typed, written back, frozen and admitted
-/// in loops: under the default bound of depth, which a nesting of one
-/// level for each statement would pass.
+/// in loops: on a stack that may not grow, which a nesting of one level
+/// for each statement would pass.
 #[test]
 fn a_body_of_thousands_of_statements_nests_no_deeper_than_one() {
     use std::fmt::Write;
@@ -376,8 +382,8 @@ fn a_match_over_thousands_of_constructors_costs_its_rows() {
 }
 
 /// A block of thousands of bindings by a pattern with `else` is one
-/// sequence: each takes its value apart as a statement, under the default
-/// bound of depth, and a nesting of one level for each would pass it.
+/// sequence: each takes its value apart as a statement, on a stack that
+/// may not grow, and a nesting of one level for each would pass it.
 #[test]
 fn thousands_of_bindings_with_else_are_one_sequence() {
     use std::fmt::Write;
@@ -443,7 +449,8 @@ deep = function (option: {type_}) -> Color {{
 built: {type_} = {value};
 "
     );
-    assert_eq!(elaborated(&text).len(), 4);
+    // The walk nests as the pattern does, on a stack that grows.
+    assert_eq!(elaborated_within(&text, Limits::default()).len(), 4);
 }
 
 /// Thousands of calls, each of which leaves a binder out and holds a part

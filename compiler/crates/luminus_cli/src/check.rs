@@ -376,7 +376,7 @@ fn refusal_diagnostic(proposed: &Proposed, refused: Refused) -> Option<Diagnosti
         Wrong::Bound => Some(Diagnostic::new(
             Code::BudgetPassed,
             place,
-            Message::new("the kernel passed its bound of depth or of steps"),
+            Message::new("the kernel passed its bound of stack or of steps"),
         )),
         reason => Some(Diagnostic::new(
             Code::KernelRefuses,

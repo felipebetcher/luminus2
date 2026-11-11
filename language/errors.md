@@ -96,5 +96,5 @@ a hole or a search that passes a budget of [`loop`](values.md#loop),
 [Decided equality](proofs.md#decided-equality), [No size](proofs.md#no-size),
 [Depth](proofs.md#depth) or
 [The search for tokens](tokens.md#the-search-for-tokens), and a definition the
-kernel cannot finish within its budgets of depth and steps: no rule was
+kernel cannot finish within its budgets of stack and steps: no rule was
 broken, so it is no LUS7001.

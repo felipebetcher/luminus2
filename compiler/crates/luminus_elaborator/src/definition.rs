@@ -370,7 +370,7 @@ fn levels_refused(
                 Wrong::Bound => Diagnostic::new(
                     Code::BudgetPassed,
                     place,
-                    Message::new("the kernel's rules passed their bound of depth or of steps"),
+                    Message::new("the kernel's rules passed their bound of stack or of steps"),
                 ),
                 reason => Diagnostic::new(
                     Code::KernelRefuses,

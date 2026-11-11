@@ -314,23 +314,15 @@ built yet, and what is open.
   the type found for a term in an environment. Not in them: pairs found
   different, and the value of a definition's body kept across its
   mentions. The rest is to be argued one by one.
-- A check nests on the stack of its thread, and refuses at a bound of
-  depth where a deeper stack would go on. Evaluation, the comparison of
-  last arguments and every walk of a sequence of statements loop; typing a
-  term nested deeper than the bound, comparing one, and elaborating or
-  quoting one, do not. Nor does a comparison that computes through a
-  chain of definitions or of bindings, each waiting on the one before: it
-  nests one level for each link, which generated code and a proof by
-  computation reach. Evaluation on a stack of its own, as Rocq's lazy
-  machine has (`kernel/cClosure.ml`, `Zupdate`), removes it for both. The
-  threads of a run reserve a stack of a gigabyte and have a bound of
-  32,768 levels, 32 kilobytes a level: in a build that is not optimized a
-  `match` inside a branch of a `match` takes near 21 where the elaborator
-  drives the rules and 14 where the kernel does, a value written with
-  constructors 8 and 3.5 (`luminus_kernel`, `Limits::LEVEL`). No frame
-  holds a large value: a frame holds the locals of every arm of its
-  function, so a level costs what its functions are long, and the walks
-  that nest were split by form.
+- A walk that nests as a term or a value nests costs a frame of the
+  thread's stack a level, on a stack that grows: 3.5 to 21 kilobytes in
+  a build that is not optimized, about a third optimized, against the
+  few bytes a level of the machine of evaluation takes. A list written
+  as a million nested constructors is so checked in gigabytes, and
+  refused past `Limits::stack`. A literal of a list or of an array as
+  one node of n parts (phase 13) makes it a loop; conversion as a work
+  list of pairs would do the same for a value nested through a field
+  that is not its last.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
   skeleton, the orchestrator. What the user asked and what was measured is
   in [cache.md](cache.md); the design is to be made from it. What exists:

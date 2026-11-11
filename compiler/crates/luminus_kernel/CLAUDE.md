@@ -220,12 +220,30 @@ could stand here.
   and the join with the definitions. Whoever proposes a block runs it,
   with the order of the definitions and the rules in scope;
   `Kernel::admit` never does, and no answer of the kernel rests on it.
-- `Limits::LEVEL` is the stack one level of nesting is given, with what
-  was measured, and `Limits::for_stack` the bound of depth a stack
-  holds. A walk that nests once for each level of a term holds the
-  locals of one form in each frame: each form of `infer_form` and of
-  `check`, and each part of the rule of a call, is a function of its
-  own.
+- Evaluation is one machine with its stack in the heap (`evaluate.rs`,
+  `Pending`): what waits for a value is an entry of at most 32 bytes,
+  and `evaluate`, `force`, `weak_head`, `unfolded` and `eliminate_value`
+  are entries of one loop. Nothing of evaluation nests on the stack of
+  the thread, and its bound is `Limits::steps`. `apply`, `scrutinize`,
+  `sequence_from` and `field` are each the one text of their rule and
+  are given a forced value. The cell of a neutral holds the neutral
+  with its head opened one step, which reads no variable; towards a
+  weak head a neutral that eliminates an elimination waits on the stack
+  while what it eliminates is opened, and what its elimination then
+  gives is an answer of the region (`Region::through`), forgotten as
+  the pairs found equal are. A rule of computation reads the calls
+  opened on the way through both (`computation.rs`, `read_until`).
+- Every other walk that nests once for each level of what it reads
+  goes through `Check::nested` or `State::nested`, which run the level
+  on a stack that grows (`luminus_structures`, `GrowingStack`).
+  `Limits::stack` is the bytes it may grow to, and a walk is refused
+  past it with `Bound`. A new walk that nests calls `nested` once in
+  each cycle of its recursion; one that only reads data, with no rule
+  to run, loops over a stack of its own. A level costs what its
+  functions keep on the stack, 3.5 to 21 kilobytes in a build that is
+  not optimized and about a third of that optimized, so each form of
+  `infer_form` and of `check`, and each part of the rule of a call, is
+  a function of its own.
 - A comparison that reads shapes and no level runs inside
   `levels_aside`.
 - `positive.rs` is positivity, asked of the formers of a block together

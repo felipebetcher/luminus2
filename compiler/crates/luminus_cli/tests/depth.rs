@@ -11,7 +11,7 @@
 //! - a value nested through its first field, compared with another.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
-//! each is past the 32,768 levels a check was once refused at.
+//! none fits the stack of the thread it starts on.
 
 use std::collections::HashMap;
 use std::fmt::Write;
