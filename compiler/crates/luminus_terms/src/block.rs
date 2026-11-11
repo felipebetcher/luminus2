@@ -9,9 +9,13 @@
 //!
 //! Freezing copies what the declarations reach, children before parents,
 //! and numbers terms, imports, names and sites by first appearance, so two
-//! builders that wrote the same block freeze to the same words. It is
-//! O(terms reached) in time, and in space the block plus one word for each
-//! term of the builder.
+//! builders that wrote the same block freeze to the same words. A mention
+//! of an unknown is copied as the solution of the unknown, raised by the
+//! binders opened between the two: a term whose free variables are raised
+//! is another copy, kept by how far and from which variable on, and a term
+//! that sees none of them is copied once. It is O(terms reached, once for
+//! each way one is raised) in time, and in space the block plus one word
+//! for each term of the builder.
 
 use std::fmt;
 use std::sync::Arc;
@@ -19,7 +23,11 @@ use std::sync::Arc;
 use luminus_structures::{Id, Name};
 
 use crate::builder::TermBuilder;
-use crate::form::{Declaration, Import, Member, Term, Unknown};
+use std::collections::HashMap;
+
+use luminus_structures::WordBuildHasher;
+
+use crate::form::{Declaration, Import, Member, Site, Term, Unknown};
 use crate::store::{
     APPLICATION, BRANCH, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, SORT, Store,
     UNKNOWN, VARIABLE,
@@ -37,9 +45,21 @@ impl Block {
 
     /// The block and the member a slot of the table of imports names.
     #[must_use]
-    pub fn imported(&self, import: Import) -> (&Block, Member) {
+    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
         let (block, member) = &self.store.imports[import.index()];
         (block, *member)
+    }
+
+    /// What a site that is a path reads: the site of this block it stands
+    /// under, and the site of the block mentioned there. O(log paths).
+    #[must_use]
+    pub fn path(&self, site: Site) -> Option<(Site, Site)> {
+        let paths = &self.store.paths;
+        let found = paths
+            .binary_search_by_key(&site.0.word(), |path| path.0)
+            .ok()?;
+        let site_of = |word| Id::from_word(word).map(Site);
+        site_of(paths[found].1).zip(site_of(paths[found].2))
     }
 
     /// The blocks this one mentions, once for each member mentioned.
@@ -74,7 +94,9 @@ impl fmt::Debug for Block {
 pub enum FreezeError {
     /// A member was reserved and never declared.
     Undeclared(Member),
-    /// A declaration reaches an unknown.
+    /// A member was declared ahead and never defined.
+    Undefined(Member),
+    /// A declaration reaches an unknown that has no solution.
     Unsolved(Unknown),
     /// A term of a declaration mentions a binder outside it.
     Open(Member),
@@ -85,28 +107,38 @@ impl TermBuilder {
     ///
     /// # Errors
     ///
-    /// When a member is not declared, or a declaration reaches an unknown
-    /// or is not closed.
+    /// When a member is not declared or not defined, or a declaration
+    /// reaches an unknown with no solution or is not closed.
     pub fn freeze(self) -> Result<Block, FreezeError> {
         let mut freezer = Freezer {
             from: &self.store,
+            solutions: &self.solutions,
             to: Store::new(),
             terms: vec![0; self.store.nodes.len()],
+            raised: HashMap::default(),
             imports: vec![None; self.store.imports.len()],
             names: Vec::new(),
             sites: vec![0; self.store.sites as usize],
+            paths: self
+                .store
+                .paths
+                .iter()
+                .map(|&(site, parent, inner)| (site, (parent, inner)))
+                .collect(),
             heights: Vec::new(),
         };
         for (index, entry) in self.store.members.iter().enumerate() {
             let member = Member(index as u32);
             let entry = entry.as_ref().ok_or(FreezeError::Undeclared(member))?;
             let mut root = |term: Term| {
-                if self.store.free_range(term.0) != 0 {
+                let copy = freezer.copy(term.0)?;
+                if freezer.to.free_range(copy) != 0 {
                     return Err(FreezeError::Open(member));
                 }
-                freezer.copy(term.0).map(Term)
+                Ok(Term(copy))
             };
             let (declaration, height) = match entry.declaration {
+                Declaration::Declared { .. } => return Err(FreezeError::Undefined(member)),
                 Declaration::Definition { type_, body } => {
                     let (type_, body) = (root(type_)?, root(body)?);
                     let height = freezer.heights[body.0.index()].saturating_add(1);
@@ -143,107 +175,177 @@ impl TermBuilder {
                 height,
             }));
         }
+        freezer.to.paths.sort_unstable();
         Ok(Block { store: freezer.to })
     }
 }
 
+/// A term to copy with its free variables from `cutoff` on raised by
+/// `raise`, as one piece of work of the freezer. A term that sees no such variable, or is raised by nothing, is
+/// the plain copy: `cutoff` and `raise` are then zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Piece {
+    node: Id<Node>,
+    cutoff: u32,
+    raise: u32,
+}
+
 struct Freezer<'b> {
     from: &'b Store,
+    solutions: &'b [Option<Term>],
     to: Store,
-    /// For each term of the builder, the word of its copy, or zero.
+    /// For each term of the builder, the word of its plain copy, or zero.
     terms: Vec<u32>,
+    /// The word of each copy that raises variables.
+    raised: HashMap<Piece, u32, WordBuildHasher>,
     imports: Vec<Option<Import>>,
     /// For each name of the builder, the word of its copy, or zero.
     names: Vec<u32>,
     /// For each site of the builder, the word of its copy, or zero.
     sites: Vec<u32>,
+    /// The sites of the builder that are paths.
+    paths: HashMap<u32, (u32, u32), WordBuildHasher>,
     /// For each term of the block, the greatest height of the definitions
     /// of other blocks it mentions.
     heights: Vec<u32>,
 }
 
 impl Freezer<'_> {
+    fn plain(&self, node: Id<Node>, cutoff: u32, raise: u32) -> Piece {
+        if raise == 0 || self.from.free_range(node) <= cutoff {
+            Piece {
+                node,
+                cutoff: 0,
+                raise: 0,
+            }
+        } else {
+            Piece {
+                node,
+                cutoff,
+                raise,
+            }
+        }
+    }
+
+    fn done(&self, piece: Piece) -> Option<Id<Node>> {
+        let word = if piece.raise == 0 {
+            self.terms[piece.node.index()]
+        } else {
+            self.raised.get(&piece).copied().unwrap_or(0)
+        };
+        Id::from_word(word)
+    }
+
+    fn keep(&mut self, piece: Piece, to: Id<Node>) {
+        if piece.raise == 0 {
+            self.terms[piece.node.index()] = to.word();
+        } else {
+            self.raised.insert(piece, to.word());
+        }
+    }
+
     /// Copies a term, or a branch, and all it reaches; the stack stands for
     /// the recursion, so a deep term costs no depth.
     fn copy(&mut self, root: Id<Node>) -> Result<Id<Node>, FreezeError> {
+        let root = self.plain(root, 0, 0);
         let mut stack = vec![(root, false)];
-        while let Some((node, children_copied)) = stack.pop() {
-            if self.terms[node.index()] != 0 {
+        while let Some((piece, children_copied)) = stack.pop() {
+            if self.done(piece).is_some() {
                 continue;
             }
             if children_copied {
-                self.emit(node)?;
+                self.emit(piece)?;
             } else {
-                stack.push((node, true));
+                stack.push((piece, true));
                 let first = stack.len();
-                self.children(node, |child| stack.push((child, false)));
+                self.children(piece, |child| stack.push((child, false)))?;
                 stack[first..].reverse();
             }
         }
-        Ok(self.copied(root.word()))
+        Ok(self.done(root).expect("the root was copied"))
     }
 
-    fn children(&self, node: Id<Node>, mut child: impl FnMut(Id<Node>)) {
-        let node = self.from.nodes[node];
+    /// What stands for an unknown mentioned under `under` binders: its
+    /// solution, raised by them and by what raises the mention.
+    fn solution(&self, piece: Piece, node: Node) -> Result<Piece, FreezeError> {
+        let unknown = Unknown(node.payload);
+        let solution = self.solutions[unknown.index()].ok_or(FreezeError::Unsolved(unknown))?;
+        let under = node.field() - self.from.unknowns[unknown.index()];
+        Ok(self.plain(solution.0, 0, under + piece.raise))
+    }
+
+    /// The children of a term, each with how it is raised.
+    fn children(&self, piece: Piece, mut child: impl FnMut(Piece)) -> Result<(), FreezeError> {
+        let node = self.from.nodes[piece.node];
         let extra = self.from.words(node);
-        let mut word = |word: u32| {
+        let mut word = |word: u32, binders: u32| {
             if let Some(id) = Id::from_word(word) {
-                child(id);
+                child(self.plain(id, piece.cutoff + binders, piece.raise));
             }
         };
         match node.tag() {
+            UNKNOWN => child(self.solution(piece, node)?),
             APPLICATION => {
-                word(extra[0]);
-                extra[2..2 + extra[1] as usize]
-                    .iter()
-                    .copied()
-                    .for_each(word);
+                word(extra[0], 0);
+                for &argument in &extra[2..2 + extra[1] as usize] {
+                    word(argument, 0);
+                }
             }
             FUNCTION_TYPE | FUNCTION => {
-                for binder in extra[2..2 + 3 * (extra[0] >> 2) as usize].chunks(3) {
-                    word(binder[0]);
-                    word((binder[2] >> 3).saturating_sub(1));
+                let count = extra[0] >> 2;
+                for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
+                    word(binder[0], position as u32);
+                    word((binder[2] >> 3).saturating_sub(1), position as u32);
                 }
-                word(extra[1]);
+                word(extra[1], count);
             }
-            BRANCH => word(extra[1]),
+            BRANCH => word(extra[1], extra[0]),
             MATCH => {
-                word(extra[0]);
-                word(extra[1]);
-                extra[3..3 + extra[2] as usize]
-                    .iter()
-                    .copied()
-                    .for_each(word);
+                word(extra[0], 0);
+                word(extra[1], 0);
+                for &branch in &extra[3..3 + extra[2] as usize] {
+                    word(branch, 0);
+                }
             }
             _ => {}
         }
+        Ok(())
     }
 
-    /// The word of the copy of a child, where zero stands for none.
-    fn copied(&self, word: u32) -> Id<Node> {
-        Id::from_word(self.terms[word as usize - 1]).expect("children are copied before parents")
-    }
-
-    fn copied_or_none(&self, word: u32) -> u32 {
-        if word == 0 {
-            0
-        } else {
-            self.copied(word).word()
-        }
+    /// The word of the copy of a child under `binders` more binders, where
+    /// zero stands for none.
+    fn copied(&self, piece: Piece, word: u32, binders: u32) -> u32 {
+        Id::from_word(word).map_or(0, |id| {
+            self.done(self.plain(id, piece.cutoff + binders, piece.raise))
+                .expect("children are copied before parents")
+                .word()
+        })
     }
 
     fn height(&self, word: u32) -> u32 {
         Id::<Node>::from_word(word).map_or(0, |id| self.heights[id.index()])
     }
 
-    fn emit(&mut self, from: Id<Node>) -> Result<(), FreezeError> {
-        let node = self.from.nodes[from];
+    /// The free range of a copy seen from outside `binders` binders.
+    fn range(&self, word: u32, binders: u32) -> u32 {
+        Id::from_word(word).map_or(0, |id| self.to.free_range(id).saturating_sub(binders))
+    }
+
+    fn emit(&mut self, piece: Piece) -> Result<(), FreezeError> {
+        let node = self.from.nodes[piece.node];
         let extra = self.from.words(node);
         let start = self.to.extra.len();
         let mut height = 0;
-        let mut copy = node;
-        match node.tag() {
-            VARIABLE => {}
+        let mut range;
+        let written = match node.tag() {
+            VARIABLE => {
+                let index = if node.payload >= piece.cutoff {
+                    node.payload + piece.raise
+                } else {
+                    node.payload
+                };
+                Node::new(VARIABLE, index + 1, index)
+            }
             MENTION => {
                 let mut field = node.field();
                 if field & 1 == 1 {
@@ -261,85 +363,102 @@ impl Freezer<'_> {
                     field = import.0 << 1 | 1;
                     height = crate::Read::height(&**block, *member);
                 }
-                copy = Node::new(MENTION, field, self.site(node.payload));
+                Node::new(MENTION, field, self.site(node.payload))
             }
-            SORT => copy = Node::new(SORT, node.field(), self.site(node.payload)),
-            UNKNOWN => return Err(FreezeError::Unsolved(Unknown(node.payload))),
+            SORT => Node::new(SORT, node.field(), self.site(node.payload)),
+            UNKNOWN => {
+                let solution = self
+                    .done(self.solution(piece, node)?)
+                    .expect("children are copied before parents");
+                self.keep(piece, solution);
+                return Ok(());
+            }
             APPLICATION => {
-                let words = &extra[..2 + extra[1] as usize];
-                for (position, &word) in words.iter().enumerate() {
-                    if position == 1 {
-                        self.to.extra.push(word);
-                    } else {
-                        let child = self.copied(word).word();
-                        height = height.max(self.height(child));
-                        self.to.extra.push(child);
-                    }
+                let function = self.copied(piece, extra[0], 0);
+                (height, range) = (self.height(function), self.range(function, 0));
+                self.to.extra.extend([function, extra[1]]);
+                for &argument in &extra[2..2 + extra[1] as usize] {
+                    let argument = self.copied(piece, argument, 0);
+                    height = height.max(self.height(argument));
+                    range = range.max(self.range(argument, 0));
+                    self.to.extra.push(argument);
                 }
+                Node::new(APPLICATION, range, start as u32)
             }
-            FUNCTION_TYPE | FUNCTION => {
-                let inside = self.copied(extra[1]).word();
-                height = self.height(inside);
-                self.to.extra.push(extra[0]);
-                self.to.extra.push(inside);
-                for binder in extra[2..2 + 3 * (extra[0] >> 2) as usize].chunks(3) {
-                    let type_ = self.copied(binder[0]).word();
+            tag @ (FUNCTION_TYPE | FUNCTION) => {
+                let count = extra[0] >> 2;
+                let inside = self.copied(piece, extra[1], count);
+                (height, range) = (self.height(inside), self.range(inside, count));
+                self.to.extra.extend([extra[0], inside]);
+                for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
+                    let position = position as u32;
+                    let type_ = self.copied(piece, binder[0], position);
                     let default = match binder[2] >> 3 {
                         kind @ (0 | 1) => kind,
-                        given => self.copied(given - 1).word() + 1,
+                        given => self.copied(piece, given - 1, position) + 1,
                     };
-                    height = height
-                        .max(self.height(type_))
-                        .max(self.height(default.saturating_sub(1)));
+                    let given = default.saturating_sub(1);
+                    height = height.max(self.height(type_)).max(self.height(given));
+                    range = range
+                        .max(self.range(type_, position))
+                        .max(self.range(given, position));
                     let name = self.name(binder[1]);
                     self.to
                         .extra
                         .extend([type_, name, binder[2] & 7 | default << 3]);
                 }
+                Node::new(tag, range, start as u32)
             }
             BRANCH => {
-                let body = self.copied(extra[1]).word();
-                height = self.height(body);
-                self.to.extra.push(extra[0]);
-                self.to.extra.push(body);
+                let body = self.copied(piece, extra[1], extra[0]);
+                (height, range) = (self.height(body), self.range(body, extra[0]));
+                self.to.extra.extend([extra[0], body]);
                 for &name in &extra[2..2 + extra[0] as usize] {
                     let name = self.name(name);
                     self.to.extra.push(name);
                 }
+                Node::new(BRANCH, range, start as u32)
             }
             MATCH => {
-                let words = &extra[..3 + extra[2] as usize];
-                for (position, &word) in words.iter().enumerate() {
-                    if position == 2 {
-                        self.to.extra.push(word);
-                    } else {
-                        let child = self.copied_or_none(word);
-                        height = height.max(self.height(child));
-                        self.to.extra.push(child);
-                    }
+                let scrutinee = self.copied(piece, extra[0], 0);
+                let motive = self.copied(piece, extra[1], 0);
+                height = self.height(scrutinee).max(self.height(motive));
+                range = self.range(scrutinee, 0).max(self.range(motive, 0));
+                self.to.extra.extend([scrutinee, motive, extra[2]]);
+                for &branch in &extra[3..3 + extra[2] as usize] {
+                    let branch = self.copied(piece, branch, 0);
+                    height = height.max(self.height(branch));
+                    range = range.max(self.range(branch, 0));
+                    self.to.extra.push(branch);
                 }
+                Node::new(MATCH, range, start as u32)
             }
             _ => unreachable!("a node has one of the tags"),
-        }
-        if start != self.to.extra.len() {
-            copy.payload = start as u32;
-        }
-        let to = self.to.nodes.push(copy);
+        };
+        let to = self.to.nodes.push(written);
         self.heights.push(height);
-        self.terms[from.index()] = to.word();
+        self.keep(piece, to);
         Ok(())
     }
 
+    /// The word of the copy of a site, where zero stands for none. A path
+    /// brings the site it stands under.
     fn site(&mut self, word: u32) -> u32 {
         if word == 0 {
             return 0;
         }
-        let copy = &mut self.sites[word as usize - 1];
-        if *copy == 0 {
-            self.to.sites += 1;
-            *copy = self.to.sites;
+        let copy = self.sites[word as usize - 1];
+        if copy != 0 {
+            return copy;
         }
-        *copy
+        self.to.sites += 1;
+        let copy = self.to.sites;
+        self.sites[word as usize - 1] = copy;
+        if let Some(&(parent, inner)) = self.paths.get(&word) {
+            let parent = self.site(parent);
+            self.to.paths.push((copy, parent, inner));
+        }
+        copy
     }
 
     fn name(&mut self, word: u32) -> u32 {

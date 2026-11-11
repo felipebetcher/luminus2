@@ -58,6 +58,14 @@ pub enum Target {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Unknown(pub(crate) u32);
 
+impl Unknown {
+    /// Its place among the unknowns of its builder, in the order made.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// The unknown of a frozen block: there is none.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Never {}
@@ -104,6 +112,11 @@ pub struct Binder {
 /// What a member of a block is. Each term is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Declaration {
+    /// A definition whose body is not written yet: it is mentioned by its
+    /// type and does not unfold. Only a builder holds one.
+    Declared {
+        type_: Term,
+    },
     Definition {
         type_: Term,
         body: Term,
@@ -126,7 +139,8 @@ impl Declaration {
     #[must_use]
     pub fn type_(self) -> Term {
         match self {
-            Self::Definition { type_, .. }
+            Self::Declared { type_ }
+            | Self::Definition { type_, .. }
             | Self::External { type_ }
             | Self::Former { type_ }
             | Self::Constructor { type_, .. } => type_,
@@ -166,12 +180,17 @@ pub enum Form<'t, U> {
         /// order; none for a constructor that cannot be.
         branches: Branches<'t>,
     },
-    Unknown(U),
+    /// An unknown, read in the scope it was made in: `under` binders were
+    /// opened since, and stand between that scope and this mention.
+    Unknown {
+        unknown: U,
+        under: u32,
+    },
 }
 
 impl<'t, U> Form<'t, U> {
     /// The same form for a reader to whom an unknown is a `V`.
-    pub fn with_unknown<V>(self, unknown: impl FnOnce(U) -> V) -> Form<'t, V> {
+    pub fn with_unknown<V>(self, change: impl FnOnce(U) -> V) -> Form<'t, V> {
         match self {
             Self::Variable(index) => Form::Variable(index),
             Self::Mention(target, site) => Form::Mention(target, site),
@@ -210,7 +229,10 @@ impl<'t, U> Form<'t, U> {
                 motive,
                 branches,
             },
-            Self::Unknown(found) => Form::Unknown(unknown(found)),
+            Self::Unknown { unknown, under } => Form::Unknown {
+                unknown: change(unknown),
+                under,
+            },
         }
     }
 }
@@ -334,6 +356,9 @@ pub trait Read {
     fn form(&self, term: Term) -> Form<'_, Self::Unknown>;
 
     fn branch_form(&self, branch: Branch) -> BranchForm<'_>;
+
+    /// The text of a name of a binder or of a branch.
+    fn text(&self, name: Name) -> &str;
 
     /// The number of enclosing binders a term can see: one more than its
     /// highest free variable, and zero for a closed term. O(1).

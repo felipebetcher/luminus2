@@ -12,7 +12,7 @@
 //! | variable | free range | index | |
 //! | mention | target | site, or zero | |
 //! | sort | class | site | |
-//! | unknown | | the unknown | |
+//! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
 //! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
 //! | branch | free range | start | count, body, names |
@@ -87,6 +87,13 @@ pub(crate) struct Store {
     pub(crate) names: Names,
     pub(crate) members: Vec<Option<Entry>>,
     pub(crate) sites: u32,
+    /// The sites that are paths: the site, the site of this block it is
+    /// read under, and the site of the block mentioned there. In the order
+    /// of the sites.
+    pub(crate) paths: Vec<(u32, u32, u32)>,
+    /// For each unknown of a builder, how many binders were open when it
+    /// was made. A frozen block has none.
+    pub(crate) unknowns: Vec<u32>,
 }
 
 pub(crate) fn pack_target(target: Target) -> u32 {
@@ -174,6 +181,8 @@ impl Store {
             names: Names::new(),
             members: Vec::new(),
             sites: 0,
+            paths: Vec::new(),
+            unknowns: Vec::new(),
         }
     }
 
@@ -193,7 +202,10 @@ impl Store {
                 unpack_class(node.field()),
                 Site(Id::from_word(node.payload).expect("a sort has a site")),
             ),
-            UNKNOWN => Form::Unknown(Unknown(node.payload)),
+            UNKNOWN => Form::Unknown {
+                unknown: Unknown(node.payload),
+                under: node.field() - self.unknowns[node.payload as usize],
+            },
             APPLICATION => {
                 let count = self.extra[start + 1] as usize;
                 Form::Application {
@@ -254,7 +266,7 @@ impl Store {
     pub(crate) fn free_range(&self, node: Id<Node>) -> u32 {
         let node = self.nodes[node];
         match node.tag() {
-            MENTION | SORT | UNKNOWN => 0,
+            MENTION | SORT => 0,
             _ => node.field(),
         }
     }
@@ -278,6 +290,10 @@ macro_rules! read_store {
     () => {
         fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
             self.store.branch(branch)
+        }
+
+        fn text(&self, name: luminus_structures::Name) -> &str {
+            self.store.names.text(name)
         }
 
         fn free_range(&self, term: Term) -> u32 {

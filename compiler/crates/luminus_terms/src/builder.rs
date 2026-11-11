@@ -8,6 +8,13 @@
 //! its `Variable`; the constructor of a function, of a function type or of
 //! a branch closes the binders it is given, which are the innermost ones. A
 //! term is used at the depth it was made at, so no term is ever shifted.
+//!
+//! An unknown belongs to the binders open when it was made, and is applied
+//! to nothing: a mention of it under more binders says how many, and its
+//! solution is a term under the binders it was made under. So making one
+//! and mentioning one are O(1) whatever is open. `detach` sets the open
+//! binders aside in O(1) and stands at a depth of binders no `Variable`
+//! names, which is how a solution is written after its binders closed.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -39,9 +46,20 @@ pub struct TermBuilder {
     table: InternTable<Node>,
     /// The serial of each open binder, outermost first.
     scope: Vec<u32>,
+    /// How many binders stand outside those of `scope`, set aside by
+    /// `detach`.
+    base: u32,
     serials: u32,
-    unknowns: u32,
+    /// The solution of each unknown, once it has one.
+    pub(crate) solutions: Vec<Option<Term>>,
     slots: HashMap<(usize, Member), Import, WordBuildHasher>,
+    paths: HashMap<(u32, u32), Site, WordBuildHasher>,
+}
+
+/// The binders that were open when `detach` set them aside.
+pub struct Detached {
+    scope: Vec<u32>,
+    base: u32,
 }
 
 impl TermBuilder {
@@ -51,9 +69,11 @@ impl TermBuilder {
             store: Store::new(),
             table: InternTable::new(),
             scope: Vec::new(),
+            base: 0,
             serials: 0,
-            unknowns: 0,
+            solutions: Vec::new(),
             slots: HashMap::default(),
+            paths: HashMap::default(),
         }
     }
 
@@ -65,6 +85,20 @@ impl TermBuilder {
     pub fn site(&mut self) -> Site {
         let site = Site(Id::from_index(self.store.sites as usize));
         self.store.sites += 1;
+        site
+    }
+
+    /// The site of a mention read under another: `inner` is a site of the
+    /// block mentioned at `parent`, a site of this block. One pair is one
+    /// site.
+    pub fn path(&mut self, parent: Site, inner: Site) -> Site {
+        let key = (parent.0.word(), inner.0.word());
+        if let Some(site) = self.paths.get(&key) {
+            return *site;
+        }
+        let site = self.site();
+        self.store.paths.push((site.0.word(), key.0, key.1));
+        self.paths.insert(key, site);
         site
     }
 
@@ -93,17 +127,24 @@ impl TermBuilder {
         (block, *member)
     }
 
-    /// Declares a definition.
+    /// Declares a definition by its type, ahead of its body: until
+    /// `define` gives the body, a mention of it does not unfold.
     ///
     /// # Panics
     ///
-    /// When the member is declared already, here and in the three
-    /// declarations below.
+    /// When the member is declared already, here and in the declarations
+    /// below.
+    pub fn declare_ahead(&mut self, member: Member, type_: Term) {
+        self.declare(member, Declaration::Declared { type_ });
+    }
+
+    /// Declares a definition, or gives the body of one declared ahead.
     pub fn define(&mut self, member: Member, type_: Term, body: Term) {
         self.declare(member, Declaration::Definition { type_, body });
     }
 
-    /// Declares a member with a type and no body.
+    /// Declares a member with a type and no body. One declared ahead keeps
+    /// its type and is assumed.
     pub fn external(&mut self, member: Member, type_: Term) {
         self.declare(member, Declaration::External { type_ });
     }
@@ -141,7 +182,21 @@ impl TermBuilder {
 
     fn declare(&mut self, member: Member, declaration: Declaration) {
         let entry = &mut self.store.members[member.index()];
-        assert!(entry.is_none(), "a member is declared once");
+        let ahead = matches!(
+            entry,
+            Some(Entry {
+                declaration: Declaration::Declared { .. },
+                ..
+            })
+        );
+        let finishes = matches!(
+            declaration,
+            Declaration::Definition { .. } | Declaration::External { .. }
+        );
+        assert!(
+            entry.is_none() || ahead && finishes,
+            "a member is declared once"
+        );
         *entry = Some(Entry {
             declaration,
             constructors: Vec::new(),
@@ -149,14 +204,55 @@ impl TermBuilder {
         });
     }
 
+    /// How many binders stand around a term made now.
+    #[must_use]
+    pub fn depth(&self) -> u32 {
+        self.base + u32::try_from(self.scope.len()).expect("too many binders")
+    }
+
+    /// Sets the open binders aside and stands under `depth` binders that
+    /// no `Variable` names, which `at` mentions. O(1). Dropping what it
+    /// gives abandons the binders set aside.
+    pub fn detach(&mut self, depth: u32) -> Detached {
+        Detached {
+            scope: std::mem::take(&mut self.scope),
+            base: std::mem::replace(&mut self.base, depth),
+        }
+    }
+
+    /// Brings back the binders `detach` set aside. O(1).
+    ///
+    /// # Panics
+    ///
+    /// When a binder opened since is still open.
+    pub fn attach(&mut self, detached: Detached) {
+        assert!(self.scope.is_empty(), "every binder opened since is closed");
+        self.scope = detached.scope;
+        self.base = detached.base;
+    }
+
     /// Opens a binder inside every binder open now.
     pub fn bind(&mut self) -> Variable {
         self.serials += 1;
         self.scope.push(self.serials);
         Variable {
-            level: u32::try_from(self.scope.len() - 1).expect("too many binders"),
+            level: self.depth() - 1,
             serial: self.serials,
         }
+    }
+
+    /// A mention of the binder at `level`, counted from the outermost, for
+    /// whoever writes a value back as a term and knows where each of its
+    /// variables was bound.
+    ///
+    /// # Panics
+    ///
+    /// When fewer binders stand around.
+    pub fn at(&mut self, level: u32) -> Term {
+        let depth = self.depth();
+        assert!(level < depth, "a variable is mentioned under its binder");
+        let index = depth - 1 - level;
+        self.small(Node::new(VARIABLE, index + 1, index))
     }
 
     /// A mention of an open binder.
@@ -166,11 +262,14 @@ impl TermBuilder {
     /// When the binder is closed.
     pub fn variable(&mut self, variable: Variable) -> Term {
         assert!(
-            self.scope.get(variable.level as usize) == Some(&variable.serial),
+            variable
+                .level
+                .checked_sub(self.base)
+                .and_then(|level| self.scope.get(level as usize))
+                == Some(&variable.serial),
             "a variable is mentioned while its binder is open"
         );
-        let index = self.scope.len() as u32 - 1 - variable.level;
-        self.small(Node::new(VARIABLE, index + 1, index))
+        self.at(variable.level)
     }
 
     pub fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
@@ -182,11 +281,57 @@ impl TermBuilder {
         self.small(Node::new(SORT, pack_class(class), site.0.word()))
     }
 
-    /// A new unknown and the term that mentions it.
+    /// A new unknown of the binders open now, and the term that mentions
+    /// it here.
     pub fn unknown(&mut self) -> (Unknown, Term) {
-        let unknown = Unknown(self.unknowns);
-        self.unknowns += 1;
-        (unknown, self.small(Node::new(UNKNOWN, 0, unknown.0)))
+        let unknown = Unknown(u32::try_from(self.solutions.len()).expect("too many unknowns"));
+        self.store.unknowns.push(self.depth());
+        self.solutions.push(None);
+        (unknown, self.unknown_mention(unknown))
+    }
+
+    /// A mention of an unknown under the binders open now, which are those
+    /// it was made under and any opened since.
+    ///
+    /// # Panics
+    ///
+    /// When fewer binders are open than when it was made.
+    pub fn unknown_mention(&mut self, unknown: Unknown) -> Term {
+        let depth = self.depth();
+        assert!(
+            self.unknown_depth(unknown) <= depth,
+            "an unknown is mentioned under the binders it was made under"
+        );
+        self.small(Node::new(UNKNOWN, depth, unknown.0))
+    }
+
+    /// How many binders were open when an unknown was made.
+    #[must_use]
+    pub fn unknown_depth(&self, unknown: Unknown) -> u32 {
+        self.store.unknowns[unknown.index()]
+    }
+
+    /// Solves an unknown to a term under the binders it was made under.
+    ///
+    /// # Panics
+    ///
+    /// When the term mentions a binder opened after the unknown was made.
+    pub fn solve(&mut self, unknown: Unknown, solution: Term) {
+        assert!(
+            self.store.free_range(solution.0) <= self.unknown_depth(unknown),
+            "a solution stands under the binders of its unknown"
+        );
+        self.solutions[unknown.index()] = Some(solution);
+    }
+
+    /// Takes the solution of an unknown back.
+    pub fn unsolve(&mut self, unknown: Unknown) {
+        self.solutions[unknown.index()] = None;
+    }
+
+    #[must_use]
+    pub fn solution(&self, unknown: Unknown) -> Option<Term> {
+        self.solutions[unknown.index()]
     }
 
     /// A call of `function` that gives every argument.
@@ -299,7 +444,7 @@ impl TermBuilder {
             .expect("a constructor closes binders that are open");
         for (position, variable) in variables.enumerate() {
             assert!(
-                variable.level as usize == outside + position
+                (variable.level - self.base) as usize == outside + position
                     && self.scope[outside + position] == variable.serial,
                 "a constructor closes the innermost binders, in their order"
             );
