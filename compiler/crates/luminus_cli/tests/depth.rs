@@ -1,0 +1,133 @@
+//! Programs whose depth is their point, written by a loop and checked
+//! through the library: what a program computes or writes at any depth
+//! is accepted, since evaluation keeps its stack in the heap and every
+//! other walk grows the stack it nests on (`luminus_kernel`, `Limits`).
+//!
+//! - a chain of definitions that each compute on the one before;
+//! - a function that calls itself and reads each answer, in a proof by
+//!   computation of more than a hundred thousand calls;
+//! - a list written as nested constructors and compared with another;
+//! - a call nested in its own argument;
+//! - a value nested through its first field, compared with another.
+//!
+//! The sizes are what a build that is not optimized checks in seconds;
+//! each is past the 32,768 levels a check was once refused at.
+
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::path::PathBuf;
+
+use luminus_cli::{Sources, check};
+
+const TYPES: &str = "
+Bool = type { No, Yes };
+Natural = type { Zero, Successor(predecessor: Self) };
+List = type { Nil, Prepend(head: Bool, tail: Self) };
+Tsil = type { Lin, Snoc(front: Self, last: Bool) };
+
+not = function (b: Bool) -> Bool {
+    match b {
+        .No { .Yes }
+        .Yes { .No }
+    }
+};
+";
+
+/// Checks a program of one file with the prelude of `tests/` and says
+/// how many diagnostics it has.
+fn diagnostics(name: &str, text: &str) -> usize {
+    let folder = std::env::temp_dir().join(format!("luminus-depth-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder for the test");
+    let main = folder.join("main.lus");
+    std::fs::write(&main, text).expect("a file is written");
+    let prelude = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/std");
+    let roots = vec![("std".to_owned(), prelude)];
+    let sources = Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
+    let report = check(&sources);
+    let _ = std::fs::remove_dir_all(&folder);
+    report.diagnostics().len() + report.not_checked().len()
+}
+
+#[test]
+fn a_chain_of_definitions_that_each_compute_is_compared() {
+    const LENGTH: usize = 50_000;
+    let mut text = String::from(TYPES);
+    text.push_str("link_0: Bool = .No;\n");
+    for link in 1..=LENGTH {
+        writeln!(text, "link_{link}: Bool = not(link_{});", link - 1).unwrap();
+    }
+    writeln!(text, "end: Equal(link_{LENGTH}, .No) = .Reflexivity;").unwrap();
+    assert_eq!(diagnostics("chain", &text), 0);
+}
+
+#[test]
+fn a_function_that_calls_itself_is_run_in_a_proof() {
+    let mut text = String::from(TYPES);
+    text.push_str(
+        "
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { .Successor(.Successor(self(p))) }
+    }
+};
+
+is_even = function (n: Natural) -> Bool {
+    match n {
+        .Zero { .Yes }
+        .Successor(p) { not(self(p)) }
+    }
+};
+",
+    );
+    // Two to the seventeenth, by seventeen doublings.
+    text.push_str("large: Natural = ");
+    text.push_str(&"double(".repeat(17));
+    text.push_str(".Successor(.Zero)");
+    text.push_str(&")".repeat(17));
+    text.push_str(";\nproved: Equal(is_even(large), .Yes) = .Reflexivity;\n");
+    assert_eq!(diagnostics("recursion", &text), 0);
+}
+
+#[test]
+fn a_list_written_as_nested_constructors_is_compared_with_another() {
+    const LENGTH: usize = 50_000;
+    let mut text = String::from(TYPES);
+    for name in ["left", "right"] {
+        write!(text, "{name}: List = ").unwrap();
+        text.push_str(&".Prepend(.Yes, ".repeat(LENGTH));
+        text.push_str(".Nil");
+        text.push_str(&")".repeat(LENGTH));
+        text.push_str(";\n");
+    }
+    text.push_str("same: Equal(left, right) = .Reflexivity;\n");
+    assert_eq!(diagnostics("list", &text), 0);
+}
+
+#[test]
+fn a_call_nested_in_its_own_argument_is_computed() {
+    const DEPTH: usize = 50_000;
+    let mut text = String::from(TYPES);
+    text.push_str("deep: Bool = ");
+    text.push_str(&"not(".repeat(DEPTH));
+    text.push_str(".No");
+    text.push_str(&")".repeat(DEPTH));
+    text.push_str(";\nproved: Equal(deep, .No) = .Reflexivity;\n");
+    assert_eq!(diagnostics("argument", &text), 0);
+}
+
+#[test]
+fn a_value_nested_through_its_first_field_is_compared_with_another() {
+    const DEPTH: usize = 50_000;
+    let mut text = String::from(TYPES);
+    for name in ["left", "right"] {
+        write!(text, "{name}: Tsil = ").unwrap();
+        text.push_str(&".Snoc(".repeat(DEPTH));
+        text.push_str(".Lin");
+        text.push_str(&", .Yes)".repeat(DEPTH));
+        text.push_str(";\n");
+    }
+    text.push_str("same: Equal(left, right) = .Reflexivity;\n");
+    assert_eq!(diagnostics("first-field", &text), 0);
+}
