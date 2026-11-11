@@ -2,10 +2,12 @@
 //! what a block read of the blocks before it, and the site a value keeps
 //! when it is written back.
 
+use std::fmt::Write;
+
 use luminus_elaborator::{BlockSource, Elaborated, Header, Names, Program, blocks, elaborate};
-use luminus_kernel::{Kernel, Limits, Part, Region};
+use luminus_kernel::{Collection, Kernel, Limits, Part, Region};
 use luminus_syntax::parse;
-use luminus_terms::{Declaration, Form, Read, SequenceStatement};
+use luminus_terms::{Declaration, Form, Read, SequenceStatement, Unknown};
 
 const NATURALS: &str = "
 Natural = type { Zero, Successor(predecessor: Self) };
@@ -28,13 +30,45 @@ fn elaborated(text: &str) -> Vec<Elaborated> {
     elaborated_within(text, limits)
 }
 
+/// The blocks of a text. A text that is not long is elaborated twice
+/// more, with a collection at every turn of the machine of evaluation
+/// and with one at every turn it may run at, and writes the same
+/// blocks: no rule holds a value that a collection moves.
 fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
-    elaborated_under(text, limits).0
+    let all = elaborated_under(text, limits).0;
+    if text.len() < 20_000 {
+        let written = |all: &[Elaborated]| -> Vec<_> {
+            all.iter()
+                .map(|found| {
+                    let block = found.block.as_ref();
+                    block.map(|block| (block.structures(), block.sites(), block.members().count()))
+                })
+                .collect()
+        };
+        for during in [0, 1] {
+            let often = Limits {
+                collection: Collection { during, after: 0 },
+                ..limits
+            };
+            assert_eq!(written(&elaborated_under(text, often).0), written(&all));
+        }
+    }
+    all
 }
 
 /// The blocks of a text, each admitted by the kernel that comes with
 /// them.
 fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel) {
+    let (all, kernel, _) = elaborated_with_region(text, limits);
+    (all, kernel)
+}
+
+/// The blocks of a text, the kernel that admitted them, and the region
+/// as the check of the last block left it.
+fn elaborated_with_region(
+    text: &str,
+    limits: Limits,
+) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
@@ -65,7 +99,7 @@ fn elaborated_under(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel) {
         names.add(&found);
         all.push(found);
     }
-    (all, kernel)
+    (all, kernel, region)
 }
 
 #[test]
@@ -1093,4 +1127,150 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
     assert_eq!(admitted(Written::ValueOfAnother), Err(Wrong::Mismatch));
     assert_eq!(admitted(Written::FamilyOfTwo), Err(Wrong::ArgumentCount));
     assert_eq!(admitted(Written::SideOfAnother), Err(Wrong::Mismatch));
+}
+
+const COMPUTING: &str = "Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+Bool = type { No, Yes };
+Natural = type { Zero, Successor(predecessor: Self) };
+not = function (b: Bool) -> Bool { match b { .No { .Yes } .Yes { .No } } };
+add = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+double = function (n: Natural) -> Natural {
+    match n { .Zero { .Zero } .Successor(p) { .Successor(.Successor(self(p))) } }
+};
+";
+
+/// A text that defines `size` as two to the power given.
+fn with_size(power: usize) -> String {
+    let mut text = String::from(COMPUTING);
+    text.push_str("size: Natural = ");
+    text.push_str(&"double(".repeat(power));
+    text.push_str(".Successor(.Zero)");
+    text.push_str(&")".repeat(power));
+    text.push_str(";\n");
+    text
+}
+
+/// Two calls that meet at one costly call are one as written there,
+/// also once one of them was computed to its end and its cell holds its
+/// weak head: the step is made again, and the costly call is computed
+/// once whatever the number of comparisons. The bound of steps is what
+/// one computation takes.
+#[test]
+fn two_calls_that_meet_at_one_call_are_compared_as_written() {
+    let mut text = String::from(COMPUTING);
+    text.push_str(
+        "slow = function (n: Natural) -> Natural {
+    match n { .Zero { .Zero } .Successor(p) { add(self(p), self(p)) } }
+};
+f = function (n: Natural) -> Natural { slow(n) };
+g = function (n: Natural) -> Natural { slow(n) };
+size: Natural = ",
+    );
+    text.push_str(&".Successor(".repeat(10));
+    text.push_str(".Zero");
+    text.push_str(&")".repeat(10));
+    text.push_str(";\nmeet = function () -> Natural {\n    x = f(size);\n");
+    text.push_str("    first: Equal(x, .Zero) = .Reflexivity;\n");
+    for line in 0..8 {
+        writeln!(text, "    again{line}: Equal(x, g(size)) = .Reflexivity;").unwrap();
+    }
+    text.push_str("    .Zero\n};\n");
+    let limits = Limits {
+        steps: 40_000,
+        ..Limits::default()
+    };
+    elaborated_within(&text, limits);
+}
+
+/// What a check holds when it ends does not follow the steps it took:
+/// a chain of definitions that each compute on the one before leaves
+/// one neutral for each definition read, with its value for a cell, and
+/// the steps between are collected.
+#[test]
+fn a_chain_leaves_a_neutral_for_each_definition() {
+    for length in [1_000, 2_000] {
+        let mut text = String::from(COMPUTING);
+        text.push_str("link_0: Bool = .No;\n");
+        for link in 1..=length {
+            writeln!(text, "link_{link}: Bool = not(link_{});", link - 1).unwrap();
+        }
+        writeln!(text, "end: Equal(link_{length}, .No) = .Reflexivity;").unwrap();
+        let (_, _, region) = elaborated_with_region(&text, Limits::default());
+        assert!(region.bytes() < 256 * length);
+    }
+}
+
+/// A function that calls itself and reads each answer, run in a proof:
+/// what the check holds at its end is the number it ran on, and at
+/// twice the calls twice that.
+#[test]
+fn a_recursion_leaves_the_bytes_of_its_argument() {
+    for power in [10, 11] {
+        let mut text = with_size(power);
+        text.push_str(
+            "is_even = function (n: Natural) -> Bool {
+    match n { .Zero { .Yes } .Successor(p) { not(self(p)) } }
+};
+proved: Equal(is_even(size), .Yes) = .Reflexivity;
+",
+        );
+        let (_, _, region) = elaborated_with_region(&text, Limits::default());
+        assert!(region.bytes() < 256 << power);
+    }
+}
+
+/// A function that calls itself last holds nothing of the calls it
+/// made: eight runs of it over one number, in one check, stay within
+/// the bytes the number takes to write and to type, at any length.
+#[test]
+fn a_tail_call_holds_the_bytes_of_its_argument() {
+    for length in [2_000, 4_000] {
+        let mut text = String::from(COMPUTING);
+        text.push_str("size: Natural = ");
+        text.push_str(&".Successor(".repeat(length));
+        text.push_str(".Zero");
+        text.push_str(&")".repeat(length));
+        text.push_str(";\n");
+        text.push_str(
+            "ends = function (n: Natural) -> Bool {
+    match n { .Zero { .Yes } .Successor(p) { self(p) } }
+};
+both = function (a: Bool, b: Bool) -> Bool { match a { .No { .No } .Yes { b } } };
+proved: Equal(",
+        );
+        text.push_str(&"both(ends(size), ".repeat(7));
+        text.push_str("ends(size)");
+        text.push_str(&")".repeat(7));
+        text.push_str(", .Yes) = .Reflexivity;\n");
+        let limits = Limits {
+            space: 160 * length,
+            ..Limits::default()
+        };
+        elaborated_under(&text, limits);
+    }
+}
+
+/// A recursion checked the same whenever a collection runs: at every
+/// turn, at every turn it may run at, and at thresholds between.
+#[test]
+fn a_recursion_is_checked_the_same_whenever_a_collection_runs() {
+    let mut text = with_size(7);
+    text.push_str(
+        "is_even = function (n: Natural) -> Bool {
+    match n { .Zero { .Yes } .Successor(p) { not(self(p)) } }
+};
+proved: Equal(is_even(size), .Yes) = .Reflexivity;
+",
+    );
+    for (during, after) in [(0, 0), (1, 0), (7, 3), (100, 0), (1_000, 256), (50, 1_000)] {
+        let limits = Limits {
+            collection: Collection { during, after },
+            ..Limits::default()
+        };
+        elaborated_under(&text, limits);
+    }
 }

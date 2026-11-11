@@ -308,6 +308,30 @@ could stand here.
   and the types found. It is cleared between checks and no value outlives
   its check. `checkpoint` and `rollback` are for a run that tries a
   comparison and gives it up.
+- `collect.rs` drops what a run of the machine made and nothing reaches,
+  during the run and at its end, and slides the rest down. What is older
+  than the run never moves, so the rules, which hold values by index,
+  never see one move: a collection runs only at the head of a turn of
+  the outermost run, and evaluation calls no comparison. Three things
+  keep it right, and whoever adds to the region keeps them:
+  - a new kind of node says which of its fields name a value (`each`),
+    and has its table among those of `Young` and of `Region::collect`;
+  - a new answer the machine keeps during a run, or a new place a run
+    holds a value between two turns, is shown to the collection, as
+    `through`, `stuck`, `mentions`, the control and the stack are;
+  - a cell of a value older than the run is written only through
+    `Region::unfold`, `force`, `solve` and `give`, which note it.
+  A build with assertions checks after each marking that nothing kept
+  names a value dropped. `Limits::collection` says when a collection
+  runs and changes no answer: the programs of `tests/` and the tests of
+  the elaborator are checked again with one at every turn, and with one
+  at every turn it may run at, and must say the same.
+- The cell of a neutral holds one step, or, once an opening ended at a
+  value that is no neutral with nothing read that rests on a refinement,
+  that value (`NeutralNode::whole`). A cell a rule that compares filled
+  (`unfold_compared`) is never opened through for that. Conversion asks
+  `State::stepped` for the step, which makes it again where the cell
+  holds the weak head.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that
   cannot be typed is `Malformed`, and the bounds of a check give `Bound`.
 

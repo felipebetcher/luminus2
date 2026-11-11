@@ -22,7 +22,7 @@
 //! | tuple | tuple | its fields |
 //! | local | | a variable of the check; its type, and its value where it is bound, are in the table of locals |
 //! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
-//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened |
+//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened: one step, or its weak head once that is a value |
 //! | suspended | suspension | a closure and a cell for its value |
 //!
 //! A `cast` and an `ap` are neutrals whose head is the cast or the proof:
@@ -71,15 +71,18 @@
 //! is one instance, and a level is one instance and one site of its block
 //! (`level.rs`). A sort holds the level it stands at.
 //!
-//! **Space.** The region grows by O(1) for each step of evaluation and of
-//! conversion, whatever is still reachable, until the check of its block
-//! ends; then it is cleared whole and keeps its memory. The bound on the
-//! steps of a check is so the bound on its space. Releasing to a mark
-//! inside a check is sound only with every cell written since the mark
-//! emptied and every answer kept since forgotten, since both name values
-//! past the mark: `rollback` does exactly that, for a comparison that is
-//! given up. A check that goes on does not release, since the cells it
-//! would empty are the unfoldings the next comparison would pay again.
+//! **Space.** What a run of the machine of evaluation made and nothing
+//! reaches is dropped while it runs and when it ends (`collect.rs`), so
+//! the region holds what the rules made outside the machine, what each
+//! run gave back or wrote into a cell, and, while a run is in work,
+//! what its stack holds: the steps of evaluation do not count, and
+//! `Limits::space` bounds the bytes. A definition mentioned under one
+//! reading is one neutral (`mentions`), so its value is held once. What
+//! the rules made outside a run is released when the check ends, when
+//! the region is cleared whole and keeps its memory, and by `rollback`,
+//! for a comparison that is given up: it empties every cell written
+//! since its mark and forgets every answer kept since, which both name
+//! values past the mark.
 
 use std::collections::HashMap;
 
@@ -89,6 +92,7 @@ use luminus_terms::{Class, Member, Site, Term};
 use crate::action::Ran;
 
 use crate::class::TypeClass;
+use crate::collect::{Written, Young};
 use crate::level::{Found, Level, LevelNode};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -290,6 +294,9 @@ pub(crate) struct LocalNode<U> {
     /// For a field a `match` or a statement bound out of a value: that
     /// value, of which it is a piece (`termination.rs`).
     pub(crate) taken_from: Option<Value<U>>,
+    /// Whether its value is one a refinement in force gave it: it has
+    /// none again when the refinement ends.
+    pub(crate) refined: bool,
 }
 
 /// How a binder holds its local, for the verdict of a call through it.
@@ -400,8 +407,17 @@ pub(crate) struct NeutralNode<U> {
     pub(crate) of: Option<Neutral<U>>,
     /// None for a definition alone.
     pub(crate) elimination: Option<Elimination>,
-    /// The same value with the head opened one step, once it is asked.
+    /// The same value opened, once it is asked: with its head opened
+    /// one step, or, where `whole`, its weak head.
     pub(crate) unfolded: Option<Value<U>>,
+    /// Whether the cell holds the weak head of the neutral, which is no
+    /// neutral and read no variable a refinement defined, in place of
+    /// one step: the steps between are kept nowhere (Space).
+    pub(crate) whole: bool,
+    /// Whether a rule that compares filled the cell, a cast or a `match`
+    /// on a proof: what it found may rest on a refinement, so no weak
+    /// head is kept for a neutral that opened through it.
+    pub(crate) compared: bool,
     /// Whether each elimination from the head on is a call or a
     /// projection: such a neutral over a proof is a proof (`convert.rs`).
     pub(crate) plain: bool,
@@ -458,7 +474,8 @@ struct InForce<U> {
 }
 
 /// A cell of the region that was written after a checkpoint.
-enum Cell<U> {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Cell<U> {
     Unfolded(Neutral<U>),
     Forced(Suspended<U>),
     Solved(Flexible<U>),
@@ -496,7 +513,7 @@ pub struct Region<U> {
     pub(crate) atoms: Vec<(Option<Level>, u32)>,
     /// The arguments of calls and the values of frames; none where a
     /// telescope has not given the value yet.
-    values: Vec<Option<Value<U>>>,
+    pub(crate) values: Vec<Option<Value<U>>>,
     /// The pairs of values a comparison found equal.
     pub(crate) equal: Memo<(Value<U>, Value<U>), ()>,
     /// The type found for a term in an environment.
@@ -508,6 +525,12 @@ pub struct Region<U> {
     /// may read what a variable is defined as, so it is an answer and
     /// no cell: it is forgotten as the pairs found equal are.
     pub(crate) through: Memo<Neutral<U>, Value<U>>,
+    /// The neutral of each definition mentioned, by the instance and
+    /// the site of the mention, the block and the member: a definition
+    /// mentioned twice under one reading is one neutral, so its body is
+    /// opened once and the value is held once (`evaluate.rs`,
+    /// `mention`). No answer: a cell is taken back by the trail.
+    pub(crate) mentions: Memo<(Instance, u32, u32, Member), Neutral<U>>,
     /// The neutrals found to open no further, each with the count of
     /// `settled` it was found at, doubled: a spine that waits is told to
     /// wait in O(1) while nothing it could wait on changed. The low bit
@@ -553,8 +576,20 @@ pub struct Region<U> {
     pub(crate) read_entries: Vec<(u32, u32)>,
     /// The members the provisional bindings lean on.
     pub(crate) provisional: Vec<Member>,
-    trail: Vec<Cell<U>>,
+    pub(crate) trail: Vec<Cell<U>>,
     checkpoints: u32,
+    /// Where the region stood when the run of the machine in work
+    /// began; none between two runs (`collect.rs`).
+    pub(crate) young: Option<Young>,
+    /// The cells and the slots of values older than the run in work
+    /// that the run wrote: what is older reaches what the run made only
+    /// through these.
+    pub(crate) written: Vec<Written<U>>,
+    /// How many times an opening read what may rest on a refinement: a
+    /// variable a refinement defined, a cell a rule that compares
+    /// filled, an answer kept under a refinement (`evaluate.rs`,
+    /// `Pending::Opening`).
+    pub(crate) dependent: u32,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
@@ -564,7 +599,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 23],
+    lengths: [usize; 24],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -599,6 +634,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             neutral_types: Memo::new(),
             through: Memo::new(),
             stuck: Memo::new(),
+            mentions: Memo::new(),
             settled: 0,
             classes: Memo::new(),
             codes: Memo::new(),
@@ -614,6 +650,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             provisional: Vec::new(),
             trail: Vec::new(),
             checkpoints: 0,
+            young: None,
+            written: Vec::new(),
+            dependent: 0,
             refinements: Table::new(),
             in_force: Vec::new(),
         }
@@ -621,7 +660,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 23]);
+        self.release(&[0; 24]);
         self.settled = 0;
         self.maxes.clear();
         self.atoms.clear();
@@ -637,11 +676,14 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.provisional.clear();
         self.trail.clear();
         self.checkpoints = 0;
+        self.young = None;
+        self.written.clear();
+        self.dependent = 0;
         self.refinements.truncate(0);
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 23] {
+    fn lengths(&self) -> [usize; 24] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -666,10 +708,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.rows.len(),
             self.through.len(),
             self.stuck.len(),
+            self.mentions.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 23]) {
+    fn release(&mut self, lengths: &[usize; 24]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -693,6 +736,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.rows.truncate(lengths[20]);
         self.through.truncate(lengths[21]);
         self.stuck.truncate(lengths[22]);
+        self.mentions.truncate(lengths[23]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -715,6 +759,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
                 Cell::Unfolded(neutral) => {
                     if let Some(node) = self.neutrals.get_mut(neutral.0) {
                         node.unfolded = None;
+                        node.whole = false;
                     }
                 }
                 Cell::Forced(suspended) => {
@@ -751,24 +796,50 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.checkpoints > 0 || !self.in_force.is_empty()
     }
 
+    /// Keeps a neutral opened one step.
     pub(crate) fn unfold(&mut self, neutral: Neutral<U>, value: Value<U>) {
         self.neutrals[neutral.0].unfolded = Some(value);
-        if self.noting() {
-            self.trail.push(Cell::Unfolded(neutral));
-        }
+        self.neutrals[neutral.0].whole = false;
+        self.wrote(Cell::Unfolded(neutral), neutral.0.index());
+    }
+
+    /// Keeps what a rule that compares opened a neutral to.
+    pub(crate) fn unfold_compared(&mut self, neutral: Neutral<U>, value: Value<U>) {
+        self.unfold(neutral, value);
+        self.neutrals[neutral.0].compared = true;
+    }
+
+    /// Keeps the weak head of a neutral in place of its one step: a
+    /// value that is no neutral, found with nothing read that a
+    /// refinement gave.
+    pub(crate) fn unfold_whole(&mut self, neutral: Neutral<U>, value: Value<U>) {
+        self.neutrals[neutral.0].unfolded = Some(value);
+        self.neutrals[neutral.0].whole = true;
+        self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
     pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
         self.suspensions[suspended.0].forced = Some(value);
-        if self.noting() {
-            self.trail.push(Cell::Forced(suspended));
-        }
+        self.wrote(Cell::Forced(suspended), suspended.0.index());
     }
 
     pub(crate) fn solve(&mut self, flexible: Flexible<U>, value: Value<U>) {
         self.flexibles[flexible.0].solved = Some(value);
+        self.wrote(Cell::Solved(flexible), flexible.0.index());
+    }
+
+    /// Notes a cell that was written, of the node at `index` of its
+    /// table: for a checkpoint or a refinement to take it back, and,
+    /// where the node is older than the run in work, for a collection
+    /// to find what it holds.
+    fn wrote(&mut self, cell: Cell<U>, index: usize) {
         if self.noting() {
-            self.trail.push(Cell::Solved(flexible));
+            self.trail.push(cell);
+        }
+        if let Some(young) = &self.young
+            && index < young.of(&cell)
+        {
+            self.written.push(Written::Cell(cell));
         }
     }
 
@@ -811,6 +882,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     fn enforce(&mut self, refinement: Refinement<U>) {
         let node = self.refinements[refinement.0];
         self.locals[node.local.0].value = Some(node.value);
+        self.locals[node.local.0].refined = true;
         self.settled += 1;
         self.in_force.push(InForce {
             refinement,
@@ -833,6 +905,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         };
         let node = self.refinements[in_force.refinement.0];
         self.locals[node.local.0].value = None;
+        self.locals[node.local.0].refined = false;
         for cell in &self.trail[in_force.trail.min(self.trail.len())..] {
             // Only an unfolding through a variable reads what a variable
             // is defined as: evaluation opens no binding.
@@ -841,6 +914,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
                 && matches!(node.head, Head::Local(_))
             {
                 node.unfolded = None;
+                node.whole = false;
             }
         }
         if self.checkpoints == 0 {
@@ -916,6 +990,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     pub(crate) fn give(&mut self, index: u32, value: Value<U>) {
         self.values[index as usize] = Some(value);
+        if let Some(young) = &self.young
+            && (index as usize) < young.values
+        {
+            self.written.push(Written::Slot(index));
+        }
     }
 
     /// The value at an index of a run, if it was given.
@@ -948,6 +1027,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             provisional: None,
             relied: false,
             taken_from: None,
+            refined: false,
         })))
     }
 
@@ -1000,6 +1080,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             of,
             elimination,
             unfolded: None,
+            whole: false,
+            compared: false,
             plain,
         })))
     }

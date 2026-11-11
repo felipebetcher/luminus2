@@ -768,7 +768,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
             return Ok(Some(read));
         }
-        if let Some(opened) = self.state.unfolded(&self.run, neutral)? {
+        if let Some(opened) = self.state.stepped(&self.run, neutral)? {
             return Ok(Some(opened));
         }
         let opened = match self.cast_step(neutral)? {

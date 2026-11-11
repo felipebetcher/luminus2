@@ -325,7 +325,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let branch = self
             .state
             .enter_branch(&self.run, closure, Arm::Constructor(0), &fields)?;
-        self.state.region.unfold(waiting, branch);
+        self.state.region.unfold_compared(waiting, branch);
         self.state.unfolded(&self.run, neutral)
     }
 }

@@ -47,10 +47,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use luminus_cli::{Report, Sources, available_threads, check, check_syntax, in_parallel};
+use luminus_cli::{
+    Report, Sources, available_threads, check, check_syntax, check_within, in_parallel,
+};
 use luminus_diagnostics::{
     Code, Diagnostic, FixRound, Location, Severity, Sources as _, write_text,
 };
+use luminus_kernel::{Collection, Limits};
 
 /// One mark, or one diagnostic, as the two are compared: the file, the
 /// line, and the code, which tells an error from a warning.
@@ -297,6 +300,24 @@ impl<'program> Checked<'program> {
             let sources =
                 Sources::load(&program.roots, &program.paths, &texts, 1).map_err(failed)?;
             let report = check(&sources);
+            // No rule holds a value that a collection moves: the report
+            // is the same with one at every turn of the machine, and
+            // with one at every turn it may run at, where a run wrote
+            // an older cell several times between two.
+            for during in [0, 1] {
+                let often = Limits {
+                    collection: Collection { during, after: 0 },
+                    ..Limits::default()
+                };
+                let collected = check_within(&sources, often);
+                if collected.diagnostics() != report.diagnostics()
+                    || collected.not_checked() != report.not_checked()
+                {
+                    return Err(
+                        "  the report differs where collections run more often\n".to_owned()
+                    );
+                }
+            }
             (sources, report)
         };
         Ok(Self {

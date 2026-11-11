@@ -379,8 +379,9 @@ built yet, and what is open.
   time, and a record taken in place of an elaboration.
 - A value made after a checkpoint of the region is not used after its
   rollback, and no type says so: a value is an index, and one kept past
-  a rollback names whatever is made next. It goes with the space of a
-  check (`phases.md`, "What phase 12c leaves").
+  a rollback names whatever is made next. A collection moves nothing a
+  checkpoint can name, since a checkpoint is taken outside a run of the
+  machine; typing the rest asks a brand on every value.
 - A term is not written in a message: the value unification would give
   in LUS2021, the two sides of a mismatch, a definition behind its
   module (`language/errors.md`, Terms). One printer serves them and

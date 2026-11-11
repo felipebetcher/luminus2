@@ -5,6 +5,7 @@ mod admit;
 mod cast;
 mod check;
 mod class;
+mod collect;
 mod computation;
 mod convert;
 mod count;
@@ -40,7 +41,7 @@ pub use matching::{Hypothesis, Offer, Respects, Taking};
 pub use ranks::LeastRanks;
 pub use rule_stands::{Rank, RuleRefused, rule_stands};
 pub use rules::{Rule, Rules, Symbol};
-pub use run::{Conversion, Limits, Part, Refusal, Run, Wrong};
+pub use run::{Collection, Conversion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,
     Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,

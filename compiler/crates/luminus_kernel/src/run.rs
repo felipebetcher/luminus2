@@ -355,6 +355,35 @@ pub struct Limits {
     /// (`luminus_structures::GrowingStack`). A walk that nests once for
     /// each level of a term or of a value is refused past it.
     pub stack: usize,
+    /// The bytes of values the region of the check and the stack of the
+    /// machine may hold once what nothing reaches is dropped
+    /// (`collect.rs`). It is asked while the machine runs.
+    pub space: usize,
+    /// When a collection runs. It is no bound: no answer depends on it.
+    pub collection: Collection,
+}
+
+/// When what a run of the machine made and nothing reaches is dropped
+/// (`collect.rs`). Neither number changes an answer: with both at zero
+/// a collection runs at every turn of the machine, which is how the
+/// tests show that no rule holds a value a collection moves.
+#[derive(Clone, Copy, Debug)]
+pub struct Collection {
+    /// During a run: once the run made this many nodes, and four times
+    /// what the collection before left, so the passes of a run that
+    /// frees little cost a part of what it made.
+    pub during: usize,
+    /// At the end of a run: where it leaves more nodes than this.
+    pub after: usize,
+}
+
+impl Default for Collection {
+    fn default() -> Self {
+        Self {
+            during: 1 << 16,
+            after: 1 << 8,
+        }
+    }
 }
 
 impl Default for Limits {
@@ -366,6 +395,8 @@ impl Default for Limits {
         Self {
             steps: 1 << 28,
             stack: 2 << 30,
+            space: 16 << 30,
+            collection: Collection::default(),
         }
     }
 }

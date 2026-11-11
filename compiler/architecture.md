@@ -112,6 +112,32 @@ which goes on to a new stack where the one in use is near its end
 allows. So a check starts on any thread, and reserves nothing it does
 not reach.
 
+## Space
+
+The values of a check are indices into the tables of its region, and
+the rules hold them in frames nobody can walk. So what is freed inside
+a check is what one run of the machine of evaluation made: there the
+control and the stack of the machine, the cells the run wrote into
+older values and the answers it kept are every root. A collection
+marks from them and slides the kept values down in their order
+(`luminus_kernel`, `collect.rs`), while the run goes on and when it
+ends. What is older than the run never moves.
+
+A collection alone would free nothing, since the cell of each neutral
+holds the next step of its reduction. Two rules make the steps
+unreachable. A forced suspension is its value. A neutral whose steps
+end at a value that is no neutral, with nothing read that a refinement
+gave, has that value for its cell; the steps were a shortcut for
+conversion, which makes a step again where it wants one, and what a
+rule of computation reads of a value that still waits. A definition
+mentioned under one reading is one neutral, so its value is held once.
+
+So a check holds what its rules made outside the machine, what each
+run gave back, and the stack of the run in work: a recursion that is
+not a tail call holds its depth while it runs, and nothing follows the
+steps taken. `Limits::space` bounds the bytes, asked after a
+collection.
+
 ## A match
 
 The kernel's `match` refines, and nothing is compiled to a recursor. A

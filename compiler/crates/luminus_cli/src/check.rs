@@ -150,7 +150,12 @@ fn sorted(
 /// Checks the files.
 #[must_use]
 pub fn check(sources: &Sources) -> Report {
-    let limits = Limits::default();
+    check_within(sources, Limits::default())
+}
+
+/// Checks the files, each check within the bounds given.
+#[must_use]
+pub fn check_within(sources: &Sources, limits: Limits) -> Report {
     let order = order(sources);
     let count = sources.files().len();
     let mut diagnostics = sources.diagnostics().to_vec();

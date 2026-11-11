@@ -15,7 +15,8 @@ The program `luminus`, and the library it is made of.
   for the module it imports), then the modules a height at a time, each
   file into its blocks, each block elaborated and shown to the kernel
   where it was elaborated. A stage of the compiler enters
-  here. `check_syntax` reads the files and goes no further.
+  here. `check_syntax` reads the files and goes no further, and
+  `check_within` takes the bounds of each check.
 - `arguments`: the command line, read by hand. A command is a variant of
   `Command` and a line of `USAGE`.
 - `command`: `run`, from the arguments to what is written and the exit

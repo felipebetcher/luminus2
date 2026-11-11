@@ -51,11 +51,25 @@
 //! back inside, so the stack is empty between two runs of the machine;
 //! a refusal leaves it as it was.
 //!
+//! **What a cell keeps.** The cell of a neutral holds the neutral with
+//! its head opened one step, which is what lets a comparison try two
+//! calls as written. Once an opening ends at a value that is no neutral,
+//! with nothing read that a refinement gave, the cell of the neutral it
+//! began at holds that value (`Pending::Opening`), and the steps
+//! between are held by nothing: a collection drops them (`collect.rs`).
+//! A comparison that wants the step makes it again (`stepped`). A
+//! definition mentioned under one reading is one neutral, so its body
+//! is opened once and its value held once (`mention`; Rocq keeps one
+//! value for each constant of a conversion, `kernel/cClosure.ml`,
+//! `Table`).
+//!
 //! Time: O(1) for each step, and for a variable one step for each frame
-//! between it and its binder. Space: O(1) for each step, in the region,
-//! and one entry of the stack for each value that is waited for at one
-//! time. The bound is the steps of the check (`Limits::steps`) and no
-//! depth. A tuple written inside a tuple is the one thing evaluated by a
+//! between it and its binder; a collection costs what it keeps, and
+//! runs once the run made four times what the last one kept. Space:
+//! what is reachable from the stack of the machine and from the values
+//! older than the run, and one entry of the stack for each value that
+//! is waited for at one time. The bounds are the steps of the check
+//! (`Limits::steps`) and its bytes (`Limits::space`), and no depth. A tuple written inside a tuple is the one thing evaluated by a
 //! nested run of the machine, one level of the growing stack for each
 //! level of the term (`argument`).
 
@@ -70,7 +84,8 @@ use std::sync::Arc;
 
 use luminus_structures::{GrowingStack, deeper};
 
-use crate::run::{Limits, Part, Run, Wrong};
+use crate::collect::Visitor;
+use crate::run::{Collection, Limits, Part, Run, Wrong};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, Neutral, Region, RigidNode, Source, Suspended,
@@ -96,6 +111,16 @@ pub(crate) struct State<'s, U> {
     /// The stack of the machine of evaluation: empty between two runs
     /// of it.
     pending: Vec<Pending<U>>,
+    /// The bytes the region and the stack of the machine may hold after
+    /// a collection, and when a collection runs.
+    space: usize,
+    collection: Collection,
+    /// How many young nodes the last collection of the run in work
+    /// left.
+    alive: usize,
+    /// Whether a run of the machine is in work: a run that begins then
+    /// is inside a turn of it, whatever its stack holds.
+    running: bool,
     /// Whether two calls of one definition that wait are compared by their
     /// arguments (`Check::convert_at_last`).
     pub(crate) at_last: bool,
@@ -164,6 +189,9 @@ enum Pending<U> {
         names: Frame,
         given: u32,
         cursor: u32,
+        /// How many names the sequence has: its frame holds as many
+        /// slots, which a collection keeps while they are filled.
+        slots: u32,
         reads: bool,
     },
     /// Keeps the value in the cell of a suspension.
@@ -175,13 +203,23 @@ enum Pending<U> {
     Opened(Neutral<U>),
     /// The value is the weak head of what the neutral eliminates: the
     /// neutral's own elimination is run on it, unless nothing opened.
-    Weak(Neutral<U>),
-    /// Keeps the value as the answer of `Weak` for the neutral.
-    Through(Neutral<U>),
+    /// `seen` is `Region::dependent` when the opening began.
+    Weak { neutral: Neutral<U>, seen: u32 },
+    /// Keeps the value as the answer of `Weak` for the neutral: in its
+    /// cell where it is a value that is no neutral and nothing read
+    /// since `seen` rests on a refinement, and as an answer otherwise.
+    Through { neutral: Neutral<U>, seen: u32 },
     /// Keeps the value in the cell of a neutral, as the neutral opened.
     Unfolded(Neutral<U>),
-    /// Opens the value until its head is none.
-    Opening,
+    /// Opens the value until its head is none. `first` is the first
+    /// neutral opened, and `seen` is `Region::dependent` when the
+    /// opening began: where it ends at a value that is no neutral, with
+    /// nothing read that rests on a refinement, that value is the cell
+    /// of the first neutral, and the steps between are kept nowhere.
+    Opening {
+        first: Option<Neutral<U>>,
+        seen: u32,
+    },
     /// The value is an argument of the call a neutral is, at a parameter
     /// its list names, opened: the call does not unfold where it is a
     /// piece that waits, and the measures from `measure` on are asked
@@ -193,17 +231,68 @@ enum Pending<U> {
 
 const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
 
+/// Whether a value is the weak head of whatever opens to it under every
+/// refinement: no neutral, no variable and no unknown, which may go on
+/// once a variable is defined or an unknown solved.
+fn is_whole<U>(value: Value<U>) -> bool {
+    !matches!(
+        value,
+        Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
+    )
+}
+
+impl<U> Control<U> {
+    /// Shows each value the control holds.
+    fn each(&mut self, visitor: &mut dyn Visitor<U>) {
+        match self {
+            Self::Enter(closure) => closure.each(visitor),
+            Self::Return(value) | Self::Deliver(value) => visitor.value(value),
+            Self::Unfold(neutral) | Self::Kept(neutral) => visitor.neutral(neutral),
+        }
+    }
+}
+
 impl<U> Pending<U> {
+    /// Shows each value the level holds.
+    fn each(&mut self, visitor: &mut dyn Visitor<U>) {
+        match self {
+            Self::Eliminate(elimination) => elimination.each(visitor),
+            Self::Match(closure) => closure.each(visitor),
+            Self::Statement {
+                closure,
+                names,
+                slots,
+                ..
+            } => {
+                closure.each(visitor);
+                visitor.names(names, *slots);
+            }
+            Self::Forced(suspended) => visitor.suspended(suspended),
+            Self::Solved(flexible) => visitor.flexible(flexible),
+            Self::Opened(neutral)
+            | Self::Unfolded(neutral)
+            | Self::Weak { neutral, .. }
+            | Self::Through { neutral, .. }
+            | Self::Piece { neutral, .. } => visitor.neutral(neutral),
+            Self::Opening { first, .. } => {
+                if let Some(first) = first {
+                    visitor.neutral(first);
+                }
+            }
+            Self::Forcing => {}
+        }
+    }
+
     /// Whether it reads the value it waits for, which is then forced.
     fn reads(&self) -> bool {
         match self {
-            Self::Eliminate(_) | Self::Match(_) | Self::Opening | Self::Forcing => true,
+            Self::Eliminate(_) | Self::Match(_) | Self::Opening { .. } | Self::Forcing => true,
             Self::Statement { reads, .. } => *reads,
             Self::Forced(_)
             | Self::Solved(_)
             | Self::Opened(_)
-            | Self::Weak(_)
-            | Self::Through(_)
+            | Self::Weak { .. }
+            | Self::Through { .. }
             | Self::Unfolded(_)
             | Self::Piece { .. } => false,
         }
@@ -227,6 +316,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             steps: limits.steps,
             stack: GrowingStack::new(limits.stack),
             pending: Vec::new(),
+            space: limits.space,
+            collection: limits.collection,
+            alive: 0,
+            running: false,
             at_last: false,
             solving: true,
             own_blocks: Vec::new(),
@@ -264,7 +357,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         if node.provisional.is_some() {
             node.relied = true;
         }
-        node.value
+        if node.refined {
+            self.region.dependent = self.region.dependent.wrapping_add(1);
+        }
+        self.region.locals[local.0].value
     }
 
     /// Whether a definition is stated or known to be an action: one that
@@ -763,12 +859,73 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         control: Control<U>,
     ) -> Result<Value<U>, Wrong> {
         let base = self.pending.len();
+        let outermost = !self.running;
+        if outermost {
+            self.running = true;
+            self.region.run_begins();
+            self.alive = 0;
+        }
         self.pending.extend(first);
-        let result = self.turns(run, base, control);
+        let mut result = self.turns(run, base, outermost, control);
         if result.is_err() {
             self.pending.truncate(base);
         }
+        if outermost {
+            self.running = false;
+            if let Ok(value) = &mut result
+                && self.region.young_nodes() > self.collection.after
+            {
+                let mut control = Control::Deliver(*value);
+                self.collect(&mut control);
+                if let Control::Deliver(moved) = control {
+                    *value = moved;
+                }
+            }
+            self.region.run_ends();
+        }
         result
+    }
+
+    /// Drops what the run in work made and nothing reaches
+    /// (`collect.rs`). The control and the stack of the machine are all
+    /// a run holds between two turns.
+    fn collect(&mut self, control: &mut Control<U>) {
+        let mut pending = std::mem::take(&mut self.pending);
+        self.region.collect(&mut |visitor| {
+            control.each(visitor);
+            for waiting in &mut pending {
+                waiting.each(visitor);
+            }
+        });
+        self.pending = pending;
+        self.alive = self.region.young_nodes();
+    }
+
+    /// The bytes the check holds in its region and on the stack of the
+    /// machine.
+    fn held(&self) -> usize {
+        self.region.bytes() + self.pending.len() * size_of::<Pending<U>>()
+    }
+
+    /// At the head of a turn of the outermost run: collects where the
+    /// young part grew past what the last collection left, and refuses
+    /// where the check holds more than its bound after a collection.
+    /// The bound is asked at turns that do not depend on when a
+    /// collection runs, and always after one, so what is refused does
+    /// not depend on it either.
+    fn collect_at(&mut self, turn: u32, control: &mut Control<U>) -> Result<(), Wrong> {
+        const EVERY: u32 = 256;
+        let over = turn.is_multiple_of(EVERY) && self.held() > self.space;
+        let due = self.collection.during == 0
+            || (turn.is_multiple_of(EVERY)
+                && self.region.young_nodes() >= self.collection.during.max(4 * self.alive));
+        if over || due {
+            self.collect(control);
+        }
+        if over && self.held() > self.space {
+            return Err(Wrong::Bound);
+        }
+        Ok(())
     }
 
     /// The loop of the machine. A neutral whose head does not open is
@@ -777,9 +934,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         &mut self,
         run: &R,
         base: usize,
+        outermost: bool,
         mut control: Control<U>,
     ) -> Result<Value<U>, Wrong> {
+        let mut turn = 0u32;
         loop {
+            // A value moves only here, where no turn is in work, and
+            // only in the outermost run: a nested one is inside a turn.
+            if outermost {
+                turn = turn.wrapping_add(1);
+                self.collect_at(turn, &mut control)?;
+            }
             control = match control {
                 Control::Enter(closure) => self.enter(run, closure)?,
                 Control::Unfold(neutral) => self.unfold(run, neutral, 0)?,
@@ -802,7 +967,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     }
                     match self.pending.pop().ok_or(Wrong::Malformed)? {
                         Pending::Opened(outer) => Control::Kept(outer),
-                        Pending::Opening => Control::Deliver(Value::Neutral(neutral)),
+                        Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
                         top => self.resume(run, top, Value::Neutral(neutral))?,
                     }
                 }
@@ -1011,11 +1176,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Control::Return(value)
             }
             Pending::Opened(neutral) => self.opened(neutral, value),
-            Pending::Weak(neutral) => {
+            Pending::Weak { neutral, seen } => {
                 let node = self.region.neutrals[neutral.0];
                 match node.elimination {
                     Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
-                        self.pending.push(Pending::Through(neutral));
+                        self.pending.push(Pending::Through { neutral, seen });
                         self.pending.push(Pending::Eliminate(elimination));
                         Control::Deliver(value)
                     }
@@ -1031,29 +1196,43 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     }
                 }
             }
-            Pending::Through(neutral) => {
-                self.region.through.insert(neutral, value);
+            Pending::Through { neutral, seen } => {
+                if is_whole(value) && self.region.dependent == seen {
+                    self.region.unfold_whole(neutral, value);
+                } else {
+                    self.region.through.insert(neutral, value);
+                }
                 Control::Return(value)
             }
             Pending::Unfolded(neutral) => {
                 self.region.unfold(neutral, value);
                 Control::Return(value)
             }
-            Pending::Opening => match value {
+            Pending::Opening { first, seen } => match value {
                 Value::Neutral(neutral) => {
                     self.step()?;
-                    self.pending.push(Pending::Opening);
+                    let first = first.or(Some(neutral));
+                    self.pending.push(Pending::Opening { first, seen });
                     self.towards_weak_head(run, neutral)
                 }
                 Value::Local(local) => match self.opened_local(local) {
                     Some(opened) => {
                         self.step()?;
-                        self.pending.push(Pending::Opening);
+                        self.pending.push(Pending::Opening { first, seen });
                         Control::Return(opened)
                     }
                     None => Control::Deliver(value),
                 },
-                _ => Control::Deliver(value),
+                _ => {
+                    if let Some(first) = first
+                        && is_whole(value)
+                        && self.region.dependent == seen
+                        && self.region.neutrals[first.0].unfolded != Some(value)
+                    {
+                        self.region.unfold_whole(first, value);
+                    }
+                    Control::Deliver(value)
+                }
             },
             Pending::Piece { neutral, measure } => {
                 let waits = match value {
@@ -1119,6 +1298,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     names: frame,
                     given,
                     cursor: cursor.word(),
+                    slots,
                     reads: !matches!(statement, SequenceStatement::Bind { .. }),
                 });
                 return Ok(Control::Enter(ClosureNode {
@@ -1357,8 +1537,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .ok_or(Wrong::Undeclared)?
         {
             Declaration::Definition { .. } | Declaration::Declared { .. } => {
+                let key = (
+                    at,
+                    site.map_or(0, |site| site.index() as u32 + 1),
+                    global.source.0,
+                    global.member,
+                );
+                if let Some(neutral) = self.region.mentions.get(key) {
+                    return Ok(Value::Neutral(neutral));
+                }
                 let head = Head::Definition { global, at, site };
-                Ok(self.region.neutral(head, None, None))
+                let value = self.region.neutral(head, None, None);
+                if let Value::Neutral(neutral) = value {
+                    self.region.mentions.insert(key, neutral);
+                }
+                Ok(value)
             }
             _ => Ok(self.region.rigid(RigidNode {
                 global,
@@ -1597,6 +1790,44 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok((opened != Value::Neutral(neutral)).then_some(opened))
     }
 
+    /// A neutral with its head opened one step, for a comparison that
+    /// tries each step as written (`convert.rs`, `opened`). Where the
+    /// cell holds the weak head, the step is made again: two calls that
+    /// meet at one call are then one as written there, and neither is
+    /// computed to its end a second time (Lean keeps the weak head of a
+    /// term and makes each step of `lazy_delta_reduction` again). What
+    /// the step gives has the same weak head, kept in its cell, so each
+    /// step after it costs a step too.
+    ///
+    /// Time: one step of the head, each time it is asked.
+    pub(crate) fn stepped<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> Result<Option<Value<U>>, Wrong> {
+        let node = self.region.neutrals[neutral.0];
+        let (true, Some(weak)) = (node.whole, node.unfolded) else {
+            return self.unfolded(run, neutral);
+        };
+        // The cell is emptied for the step and given back: the weak
+        // head is older than the run, so no collection moves it.
+        self.region.neutrals[neutral.0].unfolded = None;
+        let step = self.machine(run, None, Control::Unfold(neutral));
+        self.region.unfold_whole(neutral, weak);
+        let step = step?;
+        if let Value::Neutral(next) = step
+            && next != neutral
+            && self.region.neutrals[next.0].unfolded.is_none()
+        {
+            self.region.unfold_whole(next, weak);
+        }
+        Ok(Some(if step == Value::Neutral(neutral) {
+            weak
+        } else {
+            step
+        }))
+    }
+
     /// One step of opening a neutral, the measures before `measure` of
     /// the call it is being asked already: the neutral it eliminates is
     /// opened first, in the loop of the machine, so a long spine nests
@@ -1609,6 +1840,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Result<Control<U>, Wrong> {
         let node = self.region.neutrals[neutral.0];
         if let Some(unfolded) = node.unfolded {
+            // A cell that a rule which compares filled, or that read a
+            // variable a refinement defined, rests on the refinements
+            // in force.
+            let rests = node.compared
+                || match node.head {
+                    Head::Local(local) => self.region.locals[local.0].refined,
+                    Head::Cast(_) | Head::Ap(_) | Head::Member(_) => true,
+                    Head::Definition { .. } | Head::Unknown(_) => false,
+                };
+            if rests {
+                self.region.dependent = self.region.dependent.wrapping_add(1);
+            }
             return Ok(Control::Return(unfolded));
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
@@ -1624,7 +1867,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 neutral,
                 measure: next,
             });
-            self.pending.push(Pending::Opening);
+            self.pending.push(self.opening());
             return Ok(Control::Return(argument));
         }
         Ok(match (node.of, node.head) {
@@ -1719,6 +1962,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return Control::Unfold(neutral);
         };
         if let Some(kept) = self.region.through.get(neutral) {
+            // An answer may have read what a refinement gave.
+            self.region.dependent = self.region.dependent.wrapping_add(1);
             return Control::Return(kept);
         }
         // A spine found to wait is told so again while no variable was
@@ -1729,8 +1974,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         if self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now) {
             return Control::Kept(neutral);
         }
-        self.pending.push(Pending::Weak(neutral));
-        self.pending.push(Pending::Opening);
+        let seen = self.region.dependent;
+        self.pending.push(Pending::Weak { neutral, seen });
+        self.pending.push(self.opening());
         Control::Return(Value::Neutral(of))
     }
 
@@ -1796,7 +2042,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         run: &R,
         value: Value<U>,
     ) -> Result<Value<U>, Wrong> {
-        self.machine(run, Some(Pending::Opening), Control::Return(value))
+        let opening = self.opening();
+        self.machine(run, Some(opening), Control::Return(value))
+    }
+
+    /// An opening that begins here.
+    fn opening(&self) -> Pending<U> {
+        Pending::Opening {
+            first: None,
+            seen: self.region.dependent,
+        }
     }
 
     /// The unknown at the head of a forced value, if one is.

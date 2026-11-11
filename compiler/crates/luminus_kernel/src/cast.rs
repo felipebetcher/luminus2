@@ -86,13 +86,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let stepped = match self.nested(|check| check.cast_alone(cast))? {
             Some(value) => {
-                self.state.region.unfold(base, value);
+                self.state.region.unfold_compared(base, value);
                 true
             }
             None => match first {
                 Some(called) => match self.nested(|check| check.cast_called(cast, called))? {
                     Some(value) => {
-                        self.state.region.unfold(called, value);
+                        self.state.region.unfold_compared(called, value);
                         true
                     }
                     None => false,
