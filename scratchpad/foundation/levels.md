@@ -24,23 +24,31 @@ graph the kernel checks).
   a level for each thing; using again a level that exists instead of
   making a new one.
 
-## The scheme reached
+## The scheme, as built
 
 - A block is polymorphic in its levels. A mention of a member of another
-  block writes one thing, its **site**, a new id; it writes no level.
-- Reading a declaration at a site `u` reads each of its levels `l` as the
-  **path** `u.l`, and each site `s` its terms write as `u.s`. A path is
-  the level a full instance (Harper and Pollack; Rocq) would write at the
-  use, named by where it is and made only where a rule reads it.
-- The constraints of a path are those of the block it reads, never copied:
-  `l + k <= m` there gives `u.l + k <= u.m` at every site.
-- Two mentions that conversion finds to be one term have their sites made
-  one, except at the levels the type of the member names, which are
-  compared by variance.
-- A site a declared type writes is a level of the block. A site only a body
-  writes is an instance the kernel reads through.
-- Cycles are checked per block, on the block's own edges; what a block says
-  of levels of the program joins one list searched once at the end.
+  block writes one thing, its **site**; it writes no level. A mention of a
+  block with no level writes no site.
+- Reading a declaration at a site `u` reads each of its sorts `l` at the
+  **path** `u.l`. A path is the level a full instance (Harper and Pollack;
+  Rocq) would write at the use, named by where it is and made only where
+  a rule reads it.
+- A block states the facts `a + k <= b` its typing asks, and a **rank** for
+  each level it raised. A path it did not raise has the rank the block it
+  reads gave it, so a block states what it raised and never an instance.
+- The kernel keeps no graph. The ranks satisfy every fact stated, which is
+  what shows no cycle; a path raised satisfies each edge that leaves it in
+  the block it reads; each fact a rule asks is stated. Each is a lookup.
+- The sort of a `type` is no level: it is the `max` of the levels of its
+  fields, and is read as that `max` only where a rule compares it.
+- Two mentions of one member whose arguments are one are one where the
+  block states the pair: their levels are then equal, or the left ones at
+  most the right ones, by variance. The kernel unfolds two calls where the
+  block states no pair, so it follows the route the recording took.
+- The elaborator's walk keeps no level. The table is written by the
+  kernel's own driver, run once over the frozen block with a run that
+  keeps the facts and solves them as they come (`luminus_kernel`,
+  `record.rs`). So what a block states is what the kernel asks.
 
 ## Why lazy
 
@@ -76,16 +84,62 @@ definition and the algorithm of Bezem and Coquand (TCS 2022), which takes
 - A mention made new where its site should have been copied (in the
   solution of an unknown, in the evaluator) lost the tie between two uses.
 
-## What it asks of the new compiler
+## What the two ideas came to
 
-- With the rules written once in the kernel and run by both, the facts
-  about levels come out of the rules: the elaborator's run records them
-  and the kernel's run checks each fact it needs against what was recorded.
-  The kernel is the oracle and makes no list of its own.
-- A site is made only by a rule that may; a quote or the solution of an
-  unknown copies the site its value stands at.
-- Where a site or a level lives in a stored term bears on sharing: two
-  mentions that differ only by their site are one structure.
-- No full test exists on programs shaped like mathematics (structures that
-  hold types and functions, used at several levels). The earlier
-  repository has a generator of such programs on branch `bench/scale`.
+- **Only "there is no cycle".** It holds for what the kernel keeps: no
+  graph, a rank for each level raised, and a rank that satisfies every
+  fact is the evidence that no cycle exists. It cannot be all a block
+  exports: a use of the block that raises one of its levels must know what
+  the block puts above it, so the edges stay, read only for a level a use
+  raises.
+- **A level used again.** Taken where nothing is lost: the sort of a
+  `type` is the `max` of its fields; a path not raised is the rank that
+  exists in the block read; two mentions made one share their levels.
+  Not taken: one site written for two mentions. With `consume: function
+  (x: Pack)` in one block, another block must be able to raise the level
+  of that `Pack` alone.
+
+## Why the table is not recorded during the walk
+
+The walk compares while unknowns are open. It can unfold two calls where
+the finished term shows them one as written, and it types a part against
+an unknown whose own type has no level yet. A table kept from those
+comparisons states other facts than the kernel asks of the finished
+block. Recording by the kernel's driver over the frozen block costs one
+more typing of each block that stands, and cannot differ.
+
+## What was measured
+
+Programs shaped like mathematics, in today's language
+(`luminus_elaborator/tests/elaborator.rs`, the families of
+`scale/math_corpus.py` without equality and modules), at sizes 8, 16 and
+32. Each number is what the family adds to its library, and each doubles
+with the size:
+
+| Family | Sites | Facts | Ranks | Pairs | Mentions apart by site only |
+|---|---|---|---|---|---|
+| A climb of universes in one body | 330, 650, 1290 | 132, 260, 516 | 98, 194, 386 | 100, 196, 388 | 88% to 97% |
+| The same climb, one definition a step | 325, 645, 1285 | 17, 33, 65 | 113, 225, 449 | 34, 66, 130 | 0% |
+| A tower of structures on one carrier | 96, 192, 384 | 16, 32, 64 | 0 | 32, 64, 128 | 0% |
+| Packs of types in one body | 198, 390, 774 | 82, 162, 322 | 96, 192, 384 | 84, 164, 324 | 91% to 98% |
+| Independent uses of the library | 792, 1584, 3168 | 168, 336, 672 | 272, 544, 1088 | 240, 480, 960 | 16% |
+
+- A body that writes one mention many times holds a node for each, since
+  each is an instance: there the share of mention nodes that differ only
+  by their site is 88% to 98%. Across definitions it is 0% to 16%. A key
+  that numbers sites by first appearance (block 7) makes those one
+  question; the terms cannot be one, since a use may raise each alone.
+- The sort of a `type` read as its `max` at once made the tower of
+  structures grow as a square (152, 432, 1376 sites): each structure
+  stated the level of every structure below it. Read only where compared,
+  it is linear.
+
+## What is left
+
+- The levels of the program (the levels the type of a cell of static
+  memory names) wait for the phase that makes cells: no term names one
+  yet. They need one rank for each across the blocks of a run.
+- "Only in a proof" is told where a site stands in the type of a `type`
+  or of an `external`; what a proposition is comes with phase 11.
+- The recording types each block that stands once more. A record of a
+  block that did not change (block 7) holds its table.

@@ -9,14 +9,6 @@ built yet, and what is open.
 - No crate of the earlier compiler is kept. What is kept is `language/`,
   the library, the examples, the tests, and what that compiler answers for
   each program.
-- Only a rule gives a fact about levels.
-- Levels: a mention writes one site; a level of the block mentioned is a
-  path under the site, made only where a rule reads it. A site a declared
-  type writes is a level of the block; a site only a body writes is an
-  instance the kernel reads through.
-- The facts about levels a definition needs are recorded by the
-  elaborator's run of the rules and handed over with the definition. The
-  kernel's run checks each fact it needs against them and makes none.
 - `async` and `await` left the language and the library.
 - The compiler is written one phase at a time, by one session at a time.
   The session that coordinates writes what the phase is to do. The session
@@ -102,6 +94,23 @@ built yet, and what is open.
   logic of the model. The model proves each `external` and that the logic
   is sound for the machine; the rules of the checker, the pairing of an
   `external` with its lemma and the lowering to the machine are trusted.
+- Universe levels are checked for every program a file can write but one
+  kind: the levels of the program, which the type of a cell of static
+  memory names, wait for the phase that makes cells
+  ([levels.md](levels.md)).
+- What a block states of its levels is written by typing the frozen block
+  once more with the kernel's driver (`luminus_kernel`, `record.rs`), so
+  a block that stands is typed three times: by the walk, by the
+  recording, by the kernel. The walk cannot record them, since it
+  compares while unknowns are open. A record of a block kept across runs
+  (block 7) holds the table.
+- The kind of a function written whole as a field of a record at the top
+  level is the kind the rule finds for the function alone, which is not
+  always the kind of the field: `categories: Category =
+  .Category(Category, function (C, D) { Functor(C, D) }, function (C) {
+  identity_functor(C) })` is refused by the kernel (LUS7001, `Kind`)
+  where the fields of `Category` are declared with no kind. Declaring
+  them `ghost function` is accepted (`tests/levels/categories.lus`).
 - Typing is shared in full between kernel and elaborator for the rules of
   block 1, for the classes and the count of uses, and for the rule of a
   call with implicit binders and defaults (`compiler/architecture.md`, Who
@@ -199,9 +208,26 @@ built yet, and what is open.
   of dynamic pattern unification"; Agda's constraints and blockers; Rocq's
   `evar_map`; Mokhov, Mitchell and Peyton Jones, "Build systems à la
   carte"; salsa and rustc's queries.
-- Universe levels: Bezem and Coquand, "Loop-checking and the uniform word
-  problem for join-semilattices with an inflationary endomorphism", TCS
-  2022; Rocq `kernel/loop_checking.ml` and PR #22721.
+- Universe levels. Read at the source: Rocq `kernel/loop_checking.ml`
+  and `.mli` on the branch of PR #22721 (the model of values, the forward
+  inference of `check_canset`, `entails`, the elimination of
+  `eliminate_can`), the text of PR #22721 and #22571, and
+  `dev/doc/universes.md` (minimization by variance); Lean 4
+  `src/kernel/level.cpp` (`is_geq`, `normalize`) and `type_checker.cpp`
+  (`infer_constant`, the levels of two constants in
+  `lazy_delta_reduction_step`); the earlier compiler's
+  `docs/scratchpad/levels/README.md` on `levels/lazy` and
+  `scale/math_corpus.py` on `bench/scale`. Abstract only: Bezem and
+  Coquand, "Loop-checking and the uniform word problem for
+  join-semilattices with an inflationary endomorphism", TCS 2022; Sozeau
+  and Bezem, "Algebraic Universes and Variances For All", TYPES 2025.
+  Recalled, not read: Harper and Pollack, "Type checking with universes",
+  1991; Sozeau and Tabareau, "Universe polymorphism in Coq", ITP 2014;
+  Cotton and Maler, "Fast and flexible difference constraint propagation
+  for DPLL(T)", SAT 2006; Cormen, Leiserson, Rivest and Stein, section
+  24.4 (a feasible potential shows no negative cycle); Bender, Fineman,
+  Gilbert and Tarjan on incremental cycle detection; Agda's level
+  solver.
 - A loop's carried tokens. Read at the source: Verus
   `source/vir/src/sst_to_air.rs` (a loop havocs its modified variables and
   assumes only their type invariants; `loop_isolation` keeps the loop's

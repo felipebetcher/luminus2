@@ -340,6 +340,45 @@ What phase 7a leaves to those after it:
   is not known to be held `ghost` when a call through it is judged: the
   rule that binds it does not know yet how its value is held.
 
+What phase 8 leaves to those after it:
+
+- A rule that needs a fact about levels asks `Check::levels_at_most` or
+  `levels_equal` on the levels of two sorts (`luminus_kernel`,
+  `level.rs`), and never a door of `Run` itself. A new form that is a
+  type says the level it stands at in the sort it gives: one level, some
+  steps up, or the `max` of its parts (`Region::highest`, `raised`). A
+  rule that makes a sort for a place where no level is read, as an
+  elaborator's walk does for the type of an unknown, uses `Value::sort`.
+- The elaborator's walk keeps no level and asks none: `Run::fact` and
+  `Run::one` answer yes for it. What a block states is recorded after the
+  walk by `record_levels`, the kernel's driver over the frozen block. A
+  refusal there that is no cycle is reported as the kernel's (LUS7001)
+  by the elaborator, and the block is not handed to the kernel.
+- A mention of a block with a level writes a site (`Elaboration::site`,
+  which keeps where it was written for LUS2006), and one of a block with
+  none (`Block::has_levels`) writes no site. A mention written back keeps
+  the site, or the path, of the reading its value stands at.
+- A comparison that is tried and may be given up inside the rules marks
+  what it keeps (`Run::facts_mark`) and gives it back (`facts_undo`) with
+  the pairs found equal since.
+- Phase 9: the level of a field is asked against the sort of its `type`
+  by `fields_at_most`, with the level of the sort of each binder of the
+  constructor from `function_type_levels`; an index is "in the indices of
+  a `type`", which `places` reads as the result of the constructor's
+  type.
+- Phase 11: `places` (`level.rs`) is where a site in a proof becomes
+  irrelevant, and where `cast` and `ap` add no constraint.
+- Phase 22: the levels of the program. A cell of static memory is the
+  first term that names one. Each needs one rank across the blocks of a
+  run, where a level of a block has a rank for each block that reads it.
+- Block 7: a block exports its `Levels`; a path is a list of sites, so it
+  is numbered by first appearance as it stands. What a block read of
+  another's levels is the ranks and the edges of that block, for a path
+  it raised.
+- A function written whole as a field of a record at the top level gets
+  the kind the rule finds for it alone, which the kernel refuses where
+  the field has another (`scratchpad/foundation/README.md`, Open).
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many
