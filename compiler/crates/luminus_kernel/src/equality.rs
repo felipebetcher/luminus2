@@ -718,6 +718,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// Says that a part a driver walked as a subject is a proof that the
+    /// rule of a `cast` reads: a proof of an equality has one
+    /// constructor, so it is taken apart with nothing to look at, and is
+    /// no use of an erased value (rule 5 of Rules).
+    pub fn subject_is_proof(&mut self, subject: &crate::count::Subject, type_: Value<R::Unknown>) {
+        self.take_subject(
+            subject,
+            crate::count::SubjectKind::Taken {
+                type_,
+                constructors: 1,
+            },
+        );
+    }
+
     /// The rule of an `ap`: `family` is a function of one binder to a
     /// sort, `left` and `right` are of the type of that binder, and the
     /// proof is of the `Equal` of the two. The `ap` proves the `Equal`,

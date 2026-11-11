@@ -2068,6 +2068,132 @@ fn lambda<'s>(
     Ok(term)
 }
 
+/// A `match` on a proof of `Equal(a, b)` whose type expected is no
+/// proposition, whose one branch refines a variable `b` to `a`, and where
+/// nothing else in scope names `b`: it is written as
+/// `cast(F(a), F(b), ap(F, a, b, e), branch)`, with `F` the type expected
+/// over `b`, so that it computes on the two types
+/// (`language/theory.md`, Cast). None for any other `match`. The branch
+/// is walked against `F(a)` in the scope as it stands.
+///
+/// O(the scope) to see that nothing else names the variable, beside the
+/// walk of the branch.
+fn transport<'s>(
+    check: &mut Ck<'s>,
+    rows: &[(Node, Node)],
+    (scrutinee_term, scrutinee_type, scrutinee_value): (Term, Value<Unknown>, Value<Unknown>),
+    subject: &Subject,
+    expected: Value<Unknown>,
+) -> Elab<Option<Term>> {
+    let statement = check.run().statement;
+    let [(pattern, body)] = rows else {
+        return Ok(None);
+    };
+    if !matches!(statement.pattern(*pattern), Pattern::Constructor { .. }) {
+        return Ok(None);
+    }
+    let Some([of, left, right]) = check.equal_sides(scrutinee_type)? else {
+        return Ok(None);
+    };
+    if check.waits_on(expected)?.is_some()
+        || !matches!(check.class_of(expected), Ok(class) if !class.proposition)
+    {
+        return Ok(None);
+    }
+    // The side that is a variable with no value, the other not naming it.
+    let mut sides = None;
+    for (variable, other) in [(right, left), (left, right)] {
+        if let Value::Local(local) = check.force(variable)?
+            && check.local_value(local).is_none()
+            && !check.names_local(other, local)?
+        {
+            sides = Some((local, other));
+            break;
+        }
+    }
+    let Some((variable, other)) = sides else {
+        return Ok(None);
+    };
+    for entry in 0..check.run().scope.len() {
+        let Value::Local(local) = check.run().scope[entry].local else {
+            continue;
+        };
+        if local == variable || Value::Local(local) == scrutinee_value {
+            continue;
+        }
+        let type_ = check.local_type(local);
+        if check.names_local(type_, variable)? {
+            return Ok(None);
+        }
+        if let Some(value) = check.local_value(local)
+            && check.names_local(value, variable)?
+        {
+            return Ok(None);
+        }
+    }
+    check.subject_is_proof(subject, scrutinee_type);
+    let environment = check.run().environment;
+    let (of_term, other_term) = (write_back(check, of)?, write_back(check, other)?);
+    let variable_term = write_back(check, Value::Local(variable))?;
+    // The family: the type expected, over the variable.
+    let bound = check.run_mut().builder.bind();
+    let level = check.run().builder.depth() - 1;
+    let over = match crate::quote::quote_abstracting(check, expected, Value::Local(variable), level)
+    {
+        Ok(over) => over,
+        Err(escape) => {
+            check.run_mut().builder.abandon(level);
+            return Err(escaped(escape));
+        }
+    };
+    let binder = Binder {
+        type_: of_term,
+        name: None,
+        mark: None,
+        default: Default::Written,
+    };
+    let run = check.run_mut();
+    let family = run.builder.function(Kind::Erased, &[(bound, binder)], over);
+    // A function has its type found nowhere: the family is bound with
+    // the type it has, a function of the variable to a sort.
+    let bound = run.builder.bind();
+    let (any_sort, _) = sort(check, None);
+    let run = check.run_mut();
+    let family_type = run
+        .builder
+        .function_type(Kind::Erased, &[(bound, binder)], any_sort);
+    let family_type = check.evaluate(family_type, environment)?;
+    let family = with_its_type(check, family, family_type)?;
+    let run = check.run_mut();
+    let from = run.builder.application(family, &[other_term]);
+    let to = run.builder.application(family, &[variable_term]);
+    let proof = run.builder.ap(family, other_term, variable_term, scrutinee_term);
+    let from_value = check.evaluate(from, environment)?;
+    let proved = check.ap(
+        |check| {
+            let type_ = check.infer(family, environment)?;
+            Ok::<_, Stop>((check.argument(family, environment)?, type_))
+        },
+        |_, _| Ok(other),
+        |_, _| Ok(Value::Local(variable)),
+        |_| Ok(scrutinee_type),
+    )?;
+    let mut branch = None;
+    check.cast(
+        |_| Ok::<_, Stop>((from_value, Value::sort(None))),
+        |_| Ok((expected, Value::sort(None))),
+        |_| Ok(proved),
+        |check, expected| {
+            branch = Some(check_against(check, *body, expected)?);
+            Ok(())
+        },
+    )?;
+    let Some(branch) = branch else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(Some(check.run_mut().builder.cast(from, to, proof, branch)))
+}
+
 /// The rule of a `match` over the branches of the source. The motive is
 /// the type expected, whatever the scrutinee.
 fn match_<'s>(
@@ -2117,13 +2243,9 @@ pub(crate) fn match_on<'s>(
         .filter_map(|branch| statement.branch(branch))
         .map(|branch| (branch.pattern, branch.body))
         .collect();
-    crate::rows::match_rows(
-        check,
-        node,
-        scrutinee,
-        &rows,
-        (scrutinee_term, scrutinee_type, scrutinee_value),
-        subject,
-        expected,
-    )
+    let value = (scrutinee_term, scrutinee_type, scrutinee_value);
+    if let Some(cast) = transport(check, &rows, value, &subject, expected)? {
+        return Ok(cast);
+    }
+    crate::rows::match_rows(check, node, scrutinee, &rows, value, subject, expected)
 }

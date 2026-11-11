@@ -118,6 +118,21 @@ impl<U> Walk<'_, U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Whether a value names a variable, as written.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn names_local(
+        &mut self,
+        value: Value<R::Unknown>,
+        local: Local<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let mut sought = |found: Met<R::Unknown>| matches!(found, Met::Local(met) if met == local);
+        let mut walk = Walk::new(&mut sought);
+        Ok(self.mentions(&mut walk, value, false)? != Mentions::No)
+    }
+
     /// Every member a value mentions, as written, once for each place.
     pub(crate) fn mentioned_globals(
         &mut self,

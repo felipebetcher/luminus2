@@ -1,0 +1,89 @@
+// A `match` on a proof of `Equal` is a `cast`, which computes on the two
+// types it is between.
+
+Unit = proposition type { () };
+
+Empty = proposition type { };
+
+Equal = proposition type (T: Type = _, left: T, right: T) {
+    Reflexivity: Self(left, left),
+};
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Box = type (T: Type) {
+    Put(value: T),
+};
+
+external Any: function (T: Type, value: T) -> ghost Type;
+
+cast = function (
+    T: Type = _,
+    from: ghost T = _,
+    to: ghost T = _,
+    Family: function (x: T) -> Type,
+    value: Family(from),
+    equal: Equal(from, to) = _,
+) -> Family(to) {
+    match equal {
+        .Reflexivity { value }
+    }
+};
+
+// Between two types that convert, the cast is its value, whatever the
+// proof is.
+on_reflexivity = function (
+    F: function (n: Natural) -> Type,
+    n: Natural,
+    v: F(n),
+    e: Equal(n, n),
+    any: Any(F(n), cast(F, v, equal = e)),
+) -> Any(F(n), v) { any };
+
+// Between two function types, once called: the argument cast back, the
+// result cast forward.
+external Q: function (n: Natural) -> ghost Type;
+
+Maps = function (k: Natural) -> Type { ghost function (x: Natural) -> Q(k) };
+
+on_functions = function (
+    a: Natural,
+    b: Natural,
+    e: Equal(a, b),
+    f: Maps(a),
+    n: Natural,
+    any: Any(Q(b), cast(Maps, f, equal = e)(n)),
+) -> Any(Q(b), cast(function (k: Natural) -> Type { Q(k) }, f(n), equal = e)) { any };
+
+// Between two tuple types: field by field.
+on_tuples = function (
+    P: function (n: Natural) -> Type,
+    a: Natural,
+    b: Natural,
+    e: Equal(a, b),
+    p: P(a),
+    m: Natural,
+    any: Any(Natural, cast(function (k: Natural) -> Type { (first: P(k), second: Natural) }, (p, m), equal = e).second),
+) -> Any(Natural, m) { any };
+
+// Between two applications of one type, on a constructor: field by
+// field.
+on_constructors = function (
+    P: function (n: Natural) -> Type,
+    a: Natural,
+    b: Natural,
+    e: Equal(a, b),
+    p: P(a),
+    any: Any(Box(P(b)), cast(function (k: Natural) -> Type { Box(P(k)) }, Box.Put(p), equal = e)),
+) -> Any(Box(P(b)), Box.Put(cast(P, p, equal = e))) { any };
+
+// Between two sorts: the value.
+on_sorts = function (
+    a: Natural,
+    b: Natural,
+    e: Equal(a, b),
+    any: Any(Type, cast(function (k: Natural) -> Type { Type }, Natural, equal = e)),
+) -> Any(Type, Natural) { any };
