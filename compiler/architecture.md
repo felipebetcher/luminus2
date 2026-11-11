@@ -44,3 +44,26 @@ unknowns has no value. An elaborator's `R` reads the builder of the block
 it is writing, answers for its unknowns, and is called where a comparison
 meets an unsolved one. Both go through the same evaluation, conversion and
 telescope, over terms of the builder and of frozen blocks alike.
+
+## The source
+
+`luminus_syntax` turns the text of a file into a `SyntaxTree`: its tokens,
+its top-level statements and its syntax errors. The elaborator reads a
+top-level statement through a `Statement`, and groups statements into the
+blocks of `language/theory.md` itself, since a cycle of forward
+declarations is told by the names its members mention.
+
+A place in the source is a `Token` or a `Node` of a statement: the n-th
+token, or the n-th node, counted from the start of the statement. It does
+not move when text before the statement changes, and the nodes of a
+statement whose tokens did not change are the same bytes. A statement
+gives the bytes of any token or node in its file, and
+`luminus_structures::Lines` turns an offset into a line and a column. So an
+error holds a place for as long as it may be kept, and bytes when it is
+printed; an edit replaces a range of bytes of the text, and loses nothing
+it does not touch, since comments and white space are the bytes between
+tokens and never in the tree.
+
+A `SyntaxError` is data: a kind, with what a message needs, and its bytes.
+`SyntaxErrorKind::code` gives its number in `language/errors.md`. The
+crate holds no text of a message.

@@ -68,8 +68,9 @@ built yet, and what is open.
 
 ## To do, in rough order
 
-1. The loops of `library/` and `examples/` (50 lines in 16 files name
-   `loop`) take the form of [`loop`](../../language/values.md#loop): a name,
+1. The loops of `library/` and `examples/` (15 loops in 10 files, each
+   written with no name, which the parser reports as LUS0001 and reads
+   past: `luminus_syntax/tests/syntax.rs` lists them) take the form of [`loop`](../../language/values.md#loop): a name,
    the variables bound before the loop and written with `mutable`, the list
    holding only invariants, `name()` and `name.break(...)` for `self` and the
    exits, and as invariants only what the carried types do not find: a
