@@ -153,8 +153,14 @@ built yet, and what is open.
     each opening. No count shows the openings repeating.
   - The branch of every other constructor, `_ { }`, has no hypothesis:
     `syntax.md` gives a row reached on two paths the fact that the
-    scrutinee is none of the earlier rows, which waits for a row checked
-    once (phase 12b).
+    scrutinee is none of the earlier rows made only of constructors.
+    The kernel's part is one erased name of the default branch for each
+    constructor that has a branch of its own, of type `function (fields,
+    Equal(scrutinee, .C(fields))) -> Empty`, stated in the term as the
+    other hypotheses are; the fact of a row is then a function the
+    elaborator writes from those on its path. It is for phase 19, whose
+    decided equality is what reads a disequality of constructors, with
+    the row checked once (phase 16).
   - A hypothesis that is a field of a record or of a tuple in scope is
     not found: the stage reads the variables of the scope. The `Equal`
     field a tuple with no type states is such a field.
@@ -245,11 +251,46 @@ built yet, and what is open.
   a `match`: the unification of indices is one rule both runs take
   (`luminus_kernel`, `unify.rs`, `matching.rs`).
 - A row of a `match` reached on two paths is checked on each, where
-  `syntax.md` asks one body checked once with its names as variables. A
-  function that runs may mention no local of the program around it
-  (`Captured`), so a shared body would take every local it reads as a
-  parameter. The cost is the body once for each leaf that takes it,
-  exponential for or-patterns over many places.
+  `syntax.md` asks one body checked once with its names as variables:
+  the body once for each leaf that takes it, exponential for or-patterns
+  over many places. What it asks, for phase 16, whose `loop` is the same
+  thing: a function that is code of the function around it and never a
+  value, a kind of function beside the three, bound by a statement in
+  front of the `match` and called at each leaf with the names of the
+  row. Its body may read the locals around it, since nothing closes over
+  them; the count logs the body once, skipped where it stands, and
+  replays it at each call (`count.rs`, `Splice`); its name where no call
+  stands is an erased function used where it runs. Evaluation,
+  conversion and freeze read it as the function it is. Sources: the join
+  point of Maurer, Downen, Ariola and Peyton Jones, "Compiling without
+  continuations", PLDI 2017 (rules JBIND and JUMP: the body is typed
+  under the context around it and the parameters, a jump is saturated);
+  OCaml `Lstaticcatch` and `Lstaticraise` (`lambda/matching.ml`,
+  `precompile_or`: the variables of an or-pattern are the parameters of
+  the handler); GHC `Lint.hs`, `varCallSiteUsage` (each jump is charged
+  what the body uses of the linear variables around it); read by
+  session #874. What stands in the way in the elaborator: the statement
+  is bound in front of a `match` whose branches are being written, and a
+  branch written before it holds the variables around the `match` by
+  their distance, so the statement has to be reserved before the tree is
+  walked, when it is not yet known which rows two leaves take. A binding
+  whose pattern has sides is read once already, through a tuple
+  (`rows.rs`, `bind_sides`); with `else` it is not read (LUS9003), since
+  its sides go on with the block and its exits leave it.
+- A path is not refined as it stands (`language/syntax.md`,
+  Refinement): `match pair.first` learns of `pair.first` in the type
+  expected and through the casts of equal types, and a type that
+  computes on it, `F(pair.first)`, stays stuck in the branch. The same
+  holds of the pattern nested on the name, `.(first = .Zero)`: a
+  statement that opens a record gives each name the field of the value
+  for its value (`luminus_kernel`, `typing.rs`, `open_statement`), so the
+  name is no variable a branch can define. What it asks, for phase 23
+  with the paths of a record: where the value opened is a variable with
+  no value, the names are variables and the variable is defined as its
+  constructor over them to the end of the sequence, as a statement that
+  takes a value apart defines what its unification solved; a scrutinee
+  that is fields of records from a name is then the nested pattern on
+  the name.
 - The kernel checks that each constructor repeats the parameters its
   `type` states, and not that the `type` could state more. Stating fewer
   makes an index of a parameter, which is sound and changes the level
