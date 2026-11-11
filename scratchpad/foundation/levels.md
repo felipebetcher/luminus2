@@ -79,9 +79,9 @@ definition and the algorithm of Bezem and Coquand (TCS 2022), which takes
 ## What it asks of the new compiler
 
 - With the rules written once in the kernel and run by both, the facts
-  about levels come out of the rules. Whether the elaborator's run records
-  the list and the kernel's run checks it, or the kernel keeps what its own
-  typing needed, is open in [README.md](README.md).
+  about levels come out of the rules: the elaborator's run records them
+  and the kernel's run checks each fact it needs against what was recorded.
+  The kernel is the oracle and makes no list of its own.
 - A site is made only by a rule that may; a quote or the solution of an
   unknown copies the site its value stands at.
 - Where a site or a level lives in a stored term bears on sharing: two

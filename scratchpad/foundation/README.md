@@ -26,6 +26,9 @@ built yet, and what is open.
   path under the site, made only where a rule reads it. A site a declared
   type writes is a level of the block; a site only a body writes is an
   instance the kernel reads through.
+- The facts about levels a definition needs are recorded by the
+  elaborator's run of the rules and handed over with the definition. The
+  kernel's run checks each fact it needs against them and makes none.
 - `async` and `await` left the language and the library.
 - The compiler is written one phase at a time, by one session at a time.
   The session that coordinates writes what the phase is to do. The session
@@ -118,8 +121,6 @@ built yet, and what is open.
 - Which shortcuts of evaluation enter the rules, where each is trusted: the
   skip on one object and the memo of pairs found equal are sound inside a
   check; the rest is to be argued one by one.
-- Levels: whether the kernel checks a list the elaborator's instance of the
-  rules recorded, or keeps what its own typing needed.
 - The lifetime of the kernel's region, since it keeps values across
   definitions.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms, the
