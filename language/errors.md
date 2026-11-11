@@ -17,7 +17,11 @@ path, `std.memory.Access`
 operator where one stands for the call ([Operators](values.md#operators)), in
 `{ }` where what stands around it would bind otherwise; `x` for `natural(x)`
 and `integer(x)` where the place reads `x` so; and a literal of `Integer` as
-its number. `luminus dump core` writes every call by its name.
+its number. A constructor is `.name` or `.(...)` where the term around it gives
+its type, and has its type before the dot elsewhere, `Point.(x = 0, y = 0)`;
+one with no name is called the constructor of its type. `luminus dump core`
+writes every call by its name, and every constructor with its type before the
+dot.
 
 **What a run reports.** Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.

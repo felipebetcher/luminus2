@@ -22,13 +22,15 @@ prefix  ::= mark | constant                              in this order, each at 
 mark    ::= free | linear | ghost | tracked | proposition
 operand ::= primary postfix*                          no postfix after a primary that ends in }
 postfix ::= ( arg, ... ) | step | . pointer | . break
+          | . ( arg, ... )                            the constructor with no name of the type on its left
 step    ::= . name | . dereference | [ expr ]
 primary ::= Type | self | Self | name | number | string | _ | . Ctor
+          | . ( arg, ... )                            the constructor with no name of the type expected
           | ( binder, ... )                           a tuple type
           | ( arg, ... )                              a tuple value
           | [ expr, ... ] | [ expr ; expr ]           a list or an array value
           | block
-          | [mark] type [name] [ ( binder, ... ) ] { ctor, ... }
+          | [mark] type [name] [ ( binder, ... ) ] { ctors }
           | [mark] function [name] ( binder, ... ) [ -> result ] [ block ]
           | function ( field, ... ) block             a lambda
           | match expr { branch* }
@@ -38,9 +40,10 @@ given   ::= binder | name                             a bare name gives a parame
 binder  ::= name : expr [ = expr ]
 arg     ::= expr | name = expr
 field   ::= [public] pattern | [public] name = pattern
+ctors   ::= ctor, ... | [public] ( binder, ... ) [ : expr ]    named constructors, or one with no name
 ctor    ::= [public] Ctor [ ( binder, ... ) ] [ : expr ]
 branch  ::= pattern block
-pattern ::= . Ctor [ ( field, ... ) ] | ( field, ... ) | name | _
+pattern ::= . Ctor [ ( field, ... ) ] | . ( field, ... ) | ( field, ... ) | name | _
           | pattern | pattern                         an or-pattern
           | pattern as name
 operation      ::= * | / | % | + | - | < | <= | > | >= | == | !=
@@ -73,9 +76,12 @@ rules:
   ([Functions](#functions)): `-> (effects)`. A bare entry that names no
   parameter is LUS2036. Nothing continues the list after it.
 - **`name =`** at the start of an entry is a label; `==` is another token.
-- **`.`** where an operand or a pattern is expected starts a constructor. After
-  an operand it is a field step, `.dereference` or `.pointer`
-  ([Cells and paths](memory.md)). `.pointer` is not a step of a write or of a
+- **`.`** where an operand or a pattern is expected starts a constructor:
+  `.Name`, or `.(` for the constructor with no name
+  ([Inductive types](#inductive-types)). After an operand it is a field step,
+  `.dereference` or `.pointer` ([Cells and paths](memory.md)), or, before a
+  name or `(`, a constructor of the type on its left
+  ([Application](#application)). `.pointer` is not a step of a write or of a
   pattern. `.break` stands only after the name of a loop, called
   ([`loop`](values.md#loop)).
 - **No postfix follows a primary that ends in `}`**, so a computed function
@@ -125,6 +131,7 @@ rules:
 | `->` in the head of a `loop` | a loop has no result type: the binding does |
 | `break` alone | a loop is left by its name: `name.break(value)` |
 | `;` after a constructor | constructors are separated by `,` |
+| a constructor with no name beside another | a constructor with no name is the only one of its type: name each |
 | `public (a, b) = e;` | `public` goes before each name |
 
 There is no `?`, `return`, `if`, `while`, `for`, `continue`,
@@ -301,10 +308,11 @@ an error (LUS2055). A written binder that does not run may be left out, and
 is then found as a `= _` one is. Entries by name may come in any order, and
 run in the order written. A constructor or tuple of one entry may write
 `(name)`, and a constructor whose entries are all left out may be written
-bare, `.Yes`. A function call keeps its parentheses: `open_heap()`.
-Entries written the other way, by position at a counted callee or by name
-at an erased one, and an implicit entry before the written ones, are read
-as if written so: entries by position fill the written binders in order.
+bare, `.Yes`, or `.()` where it has no name. A function call keeps its
+parentheses: `open_heap()`. Entries written the other way, by position at a
+counted callee or by name at an erased one, and an implicit entry before the
+written ones, are read as if written so: entries by position fill the written
+binders in order.
 
 An entry by name that names no binder of the callee is LUS2009, and so is a
 name that the binders of a lambda give twice. More entries by position than
@@ -420,7 +428,7 @@ out every value parameter it can. Only a `type` leaves parameters out, and
 only value parameters, which a former erases whatever their class. A
 parameter that is a type is written, so a former with one is no some-type by
 its bare name. A parameter with a default takes it, and those it fixes are
-found.
+found. Before the dot of a constructor a former is read otherwise (below).
 
 A some-type is the tuple type ([Tuple types](#tuple-types)) of the parameters
 left out, as erased fields in order, then the value in a field named `self`; a
@@ -444,10 +452,30 @@ the expected type or the matched type, with no look-through: `.None` where a
 tuple type is expected is LUS2024, as is a misspelled constructor, whose
 error lists the type's constructors. A some-type is the one tuple type a
 constructor goes through. The parameters of its `type` come from that type:
-`.Nil`. Where nothing gives the type, it is written `Type.name`, with `Type`
-in scope; `.Some`
-with no type around it is LUS2025. A bare name is never a constructor, and
-a constructor is no function value: `function (x) { .Some(value = x) }`.
+`.Nil`. A constructor with no name ([Inductive types](#inductive-types)) is
+`.(...)` and takes its type the same way; it keeps its parentheses where every
+entry is left out, `.()`, as a call does. `(a, b)` is always a tuple and
+`.(a, b)` always a constructor: `.(a, b)` where a tuple type is expected is
+LUS2024, and a tuple where a record is expected is a mismatch (LUS2001).
+`.Some` with no type around it is LUS2025, and so is `.(a, b)`. A bare name is
+never a constructor, and a constructor is no function value:
+`function (x) { .Some(value = x) }`.
+
+**A constructor with its type.** Where nothing gives the type, it is written
+before the dot: `Natural.Successor(k)`, `Point.(x = 0, y = 0)`. There stands a
+`type`, or the former of one applied to the parameters the writer states, by
+position or by name. Each parameter not stated is found as an argument a call
+leaves out is: from the fields and the expected type, then by its default. One
+that nothing fixes is LUS2002. So `List.Prepend(head, rest)` finds `T` from
+`head`, and `Pair(u64, u64).(first = 1, second = 2)` states what the literals
+do not fix. Nothing is packed there: a bare former before the dot is no
+some-type (above), and leaves out a type parameter too, since the fields fix
+it. What stands before the dot reduces to a `type` applied, with the
+parameters not stated left open, or it is LUS2024: a type variable, or a former
+whose `match` waits on a parameter, has no constructor to name. It is in scope,
+and the constructor exported
+([Modules and visibility](#modules-and-visibility)). In a pattern the matched
+type gives the type, and only `.name` and `.(...)` stand.
 
 **Unification** is higher-order pattern unification: an unknown applied to
 distinct bound variables is solved, and any other equation waits. An
@@ -493,6 +521,26 @@ Reach = proposition type (from: Natural, to: Natural) {
 
 A type with one constructor is a record, one with several a variant, and one
 with none, `Empty`, has no values. Constructor names belong to their type.
+
+**A record's constructor with no name.** In a `type` of one constructor the
+name of the constructor may be left out, and it is then written with nothing
+after the dot:
+
+```
+Point = type { (x: u64, y: u64) };
+origin: Point = .(x = 0, y = 0);      // the type comes from where the value is expected
+same = Point.(x = 0, y = 0);          // the type is said
+.(x, y) = origin;
+```
+
+It is a constructor as a named one is: `public` before it exports it,
+`type { public (x: u64) }`, and it may write its result type after its fields.
+It writes its fields in parentheses even where it has none:
+`Unit = type { () }` is a record of no field, whose value is `.()`, and
+`type { }` has no constructor. A constructor with no name is the only one of
+its type: beside another it is LUS0001. Where a name is needed, in a message,
+the model or a table of the compiler, it is called by its type: the
+constructor of `Point`.
 
 **A `type` in a block.** A `type` bound in a block is a former over the names
 in scope it mentions, and the names their types mention, in the order of the
@@ -893,17 +941,18 @@ type at its declaration, as a call does ([Application](#application)):
 - A field left out stays in the value, reached by path
   ([Cells and paths](memory.md)); if the scrutinee is not a name, a `linear`
   field left out is a usage error.
-- A pattern with every entry left out is bare, `.Yes`.
+- A pattern with every entry left out is bare, `.Yes`, and `.()` where the
+  constructor has no name.
 
 An erased field left out whose type has a goal form of
 [Decided arithmetic](proofs.md#decided-arithmetic) is a hypothesis with no
 name; a `Frozen`, `Invariant`, `Permanent` or `Exposed` left out is a candidate
 of the search ([The search for tokens](tokens.md#the-search-for-tokens)).
 
-A constructor in a pattern is `.name` (no look-through,
-[Application](#application)). A bare name is a variable. A variable or `_` as a
-whole branch is a catch-all; it refines nothing, and `_` needs the scrutinee
-held at `ghost` or `free`.
+A constructor in a pattern is `.name`, or `.(...)` where it has no name (no
+look-through, [Application](#application)). A bare name is a variable. A
+variable or `_` as a whole branch is a catch-all; it refines nothing, and `_`
+needs the scrutinee held at `ghost` or `free`.
 
 **Rows.** Branches are rows tried in order. Patterns nest, and `p | q`
 binds the same names at the same types in both (LUS2056). The core sees one
@@ -1105,9 +1154,10 @@ what a call they give back holds.
 
 A file is a module. `public` exports a name. `public` on a type exports the
 type, opaque outside (no construction, no `match`); `public` on a constructor
-exports that constructor. A value that holds tokens is opened, and a `tracked`
-value of one constructor is opened or built by the search, only where its
-constructor is visible: elsewhere the request is LUS4022
+exports that constructor, with a name or without, `type { public (x: u64) }`.
+A value that holds tokens is opened, and a `tracked` value of one constructor
+is opened or built by the search, only where its constructor is visible:
+elsewhere the request is LUS4022
 ([The search for tokens](tokens.md#the-search-for-tokens)), and a client calls
 a function of the module.
 
@@ -1178,9 +1228,10 @@ returned as any other; naming the type needs a path. A type is identified by
 the file that defines it and its name. Errors print a definition with its
 module, `bx.Secret`.
 
-A constructor written `.name` needs nothing in scope; `Type.name` needs the
-type in scope ([Application](#application)) and the constructor exported by its
-module (LUS1005, naming that module).
+A constructor written `.name` or `.(...)` needs nothing in scope; `Type.name`
+and `Type.(...)` need the type or its former in scope
+([Application](#application)) and the constructor exported by its module
+(LUS1005, naming that module).
 
 **Names.** A name is whole words: `square_root`, never `sqrt`. The library
 follows these patterns, which the checker does not enforce: an operation is

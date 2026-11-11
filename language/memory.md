@@ -202,9 +202,10 @@ projection of the content, never a load.
 
 An access to a record whose constructor is visible is **cut** into an access
 per field in the program, at the same part, and a **shell**; it is **mended**
-from them. The checker does both where a field or the whole is asked
-([The search for tokens](tokens.md#the-search-for-tokens)), so a field is read
-or written while the others stand.
+from them. A field is reached by its name, so a constructor with no name is
+cut and mended as a named one. The checker does both where a field or the whole
+is asked ([The search for tokens](tokens.md#the-search-for-tokens)), so a field
+is read or written while the others stand.
 
 **The cells of the fields.** A field **mentions** a field, or a parameter of
 its type left out, that occurs in its type after evaluation with definitions
@@ -248,9 +249,9 @@ are taken: its erased fields and padding. `content` is the content at the
 cut. `taken` lists, in order of declaration, the `tracked` fields that came
 out whose type is not all there is of them (below), as a `List(Piece)` of
 erased `.Piece(T, token)`, `.Nil` by default. `kept` is `.None` by default,
-or `.Some(n)` where a write started constructor `n` (from 0) in an empty
-cell (below). Only the cut and the start make a shell, only the mend takes
-one, and all three are built in.
+or `.Some(n)` where a write started constructor `n` (from 0, so 0 for a
+record) in an empty cell (below). Only the cut and the start make a shell, only
+the mend takes one, and all three are built in.
 
 **The cut.** It gives each field in order of declaration, then the shell. A
 token that comes out of a cut is new: no shell names a token another cut gave
@@ -356,7 +357,9 @@ the niche shape or for a record), and leaves
   rest in place, and the cell is mended where the whole is asked: `.D` of
   what the cells hold, or `.Uninitialized` if all are empty; an empty cell
   beside a full one is LUS4005. A record and a local
-  (`m: Message = .Page(bytes = .Uninitialized);`) are started the same way.
+  (`m: Message = .Page(bytes = .Uninitialized);`) are started the same way,
+  and a record whose constructor has no name by `.(...)`:
+  `mutable header.dereference = .(length = 0, kind = .Uninitialized);`.
   An erased or `tracked` field given there has no cell: its value comes into
   scope with no name, and the mend offers it first for that field, checked
   against the fields as they are then. A cell of an array is started the same

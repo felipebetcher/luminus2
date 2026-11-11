@@ -428,11 +428,13 @@ has the error it has with no move, with a note that says so.
 
 ## Traits and instances
 
-A trait is a `type` with one constructor, over the type it constrains. Its
-relations and laws are fields of class `ghost`, left out and found; its
+A trait is a `type` with one constructor, over the type it constrains, which
+the library leaves with no name ([Inductive types](syntax.md#inductive-types)).
+Its relations and laws are fields of class `ghost`, left out and found; its
 operations are fields of function type; a type it fixes is a field whose
-type is a sort. An **instance** is a value of the trait. Two instances at
-one type are two values, and the call says which one runs: there is no
+type is a sort. An **instance** is a value of the trait, `.(...)` where the
+trait is expected and `Order(u64).(...)` where nothing gives it. Two instances
+at one type are two values, and the call says which one runs: there is no
 coherence rule and no instance search.
 
 **The traits of operations.** The prelude declares one trait for each
