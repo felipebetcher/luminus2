@@ -1,0 +1,89 @@
+// arc_shared.lus
+// One value, shared by four threads through an Arc.
+//
+// main makes an Arc of 7 and clones it three times. Each of four threads takes
+// one handle in the state it is spawned with, reads the value through it, and
+// drops it. The thread that drops the last handle frees the block (arc.lus).
+// Which one that is, is known only when the program runs. Where no thread
+// can be made, `spawn` gives the state back, and main reads and drops that
+// handle itself (lang.md 4.2).
+//
+// The program exits with the sum of what the threads read, 28.
+
+arc = std.arc;
+threads = std.threads;
+(Arc) = std.arc;
+(Event, Host, Blocking, exit, open_heap, close_heap, Exited) = std.effects;
+(ThreadId, Mask) = std.invariant;
+
+Holder = (handle: Arc(7, T = u64));
+
+// What a thread read is the value of the Arc.
+Read = function (state: Holder) -> Type {
+    (got: u64, same: got == 7)
+};
+
+// Two loads, and a subtract: on the last handle a fence and a free too. A
+// thread that frees opens its own Heap (lang.md 4.2).
+read_and_drop = function (
+    state: Holder,
+    thread: ThreadId,
+    done: List(Event),
+    host: Host(done),
+    root: Mask(thread, .Top),
+    may: Blocking,
+) -> (host: Host(append(_, done)) = _, root = _, may = _, result: Read(state)) {
+    (handle) = state;
+    open_heap();
+    (got) = arc.get(arc = handle.pointer);
+    arc.drop(arc = handle);
+    close_heap();
+    (result = (got))
+};
+
+// The handle that `clone` made. Nothing bounds the count of an Arc, so `clone`
+// gives none where the count is full, and the program ends there: the result
+// says so, and main passes the Exited on (lang.md 4.2).
+handle_or_end = function (value: ghost u64 = _, second: Option(Arc(value)), done: List(Event) = _, host: Host(done) = _)
+    -> Result((handle: Arc(value), host: Host(done)), Exited) {
+    .Some(value = handle) = second else {
+        .None { .Error(reason = exit(status = 1)) }
+    };
+    .Ok(value = (handle))
+};
+
+main = function (host: Host(.Nil)) -> Exited {
+    open_heap();
+    // With no memory the program ends there, as it does where a count is
+    // full.
+    .Some(value = one) = arc.new(value = 7, T = u64).made else {
+        .None {
+            close_heap();
+            exit(status = 1)
+        }
+    };
+    (first = two, second = spare_b) = arc.clone(arc = one);
+    .Ok(value = (handle = b)) = handle_or_end(second = spare_b) else {
+        .Error(reason) { reason }
+    };
+    (first = three, second = spare_c) = arc.clone(arc = two);
+    .Ok(value = (handle = c)) = handle_or_end(second = spare_c) else {
+        .Error(reason) { reason }
+    };
+    (first = a, second = spare_d) = arc.clone(arc = three);
+    .Ok(value = (handle = d)) = handle_or_end(second = spare_d) else {
+        .Error(reason) { reason }
+    };
+    (running = first) = threads.start(state = (handle = a), run = read_and_drop);
+    (running = second) = threads.start(state = (handle = b), run = read_and_drop);
+    (running = third) = threads.start(state = (handle = c), run = read_and_drop);
+    (running = fourth) = threads.start(state = (handle = d), run = read_and_drop);
+    (got = from_first) = threads.finish(running = first).result;
+    (got = from_second) = threads.finish(running = second).result;
+    (got = from_third) = threads.finish(running = third).result;
+    (got = from_fourth) = threads.finish(running = fourth).result;
+    // Each is 7, so the sum fits.
+    total = from_first + from_second + from_third + from_fourth;
+    close_heap();
+    exit(status = total)
+};

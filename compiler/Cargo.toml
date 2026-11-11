@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.96"
+version = "0.0.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.dependencies]
+luminus_structures = { path = "crates/luminus_structures" }
+luminus_terms = { path = "crates/luminus_terms" }
+luminus_kernel = { path = "crates/luminus_kernel" }
+luminus_syntax = { path = "crates/luminus_syntax" }
+luminus_diagnostics = { path = "crates/luminus_diagnostics" }
+luminus_decide = { path = "crates/luminus_decide" }
+luminus_elaborator = { path = "crates/luminus_elaborator" }
+luminus_cache = { path = "crates/luminus_cache" }
+luminus_backend = { path = "crates/luminus_backend" }

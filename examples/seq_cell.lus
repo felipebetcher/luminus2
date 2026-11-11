@@ -1,0 +1,122 @@
+// seq_cell.lus
+// One sequential cell, and each instruction on it once.
+//
+// A sequential cell is an atomic cell whose every access is at .Sequential, so
+// it has one state with no rule: what its last write wrote (lang.md 4.10).
+// `sequential_share` makes a local such a cell, and `sequential_unshare` gives the access
+// back. Each instruction between them is the one of the target at seq_cst
+// (lang.md section 5), and its type says what the cell holds after it. So the
+// checker follows the state through every step, and the type of `settle` says
+// what the last load gives.
+//
+// One thread holds the cell here, so no invariant is needed: the SequentialCell stays
+// in scope. Each instruction takes a view the thread has seen and gives the
+// Seen of the cell under the view after it; `at_elimination` takes it out again
+// (lang.md 4.10). Threads that share such a cell hold its SequentialCell in the
+// content of an invariant instead.
+//
+// The program exits with what the last load gives, which it proves is 10.
+
+(Host, puts, exit, Exited) = std.effects;
+(Pointer, Part) = std.memory;
+(Name) = std.logical;
+(ThreadId, Bound, Mask) = std.invariant;
+(SequentialCell, Seen) = std.atomic;
+atomic = std.atomic;
+
+// A cell that holds 9 gets 3 added and 2 taken, and is loaded: the load gives
+// 10. Each step is one instruction, and its type gives what the cell holds
+// after it.
+settle = function (
+    at: Pointer(u64),
+    id: Name = _,
+    value: ghost u64 = _,
+    nine: natural(value) == 9 = _,
+    part: Part = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    cell: SequentialCell(at, id, value) = _,
+    seen: Seen(at, id, part) = _,
+    mask: Mask(thread, bound) = _,
+) -> (got: u64, ten: natural(got) == 10 = _, last: ghost u64, cell: SequentialCell(at, id, last) = _, seen = _, mask = _) {
+    (saw = seen_0) = atomic.in_none();
+    (new = twelve, updated = grew, seen = lent_1, saw = here_1) = atomic.sequential_read_modify_write(
+        at,
+        by = 3,
+        operation = .Sum,
+        saw = seen_0,
+    );
+    atomic.at_elimination(saw = here_1, kept = lent_1);
+
+    (saw = seen_1) = atomic.in_none();
+    (new = left, updated = shrank, seen = lent_2, saw = here_2) = atomic.sequential_read_modify_write(
+        at,
+        by = 2,
+        operation = .Difference,
+        saw = seen_1,
+    );
+    atomic.at_elimination(saw = here_2, kept = lent_2);
+
+    (saw = seen_2) = atomic.in_none();
+    (got = loaded, same = read, seen = lent_3, saw = here_3) = atomic.sequential_load(
+        at,
+        saw = seen_2,
+    );
+    atomic.at_elimination(saw = here_3, kept = lent_3);
+    (got = loaded, last = left)
+};
+
+main = function (host: Host(.Nil)) -> Exited {
+    counter: u64 = 0;
+    // The whole access to `counter` goes into the cell.
+    atomic.sequential_share(at = counter.pointer);
+
+    (saw = seen_0) = atomic.in_none();
+    (seen = lent_1, saw = here_1) = atomic.sequential_store(at = counter.pointer, value = 5, saw = seen_0);
+    atomic.at_elimination(saw = here_1, kept = lent_1);
+
+    // The cell holds 5, so this one swaps. Which state a compare and exchange
+    // leaves hangs on what it found, so the match on `ok` says it: `.No` is
+    // never, since what it found is 5.
+    (saw = seen_1) = atomic.in_none();
+    (found = first, ok = swapped_first, same = found_first, seen = lent_2, saw = here_2) =
+        atomic.sequential_compare_exchange(at = counter.pointer, expected = 5, desired = 9, saw = seen_1);
+    atomic.at_elimination(saw = here_2, kept = lent_2);
+    nine: atomic.swapped(value = 5, desired = 9, ok = swapped_first) == 9 = match swapped_first {
+        .Yes {
+            puts(text = "5 is swapped for 9");
+            .Reflexivity
+        }
+        .No(refutation = not) { match not(found_first) { } }
+    };
+
+    // The cell holds 9, so this one does not: `.Yes` would make 9 equal to 5.
+    (saw = seen_2) = atomic.in_none();
+    (found = second, ok = swapped_second, same = found_second, seen = lent_3, saw = here_3) =
+        atomic.sequential_compare_exchange(at = counter.pointer, expected = 5, desired = 1, saw = seen_2);
+    atomic.at_elimination(saw = here_3, kept = lent_3);
+    still: atomic.swapped(
+            value = atomic.swapped(
+                value = 5,
+                desired = 9,
+                ok = swapped_first,
+            ),
+            desired = 1,
+            ok = swapped_second,
+        ) == 9 = match swapped_second {
+        .Yes(proof = equal) {
+            never: Empty = _;
+            match never { }
+        }
+        .No {
+            puts(text = "9 is not 5, and stays");
+            .Reflexivity
+        }
+    };
+
+    (got) = settle(at = counter.pointer);
+
+    // The whole Seen is back, so the access to `counter` is too.
+    atomic.sequential_unshare(at = counter.pointer);
+    exit(status = got)
+};

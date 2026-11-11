@@ -1,0 +1,168 @@
+// widths.lus
+// One use of each integer type, of each operator and of each operation of
+// bits.
+//
+// An operator takes two operands of one type, and its result has that type: a
+// literal takes the type of the other operand (lang.md 2.12). What each one
+// owes is decided where it stands, from the parameters and from the bounds of
+// the type, and nothing is checked when the program runs:
+//   mix       u8    and or xor  owe nothing
+//   swap      u16   shift_left  8 is below 16
+//                   shift_right
+//   whole     u32   / * + %   by a literal; the tens and the units are `x`
+//   middle    u64   - / +     `ordered` gives the difference, and the sum is
+//                             not above `high`
+//   negate    i8    -         there is no unary minus: 0 - x fits when x is not
+//                             the lowest value, which `above` says
+//   larger    i16   <         the order of the values, below zero included
+//   half_up   i32   / + %     the quotient rounds towards zero, and the
+//                             remainder has the sign of `x`
+//   double    i64   +         two values of an i32 fit an i64
+// `==` is used at every type in `main`.
+//
+// A value goes to another type by name, to another sign too. `convert` owes
+// that the value fits the type it goes to, `checked_convert` decides it when
+// the program runs, and `wrapping_convert` keeps the bits. Each finds the type it
+// comes from in its operand, and the call writes the type it goes to.
+// `wrapping_sum` and `checked_sum` are the two other sums: a call by name finds
+// its sign and its width in its operands, as an operator does.
+//
+// Every input is read from an array in the frame, so no call is a closed
+// computation. The checker still knows what each cell holds, and that is how
+// `ordered`, `above` and what `convert` owes are decided in `main`.
+
+(Host, puts) = std.effects;
+
+mix = function (a: u8, b: u8) -> u8 {
+    or(a = and(a, b).result, b = xor(a, b).result).result
+};
+
+swap = function (x: u16) -> u16 {
+    or(a = shift_left(a = x, b = 8).result, b = shift_right(a = x, b = 8).result).result
+};
+
+whole = function (x: u32) -> u32 {
+    x / 10 * 10 + x % 10
+};
+
+middle = function (low: u64, high: u64, ordered: natural(low) <= natural(high) = _) -> u64 {
+    low + { high - low } / 2
+};
+
+negation = function (x: i8, above: integer_low(.Bits8) < x = _) -> i8 {
+    0 - x
+};
+
+larger = function (a: i16, b: i16) -> i16 {
+    match a < b {
+        .Yes { b }
+        .No { a }
+    }
+};
+
+half_up = function (x: i32) -> i32 {
+    x / 2 + x % 2
+};
+
+// Every value of an i32 is one of an i64, so the conversion owes nothing that
+// the bounds of an i32 do not give.
+double = function (x: i32) -> i64 {
+    (to = wide) = convert(x, sign = .Signed, width = .Bits64);
+    wide + wide
+};
+
+// A length that C gave as an `integer`, as an index: it fits where it is not
+// below zero, which `some` says.
+index_of = function (count: i32, some: 0 <= integer(count) = _) -> u64 {
+    (to = index) = convert(x = count, sign = .Unsigned, width = .Bits64);
+    index
+};
+
+main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+    bytes: Array(u8, 3) = [202, 15, 250];
+    shorts: Array(u16, 1) = [4660];
+    words: Array(u32, 1) = [1234567];
+    longs: Array(u64, 3) = [10, 20, 300];
+    tiny: Array(i8, 1) = [-5];
+    pair: Array(i16, 2) = [-300, 7];
+    odd: Array(i32, 2) = [-7, 7];
+
+    match mix(a = bytes[0], b = bytes[1]) == 207 {
+        .Yes { }
+        .No { puts(text = "u8 is wrong"); }
+    };
+    // 0x1234 gives 0x3412.
+    match swap(x = shorts[0]) == 13330 {
+        .Yes { }
+        .No { puts(text = "u16 is wrong"); }
+    };
+    match whole(x = words[0]) == 1234567 {
+        .Yes { }
+        .No { puts(text = "u32 is wrong"); }
+    };
+    match middle(low = longs[0], high = longs[1]) == 15 {
+        .Yes { }
+        .No { puts(text = "u64 is wrong"); }
+    };
+    match negation(x = tiny[0]) == 5 {
+        .Yes { }
+        .No { puts(text = "i8 is wrong"); }
+    };
+    match larger(a = pair[0], b = pair[1]) == 7 {
+        .Yes { }
+        .No { puts(text = "i16 is wrong"); }
+    };
+    // -7 / 2 is -3 and -7 % 2 is -1.
+    match half_up(x = odd[0]) == -4 {
+        .Yes { }
+        .No { puts(text = "i32 is wrong"); }
+    };
+    match double(x = odd[0]) == -14 {
+        .Yes { }
+        .No { puts(text = "i64 is wrong"); }
+    };
+
+    // A u8 as a u64, and a u64 as a u16: 300 fits 16 bits, and does not fit 8.
+    (to = wide) = convert(x = bytes[0], sign = .Unsigned, width = .Bits64);
+    match wide == 202 {
+        .Yes { }
+        .No { puts(text = "convert to a wider type is wrong"); }
+    };
+    (to = small) = convert(x = longs[2], sign = .Unsigned, width = .Bits16);
+    match small == 300 {
+        .Yes { }
+        .No { puts(text = "convert to a narrower type is wrong"); }
+    };
+    match checked_convert(sign = .Unsigned, width = .Bits8, x = longs[2]) {
+        .Some { puts(text = "convert_checked is wrong"); }
+        .None { }
+    };
+
+    // Between two signs. 7 is a value of both types. -7 is none of a u8, and
+    // its bits there are those of 249.
+    match index_of(count = odd[1]) == 7 {
+        .Yes { }
+        .No { puts(text = "convert to another sign is wrong"); }
+    };
+    match checked_convert(sign = .Unsigned, width = .Bits8, x = odd[0]) {
+        .Some { puts(text = "convert_checked of a value below zero is wrong"); }
+        .None { }
+    };
+    (to = cut) = wrapping_convert(sign = .Unsigned, width = .Bits8, x = odd[0]);
+    match cut == 249 {
+        .Yes { }
+        .No { puts(text = "convert_wrap is wrong"); }
+    };
+
+    // 250 + 15 is 265, which is 9 modulo 256.
+    (sum) = wrapping_sum(a = bytes[2], b = bytes[1]);
+    match sum == 9 {
+        .Yes { }
+        .No { puts(text = "add_wrap is wrong"); }
+    };
+    match checked_sum(a = bytes[2], b = bytes[1]) {
+        .Ok { puts(text = "add_checked is wrong"); }
+        .Error { }
+    };
+    puts(text = "every width was used");
+};

@@ -1,0 +1,60 @@
+// prophecy.lus
+// A token for values that the program has not computed yet (lang.md 4.9).
+// prelude.lus is in scope.
+//
+// Prophecy(name, values) holds the values that it will be resolved with, in
+// order. The list is erased, and a proof reads it before the program has the
+// values: a function says in its type what it will do, with the first value of
+// the list, and where the program has that value `resolve` says that it is the
+// one.
+//
+//   (values = future) = prophecy.new(V = u64);     // the Prophecy is in scope
+//   ...                                            // proofs speak of `future`
+//   (same = told) = prophecy.resolve(value = got); // `future` starts with `got`
+//   ...
+//   prophecy.end();                                // the Prophecy goes
+//
+// A Prophecy has no part: it is not split, and a content that holds one is not
+// cut below part 1 (lang.md 3.7). It is objective: it goes into the content of
+// an invariant that any thread opens as it is (lang.md 3.8).
+
+(Name) = std.logical;
+(Valid, to_bytes) = std.bytes;
+
+public external Prophecy: function (V: Type = _, name: Name, values: List(V)) -> tracked Type;
+
+// A new prophecy. Nothing fixes `V` but the call, which writes it. The name and
+// the list are new: only the type of the Prophecy speaks of them.
+public external new: tracked function (V: Type)
+    -> (name: Name, values: List(V), prophecy: Prophecy(name, values));
+
+// Resolves the next value: it is `value`. The call owes nothing of the list:
+// it gives `same`, that the list starts with `value`, and the Prophecy of the
+// rest. It runs, and it is no instruction: `value` is in the program, so the
+// program computed it, and nothing in the program reads an erased value. A
+// tracked function would take any erased `value`, one that reads the prophecy
+// too, and the first value would be whatever a proof wants.
+//
+// What the run sees of `value` is its bytes, so the bytes are all of it:
+// `valid` says that no field of V is erased or tracked, and `filled` that no
+// cell in it is empty (lang.md 3.5). An erased field is computed by a proof,
+// which may read the prophecy, and two values with the same bytes would make
+// `same` a circle. At an integer type both are decided with no word written.
+public external resolve: function (
+    V: free Type = _,
+    name: Name = _,
+    values: List(V) = _,
+    value: V,
+    filled: Filled(value) = _,
+    valid: Valid(V, to_bytes(value)) = _,
+    prophecy: Prophecy(name, values) = _,
+) -> (rest: List(V), same: values == .Prepend(value, rest), prophecy: Prophecy(name, rest));
+
+// Ends a prophecy: nothing resolves it again. What its list still holds is
+// never learned.
+public external end: tracked function (
+    V: Type = _,
+    name: Name = _,
+    values: List(V) = _,
+    prophecy: Prophecy(name, values) = _,
+);

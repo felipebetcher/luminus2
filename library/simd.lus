@@ -1,0 +1,759 @@
+// simd.lus
+// Vectors: a fixed count of lanes, each a fixed integer, and the operations
+// that act on every lane at once. prelude.lus and fixed_integers.lus are in scope.
+//
+// A vector is plain data: its class is `free`. The checker reasons about it
+// through its lanes: `lane(v, i)` is the Natural of the bits of lane `i`, as
+// `pattern(x)` is of an integer, and exists only in erased positions. Every
+// operation states its result lane by lane, as a function of those of its
+// operands: a statement of the form `function (i: Natural, below: i <
+// count(lanes)) -> ...` holds of each lane below the count. The statement of
+// each lane is that of the scalar operation of fixed_integers.lus, over the same
+// functions of Natural and Integer, so a vector is checked once for every count of
+// lanes.
+//
+// Each operation is declared once, for every vector type: the sign, the
+// width and the count of lanes are keys (lang.md 2.15), found from the type
+// of a vector operand. Each is one instruction or intrinsic of LLVM on its
+// vector type, and `splat`, a comparison and `select` are two (lang.md
+// section 5). What a target makes of it is that target's: many are one
+// instruction on arm64 and with AVX2, and several on x86-64 without them.
+//
+// Lane 0 is the one at the lowest address in memory and the lowest bits of
+// `vector_bits`.
+
+(Pointer, Part, Access, Aligned) = std.memory;
+
+// ---- The types -------------------------------------------------------------
+
+// The counts of lanes: powers of two from 2 to 64, so that the size of a
+// vector is a power of two and every target lays it out the same way.
+public Lanes = ghost type { public X2, public X4, public X8, public X16, public X32, public X64 };
+
+public count = function (lanes: Lanes) -> Natural {
+    match lanes {
+        .X2 { 2 }
+        .X4 { 4 }
+        .X8 { 8 }
+        .X16 { 16 }
+        .X32 { 32 }
+        .X64 { 64 }
+    }
+};
+
+// The type of a vector: a layout of the backend's table, of `count(lanes)`
+// lanes of the integer of the sign and the width, with no space between them
+// and at an alignment of its size up to 16 bytes, which `malloc` gives
+// (lang.md section 5). It is one declared
+// former, so unification finds the three from the type of a value.
+public external Vector: function (sign: Sign, width: Width, lanes: Lanes) -> free Type;
+
+// The vectors of 128 and of 256 bits.
+public u8x16 = Vector(.Unsigned, .Bits8, .X16);
+public u16x8 = Vector(.Unsigned, .Bits16, .X8);
+public u32x4 = Vector(.Unsigned, .Bits32, .X4);
+public u64x2 = Vector(.Unsigned, .Bits64, .X2);
+public i8x16 = Vector(.Signed, .Bits8, .X16);
+public i16x8 = Vector(.Signed, .Bits16, .X8);
+public i32x4 = Vector(.Signed, .Bits32, .X4);
+public i64x2 = Vector(.Signed, .Bits64, .X2);
+public u8x32 = Vector(.Unsigned, .Bits8, .X32);
+public u16x16 = Vector(.Unsigned, .Bits16, .X16);
+public u32x8 = Vector(.Unsigned, .Bits32, .X8);
+public u64x4 = Vector(.Unsigned, .Bits64, .X4);
+public i8x32 = Vector(.Signed, .Bits8, .X32);
+public i16x16 = Vector(.Signed, .Bits16, .X16);
+public i32x8 = Vector(.Signed, .Bits32, .X8);
+public i64x4 = Vector(.Signed, .Bits64, .X4);
+
+// ---- The lanes -------------------------------------------------------------
+// lane(v, i) is the number the bits of lane `i` spell, below pow2 of the
+// width: `pattern` of the integer in that lane. Past the last lane it is 0.
+// Two vectors of the same lanes are the same vector. On what `splat` and
+// `insert` give, at a closed lane below the count, the checker computes it
+// by their statements, so a lane of a vector literal is its item (lang.md
+// 2.10).
+
+public external lane: function (
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    v: Vector(sign, width, lanes),
+    i: Natural,
+) -> Natural;
+
+public external lane_bound: function (
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    v: Vector(sign, width, lanes),
+    i: Natural,
+) -> lane(v, i) < power_of_two(bits(width));
+
+public external vector_injective: function (
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    a: Vector(sign, width, lanes) = _,
+    b: Vector(sign, width, lanes) = _,
+    same: function (i: Natural, below: i < count(lanes)) -> lane(a, i) == lane(b, i),
+) -> a == b;
+
+// The value of the bits `p` of a lane at a sign: `p` itself on an unsigned
+// type, and on a signed one `p` less pow2 of the width where the top bit is
+// set. Of an integer `x`, value_of(sign, width, pattern(x)) is integer(x).
+public value_of = function (sign: Sign, width: Width, p: Natural) -> Integer {
+    match sign {
+        .Unsigned { .NonNegative(p) }
+        .Signed {
+            match truncated_difference(power_of_two(truncated_difference(bits(width), 1)), p) {
+                .Zero { signed_difference(p, power_of_two(bits(width))) }
+                .Successor(_) { .NonNegative(p) }
+            }
+        }
+    }
+};
+
+// The lanes of `v` as one number: lane `i` times pow2 of `i` times the width,
+// summed over the first `k` lanes. Of `count(lanes)` lanes it is the number
+// the bytes of the vector spell, the lowest first.
+public vector_bits = function (sign: Sign = _, width: Width = _, lanes: Lanes = _, v: Vector(sign, width, lanes), k: Natural)
+    -> Natural {
+    match k {
+        .Zero { 0 }
+        .Successor(j) { lane(v, j) * power_of_two(bits(width) * j) + self(v, j) }
+    }
+};
+
+// ---- The values of a statement ---------------------------------------------
+
+// Whether `x` is below `y`, and whether two numbers are one.
+public integer_before = function (x: Integer, y: Integer) -> Bool {
+    match x - y {
+        .NonNegative(_) { .No }
+        .Negative(_) { .Yes }
+    }
+};
+
+public natural_same = function (a: Natural, b: Natural) -> Bool {
+    match truncated_difference(a, b) + truncated_difference(b, a) {
+        .Zero { .Yes }
+        .Successor(_) { .No }
+    }
+};
+
+// A lane of a mask: every bit set where it holds, and none where it does not.
+public mask_lane = function (width: Width, holds: Bool) -> Natural {
+    match holds {
+        .Yes { truncated_difference(power_of_two(bits(width)), 1) }
+        .No { 0 }
+    }
+};
+
+// Whether the top bit of the bits `p` of a lane is set.
+public top_set = function (width: Width, p: Natural) -> Bool {
+    match natural_total_quotient(p, power_of_two(truncated_difference(bits(width), 1))) {
+        .Zero { .No }
+        .Successor(_) { .Yes }
+    }
+};
+
+public pick = function (holds: Bool, a: Natural, b: Natural) -> Natural {
+    match holds {
+        .Yes { a }
+        .No { b }
+    }
+};
+
+// ---- Making a vector and taking it apart -----------------------------------
+// A list literal where a vector is expected is `splat` of its first item, then
+// `insert` of each other item at its lane (lang.md 2.10).
+
+// Every lane `x`.
+public external splat: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes,
+    x: FixedInteger(sign, width),
+) -> (
+    v: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> lane(v, i) == pattern(x),
+);
+
+// Lane `i`, below the count.
+public external extract: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+    i: u64,
+    inside: i < count(lanes) = _,
+) -> (x: FixedInteger(sign, width), same: pattern(x) == lane(v, i));
+
+// `v` with lane `i` made `x`, and every other lane as it was.
+public external insert: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+    i: u64,
+    x: FixedInteger(sign, width),
+    inside: i < count(lanes) = _,
+) -> (
+    result: Vector(sign, width, lanes),
+    at: lane(result, i) == pattern(x),
+    others: function (j: Natural, below: j < count(lanes), other: j != i)
+        -> lane(result, j) == lane(v, j),
+);
+
+// ---- Shuffles --------------------------------------------------------------
+// The indices of a shuffle are a key: an array of `u32` the checker knows,
+// which is the constant mask of `shufflevector` (lang.md section 5). Index
+// `p` names lane `p` of `a` below the count, and lane `p` less the count of
+// `b` from it, as LLVM and `__builtin_shufflevector` of C number them.
+
+// The lane that the index in `cell` names among the lanes of `a` and then
+// those of `b`. An empty cell names no lane, and is 0.
+public shuffled = function (
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+    cell: Content(u32),
+) -> Natural {
+    match cell {
+        .Uninitialized { 0 }
+        .Initialized(p) {
+            match truncated_difference(count(lanes), p) {
+                .Zero { lane(b, truncated_difference(p, count(lanes))) }
+                .Successor(_) { lane(a, p) }
+            }
+        }
+    }
+};
+
+// Whether every cell holds an index below `bound`. On the closed array of a
+// key it computes, so `.Reflexivity` or a hole proves it.
+public indices_below = function (cells: List(Content(u32)), bound: Natural) -> Bool {
+    match cells {
+        .Nil { .Yes }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { .No }
+                .Initialized(p) {
+                    match truncated_difference(bound, p) {
+                        .Zero { .No }
+                        .Successor(_) { self(rest, bound) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Lane `i` of the result is the lane that index `i` names. The result has
+// `count(out)` lanes, as many as the indices, and the count of `a` and `b`
+// where the call does not name `out`.
+public external shuffle: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    out: constant Lanes = lanes,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+    indices: constant Array(u32, count(out)),
+    inside: indices_below(indices, count(lanes) + count(lanes)) == .Yes = _,
+) -> (
+    result: Vector(sign, width, out),
+    same: function (i: Natural, below: i < count(out))
+        -> lane(result, i) == shuffled(a, b, content_at(indices, i)),
+);
+
+// ---- Arithmetic ------------------------------------------------------------
+// The wrapping forms: each lane modulo pow2 of the width, as add_wrap,
+// sub_wrap and mul_wrap of fixed_integers.lus give it.
+
+public external wrapping_sum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    sum: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(sum, i) == natural_total_remainder(lane(a, i) + lane(b, i), power_of_two(bits(width))),
+);
+
+public external wrapping_difference: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    difference: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> lane(difference, i) == natural_total_remainder(lane(a, i) + truncated_difference(power_of_two(bits(width)), lane(b, i)), power_of_two(bits(width))),
+);
+
+public external wrapping_product: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    product: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(product, i) == natural_total_remainder(lane(a, i) * lane(b, i), power_of_two(bits(width))),
+);
+
+// The lesser and the greater of each pair of lanes, by the values at the sign.
+public external lanes_minimum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> value_of(sign, width, lane(result, i)) == integer_minimum(value_of(sign, width, lane(a, i)), value_of(sign, width, lane(b, i))),
+);
+
+public external lanes_maximum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> value_of(sign, width, lane(result, i)) == integer_maximum(value_of(sign, width, lane(a, i)), value_of(sign, width, lane(b, i))),
+);
+
+// ---- Bits ------------------------------------------------------------------
+
+public external and: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == bitwise(.And, bits(width), lane(a, i), lane(b, i)),
+);
+
+public external or: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == bitwise(.Or, bits(width), lane(a, i), lane(b, i)),
+);
+
+public external xor: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == bitwise(.Xor, bits(width), lane(a, i), lane(b, i)),
+);
+
+// Every bit flipped.
+public external not: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == truncated_difference(truncated_difference(power_of_two(bits(width)), 1), lane(a, i)),
+);
+
+// Each lane of `a` shifted by the lane of `b`, given that each count is below
+// the width. On a signed type a count is below the width only where it is not
+// below zero, since its bits are then those of a number below pow2 of the
+// width. A shift right of a signed lane keeps its sign: it is the quotient by
+// pow2 of the count, rounded down.
+public external shift_left: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+    shifts: function (i: Natural, below: i < count(lanes)) -> lane(b, i) < bits(width),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == natural_total_remainder(lane(a, i) * power_of_two(lane(b, i)), power_of_two(bits(width))),
+);
+
+public external shift_right: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+    shifts: function (i: Natural, below: i < count(lanes)) -> lane(b, i) < bits(width),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> value_of(sign, width, lane(result, i)) == floored_quotient(value_of(sign, width, lane(a, i)), power_of_two(lane(b, i))),
+);
+
+// The bits of each lane of `a` turned by the lane of `b`, modulo the width.
+public external rotate_left: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> lane(result, i) == rotation(bits(width), natural_total_remainder(lane(b, i), bits(width)), lane(a, i)),
+);
+
+public external rotate_right: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> lane(result, i) == rotation(bits(width), truncated_difference(bits(width), natural_total_remainder(lane(b, i), bits(width))), lane(a, i)),
+);
+
+// The counts of the bits of each lane. `count_leading_zeros` and `count_trailing_zeros` of zero are the width.
+public external count_ones: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    counts: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(counts, i) == ones(bits(width), lane(a, i)),
+);
+
+public external count_leading_zeros: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    counts: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(counts, i) == leading_zeros(bits(width), lane(a, i)),
+);
+
+public external count_trailing_zeros: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    counts: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(counts, i) == trailing_zeros(bits(width), lane(a, i)),
+);
+
+// The bytes of each lane in the other order, and its bits in the other order.
+public external swap_bytes: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == reverse_digits(8, natural_total_quotient(bits(width), 8), lane(a, i)),
+);
+
+public external reverse_bits: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == reverse_digits(1, bits(width), lane(a, i)),
+);
+
+// ---- Masks -----------------------------------------------------------------
+// A comparison gives a mask: a vector of the type of its operands, each lane
+// all ones where the comparison holds and zero where it does not. `select`
+// reads the top bit of each lane of a mask, so a mask of a comparison picks as
+// it says. The blends of x86-64 from SSE4.1 read that bit; arm64 tests it and
+// selects bitwise.
+
+public external lanes_less: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    mask: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes)) -> lane(mask, i) == mask_lane(width, integer_before(value_of(sign, width, lane(a, i)), value_of(sign, width, lane(b, i)))),
+);
+
+public external lanes_equal: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    mask: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(mask, i) == mask_lane(width, natural_same(lane(a, i), lane(b, i))),
+);
+
+// Each lane of `a` where the top bit of the lane of the mask is set, and of
+// `b` where it is clear. The mask has the width and the count of `a` and `b`,
+// of either sign.
+public external select: function (
+    mask_sign: constant Sign = _,
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    mask: Vector(mask_sign, width, lanes),
+    a: Vector(sign, width, lanes),
+    b: Vector(sign, width, lanes),
+) -> (
+    result: Vector(sign, width, lanes),
+    same: function (i: Natural, below: i < count(lanes))
+        -> lane(result, i) == pick(top_set(width, lane(mask, i)), lane(a, i), lane(b, i)),
+);
+
+// ---- Reductions ------------------------------------------------------------
+// Each folds the first `k` lanes, lane 0 first.
+
+public sum_lanes = function (sign: Sign = _, width: Width = _, lanes: Lanes = _, v: Vector(sign, width, lanes), k: Natural)
+    -> Natural {
+    match k {
+        .Zero { 0 }
+        .Successor(j) { lane(v, j) + self(v, j) }
+    }
+};
+
+// The fold of `operation` from all ones of the width for `.And` and from zero for the
+// other two.
+public bits_lanes = function (
+    operation: Bitwise,
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    v: Vector(sign, width, lanes),
+    k: Natural,
+) -> Natural {
+    match k {
+        .Zero {
+            match operation {
+                .And { truncated_difference(power_of_two(bits(width)), 1) }
+                _ { 0 }
+            }
+        }
+        .Successor(j) { bitwise(operation, bits(width), self(operation, v, j), lane(v, j)) }
+    }
+};
+
+// The least and the greatest value of the first `k` lanes, and of lane 0
+// where `k` is zero.
+public least_lanes = function (sign: Sign = _, width: Width = _, lanes: Lanes = _, v: Vector(sign, width, lanes), k: Natural)
+    -> Integer {
+    match k {
+        .Zero { value_of(sign, width, lane(v, 0)) }
+        .Successor(j) { integer_minimum(self(v, j), value_of(sign, width, lane(v, j))) }
+    }
+};
+
+public greatest_lanes = function (
+    sign: Sign = _,
+    width: Width = _,
+    lanes: Lanes = _,
+    v: Vector(sign, width, lanes),
+    k: Natural,
+) -> Integer {
+    match k {
+        .Zero { value_of(sign, width, lane(v, 0)) }
+        .Successor(j) { integer_maximum(self(v, j), value_of(sign, width, lane(v, j))) }
+    }
+};
+
+// The sum of the lanes, modulo pow2 of the width.
+public external reduce_sum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (
+    sum: FixedInteger(sign, width),
+    same: pattern(sum) == natural_total_remainder(sum_lanes(v, count(lanes)), power_of_two(bits(width))),
+);
+
+public external reduce_and: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.And, v, count(lanes)));
+
+public external reduce_or: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.Or, v, count(lanes)));
+
+public external reduce_xor: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (result: FixedInteger(sign, width), same: pattern(result) == bits_lanes(.Xor, v, count(lanes)));
+
+public external reduce_minimum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (least: FixedInteger(sign, width), same: least == least_lanes(v, count(lanes)));
+
+public external reduce_maximum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    v: Vector(sign, width, lanes),
+) -> (greatest: FixedInteger(sign, width), same: greatest == greatest_lanes(v, count(lanes)));
+
+// ---- Lanes in memory -------------------------------------------------------
+// A vector is read from `count(lanes)` cells of an array of integers of its
+// sign and width, from cell `i` on, and written into them: lane `j` is cell
+// `i + j`, since lane 0 is at the lowest address. Each is one load or one
+// store of the vector type at the address of cell `i` (lang.md section 5).
+// The aligned forms owe that this address is aligned for the vector: the
+// array is, and `i` is a multiple of the count, so that the offset is one of
+// the size. The others owe nothing of the address, and are a load or a store
+// at alignment 1, which costs what an aligned one does on current x86-64 and
+// arm64 where the address is aligned in fact.
+
+// The bits of the integer that a cell holds, and 0 where it is empty.
+public cell_bits = function (sign: Sign = _, width: Width = _, cell: Content(FixedInteger(sign, width))) -> Natural {
+    match cell {
+        .Uninitialized { 0 }
+        .Initialized(x) { pattern(x) }
+    }
+};
+
+// Lane `j` is the bits of cell `i + j`. The cells read are full, and any part
+// of the access reads them.
+public external load_lanes: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes,
+    n: Natural = _,
+    at: Pointer(Array(FixedInteger(sign, width), n)),
+    cells: ghost Array(FixedInteger(sign, width), n) = _,
+    part: Part = _,
+    i: u64,
+    fits: i + count(lanes) <= n = _,
+    full: Filled(
+        take(count(lanes), drop(i, cells)),
+        T = Array(FixedInteger(sign, width), count(lanes)),
+    ) = _,
+    access: Access(at, cells, part = part) = _,
+) -> (
+    v: Vector(sign, width, lanes),
+    same: function (j: Natural, below: j < count(lanes))
+        -> lane(v, j) == cell_bits(content_at(cells, i + j)),
+    access,
+);
+
+public external load_lanes_aligned: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes,
+    n: Natural = _,
+    at: Pointer(Array(FixedInteger(sign, width), n)),
+    cells: ghost Array(FixedInteger(sign, width), n) = _,
+    part: Part = _,
+    i: u64,
+    fits: i + count(lanes) <= n = _,
+    multiple: natural_total_remainder(i, count(lanes)) == 0 = _,
+    aligned: Aligned(Vector(sign, width, lanes), at) = _,
+    full: Filled(
+        take(count(lanes), drop(i, cells)),
+        T = Array(FixedInteger(sign, width), count(lanes)),
+    ) = _,
+    access: Access(at, cells, part = part) = _,
+) -> (
+    v: Vector(sign, width, lanes),
+    same: function (j: Natural, below: j < count(lanes))
+        -> lane(v, j) == cell_bits(content_at(cells, i + j)),
+    access,
+);
+
+// The cells from `i` on are `written`, which holds the lanes of `v`, and
+// every other cell is as it was. The cells written held integers, so nothing
+// is dropped. The content is written out, so a hole reads a later load of any
+// cells through it: those before `i` and after the lanes as they were, and
+// `written` by `filled` and `same`.
+public external store_lanes: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    n: Natural = _,
+    at: Pointer(Array(FixedInteger(sign, width), n)),
+    cells: ghost Array(FixedInteger(sign, width), n) = _,
+    i: u64,
+    fits: i + count(lanes) <= n = _,
+    access: Access(at, cells) = _,
+    v: Vector(sign, width, lanes),
+) -> (
+    written: ghost Array(FixedInteger(sign, width), count(lanes)),
+    filled: Filled(written),
+    same: function (j: Natural, below: j < count(lanes))
+        -> cell_bits(content_at(written, j)) == lane(v, j),
+    access: Access(
+        at,
+        append(take(i, cells), append(written, drop(i + count(lanes), cells))),
+    ),
+);
+
+public external store_lanes_aligned: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    lanes: constant Lanes = _,
+    n: Natural = _,
+    at: Pointer(Array(FixedInteger(sign, width), n)),
+    cells: ghost Array(FixedInteger(sign, width), n) = _,
+    i: u64,
+    fits: i + count(lanes) <= n = _,
+    multiple: natural_total_remainder(i, count(lanes)) == 0 = _,
+    aligned: Aligned(Vector(sign, width, lanes), at) = _,
+    access: Access(at, cells) = _,
+    v: Vector(sign, width, lanes),
+) -> (
+    written: ghost Array(FixedInteger(sign, width), count(lanes)),
+    filled: Filled(written),
+    same: function (j: Natural, below: j < count(lanes))
+        -> cell_bits(content_at(written, j)) == lane(v, j),
+    access: Access(
+        at,
+        append(take(i, cells), append(written, drop(i + count(lanes), cells))),
+    ),
+);

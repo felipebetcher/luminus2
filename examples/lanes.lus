@@ -1,0 +1,281 @@
+// lanes.lus
+// One use of each operation on vectors, and proofs that rest on what they
+// give, each over one lane whatever the count:
+//   spread     splat extract       u32x4   a lane of a splat is the integer
+//   commutes   add_wrap            u32x8   a + b and b + a are one vector
+//   doubled    splat reduce_add    u16x8   the sum of a splat is a product
+//   masked     lt                  i32x4   a lane where a < b is all ones
+//   listed     a vector literal    u32x4   lane 2 of a literal is its item 2
+//   stepped    a vector constant   u32x4   lane 3 of x + steps is x + 4
+//   woven      shuffle             u32x4   a lane of an interleave is a lane
+//                                          of the second vector
+//   read       load_lanes          u32x4   a lane read from an array is the
+//                                          cell it was read from
+//   kept       store_lanes         u32x4   a vector stored and loaded again
+//              load_lanes                  is the vector stored
+// `shift_left` and `shift_right` owe a fact of every lane, and `wrong` proves each with a
+// function of the lane.
+// Every other operation is used in `wrong` and `moved`, on values no checker
+// knows, and `main` says whether each gave what it should. `moved` reads and
+// writes at alignment 16 where the address of its array is a multiple of 16,
+// which it tests, and at alignment 1 where it is not.
+
+(Host, puts) = std.effects;
+(
+    u32x4, u32x8, i32x4, count, lane, vector_injective, value_of, integer_before, mask_lane, splat,
+    extract, insert, wrapping_sum, wrapping_difference, wrapping_product, lanes_minimum, lanes_maximum, not, shift_left, shift_right,
+    rotate_left, rotate_right, count_ones, count_leading_zeros, count_trailing_zeros, swap_bytes, reverse_bits, lanes_less, lanes_equal, select,
+    reduce_sum, reduce_and, reduce_or, reduce_xor, reduce_minimum, reduce_maximum, shuffle, load_lanes,
+    load_lanes_aligned, store_lanes, store_lanes_aligned,
+) = std.simd;
+simd = std.simd;
+memory = std.memory;
+
+// Lane 3 of a splat of `x` is `x`.
+spread = function (x: u32) -> (y: u32, same: natural(y) == natural(x)) {
+    (v, same = every) = splat(lanes = .X4, x);
+    (x = y, same = got) = extract(v, i = 3);
+    (y, same = transitivity(got, every(3, _)))
+};
+
+// The sum of two vectors does not depend on their order: the two agree on
+// every lane, so they are one vector.
+commutes = function (a: u32x8, b: u32x8)
+    -> (one: u32x8, other: u32x8, same: one == other) {
+    (sum = one, same = left) = wrapping_sum(a, b);
+    (sum = other, same = right) = wrapping_sum(a = b, b = a);
+    each = function (i: Natural, below: i < count(.X8)) -> lane(one, i) == lane(other, i) {
+        first = left(i, below);
+        second = right(i, below);
+        _
+    };
+    (one, other, same = vector_injective(each))
+};
+
+// Eight lanes of `x` sum to eight times `x`, modulo pow2 of the width.
+doubled = function (x: u16)
+    -> (sum: u16, same: sum == natural_total_remainder(8 * x, 65536)) {
+    (v, same = every) = splat(lanes = .X8, x);
+    (sum, same = total) = reduce_sum(v);
+    l0 = every(0, _);
+    l1 = every(1, _);
+    l2 = every(2, _);
+    l3 = every(3, _);
+    l4 = every(4, _);
+    l5 = every(5, _);
+    l6 = every(6, _);
+    l7 = every(7, _);
+    (sum)
+};
+
+// Where lane `i` of `a` is below that of `b`, the mask has every bit set
+// there.
+masked = function (
+    a: i32x4,
+    b: i32x4,
+    i: Natural,
+    below: i < 4,
+    before: integer_before(value_of(.Signed, .Bits32, lane(a, i)), value_of(.Signed, .Bits32, lane(b, i))) == .Yes,
+) -> (mask: i32x4, set: lane(mask, i) == 4294967295) {
+    (mask, same = same) = lanes_less(a, b);
+    (mask, set = transitivity(same(i, below), congruence(function (h) { mask_lane(.Bits32, h) }, before)))
+};
+
+// A list literal where a vector is expected builds it, one item per lane, and
+// lane 2 is item 2 by computation (lang.md 2.10).
+listed = function (x: u32) -> (v: u32x4, third: lane(v, 2) == x) {
+    v: u32x4 = [10, 20, x, 40];
+    (v, third = .Reflexivity)
+};
+
+// A vector literal of literals is a constant, emitted once into static data
+// (lang.md 2.15), and its lanes compute as a literal's do: lane 3 of the sum
+// is x + 4, modulo pow2 of the width.
+steps: u32x4 = [1, 2, 3, 4];
+
+stepped = function (x: u32)
+    -> (sum: u32x4, last: lane(sum, 3) == natural_total_remainder(x + 4, 4294967296)) {
+    (v, same = every) = splat(lanes = .X4, x);
+    (sum, same = each) = wrapping_sum(a = v, b = steps);
+    at = each(3, _);
+    l3 = every(3, _);
+    (sum)
+};
+
+// Lane 1 of the interleave of the first two lanes of `a` and `b` is lane 0
+// of `b`: index 4 is past the four lanes of `a`.
+woven = function (a: u32x4, b: u32x4) -> (c: u32x4, same: lane(c, 1) == lane(b, 0)) {
+    (result = c, same = every) = shuffle(a, b, indices = [0, 4, 1, 5]);
+    (c, same = every(1, _))
+};
+
+// Lane 2 of the four lanes read from cell 4 is the bits of cell 6.
+read = function () -> (v: u32x4, same: lane(v, 2) == 7) {
+    numbers: Array(u32, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+    (v, same = got) = load_lanes(lanes = .X4, at = numbers.pointer, i = 4);
+    (v, same = got(2, _))
+};
+
+// A vector stored at cell 4 and read from there is the vector stored: each
+// lane read is the bits of the cell written from that lane.
+kept = function (v: u32x4) -> (w: u32x4, same: w == v) {
+    numbers: Array(u32, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+    (same = put) = store_lanes(at = numbers.pointer, i = 4, v);
+    (v = w, same = got) = load_lanes(lanes = .X4, at = numbers.pointer, i = 4);
+    each = function (j: Natural, below: j < count(.X4)) -> lane(w, j) == lane(v, j) {
+        read_lane = got(j, below);
+        written_lane = put(j, below);
+        _
+    };
+    (w, same = vector_injective(each))
+};
+
+// Lane 0, of the two types `wrong` reads.
+first = function (v: u32x4) -> u32 {
+    (x = got) = extract(v, i = 0);
+    got
+};
+
+first_signed = function (v: i32x4) -> i32 {
+    (x = got) = extract(v, i = 0);
+    got
+};
+
+// With x = 6, y = 10, s = -8, t = -5 and b = 240, each operation gives the
+// value it is compared with, and `wrong` gives 0.
+wrong = function (x: u32, y: u32, s: i32, t: i64, b: u8) -> u64 {
+    (v = a) = splat(lanes = .X4, x);
+    (v = c) = splat(lanes = .X4, x = y);
+    (v = k, same = threes) = splat(lanes = .X4, x = 3, sign = .Unsigned, width = .Bits32);
+    (result = mixed) = insert(v = a, i = 1, x = y);
+    (difference = difference) = wrapping_difference(a, b = c);
+    (product = product) = wrapping_product(a, b = c);
+    (result = least) = lanes_minimum(a, b = c);
+    (result = most) = lanes_maximum(a, b = c);
+    (result = both) = simd.and(a, b = c);
+    (result = either) = simd.or(a, b = c);
+    (result = one) = simd.xor(a, b = c);
+    (result = flipped) = not(a);
+    // Every lane of `k` is 3, below the width.
+    small = function (i: Natural, below: i < count(.X4)) -> lane(k, i) < 32 {
+        three = threes(i, below);
+        _
+    };
+    (result = left) = shift_left(a, b = k, shifts = small);
+    (result = turned_left) = rotate_left(a, b = k);
+    (result = turned_right) = rotate_right(a, b = k);
+    (v = negative) = splat(lanes = .X4, x = s);
+    (v = ones, same = units) = splat(lanes = .X4, x = 1, sign = .Signed, width = .Bits32);
+    unit = function (i: Natural, below: i < count(.X4)) -> lane(ones, i) < 32 {
+        unit_lane = units(i, below);
+        _
+    };
+    (result = halved) = shift_right(a = negative, b = ones, shifts = unit);
+    (counts = set) = count_ones(a);
+    (counts = leading) = count_leading_zeros(a);
+    (counts = trailing) = count_trailing_zeros(a);
+    (result = swapped) = swap_bytes(a);
+    (result = reversed) = reverse_bits(a);
+    (mask = below) = lanes_less(a, b = c);
+    (mask = same) = lanes_equal(a, b = c);
+    (result = picked) = select(mask = below, a, b = c);
+    (result = other) = select(mask = same, a, b = c);
+    (sum = total) = reduce_sum(v = mixed);
+    (result = all) = reduce_and(v = mixed);
+    (result = any) = reduce_or(v = mixed);
+    (result = odd) = reduce_xor(v = mixed);
+    (least = lowest) = reduce_minimum(v = mixed);
+    (greatest = highest) = reduce_maximum(v = mixed);
+    (v = wide) = splat(lanes = .X2, x = t);
+    (greatest = top) = reduce_maximum(v = wide);
+    (v = bytes) = splat(lanes = .X16, x = b);
+    (counts = bits) = count_ones(a = bytes);
+    (sum = bit_total) = reduce_sum(v = bits);
+    (result = same_bytes) = swap_bytes(a = bytes);
+    (x = byte) = extract(v = same_bytes, i = 5);
+    (v = built) = listed(x);
+    (x = third) = extract(v = built, i = 2);
+    (sum = raised) = stepped(x);
+    wrong: u64 = match first(v = difference) == 4294967292 { .Yes { 0 } .No { 1 } };
+    mutable wrong = or(a = wrong, b = match first(v = product) == 60 { .Yes { 0 } .No { 2 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = least) == 6 { .Yes { 0 } .No { 4 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = most) == 10 { .Yes { 0 } .No { 8 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = both) == 2 { .Yes { 0 } .No { 16 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = either) == 14 { .Yes { 0 } .No { 32 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = one) == 12 { .Yes { 0 } .No { 64 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = flipped) == 4294967289 { .Yes { 0 } .No { 128 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = left) == 48 { .Yes { 0 } .No { 256 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = turned_left) == 48 { .Yes { 0 } .No { 512 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = turned_right) == 3221225472 { .Yes { 0 } .No { 1024 } }).result;
+    mutable wrong = or(a = wrong, b = match first_signed(v = halved) == -4 { .Yes { 0 } .No { 2048 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = set) == 2 { .Yes { 0 } .No { 4096 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = leading) == 29 { .Yes { 0 } .No { 8192 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = trailing) == 1 { .Yes { 0 } .No { 16384 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = swapped) == 100663296 { .Yes { 0 } .No { 32768 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = reversed) == 1610612736 { .Yes { 0 } .No { 65536 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = below) == 4294967295 { .Yes { 0 } .No { 131072 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = same) == 0 { .Yes { 0 } .No { 262144 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = picked) == 6 { .Yes { 0 } .No { 524288 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = other) == 10 { .Yes { 0 } .No { 1048576 } }).result;
+    mutable wrong = or(a = wrong, b = match total == 28 { .Yes { 0 } .No { 2097152 } }).result;
+    mutable wrong = or(a = wrong, b = match all == 2 { .Yes { 0 } .No { 4194304 } }).result;
+    mutable wrong = or(a = wrong, b = match any == 14 { .Yes { 0 } .No { 8388608 } }).result;
+    mutable wrong = or(a = wrong, b = match odd == 12 { .Yes { 0 } .No { 16777216 } }).result;
+    mutable wrong = or(a = wrong, b = match lowest == 6 { .Yes { 0 } .No { 33554432 } }).result;
+    mutable wrong = or(a = wrong, b = match highest == 10 { .Yes { 0 } .No { 67108864 } }).result;
+    mutable wrong = or(a = wrong, b = match top == -5 { .Yes { 0 } .No { 134217728 } }).result;
+    mutable wrong = or(a = wrong, b = match bit_total == 64 { .Yes { 0 } .No { 268435456 } }).result;
+    mutable wrong = or(a = wrong, b = match byte == 240 { .Yes { 0 } .No { 536870912 } }).result;
+    mutable wrong = or(a = wrong, b = match third == 6 { .Yes { 0 } .No { 1073741824 } }).result;
+    mutable wrong = or(a = wrong, b = match first(v = raised) == 7 { .Yes { 0 } .No { 2147483648 } }).result;
+    wrong
+};
+
+// With x = 10 the array is 1 2 10 10 10 10 7 8 after the first store, so
+// lanes 0 to 3 sum to 23 and lanes 4 to 7 to 35; lanes 4 to 7 are copied to
+// cell 0, and read there again. The two sums are 23 and 35, and their `^` is
+// 52. Lane 1 of the shuffle is index 5, lane 1 of the splat of `y`, and
+// lane 3 is index 1, lane 1 of the splat of `x`.
+moved = function (x: u32, y: u32) -> u64 {
+    numbers: Array(u32, 8) = [1, 2, 3, 4, 5, 6, 7, 8];
+    (v = k) = splat(lanes = .X4, x);
+    store_lanes(at = numbers.pointer, i = 2, v = k);
+    (v = head) = load_lanes(lanes = .X4, at = numbers.pointer, i = 0);
+    (sum = first_sum) = reduce_sum(v = head);
+    (v = a) = splat(lanes = .X4, x = y);
+    (result = mixed) = shuffle(a = k, b = a, indices = [3, 5, 0, 1]);
+    (x = picked) = extract(v = mixed, i = 1);
+    (x = kept_lane) = extract(v = mixed, i = 3);
+    (result = shuffled_right) = or(a = match picked == y { .Yes { 0 } .No { 1 } }, b = match kept_lane == x { .Yes { 0 } .No { 2 } });
+    low = memory.address(at = numbers.pointer) % 16;
+    match low == 0 {
+        .Yes(proof = zero) {
+            (v = tail) = load_lanes_aligned(lanes = .X4, at = numbers.pointer, i = 4);
+            store_lanes_aligned(at = numbers.pointer, i = 0, v = tail);
+            (v = again) = load_lanes(lanes = .X4, at = numbers.pointer, i = 0);
+            (sum = second_sum) = reduce_sum(v = again);
+            or(a = shuffled_right, b = match xor(a = first_sum, b = second_sum).result == 52 { .Yes { 0 } .No { 4 } }).result
+        }
+        .No {
+            (v = tail) = load_lanes(lanes = .X4, at = numbers.pointer, i = 4);
+            store_lanes(at = numbers.pointer, i = 0, v = tail);
+            (v = again) = load_lanes(lanes = .X4, at = numbers.pointer, i = 0);
+            (sum = second_sum) = reduce_sum(v = again);
+            or(a = shuffled_right, b = match xor(a = first_sum, b = second_sum).result == 52 { .Yes { 0 } .No { 4 } }).result
+        }
+    }
+};
+
+main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+    (y = y) = spread(x = 7);
+    (sum = sum) = doubled(x = 3);
+    unsigned: Array(u32, 2) = [6, 10];
+    signed: Array(i32, 1) = [-8];
+    wide: Array(i64, 1) = [-5];
+    small: Array(u8, 1) = [240];
+    (result = found) = or(a = wrong(x = unsigned[0], y = unsigned[1], s = signed[0], t = wide[0], b = small[0]), b = moved(x = unsigned[1], y = unsigned[0]));
+    match found == 0 {
+        .Yes { puts(text = "every operation was used"); }
+        .No { puts(text = "an operation is wrong"); }
+    };
+};

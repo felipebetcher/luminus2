@@ -1,0 +1,41 @@
+// counter.lus
+// A counter in a cell of static memory.
+//
+// `memory.static` makes the cell, with the value it starts with, and the name
+// is its address, which the linker resolves (lang.md 2.2). The access to the
+// cell is in scope in `main` from its first statement, whole, with the content
+// 0 and with no name. A function that writes the cell takes that access and
+// gives it back, as it would for any cell (lang.md 4.2).
+//
+// The type of `bump` says what it does to the counter: the cell holds one
+// more. So `main` knows that the cell holds 3 after three calls, and each call
+// owes that the counter has room, which is decided from the call before it.
+// What runs in `bump` is a load, an add and a store at a fixed address, with
+// no check.
+
+(Host, puts) = std.effects;
+(Access) = std.memory;
+memory = std.memory;
+
+public counter = memory.static(T = u64, value = 0);
+
+// `value` is what the cell holds, found from the access. `now` is what it
+// holds after, found from the access that the write left.
+bump = function (
+    value: ghost u64 = _,
+    room: .Successor(value) < power_of_two(64) = _,
+    access: Access(counter, value) = _,
+) -> (now: ghost u64 = _, next: natural(now) == .Successor(value) = _, access: Access(counter, now) = _) {
+    mutable counter.dereference = counter.dereference + 1;
+};
+
+main = function (host: Host(.Nil)) -> (host: Host(_) = _) {
+    bump();
+    bump();
+    bump();
+    count = counter.dereference;
+    match count == 3 {
+        .Yes { puts(text = "the counter is 3"); }
+        .No { puts(text = "the counter is wrong"); }
+    };
+};

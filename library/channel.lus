@@ -1,0 +1,4079 @@
+// channel.lus
+// A channel: a ring of messages from one sender to one receiver, with no lock.
+// prelude.lus and fixed_integers.lus are in scope.
+//
+// The program allocates a Channel(T, n) as any cell and makes it with
+// `make`, which gives a Sender and a Receiver, and the Listen of each bell:
+// `space`, which the sender waits on when the ring is full, and `items`, which
+// the receiver waits on when it is empty. Each side is a token, used once, so
+// a task holds it in its arguments and gives it back at its end.
+//
+//   match channel.try_send(at, item, waiting, sender).result {
+//       .Sent { ... }
+//       .Full(item) { .Notify = driver.notify(ev = at.tx.ref, listen = space, bound).await; ... again }
+//   }
+//
+// Each side counts what it moved in a rising cell of its own (lang.md 4.10):
+// `sent` the messages the sender wrote, `got` those the receiver read. A send
+// loads `got` at .Acquire, writes the cell after the last message, and
+// publishes it by a store of `sent` at .Release; a receive loads `sent`,
+// moves the message out, and frees its cell by a store of `got`. So a message
+// is two plain stores and two plain loads of the counts, and no lock: one
+// sender and one receiver are each a token, so the types say there is one of
+// each, and each count has one writer.
+//
+// A side that cannot go on says so in a flag of the other side, `receiver_waits` or
+// `sender_waits`, by an update in place, and looks again before it waits; the
+// other side clears the flag by an update in place after each message, and
+// rings the bell where it was set. Two updates of one word see each other, so
+// no wake is lost, and a bell rung before its wait is taken by that wait
+// (lang.md 4.11).
+//
+// What the proofs say (lang.md 4.11):
+// - a message is in the cell of its position, under the stamp of the write of
+//   `sent` that published it, and a free cell under the stamp of the write of
+//   `got` that freed it: a side that read a count has seen every write up to
+//   it (`risen`), so it takes each cell once, and writes only an empty one;
+// - no message is lost: `end` gives the cell back only where both counts are
+//   equal, which the receiver learns once it read the count the sender wrote
+//   at its close, the only way to the token `end` takes;
+// - nothing is sent after the close: `close` takes the Sender, and a send is
+//   on a Sender.
+//
+// A message is of a type that holds no mask, as the content of an invariant
+// is (lang.md 4.8): a number, an address, a record of them, or an `Access`,
+// which the receiver holds once it took the message.
+logical = std.logical;
+memory = std.memory;
+mutex = std.mutex;
+atomic = std.atomic;
+driver = std.driver;
+(Name) = std.logical;
+(Pointer, Access, at_cell, at_offset) = std.memory;
+invariant = std.invariant;
+(ThreadId, Bound, Below, Mask, Invariant, Stake) = std.invariant;
+(MemoryOrder, Phase, Write, View, ViewLessOrEqual, In, Sees, At, Cell, RiseCell, Seen, Turn, Wrote, Exchanged, view, join, none) = std.atomic;
+(Event, Host) = std.effects;
+(Bell, Listen, Ring, make_bell, end_bell, ring_bell) = std.driver;
+(target) = std.target;
+
+// ---- The slots of the ring -------------------------------------------------
+
+// The slot after slot `i`, given whether it is the last of the ring.
+step_at = function (n: Natural = _, i: Natural = _, last: Decision(.Successor(i) == n)) -> Natural {
+    match last {
+        .Yes { 0 }
+        .No { .Successor(i) }
+    }
+};
+
+// The slot after slot `i` in a ring of `n`: the next, or the first after the
+// last.
+public step = function (n: Natural, i: Natural) -> Natural {
+    step_at(Natural.Successor(i) == n)
+};
+
+// The slot of the message at position `p`, counted from the first sent: the
+// first slot, then a step from it, so the slot of the next position is a step
+// from this one by definition, and no division is computed.
+public slot_of = function (n: Natural, p: Natural) -> Natural {
+    match p {
+        .Zero { 0 }
+        .Successor(q) { step(n, self(n, q)) }
+    }
+};
+
+step_is_below_size = function (n: Natural = _, i: Natural = _, last: Decision(.Successor(i) == n), inside: i < n) -> step_at(last) < n {
+    match last {
+        .Yes { _ }
+        .No { _ }
+    }
+};
+
+// Every position has a slot of the ring.
+public slot_is_below_size = function (n: Natural, p: Natural, some: 0 < n) -> slot_of(n, p) < n {
+    match p {
+        .Zero { some }
+        .Successor(q) { step_is_below_size(Natural.Successor(slot_of(n, q)) == n, self(n, q, some)) }
+    }
+};
+
+step_before_end_is_successor = function (n: Natural = _, i: Natural = _, last: Decision(.Successor(i) == n), more: .Successor(i) < n) -> step_at(last) == .Successor(i) {
+    match last {
+        .Yes(proof = at_end) {
+            .Reflexivity = at_end;
+            match absurd(T = Empty) { }
+        }
+        .No { .Reflexivity }
+    }
+};
+
+// Before the first wrap the slot of a position is the position.
+public slot_before_wrap_is_position = function (n: Natural, p: Natural = _, below: p < n) -> slot_of(n, p) == p {
+    match p {
+        .Zero { .Reflexivity }
+        .Successor(q) {
+            inner: slot_of(n, q) == q = self(n, _);
+            transitivity(congruence(function (x) { step(n, x) }, inner), step_before_end_is_successor(Natural.Successor(q) == n, below))
+        }
+    }
+};
+
+// ---- What the ring holds ---------------------------------------------------
+
+// A message in the cell of slot `i`.
+public Message = function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), i: Natural) -> tracked Type {
+    (item: ghost T, access: Access(at_cell(slots, i), .Initialized(item)))
+};
+
+// The messages of the ring at positions `p` and on, `c` of them, each in the
+// cell of its slot, under the stamp of the write of the count that published
+// it, a write of a count at most one past its position.
+public Fulls = tracked type (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), id: Name, p: Natural, c: Natural) {
+    None(from: Natural): Self(slots, id, from, 0),
+    More(
+        from: Natural,
+        count: Natural,
+        w: Write,
+        v: u64,
+        wrote: Wrote(id, w, v),
+        length_field_counts_items: natural(v) <= .Successor(from),
+        cell: At(Message(slots, slot_of(n, from)), view(w)),
+        rest: Self(slots, id, .Successor(from), count),
+    ): Self(slots, id, from, .Successor(count)),
+};
+
+// The empty cells of the ring at positions `p` and on, `c` of them, each under
+// the stamp of the write of the count of the receiver that freed it, a count
+// at most one past its position less the ring: a cell is free for the
+// position `n` after the one it held.
+public Frees = tracked type (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), id: Name, p: Natural, c: Natural) {
+    None(from: Natural): Self(slots, id, from, 0),
+    More(
+        from: Natural,
+        count: Natural,
+        w: Write,
+        v: u64,
+        wrote: Wrote(id, w, v),
+        freeing_appends_cell_to_free_chain: v <= truncated_difference(.Successor(from), n) = _,
+        cell: At(Access(at_cell(slots, slot_of(n, from)), .Uninitialized), view(w)),
+        rest: Self(slots, id, .Successor(from), count),
+    ): Self(slots, id, from, .Successor(count)),
+};
+
+// The empty cell of slot `i`, from the access to the range of one at `i`.
+cell_of_range = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), i: Natural,
+                                  access: Access(at_offset(slots, i, count = 1), [.Uninitialized]))
+    -> (access: Access(at_cell(slots, i), .Uninitialized)) {
+    (access = one) = memory.as_cell(at = at_offset(slots, i));
+    zero: i + 0 == i = _;
+    same = transitivity(memory.cell_of_offset_range_is_shifted_cell(slots, i, 1, 0), congruence(function (x) { at_cell(slots, x) }, zero));
+    (access = cast(Family = function (x) { Access(x, .Uninitialized, T = T) }, value = one, equal = same))
+};
+
+// The range of `m + 1` from slot `a`, cut into its first cell and the rest.
+first_seat_cell_is_first_cell = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    a: Natural,
+    m: Natural,
+    held: Access(at_offset(slots, a, count = .Successor(m)), replicate(.Successor(m), Content.Uninitialized)),
+) -> (got: (left: Access(at_cell(slots, a), .Uninitialized), right: Access(at_offset(slots, .Successor(a), count = m), replicate(m, Content.Uninitialized)))) {
+    (left = front, right = back) = memory.cut(at = at_offset(slots, a, count = .Successor(m)), k = 1);
+    zero: a + 0 == a = _;
+    one: a + 1 == .Successor(a) = _;
+    front_at = transitivity(memory.offset_of_offset(slots, a, .Successor(m), 0, 1), congruence(function (x) { at_offset(slots, x) }, zero));
+    back_at = transitivity(memory.offset_of_offset(slots, a, .Successor(m), 1, m), congruence(function (x) { at_offset(slots, x) }, one));
+    range = cast(Family = function (x) { Access(x, [Content.Uninitialized], T = Array(T, 1)) }, value = front, equal = front_at);
+    (access = cell) = cell_of_range(slots, i = a, access = range);
+    rest = cast(Family = function (x) { Access(x, replicate(m, Content.Uninitialized), T = Array(T, m)) }, value = back, equal = back_at);
+    (got = (left = cell, right = rest))
+};
+
+// The empty range of `m + 1` from slot `a`, under the stamp of the first
+// write `w` of the receiver's count, as the free cells of positions `a` and
+// on: before the first wrap the slot of a position is the position, and the
+// write of 0 freed every cell.
+stamped_frees = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    id: Name = _,
+    w: Write = _,
+    zero: u64,
+    wrote: Wrote(id, w, zero),
+    none: natural(zero) == 0,
+    a: Natural,
+    m: Natural,
+    fits: a + .Successor(m) <= n = _,
+    kept: At(Access(at_offset(slots, a, count = .Successor(m)), replicate(.Successor(m), Content.Uninitialized)), view(w)),
+) -> (vacant: Frees(slots, id, a, .Successor(m))) {
+    here: slot_of(n, a) == a = slot_before_wrap_is_position(n, _);
+    match m {
+        .Zero {
+            (kept = one) = atomic.at_step(step = function (held = raw) {
+                (access = c) = cell_of_range(slots, i = a, access = raw);
+                (got = c)
+            }, kept = kept);
+            cell = cast(Family = function (x) { At(Access(at_cell(slots, x), .Uninitialized, T = T), view(w)) }, value = one, equal = symmetry(here));
+            (vacant = .More(from = a, count = 0, w, v = zero, wrote, cell, rest = .None(from = .Successor(a))))
+        }
+        .Successor(m1) {
+            (kept = parts) = atomic.at_step(step = function (held = raw) { first_seat_cell_is_first_cell(slots, a, m, held = raw) }, kept = kept);
+            (left = first, right = others) = atomic.at_unpair(kept = parts);
+            cell = cast(Family = function (x) { At(Access(at_cell(slots, x), .Uninitialized, T = T), view(w)) }, value = first, equal = symmetry(here));
+            (vacant = rest) = self(slots, zero, wrote, none, a = .Successor(a), m = m1, kept = others);
+            (vacant = .More(from = a, count = m, w, v = zero, wrote, cell, rest))
+        }
+    }
+};
+
+// The empty cells of positions `p` and on, `c` of them, each the cell of its
+// slot, out of every stamp: what the free cells of a ring are once the thread
+// that ends it has seen every write.
+public Cells = tracked type (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), p: Natural, c: Natural) {
+    None(from: Natural): Self(slots, from, 0),
+    More(from: Natural, count: Natural, cell: Access(at_cell(slots, slot_of(n, from)), .Uninitialized), rest: Self(slots, .Successor(from), count)): Self(slots, from, .Successor(count)),
+};
+
+// One more copy of `item` after `k` of them is `k + 1` of them.
+copies_then_item_is_one_more_copy = function (T: Type = _, k: Natural, item: T, rest: List(T))
+    -> append(replicate(k, item), .Prepend(item, rest)) == append(replicate(.Successor(k), item), rest) {
+    match k {
+        .Zero { .Reflexivity }
+        .Successor(k1) { prepend_same(self(k1, item, rest)) }
+    }
+};
+
+// The empty cell of slot `a`, and the run of `m` empty cells right after it:
+// the run of `m + 1` from `a`. The content of the run is `replicate` of its
+// length, which a cell in front makes one longer by computation.
+prepend = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    a: Natural,
+    m: Natural,
+    cell: Access(at_cell(slots, a), .Uninitialized),
+    run: Access(at_offset(slots, .Successor(a), count = m), replicate(m, Content.Uninitialized)),
+) -> (run: Access(at_offset(slots, a, count = .Successor(m)), replicate(.Successor(m), Content.Uninitialized))) {
+    whole = at_offset(slots, a, count = .Successor(m));
+    zero_a: a + 0 == a = _;
+    at_one = transitivity(memory.cell_of_offset_range_is_shifted_cell(slots, a, 1, 0), congruence(function (x) { at_cell(slots, x) }, zero_a));
+    single = cast(Family = function (x) { Access(x, .Uninitialized, T = T) }, value = cell, equal = symmetry(at_one));
+    (access = one) = memory.as_array(at = at_offset(slots, a), access = single);
+    front_at = transitivity(memory.offset_of_offset(slots, a, .Successor(m), 0, 1), congruence(function (x) { at_offset(slots, x) }, zero_a));
+    front = cast(Family = function (x) { Access(x, [Content.Uninitialized], T = Array(T, 1)) }, value = one, equal = symmetry(front_at));
+    one_a: a + 1 == .Successor(a) = _;
+    back_at = transitivity(memory.offset_of_offset(slots, a, .Successor(m), 1, m), congruence(function (x) { at_offset(slots, x) }, one_a));
+    back = cast(Family = function (x) { Access(x, replicate(m, Content.Uninitialized), T = Array(T, m)) }, value = run, equal = symmetry(back_at));
+    (access = joined) = memory.mend(at = whole, k = 1, left = front, right = back);
+    (run = joined)
+};
+
+step_at_end_wraps_to_zero = function (n: Natural = _, i: Natural = _, last: Decision(.Successor(i) == n), at_end: .Successor(i) == n) -> step_at(last) == 0 {
+    match last {
+        .Yes { .Reflexivity }
+        .No(refutation = more) { match more(at_end) { } }
+    }
+};
+
+// The empty cell of slot `a`, from its access as a cell of the ring.
+range_of_cell = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), a: Natural, cell: Access(at_cell(slots, a), .Uninitialized))
+    -> (access: Access(at_offset(slots, a, count = 1), replicate(1, Content.Uninitialized))) {
+    zero_a: a + 0 == a = _;
+    at_one = transitivity(memory.cell_of_offset_range_is_shifted_cell(slots, a, 1, 0), congruence(function (x) { at_cell(slots, x) }, zero_a));
+    single = cast(Family = function (x) { Access(x, .Uninitialized, T = T) }, value = cell, equal = symmetry(at_one));
+    (access = one) = memory.as_array(at = at_offset(slots, a), access = single);
+    (access = one)
+};
+
+// The run of the empty cells from slot `k` to the last, out of the cells of
+// positions `p` on, the first of which is in slot `k`; and the cells after
+// them, which start again at the first slot.
+cells_split_at_ring_end = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    p: Natural,
+    c: Natural,
+    k: Natural,
+    at_k: slot_of(n, p) == k,
+    inside: k < n = _,
+    enough: truncated_difference(n, k) <= .Successor(c) = _,
+    cells: Cells(slots, p, .Successor(c)),
+) -> (
+    run: Access(at_offset(slots, k, count = truncated_difference(n, k)), replicate(truncated_difference(n, k), Content.Uninitialized)),
+    q: Natural,
+    d: Natural,
+    wrapped: slot_of(n, q) == 0,
+    length_field_counts_items: truncated_difference(n, k) + d == .Successor(c) = _,
+    rest: Cells(slots, q, d),
+) {
+    .More(cell = first, rest = others) = cells;
+    cell = cast(Family = function (x) { Access(at_cell(slots, x), .Uninitialized, T = T) }, value = first, equal = at_k);
+    match Natural.Successor(k) == n {
+        .Yes(proof = at_end) {
+            (access = one) = range_of_cell(slots, a = k, cell);
+            single: 1 == truncated_difference(n, k) = _;
+            run = cast(
+                Family = function (m) { Access(at_offset(slots, k), replicate(m, Content.Uninitialized), T = Array(T, m)) },
+                value = one,
+                equal = single,
+            );
+            next = transitivity(congruence(function (x) { step(n, x) }, at_k), step_at_end_wraps_to_zero(Natural.Successor(k) == n, at_end));
+            (run, q = .Successor(p), d = c, wrapped = next, rest = others)
+        }
+        .No(refutation = more) {
+            next = transitivity(congruence(function (x) { step(n, x) }, at_k), step_before_end_is_successor(Natural.Successor(k) == n, _));
+            match c {
+                .Zero { match absurd(T = Empty) { } }
+                .Successor(c1) {
+                    (run = tail, q = q, d = d, wrapped = wrapped, length_field_counts_items = length_field_counts_items, rest = rest) =
+                        self(slots, p = .Successor(p), c = c1, k = .Successor(k), at_k = next, cells = others);
+                    (run = longer) = prepend(slots, a = k, m = truncated_difference(n, .Successor(k)), cell, run = tail);
+                    size: .Successor(truncated_difference(n, .Successor(k))) == truncated_difference(n, k) = _;
+                    run = cast(
+                        Family = function (m) { Access(at_offset(slots, k), replicate(m, Content.Uninitialized), T = Array(T, m)) },
+                        value = longer,
+                        equal = size,
+                    );
+                    (run, q, d, wrapped, rest)
+                }
+            }
+        }
+    }
+};
+
+// The cells of positions `p` on, from slot `j`, each put in front of the run
+// that starts right after it, which `accessible` ends: the run from `j` to the last.
+low_onto = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    p: Natural,
+    c: Natural,
+    j: Natural,
+    at_j: slot_of(n, p) == j,
+    below: j + c < n = _,
+    cells: Cells(slots, p, c),
+    accessible: Access(at_offset(slots, j + c, count = truncated_difference(n, j + c)), replicate(truncated_difference(n, j + c), Content.Uninitialized)),
+) -> (run: Access(at_offset(slots, j, count = truncated_difference(n, j)), replicate(truncated_difference(n, j), Content.Uninitialized))) {
+    match cells {
+        .None {
+            zero: j + 0 == j = _;
+            run = cast(
+                Family = function (x) { Access(at_offset(slots, x), replicate(truncated_difference(n, x), Content.Uninitialized), T = Array(T, truncated_difference(n, x))) },
+                value = accessible,
+                equal = zero,
+            );
+            (run)
+        }
+        .More(count = c1, cell = first, rest = others) {
+            cell = cast(Family = function (x) { Access(at_cell(slots, x), .Uninitialized, T = T) }, value = first, equal = at_j);
+            next = transitivity(congruence(function (x) { step(n, x) }, at_j), step_before_end_is_successor(Natural.Successor(j) == n, _));
+            shift: j + .Successor(c1) == .Successor(j) + c1 = _;
+            moved = cast(
+                Family = function (x) { Access(at_offset(slots, x), replicate(truncated_difference(n, x), Content.Uninitialized), T = Array(T, truncated_difference(n, x))) },
+                value = accessible,
+                equal = shift,
+            );
+            (run = up) = self(slots, p = .Successor(p), c = c1, j = .Successor(j), at_j = next, cells = others, accessible = moved);
+            (run = longer) = prepend(slots, a = j, m = truncated_difference(n, .Successor(j)), cell, run = up);
+            size: .Successor(truncated_difference(n, .Successor(j))) == truncated_difference(n, j) = _;
+            run = cast(
+                Family = function (m) { Access(at_offset(slots, j), replicate(m, Content.Uninitialized), T = Array(T, m)) },
+                value = longer,
+                equal = size,
+            );
+            (run)
+        }
+    }
+};
+
+// The `n` empty cells of positions `q` on, one for each slot of the ring in
+// the order of the ring from the slot of `q`, gathered into the empty array.
+public gather_cells = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    q: Natural,
+    some: 0 < n,
+    cells: Cells(slots, q, n),
+) -> (access: Access(slots, .Uninitialized)) {
+    k = slot_of(n, q);
+    inside = slot_is_below_size(n, q, some);
+    match n {
+        .Zero { match absurd(T = Empty) { } }
+        .Successor(n1) {
+            (run = high, q = q2, d = d, wrapped = wrapped, length_field_counts_items = length_field_counts_items, rest = rest) =
+                cells_split_at_ring_end(slots, p = q, c = n1, k, at_k = .Reflexivity, cells, inside = inside);
+            to_k: k == 0 + d = _;
+            accessible = cast(
+                Family = function (x) { Access(at_offset(slots, x), replicate(truncated_difference(n, x), Content.Uninitialized), T = Array(T, truncated_difference(n, x))) },
+                value = high,
+                equal = to_k,
+            );
+            (run = whole) = low_onto(slots, p = q2, c = d, j = 0, at_j = wrapped, cells = rest, accessible);
+            all = cast(Family = function (x) { Access(x, replicate(n, Content.Uninitialized), T = Array(T, n)) }, value = whole, equal = memory.offset_whole(at = slots));
+            (access = gathered) = memory.gather(at = slots, access = all);
+            (access = gathered)
+        }
+    }
+};
+
+// A ring later the slot is the same: the cell a receive frees serves the
+// position a ring after the one it held.
+public slot_a_ring_later_is_same = function (n: Natural, p: Natural, some: 0 < n) -> slot_of(n, p + n) == slot_of(n, p) {
+    match p {
+        .Zero {
+            match n {
+                .Zero { match absurd(T = Empty) { } }
+                .Successor(n1) {
+                    below: slot_of(.Successor(n1), n1) == n1 = slot_before_wrap_is_position(.Successor(n1), _);
+                    transitivity(congruence(function (x) { step(.Successor(n1), x) }, below), step_at_end_wraps_to_zero(Natural.Successor(n1) == .Successor(n1), .Reflexivity))
+                }
+            }
+        }
+        .Successor(q) { congruence(function (x) { step(n, x) }, self(n, q, some)) }
+    }
+};
+
+// One more message after the last of a chain: the message at position `q`,
+// the position right after the chain.
+push_full = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    id: Name = _,
+    p: Natural = _,
+    c: Natural = _,
+    full: Fulls(slots, id, p, c),
+    q: Natural,
+    at_end: q == p + c = _,
+    w: Write,
+    v: u64,
+    wrote: Wrote(id, w, v),
+    length_field_counts_items: natural(v) <= .Successor(q) = _,
+    cell: At(Message(slots, slot_of(n, q)), view(w)),
+) -> (full: Fulls(slots, id, p, .Successor(c))) {
+    match full {
+        .None {
+            here: q == p = _;
+            .Reflexivity = here;
+            (full = .More(from = p, count = 0, w, v, wrote, length_field_counts_items, cell, rest = .None(from = .Successor(p))))
+        }
+        .More(v = v1, count = c1, w = w1, wrote = wrote1, length_field_counts_items = counted1, cell = cell1, rest = rest) {
+            (full = longer) = self(slots, full = rest, q, w, v, wrote, cell);
+            (full = .More(from = p, count = .Successor(c1), w = w1, v = v1, wrote = wrote1, length_field_counts_items = counted1, cell = cell1, rest = longer))
+        }
+    }
+};
+
+// One more free cell after the last of a chain: the cell of position `q`, the
+// position right after the chain.
+push_free = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    id: Name = _,
+    p: Natural = _,
+    c: Natural = _,
+    vacant: Frees(slots, id, p, c),
+    q: Natural,
+    at_end: q == p + c = _,
+    w: Write,
+    v: u64,
+    wrote: Wrote(id, w, v),
+    freeing_appends_cell_to_free_chain: v <= truncated_difference(.Successor(q), n) = _,
+    cell: At(Access(at_cell(slots, slot_of(n, q)), .Uninitialized), view(w)),
+) -> (vacant: Frees(slots, id, p, .Successor(c))) {
+    match vacant {
+        .None {
+            here: q == p = _;
+            .Reflexivity = here;
+            (vacant = .More(from = p, count = 0, w, v, wrote, cell, rest = .None(from = .Successor(p))))
+        }
+        .More(v = v1, count = c1, w = w1, wrote = wrote1, freeing_appends_cell_to_free_chain = freed1, cell = cell1, rest = rest) {
+            (vacant = longer) = self(slots, vacant = rest, q, w, v, wrote, cell);
+            (vacant = .More(from = p, count = .Successor(c1), w = w1, v = v1, wrote = wrote1, cell = cell1, rest = longer))
+        }
+    }
+};
+
+// ---- How a side waits ------------------------------------------------------
+
+// What a side that finds the ring full, or empty, does next: it tries again,
+// `.Spins`, with `next` its count of tries, or it waits on its bell,
+// `.Sleeps`, for which the call sets its flag, so that the other side rings
+// it. A side that spins leaves its flag as it was.
+public Waiting = free type { public Spins(next: u64), public Sleeps };
+
+// How many times a side tries again, with a yield between two tries, before
+// it sleeps. A sleep and the ring that wakes it cost two system calls of the
+// futex where the other side runs on another thread, a few microseconds; a
+// try costs two loads and a look, and a yield a step of the task, a hundred
+// or two instructions. Thirty-two tries take about as long as the
+// sleep they may save, so a side that spins and then sleeps never pays more
+// than twice what the better of the two costs. On one thread the other side
+// runs between two tries only on a loop that turns, `evented` and `ring`,
+// and a spin there runs the other tasks first.
+public spin_turns: u64 = 32;
+
+// What a side asks, after `spins` tries that found nothing: to spin while
+// `spin_turns` allows, then to sleep.
+public waiting_after = function (spins: u64) -> Waiting {
+    match spins < spin_turns {
+        .Yes { .Spins(next = spins + 1) }
+        .No { .Sleeps }
+    }
+};
+
+// A content that holds a value. `Full` says that too, and that the value is
+// filled, which a read owes and takes from `Solid` where it reads.
+public Held = ghost type (T: Type = _, content: Content(T)) {
+    Held(value: T): Self(.Initialized(value)),
+};
+
+// A content that holds a value is full where every value of its type is.
+held_content_of_solid_type_is_full = function (T: Type = _, content: Content(T) = _, held: Held(content), solid: Solid(T)) -> Full(content) {
+    match held {
+        .Held(v) { .Full(solid(v)) }
+    }
+};
+
+
+// ---- The cell ----------------------------------------------------------------
+
+// The sender's words first, then the receiver's: each side writes its own
+// count and its own place in the ring, and reads the other's count. `last` is
+// the count the sender closed at, and `limit` the receiver's copy of it.
+//
+// 128 bytes that nothing uses stand between the sender's words and the
+// receiver's, and between those and the bells and the ring. It is the false
+// sharing that Folly's ProducerConsumerQueue and rtrb's `CachePadded` avoid:
+// two threads that each write a word of one cache line take the line from
+// each other at every message. A line is 128 bytes on arm64-apple, and on
+// x86_64 the prefetcher loads lines two by two, so 128 bytes keep the words
+// of the two sides apart wherever the cell starts.
+public Channel = type (T: linear Type, n: Natural) {
+    public Channel(
+        sent: u64,
+        shut: u64,
+        receiver_waits: u64,
+        count: u64,
+        tail: u64,
+        last: u64,
+        sender_capacity: u64,
+        sender_sleeps: u64,
+        sender_pad: Array(u64, 16),
+        got: u64,
+        sender_waits: u64,
+        taken: u64,
+        head: u64,
+        closing: u64,
+        limit: u64,
+        receiver_capacity: u64,
+        receiver_sleeps: u64,
+        receiver_pad: Array(u64, 16),
+        receiver_bell: Bell,
+        sender_bell: Bell,
+        slots: Array(T, n),
+    ),
+};
+
+// A flag of 0 is .Open, and any other value .Held (below, the flags).
+public wait_rule = function (value: u64) -> Phase {
+    match natural(value) {
+        .Zero { .Open }
+        .Successor(more) { .Held }
+    }
+};
+
+// Whether a side's flag is set, by its plain copy `m`: where it is, the side
+// holds the Turn of the flag's last write, its own.
+public Waits = tracked type (at: Pointer(u64), id: Name, m: u64) {
+    Clear(clear: m == 0),
+    Set(set: m == 1, w: Write, turn: Turn(at, id, w)),
+};
+
+// The names of the parts of a channel: the five atomic cells, and the tickets
+// of ghost state that say which case each side and the stage are in.
+public Ids = ghost type {
+    Ids(
+        sent: Name,
+        got: Name,
+        shut: Name,
+        rxw: Name,
+        txw: Name,
+        idle_sender: Name,
+        lent_sender: Name,
+        idle_receiver: Name,
+        lent_receiver: Name,
+        reading: Name,
+        closing: Name,
+        rmark: Name,
+        handle_keeps_state_positive: Name,
+    ),
+};
+
+// The names a channel's tokens are known by: the invariant, and its parts.
+public Names = ghost type { Names(name: Name, ids: Ids) };
+
+public Ticket = function (book: Name) -> tracked Type { mutex.Tickets(book, 1, 1) };
+
+// Whether the sender holds the free cell of the next position, between taking
+// it and publishing it: the chain of free cells starts at `fv`, which is the
+// count sent or one past it. A ticket of each case is in the content, and the
+// other with the sender, so each side refutes the case it is not in.
+public SendLend = tracked type (names: Ids, fv: Natural, sv: u64) {
+    Idle(at: fv == sv, ticket: Ticket(names.lent_sender)),
+    Lent(at: fv == .Successor(sv), ticket: Ticket(names.idle_sender)),
+};
+
+// The same for the receiver and the message at its next position.
+public ReceiveLend = tracked type (names: Ids, fr: Natural, gv: u64) {
+    Idle(at: fr == gv, ticket: Ticket(names.lent_receiver)),
+    Lent(at: fr == .Successor(gv), ticket: Ticket(names.idle_receiver)),
+};
+
+// Whether the sender closed the channel, and the receiver found the close and
+// drained it. `shut` is 0 while it is open and 1 once it is closed, by one
+// write. At the close the sender publishes the count it sent, `final`, as two
+// halves of the access to `last`: the receiver takes one once it found the
+// close, and the other once it drained the channel, where the two agree. Tickets say which case
+// each side is in: `reading` and `closing` the receiver before and after it
+// found the close, `rmark` and `handle_keeps_state_positive` the stage before and after the drain.
+public Stage = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Ids, hv: u64, hw: Write, sv: u64, sw: Write, gv: u64) {
+    Open(open: natural(hv) == 0, turn: Ticket(names.closing), mark: Ticket(names.rmark)),
+    Shut(
+        shut: natural(hv) == 1,
+        final: u64,
+        same: final == sv,
+        wrote_h: Wrote(names.shut, hw, hv),
+        wrote_s: Wrote(names.sent, sw, sv),
+        behind: ViewLessOrEqual(view(sw), view(hw)) = _,
+        kept: At(Access(at.last.pointer, final, part = 1/2), view(hw)),
+        fresh: At(Access(at.last.pointer, final, part = 1/2), view(hw)),
+        turn: Ticket(names.closing),
+        mark: Ticket(names.rmark),
+    ),
+    Seen(
+        shut: natural(hv) == 1,
+        final: u64,
+        same: final == sv,
+        wrote_h: Wrote(names.shut, hw, hv),
+        kept: At(Access(at.last.pointer, final, part = 1/2), view(hw)),
+        turn: Ticket(names.reading),
+        mark: Ticket(names.rmark),
+    ),
+    Drained(
+        shut: natural(hv) == 1,
+        none: natural(gv) == natural(sv),
+        turn: Ticket(names.reading),
+        handle_keeps_state_positive: Ticket(names.handle_keeps_state_positive),
+    ),
+};
+
+// What the invariant of a channel holds: the five atomic cells with their
+// states, the messages from the receiver's next position to the count sent,
+// the free cells from the sender's next position to a ring past the count
+// received, and the cases.
+public Inside = function (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Ids) -> tracked Type {
+    (
+        sv: ghost u64 = _,
+        sw: Write = _,
+        sent: RiseCell(at.sent.pointer, names.sent, sv, sw) = _,
+        gv: ghost u64 = _,
+        gw: Write = _,
+        got: RiseCell(at.got.pointer, names.got, gv, gw) = _,
+        hv: ghost u64 = _,
+        hw: Write = _,
+        shut: RiseCell(at.shut.pointer, names.shut, hv, hw) = _,
+        rv: ghost u64 = _,
+        rw: Write = _,
+        rxw: Cell(at.receiver_waits.pointer, names.rxw, wait_rule, rv, rw) = _,
+        tv: ghost u64 = _,
+        tw: Write = _,
+        txw: Cell(at.sender_waits.pointer, names.txw, wait_rule, tv, tw) = _,
+        behind: natural(gv) <= natural(sv) = _,
+        ahead: sv <= gv + n = _,
+        fr: Natural = _,
+        receive: ReceiveLend(names, fr, gv) = _,
+        received: fr <= sv = _,
+        full: Fulls(at.slots.pointer, names.sent, fr, truncated_difference(sv, fr)) = _,
+        fv: Natural = _,
+        send: SendLend(names, fv, sv) = _,
+        sendable: fv <= gv + n = _,
+        vacant: Frees(at.slots.pointer, names.got, fv, truncated_difference(gv + n, fv)) = _,
+        stage: Stage(at, names, hv, hw, sv, sw, gv) = _,
+    )
+};
+
+// The fact of the invariant of a channel.
+public Shared = function (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) -> ghost Type {
+    Invariant(names.name, Inside(at, names.ids), .Atomic, 1)
+};
+
+// What each side holds to load and update the five cells: a half of each Seen.
+public Parts = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Ids) {
+    Parts(
+        sent: Seen(at.sent.pointer, names.sent, 1/2),
+        got: Seen(at.got.pointer, names.got, 1/2),
+        shut: Seen(at.shut.pointer, names.shut, 1/2),
+        rxw: Seen(at.receiver_waits.pointer, names.rxw, 1/2),
+        txw: Seen(at.sender_waits.pointer, names.txw, 1/2),
+    ),
+};
+
+// The right to send: a half of what opens the invariant and of each Seen; the
+// Turn of `sent`, of its last write, whose count it keeps in `count`, and of
+// `shut`; the cell of its next position, `tail`; its copy of the capacity;
+// the access to `last`, which it writes at its close; and the right to ring
+// the receiver's bell.
+public Sender = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
+    Sender(
+        shared: Shared(at, names),
+        stake: Stake(names.name, 1/2) = _,
+        parts: Parts(at, names.ids),
+        s: ghost u64,
+        sw: Write,
+        wrote: Wrote(names.ids.sent, sw, s),
+        turn: Turn(at.sent.pointer, names.ids.sent, sw),
+        saw: Sees(view(sw)),
+        hw: Write,
+        shut_wrote: Wrote(names.ids.shut, hw, 0),
+        shut_turn: Turn(at.shut.pointer, names.ids.shut, hw),
+        shut_saw: Sees(view(hw)),
+        count: Access(at.count.pointer, s) = _,
+        i: ghost u64,
+        tail: Access(at.tail.pointer, i) = _,
+        slot: i == slot_of(n, s),
+        c: ghost u64,
+        capacity: Access(at.sender_capacity.pointer, c) = _,
+        size: c == n,
+        sm: ghost u64,
+        sleeps: Access(at.sender_sleeps.pointer, sm) = _,
+        waits: Waits(at.sender_waits.pointer, names.ids.txw, sm),
+        last: Access(at.last.pointer, .Uninitialized) = _,
+        sender_pad: Access(at.sender_pad.pointer, .Uninitialized) = _,
+        receiver_pad: Access(at.receiver_pad.pointer, .Uninitialized) = _,
+        idle: Ticket(names.ids.idle_sender),
+        ring: Ring(at.receiver_bell.pointer),
+    ),
+};
+
+// What the receiver holds by its flag `closing`: before it found the close,
+// its ticket of reading; after, the count the sender closed at in `limit`, a
+// half of the access to `last` that holds it, and that it has seen the write
+// of the close, and so the last write of `sent`.
+public Learnt = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names, f: u64, lim: u64) {
+    Reading(zero: f == 0, limit: Access(at.limit.pointer, .Uninitialized) = _, turn: Ticket(names.ids.reading)),
+    Closing(
+        one: f == 1,
+        final: ghost u64,
+        at_lim: final == lim,
+        limit: Access(at.limit.pointer, final),
+        fresh: Access(at.last.pointer, final, part = 1/2),
+        hw: Write,
+        hv: ghost u64,
+        wrote_h: Wrote(names.ids.shut, hw, hv),
+        one_h: natural(hv) == 1,
+        saw_h: Sees(view(hw)),
+        sw: Write,
+        wrote_s: Wrote(names.ids.sent, sw, final),
+        behind: ViewLessOrEqual(view(sw), view(hw)) = _,
+        turn: Ticket(names.ids.closing),
+    ),
+};
+
+// The right to receive, the same on the other side, with the mark that says
+// the receiver has not drained the channel.
+public Receiver = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
+    Receiver(
+        shared: Shared(at, names),
+        stake: Stake(names.name, 1/2) = _,
+        parts: Parts(at, names.ids),
+        g: ghost u64,
+        gw: Write,
+        wrote: Wrote(names.ids.got, gw, g),
+        turn: Turn(at.got.pointer, names.ids.got, gw),
+        saw: Sees(view(gw)),
+        taken: Access(at.taken.pointer, g) = _,
+        j: ghost u64,
+        head: Access(at.head.pointer, j) = _,
+        slot: j == slot_of(n, g),
+        c: ghost u64,
+        capacity: Access(at.receiver_capacity.pointer, c) = _,
+        size: c == n,
+        some: 0 < n = _,
+        rm: ghost u64,
+        sleeps: Access(at.receiver_sleeps.pointer, rm) = _,
+        waits: Waits(at.receiver_waits.pointer, names.ids.rxw, rm),
+        f: ghost u64,
+        flag: Access(at.closing.pointer, f) = _,
+        lim: ghost u64 = _,
+        learnt: Learnt(at, names, f, lim),
+        idle: Ticket(names.ids.idle_receiver) = _,
+        handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive) = _,
+        ring: Ring(at.sender_bell.pointer) = _,
+        shell: memory.Shell(at, .Uninitialized) = _,
+    ),
+};
+
+// The right to end the channel from the sender's side, once it closed it.
+public Closed = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
+    Closed(
+        shared: Shared(at, names),
+        stake: Stake(names.name, 1/2) = _,
+        parts: Parts(at, names.ids),
+        s: ghost u64,
+        sw: Write,
+        wrote: Wrote(names.ids.sent, sw, s),
+        turn: Turn(at.sent.pointer, names.ids.sent, sw),
+        hw: Write,
+        shut_wrote: Wrote(names.ids.shut, hw, 1),
+        shut_turn: Turn(at.shut.pointer, names.ids.shut, hw),
+        count: Access(at.count.pointer, s) = _,
+        i: ghost u64,
+        tail: Access(at.tail.pointer, i) = _,
+        c: ghost u64,
+        capacity: Access(at.sender_capacity.pointer, c) = _,
+        sleeps: Access(at.sender_sleeps.pointer, 0),
+        sender_pad: Access(at.sender_pad.pointer, .Uninitialized) = _,
+        receiver_pad: Access(at.receiver_pad.pointer, .Uninitialized) = _,
+        idle: Ticket(names.ids.idle_sender) = _,
+        ring: Ring(at.receiver_bell.pointer),
+    ),
+};
+
+// The right to end it from the receiver's side, once it found it closed and
+// drained it: the mark the stage held until then.
+public Drained = tracked type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
+    Drained(
+        shared: Shared(at, names),
+        stake: Stake(names.name, 1/2) = _,
+        parts: Parts(at, names.ids),
+        g: ghost u64,
+        gw: Write,
+        wrote: Wrote(names.ids.got, gw, g),
+        turn: Turn(at.got.pointer, names.ids.got, gw),
+        taken: Access(at.taken.pointer, g) = _,
+        j: ghost u64,
+        head: Access(at.head.pointer, j) = _,
+        c: ghost u64,
+        capacity: Access(at.receiver_capacity.pointer, c) = _,
+        some: 0 < n = _,
+        rm: ghost u64,
+        sleeps: Access(at.receiver_sleeps.pointer, rm) = _,
+        waits: Waits(at.receiver_waits.pointer, names.ids.rxw, rm),
+        flag: Access(at.closing.pointer, 1),
+        final: ghost u64,
+        limit: Access(at.limit.pointer, final) = _,
+        last: Access(at.last.pointer, final) = _,
+        idle: Ticket(names.ids.idle_receiver) = _,
+        turn_c: Ticket(names.ids.closing),
+        mark: Ticket(names.ids.rmark),
+        ring: Ring(at.sender_bell.pointer) = _,
+        shell: memory.Shell(at, .Uninitialized) = _,
+    ),
+};
+
+// ---- make --------------------------------------------------------------------
+
+// The empty ring, published by the first write of the receiver's count, as
+// the free cells of the first `n` positions: before the first wrap the slot
+// of a position is the position.
+first_frees = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    id: Name = _,
+    w: Write = _,
+    zero: u64,
+    wrote: Wrote(id, w, zero),
+    none: natural(zero) == 0,
+    some: 0 < n,
+    kept: At(Access(slots, replicate(n, Content.Uninitialized)), view(w)),
+) -> (vacant: Frees(slots, id, 0, n)) {
+    whole = cast(
+        Family = function (x) { At(Access(x, replicate(n, Content.Uninitialized), T = Array(T, n)), view(w)) },
+        value = kept,
+        equal = symmetry(memory.offset_whole(at = slots)),
+    );
+    match n {
+        .Zero { match absurd(T = Empty) { } }
+        .Successor(n1) { stamped_frees(slots, zero, wrote, none, a = 0, m = n1, kept = whole) }
+    }
+};
+
+// The tickets of a channel: a new name for each, with its one ticket.
+Tickets = tracked type {
+    Tickets(
+        idle_sender: Name,
+        lent_sender: Name,
+        idle_receiver: Name,
+        lent_receiver: Name,
+        reading: Name,
+        closing: Name,
+        rmark: Name,
+        handle_keeps_state_positive: Name,
+        t_idle_sender: Ticket(idle_sender),
+        t_lent_sender: Ticket(lent_sender),
+        t_idle_receiver: Ticket(idle_receiver),
+        t_lent_receiver: Ticket(lent_receiver),
+        t_reading: Ticket(reading),
+        t_closing: Ticket(closing),
+        t_rmark: Ticket(rmark),
+        t_alive: Ticket(handle_keeps_state_positive),
+    ),
+};
+
+new_tickets = tracked function () -> (tickets: Tickets) {
+    (name = idle_sender, token = t_idle_sender) = logical.start(law = mutex.issued(1), state = 1);
+    (name = lent_sender, token = t_lent_sender) = logical.start(law = mutex.issued(1), state = 1);
+    (name = idle_receiver, token = t_idle_receiver) = logical.start(law = mutex.issued(1), state = 1);
+    (name = lent_receiver, token = t_lent_receiver) = logical.start(law = mutex.issued(1), state = 1);
+    (name = reading, token = t_reading) = logical.start(law = mutex.issued(1), state = 1);
+    (name = closing, token = t_closing) = logical.start(law = mutex.issued(1), state = 1);
+    (name = rmark, token = t_rmark) = logical.start(law = mutex.issued(1), state = 1);
+    (name = handle_keeps_state_positive, token = t_alive) = logical.start(law = mutex.issued(1), state = 1);
+    (tickets = .Tickets(idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive, t_idle_sender, t_lent_sender, t_idle_receiver, t_lent_receiver, t_reading, t_closing, t_rmark, t_alive))
+};
+
+// What the invariant of a new channel holds: the five cells at their first
+// writes, no message, the whole ring free, and every case at its start.
+fresh_inside = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sw: Write,
+    gw: Write,
+    hw: Write,
+    rw: Write,
+    tw: Write,
+    sent: RiseCell(at.sent.pointer, ids.sent, 0, sw),
+    got: RiseCell(at.got.pointer, ids.got, 0, gw),
+    shut: RiseCell(at.shut.pointer, ids.shut, 0, hw),
+    rxw: Cell(at.receiver_waits.pointer, ids.rxw, wait_rule, 0, rw),
+    txw: Cell(at.sender_waits.pointer, ids.txw, wait_rule, 0, tw),
+    l_receiver: Ticket(ids.lent_receiver),
+    l_sender: Ticket(ids.lent_sender),
+    vacant: Frees(at.slots.pointer, ids.got, 0, n),
+    t_close: Ticket(ids.closing),
+    mark: Ticket(ids.rmark),
+) -> (inside: Inside(at, ids)) {
+    (
+        inside = (
+            sv = 0,
+            sw = sw,
+            sent = sent,
+            gv = 0,
+            gw = gw,
+            got = got,
+            hv = 0,
+            hw = hw,
+            shut = shut,
+            rv = 0,
+            rw = rw,
+            rxw = rxw,
+            tv = 0,
+            tw = tw,
+            txw = txw,
+            fr = 0,
+            receive = .Idle(at = .Reflexivity, ticket = l_receiver),
+            full = .None(from = 0),
+            fv = 0,
+            send = .Idle(at = .Reflexivity, ticket = l_sender),
+            vacant = vacant,
+            stage = .Open(open = .Reflexivity, turn = t_close, mark),
+        ),
+    )
+};
+
+// Puts the content of a new channel in a new invariant, with nothing else in
+// scope for its search.
+share_inside = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    shallow: depth(T) < 1,
+    plain: NoMask(T),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    inside: Inside(at, ids),
+    mask: Mask(thread, bound),
+) -> (name: Name, shared: Invariant(name, Inside(at, ids), .Atomic, 1), stake: Stake(name, 1), mask = _) {
+    (name = name, handle = shared, left = whole) = invariant.create(
+        P = function (name) { Inside(at, ids) },
+        Left = function (name) { Stake(name, 1) },
+        kind = .Atomic,
+        fill = function (kept = (inside = x)) { (inside = x) },
+        Kept = (inside: Inside(at, ids)),
+        level = 1,
+        kept = (inside),
+    );
+    (name, shared, stake = whole)
+};
+
+public make = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    access: Access(at, .Uninitialized),
+    capacity: u64,
+    size: capacity == n = _,
+    some: 0 < n = _,
+    shallow: depth(T) < 1 = _,
+    plain: NoMask(T) = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+) -> (
+    names: Names,
+    sender: Sender(at, names),
+    space: Listen(at.sender_bell.pointer),
+    receiver: Receiver(at, names),
+    items: Listen(at.receiver_bell.pointer),
+    mask = _,
+) {
+    mutable at.sent = 0;
+    mutable at.shut = 0;
+    mutable at.receiver_waits = 0;
+    mutable at.count = 0;
+    mutable at.tail = 0;
+    mutable at.sender_capacity = capacity;
+    mutable at.sender_sleeps = 0;
+    mutable at.got = 0;
+    mutable at.sender_waits = 0;
+    mutable at.taken = 0;
+    mutable at.head = 0;
+    mutable at.closing = 0;
+    mutable at.receiver_capacity = capacity;
+    mutable at.receiver_sleeps = 0;
+    mutable at.receiver_bell = .Bell(state = 0, pad = 0, waiter = 0);
+    mutable at.sender_bell = .Bell(state = 0, pad = 0, waiter = 0);
+    (access = blank) = memory.spread(at = at.slots.pointer);
+    (id = sid, w = sw, cell = sent_cell, seen = sent_seen, saw = sent_saw, publishing_appends_message_to_chain = nothing_s, wrote = sent_wrote, turn = sent_turn) =
+        atomic.rise_share(at = at.sent.pointer, P = Unit);
+    atomic.at_objective(kept = nothing_s);
+    (id = gid, w = gw, cell = got_cell, seen = got_seen, saw = got_saw, publishing_appends_message_to_chain = ring_kept, wrote = got_wrote, turn = got_turn) =
+        atomic.rise_share(at = at.got.pointer, P = Access(at.slots.pointer, [.Uninitialized; n]), publish = blank);
+    (id = hid, w = hw, cell = shut_cell, seen = shut_seen, saw = shut_saw, publishing_appends_message_to_chain = nothing_h, wrote = shut_wrote, turn = shut_turn) =
+        atomic.rise_share(at = at.shut.pointer, P = Unit);
+    atomic.at_objective(kept = nothing_h);
+    (id = rid, w = rw, cell = receiver_cell, seen = receiver_seen, publishing_appends_message_to_chain = nothing_r) = atomic.share(at = at.receiver_waits.pointer, rule = wait_rule, P = Unit);
+    atomic.at_objective(kept = nothing_r);
+    (id = tid, w = tw, cell = sender_cell, seen = sender_seen, publishing_appends_message_to_chain = nothing_t) = atomic.share(at = at.sender_waits.pointer, rule = wait_rule, P = Unit);
+    atomic.at_objective(kept = nothing_t);
+    (vacant = frees) = first_frees(slots = at.slots.pointer, zero = 0, wrote = got_wrote, none = .Reflexivity, some, kept = ring_kept);
+    (tickets = .Tickets(idle_sender = idle_sender, lent_sender = lent_sender, idle_receiver = idle_receiver, lent_receiver = lent_receiver, reading = reading, closing = closing, rmark = rmark, handle_keeps_state_positive = handle_keeps_state_positive, t_idle_sender = t_idle_sender, t_lent_sender = t_lent_sender, t_idle_receiver = t_idle_receiver, t_lent_receiver = t_lent_receiver, t_reading = t_reading, t_closing = t_closing, t_rmark = t_rmark, t_alive = t_alive)) = new_tickets();
+    ids: Ids = .Ids(sid, gid, hid, rid, tid, idle_sender, lent_sender, idle_receiver, lent_receiver, reading, closing, rmark, handle_keeps_state_positive);
+    (inside = content) = fresh_inside(
+        at,
+        ids,
+        sw,
+        gw,
+        hw,
+        rw,
+        tw,
+        sent = sent_cell,
+        got = got_cell,
+        shut = shut_cell,
+        rxw = receiver_cell,
+        txw = sender_cell,
+        l_receiver = t_lent_receiver,
+        l_sender = t_lent_sender,
+        vacant = frees,
+        t_close = t_closing,
+        mark = t_rmark,
+    );
+    (name = name, shared = shared, stake = whole) = share_inside(at, ids, shallow, plain, above, inside = content, mask);
+    names: Names = .Names(name, ids);
+    (sees = sent_sees) = atomic.sees_introduction(saw = sent_saw);
+    (sees = shut_sees) = atomic.sees_introduction(saw = shut_saw);
+    (sees = got_sees) = atomic.sees_introduction(saw = got_saw);
+    (listen = items, ring = receiver_ring) = make_bell(ev = at.receiver_bell.pointer);
+    (listen = space, ring = sender_ring) = make_bell(ev = at.sender_bell.pointer);
+    (left = s_stake, right = r_stake) = invariant.split_stake(p = 1/2, q = 1/2, stake = whole);
+    (left = s_sent, right = r_sent) = atomic.split_seen(at = at.sent.pointer, p = 1/2, q = 1/2, seen = sent_seen);
+    (left = s_got, right = r_got) = atomic.split_seen(at = at.got.pointer, p = 1/2, q = 1/2, seen = got_seen);
+    (left = s_shut, right = r_shut) = atomic.split_seen(at = at.shut.pointer, p = 1/2, q = 1/2, seen = shut_seen);
+    (left = s_receiver, right = r_receiver) = atomic.split_seen(at = at.receiver_waits.pointer, p = 1/2, q = 1/2, seen = receiver_seen);
+    (left = s_sender, right = r_sender) = atomic.split_seen(at = at.sender_waits.pointer, p = 1/2, q = 1/2, seen = sender_seen);
+    (
+        names,
+        sender = .Sender(
+            shared,
+            parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_receiver, txw = s_sender),
+            s = 0,
+            sw,
+            wrote = sent_wrote,
+            turn = sent_turn,
+            saw = sent_sees,
+            hw,
+            shut_wrote,
+            shut_turn,
+            shut_saw = shut_sees,
+            i = 0,
+            slot = .Reflexivity,
+            c = capacity,
+            size,
+            sm = 0,
+            waits = .Clear(clear = .Reflexivity),
+            idle = t_idle_sender,
+            ring = receiver_ring,
+            stake = s_stake,
+        ),
+        space,
+        receiver = .Receiver(
+            shared,
+            parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_receiver, txw = r_sender),
+            g = 0,
+            gw,
+            wrote = got_wrote,
+            turn = got_turn,
+            saw = got_sees,
+            j = 0,
+            slot = .Reflexivity,
+            c = capacity,
+            size,
+            rm = 0,
+            waits = .Clear(clear = .Reflexivity),
+            f = 0,
+            learnt = .Reading(zero = .Reflexivity, turn = t_reading),
+            stake = r_stake,
+            lim = 0,
+            idle = t_idle_receiver,
+            handle_keeps_state_positive = t_alive,
+            ring = sender_ring,
+        ),
+        items,
+    )
+};
+
+// ---- The places of the two sides ---------------------------------------------
+
+// The slot after slot `i`, which is the slot of position `p`: the slot of the
+// next position.
+next_slot = function (n: Natural, p: Natural, i: u64, c: u64, size: c == n, inside: i < n, slot: i == slot_of(n, p))
+    -> (next: u64, slot: next == slot_of(n, .Successor(p)), inside: next < n = _) {
+    i1 = i + 1;
+    to_step = congruence(function (x) { step(n, x) }, symmetry(slot));
+    match i1 == c {
+        .Yes(proof = at_end) {
+            wrapped = step_at_end_wraps_to_zero(Natural.Successor(i) == n, _);
+            (next = 0, slot = symmetry(transitivity(to_step, wrapped)))
+        }
+        .No(refutation = more) {
+            moved = step_before_end_is_successor(Natural.Successor(i) == n, _);
+            (next = i1, slot = symmetry(transitivity(to_step, moved)))
+        }
+    }
+};
+
+// ---- The flags ---------------------------------------------------------------
+// Each flag says that a side waits on its bell, and only that side writes it:
+// the eventcount of Folly's EventCount and of Vyukov. A side that is to sleep
+// sets its flag, fences at .Sequential and looks at the ring again; the other
+// side, after the store that publishes a message or the close, loads the flag
+// with that store and the load in the order of .Sequential (`publish`), and
+// rings where it is set. Of the two, one is first in that order, so one sees
+// the other: no wake is lost. A side clears its own flag
+// when it next receives or sends, so a message costs the other side a fence
+// and a load, and no update in place.
+//
+// A flag of 0 is .Open, and any other value .Held: a side sets its flag from
+// 0 by a compare and exchange, which gives it the Turn, and clears it by a
+// store of 0, which gives the Turn back. A plain word of the side says
+// whether it is set.
+
+// The order a side publishes a message or the close at. On arm64 a store
+// and then a load at .Sequential are `stlr` and `ldar`, which the machine
+// keeps in order with no barrier between them, so the side that sends needs
+// no fence: it stores its count at .Sequential and loads the other side's
+// flag at .Sequential. On x86_64 a store at .Sequential is an `xchg`, which
+// costs what the fence does, so the side stores at .Release, fences and
+// loads the flag at .Relaxed. The side that sleeps fences on both, before
+// its second look: a fence at .Sequential on one side and two accesses at
+// .Sequential on the other are in one order, as two fences are.
+publish: MemoryOrder = match target {
+    .X86_64Linux { .Release }
+    .Arm64Apple { .Sequential }
+};
+
+// A fence at .Sequential that acquires nothing and releases nothing: it
+// orders the thread's store before it and its load after it.
+full_fence = function (thread: ThreadId = _, bound: Bound = _, mask: Mask(thread, bound) = _) -> (mask = _) {
+    (will = nothing) = atomic.acquires_none(thread);
+    (kept = empty) = atomic.at_plain(P = Unit, v = none, held = .Unit);
+    (pending = waiting) = atomic.pending_at(P = Unit, v = none, thread = thread, will = nothing, kept = empty);
+    (released = (kept = after)) = atomic.fence(order = .Sequential, pending = waiting, P = Unit, Q = Unit, held = .Unit);
+    atomic.at_objective(kept = after);
+};
+
+// What the exchange of a flag from 0 to 1 needs of the side's token: where
+// the flag is set, the side holds the Turn of its last write, so the state
+// is .Held and not 0.
+set_wait_flag_is_held = tracked function (
+    flag: Pointer(u64),
+    id: Name = _,
+    value: ghost u64 = _,
+    w: Write = _,
+    m: ghost u64 = _,
+    cell: Cell(flag, id, wait_rule, value, w) = _,
+    waits: Waits(flag, id, m),
+) -> (cell, waits, held_if: function (one: m == 1) -> wait_rule(value) == .Held) {
+    match waits {
+        .Clear(clear = zero) {
+            (
+                cell,
+                waits = .Clear(clear = zero),
+                held_if = function (one) {
+                    bad = congruence(function (x) { natural(x) }, transitivity(symmetry(zero), one));
+                    match bad { }
+                },
+            )
+        }
+        .Set(set = one, w = r, turn = turn) {
+            (cell = kept, turn = back, held = held) = atomic.turn_last(at = flag, cell = cell, turn = turn);
+            (cell = kept, waits = .Set(set = one, w = r, turn = back), held_if = function (x) { held })
+        }
+    }
+};
+
+// The exchange that sets a flag from 0: where it succeeds, the flag was
+// clear, and the side has the Turn of the write of 1. Where it fails, the
+// flag was set already, by the side.
+settle_flag = tracked function (
+    flag: Pointer(u64),
+    id: Name = _,
+    thread: ThreadId = _,
+    old: ghost u64 = _,
+    last: Write = _,
+    here: View = _,
+    found: ghost u64 = _,
+    ok: Decision(found == 0),
+    saw: In(here) = _,
+    m: ghost u64 = _,
+    waits: Waits(flag, id, m),
+    held_if: function (one: m == 1) -> wait_rule(old) == .Held,
+    outcome: tracked Exchanged(flag, id, wait_rule, old, last, 1, .Release, .Relaxed, thread, none, here, ok),
+) -> (
+    state: ghost u64 = _,
+    w: Write = _,
+    cell: Cell(flag, id, wait_rule, state, w),
+    got: match ok {
+        .Yes { (waits: Waits(flag, id, 1)) }
+        .No { (waits: Waits(flag, id, m)) }
+    },
+) {
+    match ok {
+        .Yes {
+            (same = was, next = written, cell = cell, turn = stamped) = outcome;
+            (held = turn) = atomic.at_elimination(saw = saw, kept = stamped);
+            match waits {
+                .Set(set = one) {
+                    bad = held_if(one);
+                    .Reflexivity = was;
+                    match bad { }
+                }
+                .Clear { (cell, got = (waits = .Set(set = .Reflexivity, w = written, turn))) }
+            }
+        }
+        .No {
+            (cell = cell) = outcome;
+            (cell, got = (waits))
+        }
+    }
+};
+
+// The receiver sets its flag from 0, by a compare and exchange. Where the flag
+// is set already, the exchange fails and leaves it.
+set_receiver_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    m: ghost u64,
+    waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (
+    found: ghost u64,
+    ok: Decision(found == 0),
+    got: match ok {
+        .Yes { (waits: Waits(at.receiver_waits.pointer, names.ids.rxw, 1)) }
+        .No { (waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m)) }
+    },
+    stake = _,
+    part,
+    mask = _,
+) {
+    (saw = start) = atomic.in_none();
+    atomic.released_none(thread);
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (cell = flag0, waits = mine, held_if = held_if) = set_wait_flag_is_held(flag = at.receiver_waits.pointer, waits);
+    (found, ok, seen = lent, saw = here, outcome = outcome) = atomic.compare_exchange(
+        at = at.receiver_waits.pointer,
+        expected = 0,
+        desired = 1,
+        success = .Release,
+        failure = .Relaxed,
+        cell = flag0,
+        seen = part,
+        saw = start,
+    );
+    (cell = flag, got = got) = settle_flag(flag = at.receiver_waits.pointer, ok, waits = mine, held_if, outcome, saw = here);
+    invariant.close(handle = shared, inside = (rxw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (found, ok, got, part = back)
+};
+
+// The receiver clears its flag, by a store of 0 at .Release. Cold: only a side
+// that slept has it set.
+#[cold]
+clear_receiver_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    w: Write,
+    turn: Turn(at.receiver_waits.pointer, names.ids.rxw, w),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (cell = flag0, turn = mine, same = last) = atomic.turn_last(at = at.receiver_waits.pointer, turn = turn);
+    .Reflexivity = last;
+    (cell = flag, seen = lent, saw = here, turn = gone) = atomic.store(
+        at = at.receiver_waits.pointer,
+        value = 0,
+        order = .Release,
+        released = none,
+        cell = flag0,
+        seen = part,
+        turn = mine,
+        saw = start,
+    );
+    invariant.close(handle = shared, inside = (rxw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    atomic.at_objective(kept = gone);
+    (part = back)
+};
+
+// The sender loads the receiver's flag, at the order `wake` says.
+look_receiver_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    order: constant MemoryOrder,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (waits: u64, stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (got = waits, cell = flag, seen = lent, saw = here) = atomic.load(at = at.receiver_waits.pointer, order, seen = part, saw = start);
+    invariant.close(handle = shared, inside = (rxw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (waits, part = back)
+};
+
+// The sender sets its flag from 0, by a compare and exchange. Where the flag
+// is set already, the exchange fails and leaves it.
+set_sender_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    m: ghost u64,
+    waits: Waits(at.sender_waits.pointer, names.ids.txw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (
+    found: ghost u64,
+    ok: Decision(found == 0),
+    got: match ok {
+        .Yes { (waits: Waits(at.sender_waits.pointer, names.ids.txw, 1)) }
+        .No { (waits: Waits(at.sender_waits.pointer, names.ids.txw, m)) }
+    },
+    stake = _,
+    part,
+    mask = _,
+) {
+    (saw = start) = atomic.in_none();
+    atomic.released_none(thread);
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (cell = flag0, waits = mine, held_if = held_if) = set_wait_flag_is_held(flag = at.sender_waits.pointer, waits);
+    (found, ok, seen = lent, saw = here, outcome = outcome) = atomic.compare_exchange(
+        at = at.sender_waits.pointer,
+        expected = 0,
+        desired = 1,
+        success = .Release,
+        failure = .Relaxed,
+        cell = flag0,
+        seen = part,
+        saw = start,
+    );
+    (cell = flag, got = got) = settle_flag(flag = at.sender_waits.pointer, ok, waits = mine, held_if, outcome, saw = here);
+    invariant.close(handle = shared, inside = (txw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (found, ok, got, part = back)
+};
+
+// The sender clears its flag, by a store of 0 at .Release. Cold: only a side
+// that slept has it set.
+#[cold]
+clear_sender_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    w: Write,
+    turn: Turn(at.sender_waits.pointer, names.ids.txw, w),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (cell = flag0, turn = mine, same = last) = atomic.turn_last(at = at.sender_waits.pointer, turn = turn);
+    .Reflexivity = last;
+    (cell = flag, seen = lent, saw = here, turn = gone) = atomic.store(
+        at = at.sender_waits.pointer,
+        value = 0,
+        order = .Release,
+        released = none,
+        cell = flag0,
+        seen = part,
+        turn = mine,
+        saw = start,
+    );
+    invariant.close(handle = shared, inside = (txw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    atomic.at_objective(kept = gone);
+    (part = back)
+};
+
+// The receiver loads the sender's flag, at the order `wake` says.
+look_sender_waits = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    order: constant MemoryOrder,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (waits: u64, stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (got = waits, cell = flag, seen = lent, saw = here) = atomic.load(at = at.sender_waits.pointer, order, seen = part, saw = start);
+    invariant.close(handle = shared, inside = (txw = flag, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (waits, part = back)
+};
+
+// A clear flag's token holds nothing.
+forget_clear = tracked function (at: Pointer(u64), id: Name = _, m: ghost u64 = _, zero: m == 0, waits: Waits(at, id, m)) {
+    match waits {
+        .Clear { }
+        .Set(set = one) {
+            .Reflexivity = zero;
+            bad = congruence(function (x) { natural(x) }, one);
+            match bad { }
+        }
+    }
+};
+
+// A set flag's token holds the Turn of its last write.
+turn_of = tracked function (at: Pointer(u64), id: Name = _, m: ghost u64 = _, some: m != 0, waits: Waits(at, id, m))
+    -> (w: Write, turn: Turn(at, id, w)) {
+    match waits {
+        .Clear(clear = zero) { match some(zero) { } }
+        .Set(w = w, turn = turn) { (w, turn) }
+    }
+};
+
+// The sender, which is to sleep, sets its flag, and fences: the look at the
+// ring that comes next is after both. Cold: a side sleeps only where its
+// tries found nothing.
+#[cold]
+arm_sender = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    m: ghost u64,
+    sleeps: Access(at.sender_sleeps.pointer, m),
+    waits: Waits(at.sender_waits.pointer, names.ids.txw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (m2: ghost u64, sleeps: Access(at.sender_sleeps.pointer, m2) = _, waits: Waits(at.sender_waits.pointer, names.ids.txw, m2), stake = _, part, mask = _) {
+    (ok, got = got, part = back) = set_sender_waits(at, names, shared, part, m, waits, above);
+    full_fence();
+    match ok {
+        .Yes {
+            (waits = set) = got;
+            mutable at.sender_sleeps = 1;
+            (m2 = 1, waits = set, part = back)
+        }
+        .No {
+            (waits = same) = got;
+            (m2 = m, waits = same, part = back)
+        }
+    }
+};
+
+// The sender clears its flag where it is set: it is awake.
+disarm_sender = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    m: ghost u64,
+    sleeps: Access(at.sender_sleeps.pointer, m),
+    waits: Waits(at.sender_waits.pointer, names.ids.txw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (sleeps: Access(at.sender_sleeps.pointer, 0) = _, waits: Waits(at.sender_waits.pointer, names.ids.txw, 0), stake = _, part, mask = _) {
+    mm = at.sender_sleeps;
+    match mm == 0 {
+        .Yes(proof = zero) {
+            .Reflexivity = zero;
+            (waits, part)
+        }
+        .No(refutation = some) {
+            (w = w, turn = turn) = turn_of(at = at.sender_waits.pointer, some, waits);
+            (part = back) = clear_sender_waits(at, names, shared, part, w, turn, above);
+            mutable at.sender_sleeps = 0;
+            (waits = .Clear(clear = .Reflexivity), part = back)
+        }
+    }
+};
+
+// The sender, after the store that published a message or the close, fences
+// and rings the receiver where its flag is set.
+wake_receiver = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    ring: Ring(at.receiver_bell.pointer),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (part, ring, stake = _, mask = _, host: Host(append(_, done)) = _) {
+    (waits = theirs, part = back) = match target {
+        .X86_64Linux {
+            full_fence();
+            look_receiver_waits(at, names, shared, part, order = .Relaxed, above)
+        }
+        .Arm64Apple { look_receiver_waits(at, names, shared, part, order = .Sequential, above) }
+    };
+    match theirs == 0 {
+        .Yes { (part = back, ring) }
+        .No {
+            (ring = rung) = ring_bell(ev = at.receiver_bell.pointer, ring);
+            (part = back, ring = rung)
+        }
+    }
+};
+
+// The receiver, which is to sleep, sets its flag, and fences: the look at the
+// ring that comes next is after both. Cold: a side sleeps only where its
+// tries found nothing.
+#[cold]
+arm_receiver = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    m: ghost u64,
+    sleeps: Access(at.receiver_sleeps.pointer, m),
+    waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (m2: ghost u64, sleeps: Access(at.receiver_sleeps.pointer, m2) = _, waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m2), stake = _, part, mask = _) {
+    (ok, got = got, part = back) = set_receiver_waits(at, names, shared, part, m, waits, above);
+    full_fence();
+    match ok {
+        .Yes {
+            (waits = set) = got;
+            mutable at.receiver_sleeps = 1;
+            (m2 = 1, waits = set, part = back)
+        }
+        .No {
+            (waits = same) = got;
+            (m2 = m, waits = same, part = back)
+        }
+    }
+};
+
+// The receiver clears its flag where it is set: it is awake.
+disarm_receiver = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+    m: ghost u64,
+    sleeps: Access(at.receiver_sleeps.pointer, m),
+    waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (sleeps: Access(at.receiver_sleeps.pointer, 0) = _, waits: Waits(at.receiver_waits.pointer, names.ids.rxw, 0), stake = _, part, mask = _) {
+    mm = at.receiver_sleeps;
+    match mm == 0 {
+        .Yes(proof = zero) {
+            .Reflexivity = zero;
+            (waits, part)
+        }
+        .No(refutation = some) {
+            (w = w, turn = turn) = turn_of(at = at.receiver_waits.pointer, some, waits);
+            (part = back) = clear_receiver_waits(at, names, shared, part, w, turn, above);
+            mutable at.receiver_sleeps = 0;
+            (waits = .Clear(clear = .Reflexivity), part = back)
+        }
+    }
+};
+
+// The receiver, after the store that published a message or the close, fences
+// and rings the sender where its flag is set.
+wake_sender = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+    ring: Ring(at.sender_bell.pointer),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (part, ring, stake = _, mask = _, host: Host(append(_, done)) = _) {
+    (waits = theirs, part = back) = match target {
+        .X86_64Linux {
+            full_fence();
+            look_sender_waits(at, names, shared, part, order = .Relaxed, above)
+        }
+        .Arm64Apple { look_sender_waits(at, names, shared, part, order = .Sequential, above) }
+    };
+    match theirs == 0 {
+        .Yes { (part = back, ring) }
+        .No {
+            (ring = rung) = ring_bell(ev = at.sender_bell.pointer, ring);
+            (part = back, ring = rung)
+        }
+    }
+};
+
+// ---- send ------------------------------------------------------------------
+
+// What a send did: the message went in, or it comes back because the ring is
+// full.
+public Sent = type (T: linear Type) {
+    public Sent,
+    public Full(item: T),
+};
+
+// The holder of the Turn of `sent` knows the count: the state is its own last
+// write. The count the receiver read is at most the one it has now, which is
+// at most the count sent.
+received_count_read_is_at_most_sent = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    behind: natural(gv) <= natural(sv),
+    s: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(ids.sent, mine, s),
+    g: ghost u64 = _,
+    below: natural(g) <= natural(gv),
+    sent: RiseCell(at.sent.pointer, ids.sent, sv, sw) = _,
+    turn: Turn(at.sent.pointer, ids.sent, mine),
+) -> (sent = _, turn = _, less_or_equal: natural(g) <= natural(s) = _) {
+    (same = is_last, value = was) = atomic.rise_turn_last(at = at.sent.pointer, turn, wrote, cell = sent);
+    .Reflexivity = was;
+};
+
+// Loads the receiver's count at .Acquire. It gives the value and the write it
+// read, which the thread has seen, and that the value is at most the count
+// sent.
+look_got = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    s: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(names.ids.sent, mine, s),
+    turn: Turn(at.sent.pointer, names.ids.sent, mine),
+    part: Seen(at.got.pointer, names.ids.got, 1/2),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (g: u64, r: Write, wrote_g: Wrote(names.ids.got, r, g), saw: In(view(r)), less_or_equal: natural(g) <= natural(s), stake = _, turn, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (got = g, r = r, seen = lent, saw = here, wrote = wrote_g, below = below, read = acquired) =
+        atomic.rise_load(at = at.got.pointer, order = .Acquire, seen = part, saw = start);
+    (sent = sent_back, turn = turn_back, less_or_equal = less_or_equal) = received_count_read_is_at_most_sent(at, ids = names.ids, behind, wrote, below, turn);
+    invariant.close(handle = shared, inside = (sent = sent_back, behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (saw = seen_r) = atomic.in_mono(less_or_equal = acquired);
+    (g, r, wrote_g, saw = seen_r, less_or_equal, turn = turn_back, part = back)
+};
+
+// Two tickets of one name of one ticket cannot both be held.
+clash = tracked function (book: Name = _, left: Ticket(book), right: Ticket(book)) -> Empty {
+    (own = both) = logical.join(left, right);
+    (fact = fits) = logical.valid(own = both);
+    .Admits(rest, holds) = fits;
+    match absurd(T = Empty) { }
+};
+
+// The sender lends the free cell of its next position, the count sent: the
+// receiver's count it read leaves room, so the chain of free cells holds that
+// position, and the write of `got` that freed it is at most the one read,
+// which the thread has seen. The chain then starts one further, and the
+// tickets say that the sender holds the cell.
+sender_borrows_next_free_cell = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gw: Write = _,
+    fv: Natural = _,
+    sendable: fv <= gv + n,
+    s: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(ids.sent, mine, s),
+    g: ghost u64 = _,
+    r: Write = _,
+    wrote_g: Wrote(ids.got, r, g),
+    saw: In(view(r)) = _,
+    room: s < g + n = _,
+    sent: RiseCell(at.sent.pointer, ids.sent, sv, sw) = _,
+    got: RiseCell(at.got.pointer, ids.got, gv, gw) = _,
+    turn: Turn(at.sent.pointer, ids.sent, mine),
+    send: SendLend(ids, fv, sv) = _,
+    vacant: Frees(at.slots.pointer, ids.got, fv, truncated_difference(gv + n, fv)) = _,
+    idle: Ticket(ids.idle_sender),
+) -> (
+    sent = _,
+    got,
+    turn = _,
+    send: SendLend(ids, .Successor(sv), sv),
+    sendable: .Successor(sv) <= gv + n = _,
+    vacant: Frees(at.slots.pointer, ids.got, .Successor(sv), truncated_difference(gv + n, .Successor(sv))),
+    lent: Ticket(ids.lent_sender),
+    cell: Access(at_cell(at.slots.pointer, slot_of(n, s)), .Uninitialized),
+) {
+    (same = is_last, value = was) = atomic.rise_turn_last(at = at.sent.pointer, turn, wrote, cell = sent);
+    .Reflexivity = was;
+    (cell = got1, below = under) = atomic.rise_below(at = at.got.pointer, wrote = wrote_g, cell = got);
+    match send {
+        .Lent(ticket = other) { match clash(left = idle, right = other) { } }
+        .Idle(at = at_sv, ticket = lent) {
+            .Reflexivity = at_sv;
+            match vacant {
+                .None { match absurd(T = Empty) { } }
+                .More(v, count = k, w = w, wrote = freed_by, freeing_appends_cell_to_free_chain = freeing_appends_cell_to_free_chain, cell = stamped, rest = rest) {
+                    (cell = got2, less_or_equal = up) = atomic.risen(at = at.got.pointer, first = freed_by, second = wrote_g, cell = got1);
+                    (saw = seen_f) = atomic.in_mono(less_or_equal = up);
+                    (held = raw) = atomic.at_elimination(saw = seen_f, kept = stamped);
+                    shorter: k == truncated_difference(gv + n, .Successor(sv)) = _;
+                    rest_at = cast(Family = function (m) { Frees(at.slots.pointer, ids.got, .Successor(sv), m) }, value = rest, equal = shorter);
+                    (got = got2, send = .Lent(at = .Reflexivity, ticket = idle), vacant = rest_at, lent, cell = raw)
+                }
+            }
+        }
+    }
+};
+
+// A stage of a channel whose sender holds the Turn of `shut` at 0 is open,
+// whatever the counts.
+still_open = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    sv1: ghost u64,
+    sw1: Write,
+    gv1: ghost u64,
+    zero: 0 == hv,
+    stage: Stage(at, ids, hv, hw, sv, sw, gv) = _,
+) -> (stage: Stage(at, ids, hv, hw, sv1, sw1, gv1)) {
+    .Reflexivity = zero;
+    match stage {
+        .Open(turn = turn, mark = mark) { (stage = .Open(open = .Reflexivity, turn, mark)) }
+        .Shut(shut = bad) { match bad { } }
+        .Seen(shut = bad) { match bad { } }
+        .Drained(shut = bad) { match bad { } }
+    }
+};
+
+// What the content of the invariant is once the sender published the message
+// at the count it had, by a write of the count one more: the message is the
+// last of the chain of messages, the chain of free cells starts at the new
+// count, and the sender's ticket is back.
+publishing_appends_message_to_chain = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    gv: ghost u64 = _,
+    fr: Natural = _,
+    received: fr <= sv,
+    fv: Natural = _,
+    sendable: fv <= gv + n,
+    s: ghost u64 = _,
+    was: s == sv,
+    sv1: ghost u64 = _,
+    grew: natural(sv1) == .Successor(sv) = _,
+    next: Write = _,
+    wrote: Wrote(ids.sent, next, sv1),
+    full: Fulls(at.slots.pointer, ids.sent, fr, truncated_difference(sv, fr)) = _,
+    message: At(Message(at.slots.pointer, slot_of(n, s)), view(next)),
+    send: SendLend(ids, fv, sv) = _,
+    lent: Ticket(ids.lent_sender),
+) -> (
+    received: fr <= sv1 = _,
+    full: Fulls(at.slots.pointer, ids.sent, fr, truncated_difference(sv1, fr)),
+    send: SendLend(ids, fv, sv1),
+    ahead: sv1 <= gv + n = _,
+    idle: Ticket(ids.idle_sender),
+) {
+    .Reflexivity = was;
+    (full = longer) = push_full(slots = at.slots.pointer, full, q = sv, w = next, v = sv1, wrote, cell = message);
+    one_more: .Successor(truncated_difference(sv, fr)) == truncated_difference(sv1, fr) = _;
+    full_at = cast(Family = function (m) { Fulls(at.slots.pointer, ids.sent, fr, m) }, value = longer, equal = one_more);
+    match send {
+        .Idle(ticket = other) { match clash(left = lent, right = other) { } }
+        .Lent(at = at_next, ticket = idle) {
+            moved: fv == sv1 = transitivity(at_next, symmetry(grew));
+            (full = full_at, send = .Idle(at = moved, ticket = lent), idle)
+        }
+    }
+};
+
+// A cell of the ring that holds a message, as a message of its slot.
+pack = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), k: Natural, cell: Pointer(T), cell_at: Equal(cell, at_cell(slots, k)), item: ghost T = _, access: Access(cell, .Initialized(item)))
+    -> (message: Message(slots, k)) {
+    .Reflexivity = cell_at;
+    (message = (item, access))
+};
+
+// An empty cell of the ring, at the address its index gives.
+unpack_empty = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), k: Natural, cell: Pointer(T), cell_at: Equal(cell, at_cell(slots, k)), access: Access(at_cell(slots, k), .Uninitialized))
+    -> (access: Access(cell, .Uninitialized)) {
+    .Reflexivity = cell_at;
+    (access)
+};
+
+// The largest count: a sender that sent as many messages finds the ring full
+// for ever.
+most: u64 = 18446744073709551615;
+
+// Inlined into the step that sends, as `try_receive` is.
+#[inline]
+public try_send = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names = _,
+    sender: Sender(at, names),
+    item: T,
+    waiting: Waiting,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (result: Sent(T), sender, mask = _, host: Host(append(_, done)) = _) {
+    .Sender(
+        shared = shared,
+        stake = stake,
+        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        s = s,
+        sw = mine,
+        wrote = wrote,
+        turn = turn,
+        saw = saw,
+        hw = hw,
+        shut_wrote = shut_wrote,
+        shut_turn = shut_turn,
+        shut_saw = shut_saw,
+        count = count,
+        i = i,
+        tail = tail,
+        slot = slot,
+        c = c,
+        capacity = capacity,
+        size = size,
+        sm = sm,
+        sleeps = sleeps,
+        waits = waits,
+        last = last,
+        sender_pad = sender_pad,
+        receiver_pad = receiver_pad,
+        idle = idle,
+        ring = ring,
+    ) = sender;
+    sent_now = at.count;
+    capacity_now = at.sender_capacity;
+    (g = g0, r = r0, wrote_g = wrote_g0, saw = saw_g0, less_or_equal = le0, turn = turn0, part = p_got0) =
+        look_got(at, names, shared, wrote, turn, part = p_got, above);
+    full0 = sent_now - g0 < capacity_now;
+    // Where it found the ring full and is to sleep, it sets its flag, fences
+    // and looks again: a receive between the two looks finds the flag after
+    // its own fence, and so rings, or is seen by the second look.
+    looked: (
+        g: u64,
+        r: Write,
+        wrote_g: Wrote(names.ids.got, r, g),
+        saw: In(view(r)),
+        less_or_equal: natural(g) <= natural(s),
+        turn: Turn(at.sent.pointer, names.ids.sent, mine),
+        part: Seen(at.got.pointer, names.ids.got, 1/2),
+        part_w: Seen(at.sender_waits.pointer, names.ids.txw, 1/2),
+        m: ghost u64,
+        sleeps: Access(at.sender_sleeps.pointer, m),
+        waits: Waits(at.sender_waits.pointer, names.ids.txw, m),
+    ) = match full0 {
+        .Yes { (g = g0, r = r0, wrote_g = wrote_g0, saw = saw_g0, less_or_equal = le0, turn = turn0, part = p_got0, part_w = p_txw, m = sm, sleeps, waits) }
+        .No {
+            match waiting {
+                .Spins { (g = g0, r = r0, wrote_g = wrote_g0, saw = saw_g0, less_or_equal = le0, turn = turn0, part = p_got0, part_w = p_txw, m = sm, sleeps, waits) }
+                .Sleeps {
+                    (m2 = armed, sleeps = sleeps_a, waits = waits_a, part = p_txw_set) =
+                        arm_sender(at, names, shared, part = p_txw, m = sm, sleeps, waits, above);
+                    (g = g1, r = r1, wrote_g = wrote_g1, saw = saw_g1, less_or_equal = le1, turn = turn_again, part = p_got_again) =
+                        look_got(at, names, shared, wrote, turn = turn0, part = p_got0, above);
+                    (g = g1, r = r1, wrote_g = wrote_g1, saw = saw_g1, less_or_equal = le1, turn = turn_again, part = p_got_again, part_w = p_txw_set, m = armed, sleeps = sleeps_a, waits = waits_a)
+                }
+            }
+        }
+    };
+    (g, r = r, wrote_g = wrote_g, saw = saw_g, less_or_equal = less_or_equal, turn = turn1, part = p_got1, part_w = p_txw1, m = m1, sleeps = sleeps1, waits = waits1) = looked;
+    match sent_now < most {
+        .No {
+            (
+                result = .Full(item),
+                sender = .Sender(shared, parts = .Parts(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
+            )
+        }
+        .Yes {
+            match sent_now - g < capacity_now {
+                .No {
+                    (
+                        result = .Full(item),
+                        sender = .Sender(shared, parts = .Parts(sent = p_sent, got = p_got1, shut = p_shut, rxw = p_rxw, txw = p_txw1), s, sw = mine, wrote, turn = turn1, saw, hw, shut_wrote, shut_turn, shut_saw, i, slot, c, size, sm = m1, waits = waits1, idle, ring, sleeps = sleeps1, last = last),
+                    )
+                }
+                .Yes(proof = fits) {
+                    // The free cell of the next position comes out of the
+                    // invariant, under the stamp of the receiver's count read.
+                    (inside = (sv = sv0, behind = behind0, ahead = ahead0, received = received0, fv = fv0, sendable = sendable0)) =
+                        invariant.open(handle = shared);
+                    (sent = sent_c, got = got_c, turn = turn2, send = send2, sendable = sendable2, vacant = free2, lent = lent, cell = raw) =
+                        sender_borrows_next_free_cell(at, ids = names.ids, sendable = sendable0, wrote, wrote_g, turn = turn1, idle, saw = saw_g);
+                    invariant.close(
+                        handle = shared,
+                        inside = (sent = sent_c, got = got_c, behind = behind0, ahead = ahead0, received = received0, send = send2, sendable = sendable2, vacant = free2),
+                    );
+                    // The message goes in the cell, by one plain store.
+                    i_now = at.tail;
+                    ring_some: 0 < n = _;
+                    inside_i: i_now < n = cast(Family = function (x) { x < n }, value = slot_is_below_size(n, s, ring_some), equal = symmetry(slot));
+                    (cell, same = cell_at) = memory.index(at = at.slots.pointer, i = i_now);
+                    raw_at = cast(Family = function (k) { Access(at_cell(at.slots.pointer, k), .Uninitialized, T = T) }, value = raw, equal = symmetry(slot));
+                    (access = empty) = unpack_empty(slots = at.slots.pointer, k = i_now, cell, cell_at, access = raw_at);
+                    (access = filled) = memory.write(at = cell, value = item, access = empty);
+                    (message = message) = pack(slots = at.slots.pointer, k = i_now, cell, cell_at, access = filled);
+                    // The message goes under the view the thread has seen,
+                    // joined with the view of its last write, which the store
+                    // of the count carries.
+                    (v = v_m, saw = shown, kept = message_here) = atomic.at_introduction(P = Message(at.slots.pointer, i_now), held = message);
+                    message_at = cast(Family = function (k) { At(Message(at.slots.pointer, k), v_m) }, value = message_here, equal = slot);
+                    (sees = old_sees, saw = seen_mine) = atomic.sees_elimination(sees = saw);
+                    atomic.sees_forget(sees = old_sees);
+                    (saw = both) = atomic.in_join(left = shown, right = seen_mine);
+                    s1 = sent_now + 1;
+                    (inside = (sv = sv1, gv = gv1, behind = behind1, ahead = ahead1, received = received1, fv = fv1, sendable = sendable1)) =
+                        invariant.open(handle = shared);
+                    (same = is_last, value = was) = atomic.rise_turn_last(at = at.sent.pointer, turn = turn2, wrote);
+                    .Reflexivity = is_last;
+                    (next = next, seen = lent_part, saw = here, turn = turn_next, wrote = wrote_next, after = grew_v, carries = carried, behind = behind_v) =
+                        atomic.rise_store(at = at.sent.pointer, value = s1, order = publish, seen = p_sent, saw = both, knows = atomic.right_view_is_at_most_join(a = v_m, b = view(mine)).less_or_equal);
+                    (less_or_equal = up) = atomic.natural_less_or_equal_is_transitive(left = atomic.left_view_is_at_most_join(a = v_m, b = view(mine)).less_or_equal, right = atomic.natural_less_or_equal_is_transitive(left = grew_v, right = carried).less_or_equal);
+                    (kept = at_slot) = atomic.at_mono(less_or_equal = up, kept = message_at);
+                    (received = received2, full = full2, send = send3, ahead = ahead2, idle = idle_back) =
+                        publishing_appends_message_to_chain(at, ids = names.ids, received = received1, sendable = sendable1, was, wrote = wrote_next, message = at_slot, lent);
+                    (turn = shut_turn2, value = shut_zero) = atomic.rise_turn_last(at = at.shut.pointer, turn = shut_turn, wrote = shut_wrote);
+                    (stage = stage2) = still_open(at, ids = names.ids, sv1 = s1, sw1 = next, gv1, zero = shut_zero);
+                    behind2: natural(gv1) <= natural(s1) = _;
+                    invariant.close(
+                        handle = shared,
+                        inside = (behind = behind2, ahead = ahead2, received = received2, full = full2, send = send3, sendable = sendable1, stage = stage2),
+                    );
+                    (held = p_sent_back) = atomic.at_elimination(saw = here, kept = lent_part);
+                    (held = turn_now) = atomic.at_elimination(saw = here, kept = turn_next);
+                    (saw = saw_next) = atomic.in_mono(less_or_equal = behind_v);
+                    (sees = sees_next) = atomic.sees_introduction(saw = saw_next);
+                    // The sender's own count and place.
+                    mutable at.count = s1;
+                    (next = i1, slot = slot1) = next_slot(n, p = s, i = i_now, c = capacity_now, size, inside = inside_i, slot);
+                    mutable at.tail = i1;
+                    step_up: .Successor(s) == natural(s1) = _;
+                    slot2 = transitivity(slot1, congruence(function (x) { slot_of(n, x) }, step_up));
+                    // The receiver may sleep: its flag says so. The sender is
+                    // awake, and its own flag goes.
+                    (part = p_rxw1, ring = rung) = wake_receiver(at, names, shared, part = p_rxw, ring, above);
+                    (sleeps = sleeps2, waits = waits2, part = p_txw2) =
+                        disarm_sender(at, names, shared, part = p_txw1, m = m1, sleeps = sleeps1, waits = waits1, above);
+                    (
+                        result = .Sent,
+                        sender = .Sender(shared, parts = .Parts(sent = p_sent_back, got = p_got1, shut = p_shut, rxw = p_rxw1, txw = p_txw2), s = s1, sw = next, wrote = wrote_next, turn = turn_now, saw = sees_next, hw, shut_wrote, shut_turn = shut_turn2, shut_saw, i = i1, slot = slot2, c, size, sm = 0, waits = waits2, idle = idle_back, ring = rung, sleeps = sleeps2, last = last),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// ---- receive ---------------------------------------------------------------
+
+// What a receive did: a message came, the ring was empty, or the channel is
+// closed and drained, which ends the receiver.
+public Received = type (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names) {
+    public Got(value: T, receiver: Receiver(at, names)),
+    public Empty(receiver: Receiver(at, names)),
+    public Ended(drained: Drained(at, names)),
+};
+
+// Loads the sender's count at .Acquire: the value and the write it read,
+// which the thread has seen.
+look_sent = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.sent.pointer, names.ids.sent, 1/2),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (s: u64, r: Write, wrote_s: Wrote(names.ids.sent, r, s), saw: In(view(r)), stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (got = s, r = r, seen = lent, saw = here, wrote = wrote_s, read = acquired) = atomic.rise_load(at = at.sent.pointer, order = .Acquire, seen = part, saw = start);
+    invariant.close(handle = shared, inside = (behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (saw = seen_r) = atomic.in_mono(less_or_equal = acquired);
+    (s, r, wrote_s, saw = seen_r, part = back)
+};
+
+// Loads `shut` at .Acquire, the same way.
+look_shut = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    part: Seen(at.shut.pointer, names.ids.shut, 1/2),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (h: u64, r: Write, wrote_h: Wrote(names.ids.shut, r, h), saw: In(view(r)), stake = _, part, mask = _) {
+    (saw = start) = atomic.in_none();
+    (inside = (behind = behind, ahead = ahead, received = received, sendable = sendable)) = invariant.open(handle = shared);
+    (got = h, r = r, seen = lent, saw = here, wrote = wrote_h, read = acquired) = atomic.rise_load(at = at.shut.pointer, order = .Acquire, seen = part, saw = start);
+    invariant.close(handle = shared, inside = (behind = behind, ahead = ahead, received = received, sendable = sendable));
+    (held = back) = atomic.at_elimination(saw = here, kept = lent);
+    (saw = seen_r) = atomic.in_mono(less_or_equal = acquired);
+    (h, r, wrote_h, saw = seen_r, part = back)
+};
+
+// The receiver lends the message of its next position, the count received:
+// a count of the sender it has seen, `s`, is above it, so the chain of
+// messages holds that position, and the write of `sent` that published it is
+// at most the one seen. The chain then starts one further, and the tickets
+// say that the receiver holds the message.
+receiver_borrows_next_message = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gw: Write = _,
+    fr: Natural = _,
+    received: fr <= sv,
+    g: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(ids.got, mine, g),
+    s: ghost u64 = _,
+    r: Write = _,
+    wrote_s: Wrote(ids.sent, r, s),
+    saw: In(view(r)) = _,
+    more: natural(g) < natural(s),
+    sent: RiseCell(at.sent.pointer, ids.sent, sv, sw) = _,
+    got: RiseCell(at.got.pointer, ids.got, gv, gw) = _,
+    turn: Turn(at.got.pointer, ids.got, mine),
+    receive: ReceiveLend(ids, fr, gv) = _,
+    full: Fulls(at.slots.pointer, ids.sent, fr, truncated_difference(sv, fr)) = _,
+    idle: Ticket(ids.idle_receiver),
+) -> (
+    sent,
+    got = _,
+    turn = _,
+    receive: ReceiveLend(ids, .Successor(gv), gv),
+    received: .Successor(gv) <= natural(sv) = _,
+    full: Fulls(at.slots.pointer, ids.sent, .Successor(gv), truncated_difference(sv, .Successor(gv))),
+    lent: Ticket(ids.lent_receiver),
+    message: Message(at.slots.pointer, slot_of(n, g)),
+) {
+    (same = is_last, value = was) = atomic.rise_turn_last(at = at.got.pointer, turn, wrote, cell = got);
+    .Reflexivity = was;
+    (cell = sent1, below = under) = atomic.rise_below(at = at.sent.pointer, wrote = wrote_s, cell = sent);
+    match receive {
+        .Lent(ticket = other) { match clash(left = idle, right = other) { } }
+        .Idle(at = at_gv, ticket = lent) {
+            .Reflexivity = at_gv;
+            match full {
+                .None { match absurd(T = Empty) { } }
+                .More(v, count = k, w = w, wrote = sent_by, length_field_counts_items = length_field_counts_items, cell = stamped, rest = rest) {
+                    (cell = sent2, less_or_equal = up) = atomic.risen(at = at.sent.pointer, first = sent_by, second = wrote_s, cell = sent1);
+                    (saw = seen_m) = atomic.in_mono(less_or_equal = up);
+                    (held = message) = atomic.at_elimination(saw = seen_m, kept = stamped);
+                    shorter: k == truncated_difference(sv, .Successor(gv)) = _;
+                    rest_at = cast(Family = function (m) { Fulls(at.slots.pointer, ids.sent, .Successor(gv), m) }, value = rest, equal = shorter);
+                    (sent = sent2, receive = .Lent(at = .Reflexivity, ticket = idle), full = rest_at, lent, message)
+                }
+            }
+        }
+    }
+};
+
+// What the content of the invariant is once the receiver freed the cell of
+// the count it had, by a write of the count one more: the cell is the last of
+// the chain of free cells, for the position a ring after, and the receiver's
+// ticket is back.
+freeing_appends_cell_to_free_chain = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    gv: ghost u64 = _,
+    fr: Natural = _,
+    received: fr <= sv,
+    fv: Natural = _,
+    sendable: fv <= gv + n,
+    g: ghost u64 = _,
+    was: g == gv,
+    gv1: ghost u64 = _,
+    grew: natural(gv1) == .Successor(gv) = _,
+    next: Write = _,
+    wrote: Wrote(ids.got, next, gv1),
+    some: 0 < n,
+    receive: ReceiveLend(ids, fr, gv) = _,
+    lent: Ticket(ids.lent_receiver),
+    vacant: Frees(at.slots.pointer, ids.got, fv, truncated_difference(gv + n, fv)) = _,
+    cell: At(Access(at_cell(at.slots.pointer, slot_of(n, g)), .Uninitialized), view(next)),
+) -> (
+    receive: ReceiveLend(ids, fr, gv1),
+    behind: natural(gv1) <= natural(sv) = _,
+    sendable: fv <= gv1 + n = _,
+    vacant: Frees(at.slots.pointer, ids.got, fv, truncated_difference(gv1 + n, fv)),
+    idle: Ticket(ids.idle_receiver),
+) {
+    .Reflexivity = was;
+    match receive {
+        .Idle(ticket = other) { match clash(left = lent, right = other) { } }
+        .Lent(at = at_next, ticket = idle) {
+            wraps = slot_a_ring_later_is_same(n, gv, some);
+            moved = cast(Family = function (k) { At(Access(at_cell(at.slots.pointer, k), .Uninitialized, T = T), view(next)) }, value = cell, equal = symmetry(wraps));
+            (vacant = longer) = push_free(slots = at.slots.pointer, vacant, q = gv + n, w = next, v = gv1, wrote, cell = moved);
+            one_more: .Successor(truncated_difference(gv + n, fv)) == truncated_difference(gv1 + n, fv) = _;
+            free_prefix_moves_to_equal_count = cast(Family = function (m) { Frees(at.slots.pointer, ids.got, fv, m) }, value = longer, equal = one_more);
+            here: fr == gv1 = transitivity(at_next, symmetry(grew));
+            (receive = .Idle(at = here, ticket = lent), vacant = free_prefix_moves_to_equal_count, idle)
+        }
+    }
+};
+
+// The stage of a channel whose receiver has not found the close is open or
+// shut, whatever the count received.
+reading_stage = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gv1: ghost u64,
+    reading: Ticket(ids.reading),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv),
+) -> (stage: Stage(at, ids, hv, hw, sv, sw, gv1), reading = _) {
+    match stage {
+        .Open(open = open, turn = turn, mark = mark) { (stage = .Open(open, turn, mark)) }
+        .Shut(final, shut = shut, same = same, wrote_h = wrote_h, wrote_s = wrote_s, behind = behind, kept = kept, fresh = fresh, turn = turn, mark = mark) {
+            (stage = .Shut(shut, final, same, wrote_h, wrote_s, kept, fresh, turn, mark, behind = behind))
+        }
+        .Seen(turn = other) { match clash(left = reading, right = other) { } }
+        .Drained(turn = other) { match clash(left = reading, right = other) { } }
+    }
+};
+
+// The stage of a channel whose receiver found the close and has not drained
+// it is seen, whatever the count received.
+closing_stage = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gv1: ghost u64,
+    closing: Ticket(ids.closing),
+    handle_keeps_state_positive: Ticket(ids.handle_keeps_state_positive),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv),
+) -> (stage: Stage(at, ids, hv, hw, sv, sw, gv1), closing = _, handle_keeps_state_positive = _) {
+    match stage {
+        .Open(turn = other) { match clash(left = closing, right = other) { } }
+        .Shut(turn = other) { match clash(left = closing, right = other) { } }
+        .Seen(final, shut = shut, same = same, wrote_h = wrote_h, kept = kept, turn = turn, mark = mark) {
+            (stage = .Seen(shut, final, same, wrote_h, kept, turn, mark))
+        }
+        .Drained(handle_keeps_state_positive = other) { match clash(left = handle_keeps_state_positive, right = other) { } }
+    }
+};
+
+// The receiver read `shut` above 0: the stage is shut, and the receiver, which
+// has seen the write it read, has seen the write of the close. It takes the
+// half of `last` that waits for it, with the count the sender closed at and
+// what it knows of it, and leaves its ticket of reading for the one of
+// closing: the stage is seen.
+read_shut_reveals_close = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    h: ghost u64 = _,
+    r: Write = _,
+    wrote_r: Wrote(ids.shut, r, h),
+    saw: In(view(r)) = _,
+    some: 0 < natural(h),
+    shut: RiseCell(at.shut.pointer, ids.shut, hv, hw) = _,
+    reading: Ticket(ids.reading),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv) = _,
+) -> (
+    shut,
+    stage: Stage(at, ids, hv, hw, sv, sw, gv),
+    closing: Ticket(ids.closing),
+    final: ghost u64,
+    fresh: Access(at.last.pointer, final, part = 1/2),
+    wrote_h: Wrote(ids.shut, hw, hv),
+    one: natural(hv) == 1,
+    saw_h: In(view(hw)),
+    wrote_s: Wrote(ids.sent, sw, final),
+    behind: ViewLessOrEqual(view(sw), view(hw)),
+) {
+    (cell = shut1, below = under) = atomic.rise_below(at = at.shut.pointer, wrote = wrote_r, cell = shut);
+    match stage {
+        .Open(open = open) {
+            logical.forget(own = reading);
+            match absurd(T = Empty) { }
+        }
+        .Seen(turn = other) { match clash(left = reading, right = other) { } }
+        .Drained(turn = other) { match clash(left = reading, right = other) { } }
+        .Shut(final, shut = one_h, same = same, wrote_h = wh, wrote_s = ws, behind = behind, kept = kept, fresh = stamped, turn = closing, mark = mark) {
+            (cell = shut2, less_or_equal = up) = atomic.risen(at = at.shut.pointer, first = wh, second = wrote_r, cell = shut1);
+            (saw = seen_h) = atomic.in_mono(less_or_equal = up);
+            (held = fresh) = atomic.at_elimination(saw = seen_h, kept = stamped);
+            .Reflexivity = same;
+            (
+                shut = shut2,
+                stage = .Seen(shut = one_h, final, same = .Reflexivity, wrote_h = wh, kept, turn = reading, mark),
+                closing,
+                final,
+                fresh,
+                wrote_h = wh,
+                one = one_h,
+                saw_h = seen_h,
+                wrote_s = ws,
+                behind,
+            )
+        }
+    }
+};
+
+// The receiver found the close and received every message up to the count
+// the sender closed at: the two halves of `last` agree, so the count sent is
+// that one, and the counts are equal. The stage is drained. The receiver takes the other half of
+// `last` and the stage's mark, and leaves its ticket of being alive.
+drain = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gw: Write = _,
+    behind: natural(gv) <= natural(sv),
+    g: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(ids.got, mine, g),
+    final: ghost u64 = _,
+    stop: Not(natural(g) < natural(final)),
+    hv_r: ghost u64 = _,
+    hw_r: Write = _,
+    wrote_hr: Wrote(ids.shut, hw_r, hv_r),
+    one: natural(hv_r) == 1,
+    saw_h: In(view(hw_r)) = _,
+    got: RiseCell(at.got.pointer, ids.got, gv, gw) = _,
+    shut: RiseCell(at.shut.pointer, ids.shut, hv, hw) = _,
+    turn: Turn(at.got.pointer, ids.got, mine),
+    closing: Ticket(ids.closing),
+    handle_keeps_state_positive: Ticket(ids.handle_keeps_state_positive),
+    fresh: Access(at.last.pointer, final, part = 1/2),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv) = _,
+) -> (
+    got = _,
+    shut,
+    turn = _,
+    stage: Stage(at, ids, hv, hw, sv, sw, gv),
+    closing = _,
+    mark: Ticket(ids.rmark),
+    last: Access(at.last.pointer, final),
+) {
+    (same = is_last, value = was) = atomic.rise_turn_last(at = at.got.pointer, turn, wrote, cell = got);
+    .Reflexivity = was;
+    match stage {
+        .Open(turn = other) { match clash(left = closing, right = other) { } }
+        .Shut(turn = other) { match clash(left = closing, right = other) { } }
+        .Drained(handle_keeps_state_positive = other) { match clash(left = handle_keeps_state_positive, right = other) { } }
+        .Seen(final = final_s, shut = one_h, same = same, wrote_h = wh, kept = kept, turn = reading, mark = mark) {
+            (cell = shut1, less_or_equal = up) = atomic.risen(at = at.shut.pointer, first = wh, second = wrote_hr, cell = shut);
+            (saw = seen_h) = atomic.in_mono(less_or_equal = up);
+            (held = other_half) = atomic.at_elimination(saw = seen_h, kept = kept);
+            (left = mine_half, right = theirs, fact = agreed) = memory.agree(at = at.last.pointer, left = fresh, right = other_half);
+            .Reflexivity = agreed;
+            (access = whole) = memory.join_part(at = at.last.pointer, left = mine_half, right = theirs);
+            none: natural(gv) == natural(sv) = _;
+            (shut = shut1, stage = .Drained(shut = one_h, none, turn = reading, handle_keeps_state_positive), mark, last = whole)
+        }
+    }
+};
+
+// The stage once the receiver's count rose, by what the receiver knows.
+moved_stage = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    gv1: ghost u64,
+    f: ghost u64 = _,
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+    handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive),
+    stage: Stage(at, names.ids, hv, hw, sv, sw, gv) = _,
+) -> (learnt, handle_keeps_state_positive = _, stage: Stage(at, names.ids, hv, hw, sv, sw, gv1)) {
+    match learnt {
+        .Reading(zero = zero, limit = limit, turn = reading) {
+            (stage = moved, reading = back) = reading_stage(at, ids = names.ids, gv1, reading, stage);
+            (learnt = .Reading(zero, turn = back, limit = limit), stage = moved)
+        }
+        .Closing(one = one_f, final = final, at_lim = at_lim, limit = limit, fresh = fresh, hw = hw_r, hv = hv_r, wrote_h = wrote_h, one_h = one_h, saw_h = saw_h, sw = sw_c, wrote_s = wrote_s, behind = behind, turn = closing) {
+            (stage = moved, closing = back, handle_keeps_state_positive = alive_back) = closing_stage(at, ids = names.ids, gv1, closing, handle_keeps_state_positive, stage);
+            (
+                learnt = .Closing(one = one_f, final, at_lim, limit, fresh, hw = hw_r, hv = hv_r, wrote_h, one_h, saw_h, sw = sw_c, wrote_s, turn = back),
+                stage = moved,
+                handle_keeps_state_positive = alive_back,
+            )
+        }
+    }
+};
+
+// A message of the ring at the address its index gives.
+unpack_full = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), k: Natural, cell: Pointer(T), cell_at: Equal(cell, at_cell(slots, k)), message: Message(slots, k))
+    -> (item: ghost T, access: Access(cell, .Initialized(item))) {
+    .Reflexivity = cell_at;
+    (item = item, access = access) = message;
+    (item, access)
+};
+
+// An empty cell of the ring at its address, as the cell of its slot.
+repack_empty = tracked function (T: linear Type = _, n: Natural = _, slots: Pointer(Array(T, n)), k: Natural, cell: Pointer(T), cell_at: Equal(cell, at_cell(slots, k)), access: Access(cell, .Uninitialized))
+    -> (access: Access(at_cell(slots, k), .Uninitialized)) {
+    .Reflexivity = cell_at;
+    (access)
+};
+
+// Receives the message of the receiver's next position, which a count of
+// `sent` it has seen, `s`, says is published: it lends it out of the
+// invariant, moves it out of its cell, and frees the cell by a store of its
+// count one more, under the stamp of that write. Then it rings the sender
+// where its flag is set, and clears its own.
+one_cell_at_index_is_its_content = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    parts: Parts(at, names.ids),
+    g: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(names.ids.got, mine, g),
+    turn: Turn(at.got.pointer, names.ids.got, mine),
+    saw: Sees(view(mine)),
+    taken: Access(at.taken.pointer, g) = _,
+    g_now: u64,
+    read: g_now == g,
+    j: ghost u64 = _,
+    head: Access(at.head.pointer, j) = _,
+    slot: j == slot_of(n, g),
+    c: ghost u64 = _,
+    capacity: Access(at.receiver_capacity.pointer, c) = _,
+    size: c == n,
+    some: 0 < n = _,
+    rm: ghost u64,
+    sleeps: Access(at.receiver_sleeps.pointer, rm),
+    waits: Waits(at.receiver_waits.pointer, names.ids.rxw, rm),
+    f: ghost u64,
+    flag: Access(at.closing.pointer, f),
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+    idle: Ticket(names.ids.idle_receiver) = _,
+    handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive) = _,
+    ring: Ring(at.sender_bell.pointer) = _,
+    shell: memory.Shell(at, .Uninitialized) = _,
+    s: ghost u64 = _,
+    r: Write,
+    wrote_s: Wrote(names.ids.sent, r, s),
+    seen_s: In(view(r)) = _,
+    more: natural(g) < natural(s) = _,
+    solid: Solid(T),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (value: T, receiver: Receiver(at, names), mask = _, host: Host(append(_, done)) = _) {
+    .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw) = parts;
+    .Reflexivity = read;
+    capacity_now = at.receiver_capacity;
+    j_now = at.head;
+    // The message of the next position comes out of the invariant.
+    (inside = (behind = behind0, ahead = ahead0, received = received0, sendable = sendable0)) = invariant.open(handle = shared);
+    (sent = sent_c, got = got_c, turn = turn2, receive = recv2, received = received2, full = full2, lent = lent, message = message) =
+        receiver_borrows_next_message(at, ids = names.ids, received = received0, wrote, wrote_s, more, turn, idle, saw = seen_s);
+    invariant.close(handle = shared, inside = (sent = sent_c, got = got_c, behind = behind0, ahead = ahead0, receive = recv2, received = received2, full = full2, sendable = sendable0));
+    // It moves out of its cell, by one plain load.
+    inside_j: j_now < n = cast(Family = function (x) { x < n }, value = slot_is_below_size(n, g, some), equal = symmetry(slot));
+    (cell, same = cell_at) = memory.index(at = at.slots.pointer, i = j_now);
+    at_j = cast(Family = function (k) { Message(at.slots.pointer, k) }, value = message, equal = symmetry(slot));
+    (item = item, access = holding) = unpack_full(slots = at.slots.pointer, k = j_now, cell, cell_at, message = at_j);
+    (got = value, access = emptied) = memory.move_out(at = cell, full = held_content_of_solid_type_is_full(.Held(item), solid), access = holding);
+    (access = empty_j) = repack_empty(slots = at.slots.pointer, k = j_now, cell, cell_at, access = emptied);
+    empty = cast(Family = function (k) { Access(at_cell(at.slots.pointer, k), .Uninitialized, T = T) }, value = empty_j, equal = slot);
+    // The cell goes under the view the thread has seen, joined with the view
+    // of its last write, which the store of the count carries.
+    (v = v_c, saw = shown, kept = cell_here) = atomic.at_introduction(P = Access(at_cell(at.slots.pointer, slot_of(n, g)), .Uninitialized, T = T), held = empty);
+    (sees = old_sees, saw = seen_mine) = atomic.sees_elimination(sees = saw);
+    atomic.sees_forget(sees = old_sees);
+    (saw = both) = atomic.in_join(left = shown, right = seen_mine);
+    g1 = g_now + 1;
+    (inside = (sv = sv1, gv = gv1, behind = behind1, ahead = ahead1, received = received1, fv = fv1, sendable = sendable1)) =
+        invariant.open(handle = shared);
+    (same = is_last, value = was) = atomic.rise_turn_last(at = at.got.pointer, turn = turn2, wrote);
+    .Reflexivity = is_last;
+    (next = next, seen = lent_part, saw = here, turn = turn_next, wrote = wrote_next, after = grew_v, carries = carried, behind = behind_v) =
+        atomic.rise_store(at = at.got.pointer, value = g1, order = publish, seen = p_got, saw = both, knows = atomic.right_view_is_at_most_join(a = v_c, b = view(mine)).less_or_equal);
+    (less_or_equal = up) = atomic.natural_less_or_equal_is_transitive(left = atomic.left_view_is_at_most_join(a = v_c, b = view(mine)).less_or_equal, right = atomic.natural_less_or_equal_is_transitive(left = grew_v, right = carried).less_or_equal);
+    (kept = stamped) = atomic.at_mono(less_or_equal = up, kept = cell_here);
+    (receive = recv3, behind = behind2, sendable = sendable2, vacant = free3, idle = idle_back) =
+        freeing_appends_cell_to_free_chain(at, ids = names.ids, received = received1, sendable = sendable1, was, wrote = wrote_next, some, lent, cell = stamped);
+    (learnt = learnt2, handle_keeps_state_positive = alive2, stage = stage2) = moved_stage(at, names, gv1 = g1, learnt, handle_keeps_state_positive);
+    ahead2: sv1 <= g1 + n = _;
+    invariant.close(
+        handle = shared,
+        inside = (behind = behind2, ahead = ahead2, receive = recv3, received = received1, sendable = sendable2, vacant = free3, stage = stage2),
+    );
+    (held = p_got_back) = atomic.at_elimination(saw = here, kept = lent_part);
+    (held = turn_now) = atomic.at_elimination(saw = here, kept = turn_next);
+    (saw = saw_next) = atomic.in_mono(less_or_equal = behind_v);
+    (sees = sees_next) = atomic.sees_introduction(saw = saw_next);
+    // The receiver's own count and place.
+    mutable at.taken = g1;
+    (next = j1, slot = slot1) = next_slot(n, p = g, i = j_now, c = capacity_now, size, inside = inside_j, slot);
+    mutable at.head = j1;
+    step_up: .Successor(g) == natural(g1) = _;
+    slot2 = transitivity(slot1, congruence(function (x) { slot_of(n, x) }, step_up));
+    // The sender may wait: the flag says so.
+    (part = p_txw1, ring = rung) = wake_sender(at, names, shared, part = p_txw, ring, above);
+    (sleeps = sleeps1, waits = waits1, part = p_rxw1) =
+        disarm_receiver(at, names, shared, part = p_rxw, m = rm, sleeps, waits, above);
+    (
+        value,
+        receiver = .Receiver(
+            shared,
+            parts = .Parts(sent = p_sent, got = p_got_back, shut = p_shut, rxw = p_rxw1, txw = p_txw1),
+            g = g1,
+            gw = next,
+            wrote = wrote_next,
+            turn = turn_now,
+            saw = sees_next,
+            j = j1,
+            slot = slot2,
+            c,
+            size,
+            rm = 0,
+            waits = waits1,
+            f,
+            learnt = learnt2,
+            sleeps = sleeps1,
+            flag = flag,
+            idle = idle_back,
+            handle_keeps_state_positive = alive2,
+            ring = rung,
+            shell = shell,
+        ),
+    )
+};
+
+// The flag of a receiver that found the close.
+flag_set = tracked function (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), f: ghost u64, one: f == 1, flag: Access(at.closing.pointer, f))
+    -> (flag: Access(at.closing.pointer, 1)) {
+    .Reflexivity = one;
+    (flag)
+};
+
+// What the receiver holds by a flag of 0: it has not found the close.
+reading_parts = tracked function (T: linear Type = _, n: Natural = _, at: Pointer(Channel(T, n)), names: Names, f: ghost u64 = _, zero: f == 0, lim: ghost u64 = _, learnt: Learnt(at, names, f, lim))
+    -> (limit: Access(at.limit.pointer, .Uninitialized), turn: Ticket(names.ids.reading)) {
+    match learnt {
+        .Reading(limit = limit, turn = turn) { (limit, turn) }
+        .Closing(one = one) {
+            bad = congruence(function (x) { natural(x) }, transitivity(symmetry(zero), one));
+            match bad { }
+        }
+    }
+};
+
+// What the receiver holds by a flag above 0: it found the close.
+found_flag_gives_close = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    f: ghost u64 = _,
+    found: f != 0,
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+) -> (
+    one: f == 1,
+    final: ghost u64,
+    at_lim: final == lim,
+    limit: Access(at.limit.pointer, final),
+    fresh: Access(at.last.pointer, final, part = 1/2),
+    hw: Write,
+    hv: ghost u64,
+    wrote_h: Wrote(names.ids.shut, hw, hv),
+    one_h: natural(hv) == 1,
+    saw_h: Sees(view(hw)),
+    sw: Write,
+    wrote_s: Wrote(names.ids.sent, sw, final),
+    behind: ViewLessOrEqual(view(sw), view(hw)),
+    turn: Ticket(names.ids.closing),
+) {
+    match learnt {
+        .Reading(zero = zero) { match found(zero) { } }
+        .Closing(one = one, final = final, at_lim = at_lim, limit = limit, fresh = fresh, hw = hw, hv = hv, wrote_h = wrote_h, one_h = one_h, saw_h = saw_h, sw = sw, wrote_s = wrote_s, behind = behind, turn = turn) {
+            (one, final, at_lim, limit, fresh, hw, hv, wrote_h, one_h, saw_h, sw, wrote_s, behind, turn)
+        }
+    }
+};
+
+// What the receiver holds once it found the close and wrote the count the
+// sender closed at in `limit`, and its flag.
+learn_close = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    final: ghost u64,
+    limit: Access(at.limit.pointer, final) = _,
+    fresh: Access(at.last.pointer, final, part = 1/2) = _,
+    hw: Write,
+    hv: ghost u64,
+    wrote_h: Wrote(names.ids.shut, hw, hv),
+    one_h: natural(hv) == 1,
+    saw_h: Sees(view(hw)),
+    sw: Write,
+    wrote_s: Wrote(names.ids.sent, sw, final),
+    behind: ViewLessOrEqual(view(sw), view(hw)) = _,
+    turn: Ticket(names.ids.closing),
+) -> (learnt: Learnt(at, names, 1, final)) {
+    (learnt = .Closing(one = .Reflexivity, final, at_lim = .Reflexivity, limit, fresh, hw, hv, wrote_h, one_h, saw_h, sw, wrote_s, turn))
+};
+
+// The receiver found the close and no message is left below the count the
+// sender closed at: the channel is drained, and the receiver ends. Cold: it
+// runs once in the life of a channel.
+#[cold]
+closing_end = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    shared: Shared(at, names),
+    stake: Stake(names.name, 1/2) = _,
+    parts: Parts(at, names.ids),
+    g: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(names.ids.got, mine, g),
+    turn: Turn(at.got.pointer, names.ids.got, mine),
+    saw: Sees(view(mine)),
+    taken: Access(at.taken.pointer, g) = _,
+    j: ghost u64 = _,
+    head: Access(at.head.pointer, j) = _,
+    slot: j == slot_of(n, g),
+    c: ghost u64 = _,
+    capacity: Access(at.receiver_capacity.pointer, c) = _,
+    size: c == n,
+    some: 0 < n = _,
+    rm: ghost u64,
+    sleeps: Access(at.receiver_sleeps.pointer, rm),
+    waits: Waits(at.receiver_waits.pointer, names.ids.rxw, rm),
+    f: ghost u64,
+    flag: Access(at.closing.pointer, f) = _,
+    found: f != 0,
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+    stop: Not(natural(g) < natural(lim)) = _,
+    idle: Ticket(names.ids.idle_receiver) = _,
+    handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive) = _,
+    ring: Ring(at.sender_bell.pointer) = _,
+    shell: memory.Shell(at, .Uninitialized) = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound),
+    mask: Mask(thread, bound) = _,
+) -> (result: Received(at, names), mask = _) {
+    (one = one, final = final, at_lim = at_lim, limit = limit, fresh = fresh, hw = hw, hv = hv, wrote_h = wrote_h, one_h = one_h, saw_h = saw_h, sw = sw, wrote_s = wrote_s, behind = behind, turn = closing) =
+        found_flag_gives_close(at, names, found, learnt);
+    .Reflexivity = at_lim;
+            (sees = sees_h, saw = seen_h) = atomic.sees_elimination(sees = saw_h);
+            atomic.sees_forget(sees = sees_h);
+            atomic.sees_forget(sees = saw);
+            (inside = (behind = behind0, ahead = ahead0, received = received0, sendable = sendable0)) = invariant.open(handle = shared);
+            (turn = turn2, closing = closing2, mark = mark, last = last) = drain(
+                at,
+                ids = names.ids,
+                behind = behind0,
+                wrote,
+                stop,
+                wrote_hr = wrote_h,
+                one = one_h,
+                turn,
+                closing,
+                handle_keeps_state_positive,
+                fresh,
+                saw_h = seen_h,
+            );
+            invariant.close(handle = shared, inside = (behind = behind0, ahead = ahead0, received = received0, sendable = sendable0));
+            (flag = set) = flag_set(at, f, one, flag);
+            (
+                result = .Ended(
+                    drained = .Drained(
+                        shared,
+                        parts,
+                        g,
+                        gw = mine,
+                        wrote,
+                        turn = turn2,
+                        j,
+                        c,
+                        rm,
+                        waits,
+                        flag = set,
+                        final,
+                        turn_c = closing2,
+                        mark,
+                    ),
+                ),
+            )
+};
+
+// Inlined into the step that receives: without it, its size sits within a
+// few instructions of what LLVM inlines, and the call costs a message more
+// than the mutex channel did on one thread.
+#[inline]
+public try_receive = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names = _,
+    receiver: Receiver(at, names),
+    waiting: Waiting,
+    solid: Solid(T) = _,
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (result: Received(at, names), mask = _, host: Host(append(_, done)) = _) {
+    .Receiver(
+        shared = shared,
+        stake = stake,
+        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        g = g,
+        gw = mine,
+        wrote = wrote,
+        turn = turn,
+        saw = saw,
+        taken = taken,
+        j = j,
+        head = head,
+        slot = slot,
+        c = c,
+        capacity = capacity,
+        size = size,
+        some = some,
+        rm = rm,
+        sleeps = sleeps,
+        waits = waits,
+        f = f,
+        flag = flag,
+        learnt = learnt,
+        idle = idle,
+        handle_keeps_state_positive = handle_keeps_state_positive,
+        ring = ring,
+        shell = shell,
+    ) = receiver;
+    g_now = at.taken;
+    f_now = at.closing;
+    // What bounds the receive: the count sent that it loaded, or, once it
+    // found the close, the count the sender closed at, with a write of
+    // `sent` the receiver has seen that wrote it.
+    found: (
+        s: u64,
+        fv: u64,
+        r: Write,
+        wrote_s: Wrote(names.ids.sent, r, s),
+        seen_s: In(view(r)),
+        f2: ghost u64,
+        same_f: fv == f2,
+        flag: Access(at.closing.pointer, f2) = _,
+        learnt: Learnt(at, names, f2, s),
+        p_sent: Seen(at.sent.pointer, names.ids.sent, 1/2),
+        p_shut: Seen(at.shut.pointer, names.ids.shut, 1/2),
+        p_rxw: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+        m: ghost u64,
+        sleeps: Access(at.receiver_sleeps.pointer, m),
+        waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m),
+    ) = match f_now == 0 {
+        .No(refutation = closed) {
+            (one = one, final = final, limit = limit, fresh = fresh, hw = hw, hv = hv, wrote_h = wrote_h, one_h = one_h, saw_h = saw_h, sw = sw, wrote_s = wrote_s, behind = behind, turn = closing) =
+                found_flag_gives_close(at, names, found = closed, learnt);
+            .Reflexivity = one;
+            lim = at.limit;
+            (sees = sees_h, saw = seen_h) = atomic.sees_elimination(sees = saw_h);
+            (saw = seen_s) = atomic.in_mono(less_or_equal = behind, saw = seen_h);
+            (learnt = learnt_c) = learn_close(at, names, final, hw, hv, wrote_h, one_h, saw_h = sees_h, sw, wrote_s, turn = closing, fresh = fresh, behind = behind);
+            (
+                s = lim,
+                fv = 1,
+                r = sw,
+                wrote_s,
+                seen_s,
+                f2 = 1,
+                same_f = .Reflexivity,
+                learnt = learnt_c,
+                p_sent,
+                p_shut,
+                p_rxw,
+                m = rm,
+                sleeps,
+                waits,
+            )
+        }
+        .Yes(proof = zero) {
+            (limit = limit, turn = t_reading) = reading_parts(at, names, zero, learnt);
+            (s = s0, r = r0, wrote_s = ws0, saw = seen0, part = p_sent0) = look_sent(at, names, shared, part = p_sent, above);
+            // Where it found the ring empty and is to sleep, it sets its
+            // flag, fences and looks again: a send or a close between the
+            // two looks finds the flag after its own fence, and so rings, or
+            // is seen by the second look.
+            looked: (
+                s: u64,
+                r: Write,
+                wrote_s: Wrote(names.ids.sent, r, s),
+                saw: In(view(r)),
+                part: Seen(at.sent.pointer, names.ids.sent, 1/2),
+                part_w: Seen(at.receiver_waits.pointer, names.ids.rxw, 1/2),
+                m: ghost u64,
+                sleeps: Access(at.receiver_sleeps.pointer, m),
+                waits: Waits(at.receiver_waits.pointer, names.ids.rxw, m),
+            ) = match g_now < s0 {
+                .Yes { (s = s0, r = r0, wrote_s = ws0, saw = seen0, part = p_sent0, part_w = p_rxw, m = rm, sleeps, waits) }
+                .No {
+                    match waiting {
+                        .Spins { (s = s0, r = r0, wrote_s = ws0, saw = seen0, part = p_sent0, part_w = p_rxw, m = rm, sleeps, waits) }
+                        .Sleeps {
+                            (m2 = armed, sleeps = sleeps_a, waits = waits_a, part = p_rxw_set) =
+                                arm_receiver(at, names, shared, part = p_rxw, m = rm, sleeps, waits, above);
+                            (s = s1, r = r1, wrote_s = ws1, saw = seen1, part = p_sent1) =
+                                look_sent(at, names, shared, part = p_sent0, above);
+                            (s = s1, r = r1, wrote_s = ws1, saw = seen1, part = p_sent1, part_w = p_rxw_set, m = armed, sleeps = sleeps_a, waits = waits_a)
+                        }
+                    }
+                }
+            };
+            (s = s2, r = r2, wrote_s = ws2, saw = seen2, part = p_sent2, part_w = p_rxw2, m = m2, sleeps = sleeps2, waits = waits2) = looked;
+            match g_now < s2 {
+                .Yes {
+                    (
+                        s = s2,
+                        fv = 0,
+                        r = r2,
+                        wrote_s = ws2,
+                        seen_s = seen2,
+                        f2 = f,
+                        same_f = symmetry(zero),
+                        learnt = .Reading(zero, turn = t_reading, limit = limit),
+                        p_sent = p_sent2,
+                        p_shut,
+                        p_rxw = p_rxw2,
+                        m = m2,
+                        sleeps = sleeps2,
+                        waits = waits2,
+                    )
+                }
+                .No {
+                    (h, r = rh, wrote_h = wrote_hr, saw = seen_h, part = p_shut1) = look_shut(at, names, shared, part = p_shut, above);
+                    match h == 0 {
+                        .Yes {
+                            (
+                                s = s2,
+                                fv = 0,
+                                r = r2,
+                                wrote_s = ws2,
+                                seen_s = seen2,
+                                f2 = f,
+                                same_f = symmetry(zero),
+                                learnt = .Reading(zero, turn = t_reading, limit = limit),
+                                p_sent = p_sent2,
+                                p_shut = p_shut1,
+                                p_rxw = p_rxw2,
+                                m = m2,
+                                sleeps = sleeps2,
+                                waits = waits2,
+                            )
+                        }
+                        .No {
+                            // The sender closed it: the receiver takes the
+                            // count it closed at, and keeps it.
+                            some_h: 0 < natural(h) = _;
+                            (inside = (sw = sw0, hv = hv0, hw = hw0, behind = behind0, ahead = ahead0, received = received0, sendable = sendable0)) =
+                                invariant.open(handle = shared);
+                            (stage = stage1, closing = t_closing, final = final, fresh = fresh, wrote_h = wrote_hc, one = one_h, saw_h = saw_hc, wrote_s = wrote_sc, behind = behind_c) =
+                                read_shut_reveals_close(at, ids = names.ids, wrote_r = wrote_hr, some = some_h, reading = t_reading, saw = seen_h);
+                            invariant.close(handle = shared, inside = (behind = behind0, ahead = ahead0, received = received0, sendable = sendable0, stage = stage1));
+                            (saw = seen_c) = atomic.in_mono(less_or_equal = behind_c, saw = saw_hc);
+                            (sees = sees_hc) = atomic.sees_introduction(saw = saw_hc);
+                            fin = at.last;
+                            mutable at.limit = fin;
+                            mutable at.closing = 1;
+                            (learnt = learnt_c) = learn_close(at, names, final, hw = hw0, hv = hv0, wrote_h = wrote_hc, one_h, saw_h = sees_hc, sw = sw0, wrote_s = wrote_sc, turn = t_closing, behind = behind_c);
+                            (
+                                s = fin,
+                                fv = 1,
+                                r = sw0,
+                                wrote_s = wrote_sc,
+                                seen_s = seen_c,
+                                f2 = 1,
+                                same_f = .Reflexivity,
+                                learnt = learnt_c,
+                                p_sent = p_sent2,
+                                p_shut = p_shut1,
+                                p_rxw = p_rxw2,
+                                m = m2,
+                                sleeps = sleeps2,
+                                waits = waits2,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    };
+    (s, fv, r = r, wrote_s = wrote_s, seen_s = seen_s, f2 = f2, same_f = same_f, flag = flag2, learnt = learnt2, p_sent = p_sent3, p_shut = p_shut3, p_rxw = p_rxw3, m = m3, sleeps = sleeps3, waits = waits3) = found;
+    match g_now < s {
+        .Yes(proof = more) {
+            (value, receiver = back) = one_cell_at_index_is_its_content(
+                at,
+                names,
+                shared,
+                parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                wrote,
+                turn,
+                saw,
+                g_now,
+                read = .Reflexivity,
+                slot,
+                size,
+                rm = m3,
+                sleeps = sleeps3,
+                waits = waits3,
+                f = f2,
+                flag = flag2,
+                learnt = learnt2,
+                r,
+                wrote_s,
+                solid,
+                above,
+                seen_s = seen_s,
+            );
+            (result = .Got(value, receiver = back))
+        }
+        .No {
+            match fv == 0 {
+                .Yes {
+                    (
+                        result = .Empty(
+                            receiver = .Receiver(
+                                shared,
+                                parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                                g,
+                                gw = mine,
+                                wrote,
+                                turn,
+                                saw,
+                                j,
+                                slot,
+                                c,
+                                size,
+                                rm = m3,
+                                waits = waits3,
+                                f = f2,
+                                learnt = learnt2,
+                                sleeps = sleeps3,
+                            ),
+                        ),
+                    )
+                }
+                .No(refutation = open) {
+                    closed: f2 != 0 = function (zero) { open(transitivity(same_f, zero)) };
+                    (result = ended) = closing_end(
+                        at,
+                        names,
+                        shared,
+                        parts = .Parts(sent = p_sent3, got = p_got, shut = p_shut3, rxw = p_rxw3, txw = p_txw),
+                        wrote,
+                        turn,
+                        saw,
+                        slot,
+                        size,
+                        rm = m3,
+                        sleeps = sleeps3,
+                        waits = waits3,
+                        f = f2,
+                        found = closed,
+                        learnt = learnt2,
+                        above,
+                    );
+                    (result = ended)
+                }
+            }
+        }
+    }
+};
+
+// ---- close -----------------------------------------------------------------
+
+// The stage of a channel whose sender writes `shut` from 0 to 1 is open, and
+// becomes shut: the count sent is its own, and the two halves of `last` that
+// hold it go under the stamp of that write, which has seen the last write of
+// `sent`.
+close_stage = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    zero: 0 == hv,
+    hw1: Write,
+    s: ghost u64,
+    same: s == sv,
+    wrote_h: Wrote(ids.shut, hw1, 1),
+    wrote_s: Wrote(ids.sent, sw, s),
+    behind: ViewLessOrEqual(view(sw), view(hw1)) = _,
+    kept: At(Access(at.last.pointer, s, part = 1/2), view(hw1)),
+    fresh: At(Access(at.last.pointer, s, part = 1/2), view(hw1)),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv) = _,
+) -> (stage: Stage(at, ids, 1, hw1, sv, sw, gv)) {
+    .Reflexivity = zero;
+    match stage {
+        .Open(turn = turn, mark = mark) {
+            (stage = .Shut(shut = .Reflexivity, final = s, same, wrote_h, wrote_s, kept, fresh, turn, mark, behind = behind))
+        }
+        .Shut(shut = bad) { match bad { } }
+        .Seen(shut = bad) { match bad { } }
+        .Drained(shut = bad) { match bad { } }
+    }
+};
+
+// Closes the channel: the sender writes the count it sent in `last`, and
+// publishes it by a store of 1 in `shut` at .Release. Then it rings the
+// receiver where its flag is set, and clears its own.
+public close = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names = _,
+    sender: Sender(at, names),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+    done: List(Event) = _,
+    host: Host(done) = _,
+) -> (closed: Closed(at, names), mask = _, host: Host(append(_, done)) = _) {
+    .Sender(
+        shared = shared,
+        stake = stake,
+        parts = .Parts(sent = p_sent, got = p_got, shut = p_shut, rxw = p_rxw, txw = p_txw),
+        s = s,
+        sw = mine,
+        wrote = wrote,
+        turn = turn,
+        saw = saw,
+        hw = hw,
+        shut_wrote = shut_wrote,
+        shut_turn = shut_turn,
+        shut_saw = shut_saw,
+        count = count,
+        i = i,
+        tail = tail,
+        slot = slot,
+        c = c,
+        capacity = capacity,
+        size = size,
+        sm = sm,
+        sleeps = sleeps,
+        waits = waits,
+        last = last,
+        sender_pad = sender_pad,
+        receiver_pad = receiver_pad,
+        idle = idle,
+        ring = ring,
+    ) = sender;
+    s_now = at.count;
+    mutable at.last = s_now;
+    (left = nearest_kept_digits_are_within_half, right = fresh_half) = memory.split_part(at = at.last.pointer, p = 1/2, q = 1/2);
+    // The halves go under the view the thread has seen, joined with the views
+    // of the last writes of `sent` and `shut`, which the store carries.
+    (v = v_k, saw = shown_k, kept = kept_here) = atomic.at_introduction(P = Access(at.last.pointer, s, part = 1/2), held = nearest_kept_digits_are_within_half);
+    (v = v_f, saw = shown_f, kept = fresh_here) = atomic.at_introduction(P = Access(at.last.pointer, s, part = 1/2), held = fresh_half);
+    (saw = two_halves_sum_to_whole) = atomic.in_join(left = shown_k, right = shown_f);
+    (sees = sent_sees, saw = sent_saw) = atomic.sees_elimination(sees = saw);
+    (sees = shut_sees, saw = shut_seen) = atomic.sees_elimination(sees = shut_saw);
+    atomic.sees_forget(sees = sent_sees);
+    atomic.sees_forget(sees = shut_sees);
+    (saw = writes) = atomic.in_join(left = sent_saw, right = shut_seen);
+    (saw = all) = atomic.in_join(left = two_halves_sum_to_whole, right = writes);
+    halves_v = join(v_k, v_f);
+    writes_v = join(view(mine), view(hw));
+    (less_or_equal = knows) = atomic.natural_less_or_equal_is_transitive(left = atomic.right_view_is_at_most_join(a = view(mine), b = view(hw)).less_or_equal, right = atomic.right_view_is_at_most_join(a = halves_v, b = writes_v).less_or_equal);
+    (inside = (sv = sv1, sw = sw1, hv = hv1, hw = hw1, behind = behind1, ahead = ahead1, received = received1, sendable = sendable1)) =
+        invariant.open(handle = shared);
+    (same = is_last_h, value = was_h) = atomic.rise_turn_last(at = at.shut.pointer, turn = shut_turn, wrote = shut_wrote);
+    .Reflexivity = is_last_h;
+    (turn = turn_s, same = is_last_s, value = was_s) = atomic.rise_turn_last(at = at.sent.pointer, turn, wrote);
+    .Reflexivity = is_last_s;
+    (next = next, seen = lent_part, saw = here, turn = turn_next, wrote = wrote_next, after = grew_v, carries = carried) =
+        atomic.rise_store(at = at.shut.pointer, value = 1, order = publish, seen = p_shut, saw = all, knows = knows);
+    (less_or_equal = up) = atomic.natural_less_or_equal_is_transitive(left = grew_v, right = carried);
+    (less_or_equal = k_up) = atomic.natural_less_or_equal_is_transitive(left = atomic.left_view_is_at_most_join(a = v_k, b = v_f).less_or_equal, right = atomic.left_view_is_at_most_join(a = halves_v, b = writes_v).less_or_equal);
+    (less_or_equal = f_up) = atomic.natural_less_or_equal_is_transitive(left = atomic.right_view_is_at_most_join(a = v_k, b = v_f).less_or_equal, right = atomic.left_view_is_at_most_join(a = halves_v, b = writes_v).less_or_equal);
+    (less_or_equal = s_up) = atomic.natural_less_or_equal_is_transitive(left = atomic.left_view_is_at_most_join(a = view(mine), b = view(hw)).less_or_equal, right = atomic.right_view_is_at_most_join(a = halves_v, b = writes_v).less_or_equal);
+    (kept = kept_at) = atomic.at_mono(less_or_equal = atomic.natural_less_or_equal_is_transitive(left = k_up, right = up).less_or_equal, kept = kept_here);
+    (kept = fresh_at) = atomic.at_mono(less_or_equal = atomic.natural_less_or_equal_is_transitive(left = f_up, right = up).less_or_equal, kept = fresh_here);
+    (stage = shut_stage) = close_stage(
+        at,
+        ids = names.ids,
+        zero = was_h,
+        hw1 = next,
+        s,
+        same = was_s,
+        wrote_h = wrote_next,
+        wrote_s = wrote,
+        kept = kept_at,
+        fresh = fresh_at,
+        behind = atomic.natural_less_or_equal_is_transitive(left = s_up, right = up).less_or_equal,
+    );
+    invariant.close(handle = shared, inside = (behind = behind1, ahead = ahead1, received = received1, sendable = sendable1, stage = shut_stage));
+    (held = p_shut_back) = atomic.at_elimination(saw = here, kept = lent_part);
+    (held = shut_turn_now) = atomic.at_elimination(saw = here, kept = turn_next);
+    // The receiver may wait: the flag says so.
+    (part = p_rxw1, ring = rung) = wake_receiver(at, names, shared, part = p_rxw, ring, above);
+    (sleeps = sleeps1, waits = waits1, part = p_txw1) =
+        disarm_sender(at, names, shared, part = p_txw, m = sm, sleeps, waits, above);
+    forget_clear(at = at.sender_waits.pointer, zero = .Reflexivity, waits = waits1);
+    (
+        closed = .Closed(
+            shared,
+            parts = .Parts(sent = p_sent, got = p_got, shut = p_shut_back, rxw = p_rxw1, txw = p_txw1),
+            s,
+            sw = mine,
+            wrote,
+            turn = turn_s,
+            hw = next,
+            shut_wrote = wrote_next,
+            shut_turn = shut_turn_now,
+            i,
+            c,
+            sleeps = sleeps1,
+            ring = rung,
+        ),
+    )
+};
+
+// ---- end -------------------------------------------------------------------
+
+// The receiver's ticket of being idle says that it holds no message: the
+// chain of messages starts at its count.
+idle_receiver_holds_no_message = tracked function (ids: Ids, fr: Natural = _, gv: ghost u64 = _, idle: Ticket(ids.idle_receiver), receive: ReceiveLend(ids, fr, gv)) -> (at: fr == gv) {
+    match receive {
+        .Lent(ticket = other) { match clash(left = idle, right = other) { } }
+        .Idle(at = at, ticket = lent) {
+            logical.forget(own = idle);
+            logical.forget(own = lent);
+            (at)
+        }
+    }
+};
+
+// The same for the sender and its free cell.
+idle_sender_holds_no_cell = tracked function (ids: Ids, fv: Natural = _, sv: ghost u64 = _, idle: Ticket(ids.idle_sender), send: SendLend(ids, fv, sv)) -> (at: fv == sv) {
+    match send {
+        .Lent(ticket = other) { match clash(left = idle, right = other) { } }
+        .Idle(at = at, ticket = lent) {
+            logical.forget(own = idle);
+            logical.forget(own = lent);
+            (at)
+        }
+    }
+};
+
+// The free cells of positions `p` and on, out of their stamps, for a thread
+// that has seen the last write of the receiver's count: a free cell is under
+// the stamp of a write of a count at most the last, which the thread has
+// seen too.
+unstamp_frees = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    count: Pointer(u64),
+    id: Name = _,
+    gv: ghost u64 = _,
+    gw: Write = _,
+    p: Natural = _,
+    c: Natural = _,
+    rc: RiseCell(count, id, gv, gw),
+    last: Wrote(id, gw, gv),
+    saw: In(view(gw)) = _,
+    vacant: Frees(slots, id, p, c),
+) -> (rc, cells: Cells(slots, p, c)) {
+    match vacant {
+        .None { (rc, cells = .None(from = p)) }
+        .More(v, count = k, w = w, wrote = wrote, cell = stamped, rest = rest) {
+            (cell = rc1, below = under) = atomic.rise_below(at = count, wrote, cell = rc);
+            (cell = rc2, less_or_equal = up) = atomic.risen(at = count, first = wrote, second = last, cell = rc1, less_or_equal = under);
+            (saw = seen_w) = atomic.in_mono(less_or_equal = up);
+            (held = raw) = atomic.at_elimination(saw = seen_w, kept = stamped);
+            (rc = rc3, cells = others) = self(slots, count, rc = rc2, last, vacant = rest);
+            (rc = rc3, cells = .More(from = p, count = k, cell = raw, rest = others))
+        }
+    }
+};
+
+// The messages of positions `p` and on let go, which a type of class `free`
+// allows, as empty cells: each is under the stamp of a write of the sender's
+// count at most the last, which the thread has seen.
+drop_fulls = tracked function (
+    T: free Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    count: Pointer(u64),
+    id: Name = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    p: Natural = _,
+    c: Natural = _,
+    rc: RiseCell(count, id, sv, sw),
+    last: Wrote(id, sw, sv),
+    saw: In(view(sw)) = _,
+    full: Fulls(slots, id, p, c),
+) -> (rc, cells: Cells(slots, p, c)) {
+    match full {
+        .None { (rc, cells = .None(from = p)) }
+        .More(v, count = k, w = w, wrote = wrote, cell = stamped, rest = rest) {
+            (cell = rc1, below = under) = atomic.rise_below(at = count, wrote, cell = rc);
+            (cell = rc2, less_or_equal = up) = atomic.risen(at = count, first = wrote, second = last, cell = rc1, less_or_equal = under);
+            (saw = seen_w) = atomic.in_mono(less_or_equal = up);
+            (held = (item = item, access = holding)) = atomic.at_elimination(saw = seen_w, kept = stamped);
+            (access = raw) = memory.forget(at = at_cell(slots, slot_of(n, p)), access = holding);
+            (rc = rc3, cells = others) = self(slots, count, rc = rc2, last, full = rest);
+            (rc = rc3, cells = .More(from = p, count = k, cell = raw, rest = others))
+        }
+    }
+};
+
+// Two runs of empty cells, the second right after the first, are one.
+append_cells = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    slots: Pointer(Array(T, n)),
+    p: Natural = _,
+    a: Natural = _,
+    q: Natural = _,
+    b: Natural = _,
+    left: Cells(slots, p, a),
+    at_end: q == p + a = _,
+    right: Cells(slots, q, b),
+) -> (cells: Cells(slots, p, a + b)) {
+    match left {
+        .None {
+            here: q == p = _;
+            .Reflexivity = here;
+            (cells = right)
+        }
+        .More(count = k, cell = cell, rest = rest) {
+            (cells = more) = self(slots, left = rest, right);
+            (cells = .More(from = p, count = k + b, cell, rest = more))
+        }
+    }
+};
+
+// The empty ring of a channel whose two sides are in the caller's hands: the
+// cells the messages left, from the receiver's count to the count sent, then
+// the free cells, from the count sent to a ring past the receiver's count.
+// It takes the receiver's count with its whole Seen and its Turn, and gives
+// back its access.
+whole_ring = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    gv: ghost u64 = _,
+    gw: Write = _,
+    got: RiseCell(at.got.pointer, ids.got, gv, gw),
+    seen: Seen(at.got.pointer, ids.got, 1),
+    g: ghost u64 = _,
+    mine: Write = _,
+    wrote: Wrote(ids.got, mine, g),
+    turn: Turn(at.got.pointer, ids.got, mine),
+    behind: natural(gv) <= natural(sv),
+    ahead: sv <= gv + n,
+    fv: Natural = _,
+    send: SendLend(ids, fv, sv),
+    idle: Ticket(ids.idle_sender),
+    vacant: Frees(at.slots.pointer, ids.got, fv, truncated_difference(gv + n, fv)),
+    held: Cells(at.slots.pointer, gv, truncated_difference(sv, gv)),
+    some: 0 < n,
+) -> (got: Access(at.got.pointer, gv), slots: Access(at.slots.pointer, .Uninitialized)) {
+    (cell = got1, turn = turn1, same = is_last, value = was) = atomic.rise_turn_last(at = at.got.pointer, turn, wrote, cell = got);
+    .Reflexivity = is_last;
+    .Reflexivity = was;
+    (cell = got2, seen = seen1, saw = saw) = atomic.rise_whole_seen(at = at.got.pointer, cell = got1, seen);
+    (at = from_sent) = idle_sender_holds_no_cell(ids, idle, send);
+    (rc = got3, cells = frees) = unstamp_frees(slots = at.slots.pointer, count = at.got.pointer, rc = got2, last = wrote, vacant);
+    (cells = all) = append_cells(slots = at.slots.pointer, left = held, right = frees);
+    ring: truncated_difference(sv, gv) + truncated_difference(gv + n, fv) == n = _;
+    whole = cast(Family = function (m) { Cells(at.slots.pointer, gv, m) }, value = all, equal = ring);
+    (access = slots) = gather_cells(slots = at.slots.pointer, q = gv, some, cells = whole);
+    (access = count) = atomic.rise_unshare(at = at.got.pointer, turn = turn1, cell = got3, seen = seen1);
+    (got = count, slots)
+};
+
+// The stage the receiver's mark finds is drained: every other stage holds
+// that mark, and there is one. The counts are equal there.
+marked_stage_is_drained = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    mark: Ticket(ids.rmark),
+    stage: Stage(at, ids, hv, hw, sv, sw, gv),
+) -> (none: natural(gv) == natural(sv)) {
+    match stage {
+        .Open(mark = other) { match clash(left = mark, right = other) { } }
+        .Shut(mark = other) { match clash(left = mark, right = other) { } }
+        .Seen(mark = other) { match clash(left = mark, right = other) { } }
+        .Drained(none = none, turn = turn, handle_keeps_state_positive = handle_keeps_state_positive) {
+            logical.forget(own = mark);
+            logical.forget(own = turn);
+            logical.forget(own = handle_keeps_state_positive);
+            (none)
+        }
+    }
+};
+
+// Where the counts are equal and the chain of messages starts at the
+// receiver's count, the chain is empty, and so is the run of cells the
+// messages left.
+no_message = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    gv: ghost u64 = _,
+    fr: Natural = _,
+    none: natural(gv) == natural(sv),
+    from_got: fr == gv,
+    full: Fulls(at.slots.pointer, ids.sent, fr, truncated_difference(sv, fr)),
+) -> (held: Cells(at.slots.pointer, gv, truncated_difference(sv, gv))) {
+    nothing: truncated_difference(sv, fr) == 0 = _;
+    .None = cast(Family = function (m) { Fulls(at.slots.pointer, ids.sent, fr, m) }, value = full, equal = nothing);
+    no_cells: Cells(at.slots.pointer, gv, 0) = .None(from = gv);
+    no_run: 0 == truncated_difference(sv, gv) = _;
+    (held = cast(Family = function (m) { Cells(at.slots.pointer, gv, m) }, value = no_cells, equal = no_run))
+};
+
+public end = function (
+    T: linear Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names = _,
+    closed: Closed(at, names),
+    drained: Drained(at, names),
+    space: Listen(at.sender_bell.pointer),
+    items: Listen(at.receiver_bell.pointer),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+) -> (access: Access(at, .Uninitialized) = _, mask = _) {
+    .Closed(
+        shared = shared,
+        stake = s_stake,
+        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        s = s,
+        sw = s_w,
+        wrote = s_wrote,
+        turn = s_turn,
+        hw = h_w,
+        shut_wrote = h_wrote,
+        shut_turn = h_turn,
+        count = count,
+        i = i,
+        tail = tail,
+        c = c_s,
+        capacity = sender_capacity,
+        sender_pad = sender_pad,
+        receiver_pad = receiver_pad,
+        idle = s_idle,
+        ring = receiver_ring,
+    ) = closed;
+    .Drained(
+        stake = r_stake,
+        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        g = g,
+        gw = g_w,
+        wrote = g_wrote,
+        turn = g_turn,
+        taken = taken,
+        j = j,
+        head = head,
+        c = c_r,
+        capacity = receiver_capacity,
+        some = some,
+        rm = rm,
+        sleeps = r_sleeps,
+        waits = r_waits,
+        flag = flag,
+        final = final,
+        limit = limit,
+        last = last,
+        idle = r_idle,
+        turn_c = t_closing,
+        mark = mark,
+        ring = sender_ring,
+        shell = shell,
+    ) = drained;
+    (sleeps = r_clear, waits = r_none, stake = r_stake1, part = r_rxw1) =
+        disarm_receiver(at, names, shared, part = r_rxw, m = rm, sleeps = r_sleeps, waits = r_waits, above, stake = r_stake);
+    forget_clear(at = at.receiver_waits.pointer, zero = .Reflexivity, waits = r_none);
+    (stake = whole) = invariant.join_stake(left = s_stake, right = r_stake1);
+    (inside = content) = invariant.cancel(handle = shared, stake = whole);
+    (
+        sv = sv,
+        sw = sw,
+        sent = sent_c,
+        gv = gv,
+        gw = gw,
+        got = got_c,
+        hv = hv,
+        hw = hw,
+        shut = shut_c,
+        rv = rv,
+        rw = rw,
+        rxw = receiver_c,
+        tv = tv,
+        tw = tw,
+        txw = sender_c,
+        behind = behind,
+        ahead = ahead,
+        fr = fr,
+        receive = receive,
+        received = received,
+        full = full,
+        fv = fv,
+        send = send,
+        sendable = sendable,
+        vacant = vacant,
+        stage = stage,
+    ) = content;
+    // The receiver drained the channel: the counts are equal, and no message
+    // is left.
+    (none = none) = marked_stage_is_drained(at, ids = names.ids, mark, stage);
+    logical.forget(own = t_closing);
+    (at = from_got) = idle_receiver_holds_no_message(ids = names.ids, idle = r_idle, receive);
+    (held = held) = no_message(at, ids = names.ids, none, from_got, full);
+    (seen = got_seen) = atomic.join_seen(at = at.got.pointer, left = s_got, right = r_got);
+    whole_ring(at, ids = names.ids, got = got_c, seen = got_seen, wrote = g_wrote, turn = g_turn, behind, ahead, send, idle = s_idle, vacant, held, some);
+    // Every cell goes back with its state.
+    (seen = sent_seen) = atomic.join_seen(at = at.sent.pointer, left = s_sent, right = r_sent);
+    (cell = sent1, turn = s_turn1, same = s_last) = atomic.rise_turn_last(at = at.sent.pointer, turn = s_turn, wrote = s_wrote, cell = sent_c);
+    .Reflexivity = s_last;
+    atomic.rise_unshare(at = at.sent.pointer, turn = s_turn1, cell = sent1, seen = sent_seen);
+    (seen = shut_seen) = atomic.join_seen(at = at.shut.pointer, left = s_shut, right = r_shut);
+    (cell = shut1, turn = h_turn1, same = h_last) = atomic.rise_turn_last(at = at.shut.pointer, turn = h_turn, wrote = h_wrote, cell = shut_c);
+    .Reflexivity = h_last;
+    atomic.rise_unshare(at = at.shut.pointer, turn = h_turn1, cell = shut1, seen = shut_seen);
+    (seen = receiver_seen) = atomic.join_seen(at = at.receiver_waits.pointer, left = s_rxw, right = r_rxw1);
+    atomic.unshare(at = at.receiver_waits.pointer, cell = receiver_c, seen = receiver_seen);
+    (seen = sender_seen) = atomic.join_seen(at = at.sender_waits.pointer, left = s_txw, right = r_txw);
+    atomic.unshare(at = at.sender_waits.pointer, cell = sender_c, seen = sender_seen);
+    (state = receiver_state) = end_bell(ev = at.receiver_bell.pointer, listen = items, ring = receiver_ring);
+    (state = sender_state) = end_bell(ev = at.sender_bell.pointer, listen = space, ring = sender_ring);
+    // Every other field holds a number, which needs nothing to end.
+    memory.forget(at = at.sent.pointer);
+    memory.forget(at = at.shut.pointer);
+    memory.forget(at = at.receiver_waits.pointer);
+    memory.forget(at = at.count.pointer);
+    memory.forget(at = at.tail.pointer);
+    memory.forget(at = at.last.pointer);
+    memory.forget(at = at.sender_capacity.pointer);
+    memory.forget(at = at.got.pointer);
+    memory.forget(at = at.sender_waits.pointer);
+    memory.forget(at = at.taken.pointer);
+    memory.forget(at = at.head.pointer);
+    memory.forget(at = at.closing.pointer);
+    memory.forget(at = at.limit.pointer);
+    memory.forget(at = at.receiver_capacity.pointer);
+    memory.forget(at = at.receiver_bell.pointer);
+    memory.forget(at = at.sender_bell.pointer);
+};
+
+// ---- abandon and reclaim ---------------------------------------------------
+
+// A channel whose sender holds the Turn of `shut` at 0 is open: the receiver
+// has not found a close, so its copy of the count is empty.
+open_left = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    zero: 0 == hv,
+    f: ghost u64 = _,
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+    handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive),
+    stage: Stage(at, names.ids, hv, hw, sv, sw, gv),
+) -> (limit: Access(at.limit.pointer, .Uninitialized)) {
+    .Reflexivity = zero;
+    match stage {
+        .Shut(shut = bad) { match bad { } }
+        .Seen(shut = bad) { match bad { } }
+        .Drained(shut = bad) { match bad { } }
+        .Open(turn = closing, mark = mark) {
+            logical.forget(own = mark);
+            logical.forget(own = handle_keeps_state_positive);
+            match learnt {
+                .Closing(turn = other) { match clash(left = closing, right = other) { } }
+                .Reading(limit = limit, turn = reading) {
+                    logical.forget(own = closing);
+                    logical.forget(own = reading);
+                    (limit)
+                }
+            }
+        }
+    }
+};
+
+// A channel whose sender closed it and whose receiver has not drained it is
+// shut or seen: both halves of `last` are in the stage, or one is there and
+// one with the receiver. A thread that has seen the write of the close takes
+// them out of their stamps, and the count in `last` and in `limit` goes.
+closed_left = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    hv: ghost u64 = _,
+    hw: Write = _,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    gv: ghost u64 = _,
+    one: 1 == hv,
+    saw: In(view(hw)) = _,
+    f: ghost u64 = _,
+    lim: ghost u64 = _,
+    learnt: Learnt(at, names, f, lim),
+    handle_keeps_state_positive: Ticket(names.ids.handle_keeps_state_positive),
+    stage: Stage(at, names.ids, hv, hw, sv, sw, gv),
+) -> (last: Access(at.last.pointer, .Uninitialized), limit: Access(at.limit.pointer, .Uninitialized)) {
+    .Reflexivity = one;
+    match stage {
+        .Open(open = bad) { match bad { } }
+        .Drained(handle_keeps_state_positive = other) { match clash(left = handle_keeps_state_positive, right = other) { } }
+        .Shut(kept = kept, fresh = fresh, turn = closing, mark = mark) {
+            logical.forget(own = mark);
+            logical.forget(own = handle_keeps_state_positive);
+            (held = left) = atomic.at_elimination(saw = saw, kept = kept);
+            (held = right) = atomic.at_elimination(saw = saw, kept = fresh);
+            (access = whole) = memory.join_part(at = at.last.pointer, left, right);
+            (access = gone) = memory.forget(at = at.last.pointer, access = whole);
+            match learnt {
+                .Closing(turn = other) { match clash(left = closing, right = other) { } }
+                .Reading(limit = limit, turn = reading) {
+                    logical.forget(own = closing);
+                    logical.forget(own = reading);
+                    (last = gone, limit)
+                }
+            }
+        }
+        .Seen(kept = kept, turn = reading, mark = mark) {
+            logical.forget(own = mark);
+            logical.forget(own = handle_keeps_state_positive);
+            (held = left) = atomic.at_elimination(saw = saw, kept = kept);
+            match learnt {
+                .Reading(turn = other) { match clash(left = reading, right = other) { } }
+                .Closing(limit = limit, fresh = fresh, saw_h = sees_h, turn = closing) {
+                    atomic.sees_forget(sees = sees_h);
+                    (left = mine, right = theirs, fact = agreed) = memory.agree(at = at.last.pointer, left = fresh, right = left);
+                    .Reflexivity = agreed;
+                    (access = whole) = memory.join_part(at = at.last.pointer, left = mine, right = theirs);
+                    (access = gone) = memory.forget(at = at.last.pointer, access = whole);
+                    (access = cleared) = memory.forget(at = at.limit.pointer, access = limit);
+                    logical.forget(own = closing);
+                    logical.forget(own = reading);
+                    (last = gone, limit = cleared)
+                }
+            }
+        }
+    }
+};
+
+// What is left in the ring of a channel whose two sides are in the caller's
+// hands: the messages, from the receiver's count to the count sent, go, and
+// with the free cells they are the whole ring, empty. It gives back the
+// access to both counts.
+left_ring = tracked function (
+    T: free Type = _,
+    n: Natural = _,
+    at: Pointer(Channel(T, n)),
+    ids: Ids,
+    sv: ghost u64 = _,
+    sw: Write = _,
+    sent: RiseCell(at.sent.pointer, ids.sent, sv, sw),
+    sent_seen: Seen(at.sent.pointer, ids.sent, 1),
+    s: ghost u64 = _,
+    s_w: Write = _,
+    s_wrote: Wrote(ids.sent, s_w, s),
+    s_turn: Turn(at.sent.pointer, ids.sent, s_w),
+    gv: ghost u64 = _,
+    gw: Write = _,
+    got: RiseCell(at.got.pointer, ids.got, gv, gw),
+    got_seen: Seen(at.got.pointer, ids.got, 1),
+    g: ghost u64 = _,
+    g_w: Write = _,
+    g_wrote: Wrote(ids.got, g_w, g),
+    g_turn: Turn(at.got.pointer, ids.got, g_w),
+    behind: natural(gv) <= natural(sv),
+    ahead: sv <= gv + n,
+    fr: Natural = _,
+    receive: ReceiveLend(ids, fr, gv),
+    r_idle: Ticket(ids.idle_receiver),
+    full: Fulls(at.slots.pointer, ids.sent, fr, truncated_difference(sv, fr)),
+    fv: Natural = _,
+    send: SendLend(ids, fv, sv),
+    s_idle: Ticket(ids.idle_sender),
+    vacant: Frees(at.slots.pointer, ids.got, fv, truncated_difference(gv + n, fv)),
+    some: 0 < n,
+) -> (sent: Access(at.sent.pointer, sv), got: Access(at.got.pointer, gv), slots: Access(at.slots.pointer, .Uninitialized)) {
+    (cell = sent1, turn = s_turn1, same = s_last, value = s_val) = atomic.rise_turn_last(at = at.sent.pointer, turn = s_turn, wrote = s_wrote, cell = sent);
+    .Reflexivity = s_last;
+    .Reflexivity = s_val;
+    (cell = sent2, seen = sent_seen1, saw = saw) = atomic.rise_whole_seen(at = at.sent.pointer, cell = sent1, seen = sent_seen);
+    (at = from_got) = idle_receiver_holds_no_message(ids, idle = r_idle, receive);
+    full_at = cast(Family = function (x) { Fulls(at.slots.pointer, ids.sent, x, truncated_difference(sv, x)) }, value = full, equal = from_got);
+    (rc = sent3, cells = held) = drop_fulls(slots = at.slots.pointer, count = at.sent.pointer, rc = sent2, last = s_wrote, full = full_at);
+    (got = got_access, slots = slots) = whole_ring(
+        at,
+        ids,
+        got,
+        seen = got_seen,
+        wrote = g_wrote,
+        turn = g_turn,
+        behind,
+        ahead,
+        send,
+        idle = s_idle,
+        vacant,
+        held,
+        some,
+    );
+    (access = sent_access) = atomic.rise_unshare(at = at.sent.pointer, turn = s_turn1, cell = sent3, seen = sent_seen1);
+    (sent = sent_access, got = got_access, slots)
+};
+
+// Ends a channel whose two sides the caller holds, as where the task that
+// was to take one of them could not be made. The two halves of each part
+// are whole: no one else uses the channel, and its invariant is cancelled.
+// What is left in the ring goes, and the cell comes back empty.
+public abandon = function (
+    T: free Type = _,
+    n: constant Natural = _,
+    at: Pointer(Channel(T, n)),
+    names: Names = _,
+    sender: Sender(at, names),
+    space: Listen(at.sender_bell.pointer),
+    receiver: Receiver(at, names),
+    items: Listen(at.receiver_bell.pointer),
+    thread: ThreadId = _,
+    bound: Bound = _,
+    above: Below(1, bound) = _,
+    mask: Mask(thread, bound) = _,
+) -> (access: Access(at, .Uninitialized) = _, mask = _) {
+    .Sender(
+        shared = shared,
+        stake = s_stake,
+        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        s = s,
+        sw = s_w,
+        wrote = s_wrote,
+        turn = s_turn,
+        saw = s_sees,
+        hw = h_w,
+        shut_wrote = h_wrote,
+        shut_turn = h_turn,
+        shut_saw = h_sees,
+        count = count,
+        i = i,
+        tail = tail,
+        c = c_s,
+        capacity = sender_capacity,
+        sm = sm,
+        sleeps = s_sleeps,
+        waits = s_waits,
+        last = last,
+        sender_pad = sender_pad,
+        receiver_pad = receiver_pad,
+        idle = s_idle,
+        ring = receiver_ring,
+    ) = sender;
+    atomic.sees_forget(sees = s_sees);
+    atomic.sees_forget(sees = h_sees);
+    (sleeps = s_clear, waits = s_none, stake = s_stake1, part = s_txw1) =
+        disarm_sender(at, names, shared, part = s_txw, m = sm, sleeps = s_sleeps, waits = s_waits, above, stake = s_stake);
+    forget_clear(at = at.sender_waits.pointer, zero = .Reflexivity, waits = s_none);
+    .Receiver(
+        stake = r_stake,
+        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        g = g,
+        gw = g_w,
+        wrote = g_wrote,
+        turn = g_turn,
+        saw = r_sees,
+        taken = taken,
+        j = j,
+        head = head,
+        c = c_r,
+        capacity = receiver_capacity,
+        some = some,
+        rm = rm,
+        sleeps = r_sleeps,
+        waits = r_waits,
+        f = f,
+        flag = flag,
+        learnt = learnt,
+        idle = r_idle,
+        handle_keeps_state_positive = handle_keeps_state_positive,
+        ring = sender_ring,
+        shell = shell,
+    ) = receiver;
+    atomic.sees_forget(sees = r_sees);
+    (sleeps = r_clear, waits = r_none, stake = r_stake1, part = r_rxw1) =
+        disarm_receiver(at, names, shared, part = r_rxw, m = rm, sleeps = r_sleeps, waits = r_waits, above, stake = r_stake);
+    forget_clear(at = at.receiver_waits.pointer, zero = .Reflexivity, waits = r_none);
+    (stake = whole) = invariant.join_stake(left = s_stake1, right = r_stake1);
+    (inside = content) = invariant.cancel(handle = shared, stake = whole);
+    (
+        sv = sv,
+        sw = sw,
+        sent = sent_c,
+        gv = gv,
+        gw = gw,
+        got = got_c,
+        hv = hv,
+        hw = hw,
+        shut = shut_c,
+        rv = rv,
+        rw = rw,
+        rxw = receiver_c,
+        tv = tv,
+        tw = tw,
+        txw = sender_c,
+        behind = behind,
+        ahead = ahead,
+        fr = fr,
+        receive = receive,
+        received = received,
+        full = full,
+        fv = fv,
+        send = send,
+        sendable = sendable,
+        vacant = vacant,
+        stage = stage,
+    ) = content;
+    // The sender has not closed it: the stage is open.
+    (cell = shut1, turn = h_turn1, same = h_last, value = h_zero) = atomic.rise_turn_last(at = at.shut.pointer, turn = h_turn, wrote = h_wrote, cell = shut_c);
+    .Reflexivity = h_last;
+    (seen = shut_seen) = atomic.join_seen(at = at.shut.pointer, left = s_shut, right = r_shut);
+    open_left(at, names, zero = h_zero, learnt, handle_keeps_state_positive, stage);
+    (seen = sent_seen) = atomic.join_seen(at = at.sent.pointer, left = s_sent, right = r_sent);
+    (seen = got_seen) = atomic.join_seen(at = at.got.pointer, left = s_got, right = r_got);
+    left_ring(
+        at,
+        ids = names.ids,
+        sent = sent_c,
+        sent_seen,
+        s_wrote,
+        s_turn,
+        got = got_c,
+        got_seen,
+        g_wrote,
+        g_turn,
+        behind,
+        ahead,
+        receive,
+        r_idle,
+        full,
+        send,
+        s_idle,
+        vacant,
+        some,
+    );
+    atomic.rise_unshare(at = at.shut.pointer, turn = h_turn1, cell = shut1, seen = shut_seen);
+    (seen = receiver_seen) = atomic.join_seen(at = at.receiver_waits.pointer, left = s_rxw, right = r_rxw1);
+    atomic.unshare(at = at.receiver_waits.pointer, cell = receiver_c, seen = receiver_seen);
+    (seen = sender_seen) = atomic.join_seen(at = at.sender_waits.pointer, left = s_txw1, right = r_txw);
+    atomic.unshare(at = at.sender_waits.pointer, cell = sender_c, seen = sender_seen);
+    (state = receiver_state) = end_bell(ev = at.receiver_bell.pointer, listen = items, ring = receiver_ring);
+    (state = sender_state) = end_bell(ev = at.sender_bell.pointer, listen = space, ring = sender_ring);
+    memory.forget(at = at.sent.pointer);
+    memory.forget(at = at.shut.pointer);
+    memory.forget(at = at.receiver_waits.pointer);
+    memory.forget(at = at.count.pointer);
+    memory.forget(at = at.tail.pointer);
+    memory.forget(at = at.sender_capacity.pointer);
+    memory.forget(at = at.got.pointer);
+    memory.forget(at = at.sender_waits.pointer);
+    memory.forget(at = at.taken.pointer);
+    memory.forget(at = at.head.pointer);
+    memory.forget(at = at.closing.pointer);
+    memory.forget(at = at.receiver_capacity.pointer);
+    memory.forget(at = at.receiver_bell.pointer);
+    memory.forget(at = at.sender_bell.pointer);
+};
+
+// Ends a channel whose sender closed it, from a receiver that stopped before
+// it found it drained: as `abandon`, with the sender's side closed.
+public reclaim = function (
+    T: free Type,
+    n: constant Natural,
+    at: Pointer(Channel(T, n)),
+    names: Names,
+    closed: Closed(at, names),
+    space: Listen(at.sender_bell.pointer),
+    receiver: Receiver(at, names),
+    items: Listen(at.receiver_bell.pointer),
+    thread: ThreadId,
+    bound: Bound,
+    above: Below(1, bound),
+    mask: Mask(thread, bound),
+) -> (access: Access(at, .Uninitialized) = _, mask = _) {
+    .Closed(
+        shared = shared,
+        stake = s_stake,
+        parts = .Parts(sent = s_sent, got = s_got, shut = s_shut, rxw = s_rxw, txw = s_txw),
+        s = s,
+        sw = s_w,
+        wrote = s_wrote,
+        turn = s_turn,
+        hw = h_w,
+        shut_wrote = h_wrote,
+        shut_turn = h_turn,
+        count = count,
+        i = i,
+        tail = tail,
+        c = c_s,
+        capacity = sender_capacity,
+        sender_pad = sender_pad,
+        receiver_pad = receiver_pad,
+        idle = s_idle,
+        ring = receiver_ring,
+    ) = closed;
+    .Receiver(
+        stake = r_stake,
+        parts = .Parts(sent = r_sent, got = r_got, shut = r_shut, rxw = r_rxw, txw = r_txw),
+        g = g,
+        gw = g_w,
+        wrote = g_wrote,
+        turn = g_turn,
+        saw = r_sees,
+        taken = taken,
+        j = j,
+        head = head,
+        c = c_r,
+        capacity = receiver_capacity,
+        some = some,
+        rm = rm,
+        sleeps = r_sleeps,
+        waits = r_waits,
+        f = f,
+        flag = flag,
+        learnt = learnt,
+        idle = r_idle,
+        handle_keeps_state_positive = handle_keeps_state_positive,
+        ring = sender_ring,
+        shell = shell,
+    ) = receiver;
+    atomic.sees_forget(sees = r_sees);
+    (sleeps = r_clear, waits = r_none, stake = r_stake1, part = r_rxw1) =
+        disarm_receiver(at, names, shared, part = r_rxw, m = rm, sleeps = r_sleeps, waits = r_waits, above, stake = r_stake);
+    forget_clear(at = at.receiver_waits.pointer, zero = .Reflexivity, waits = r_none);
+    (stake = whole) = invariant.join_stake(left = s_stake, right = r_stake1);
+    (inside = content) = invariant.cancel(handle = shared, stake = whole);
+    (
+        sv = sv,
+        sw = sw,
+        sent = sent_c,
+        gv = gv,
+        gw = gw,
+        got = got_c,
+        hv = hv,
+        hw = hw,
+        shut = shut_c,
+        rv = rv,
+        rw = rw,
+        rxw = receiver_c,
+        tv = tv,
+        tw = tw,
+        txw = sender_c,
+        behind = behind,
+        ahead = ahead,
+        fr = fr,
+        receive = receive,
+        received = received,
+        full = full,
+        fv = fv,
+        send = send,
+        sendable = sendable,
+        vacant = vacant,
+        stage = stage,
+    ) = content;
+    // The sender closed it: the thread has seen the write of the close, and
+    // takes the count it published.
+    (cell = shut1, turn = h_turn1, same = h_last, value = h_one) = atomic.rise_turn_last(at = at.shut.pointer, turn = h_turn, wrote = h_wrote, cell = shut_c);
+    .Reflexivity = h_last;
+    (seen = shut_seen0) = atomic.join_seen(at = at.shut.pointer, left = s_shut, right = r_shut);
+    (cell = shut2, seen = shut_seen, saw = saw_h) = atomic.rise_whole_seen(at = at.shut.pointer, cell = shut1, seen = shut_seen0);
+    closed_left(at, names, one = h_one, learnt, handle_keeps_state_positive, stage, saw = saw_h);
+    (seen = sent_seen) = atomic.join_seen(at = at.sent.pointer, left = s_sent, right = r_sent);
+    (seen = got_seen) = atomic.join_seen(at = at.got.pointer, left = s_got, right = r_got);
+    left_ring(
+        at,
+        ids = names.ids,
+        sent = sent_c,
+        sent_seen,
+        s_wrote,
+        s_turn,
+        got = got_c,
+        got_seen,
+        g_wrote,
+        g_turn,
+        behind,
+        ahead,
+        receive,
+        r_idle,
+        full,
+        send,
+        s_idle,
+        vacant,
+        some,
+    );
+    atomic.rise_unshare(at = at.shut.pointer, turn = h_turn1, cell = shut2, seen = shut_seen);
+    (seen = receiver_seen) = atomic.join_seen(at = at.receiver_waits.pointer, left = s_rxw, right = r_rxw1);
+    atomic.unshare(at = at.receiver_waits.pointer, cell = receiver_c, seen = receiver_seen);
+    (seen = sender_seen) = atomic.join_seen(at = at.sender_waits.pointer, left = s_txw, right = r_txw);
+    atomic.unshare(at = at.sender_waits.pointer, cell = sender_c, seen = sender_seen);
+    (state = receiver_state) = end_bell(ev = at.receiver_bell.pointer, listen = items, ring = receiver_ring);
+    (state = sender_state) = end_bell(ev = at.sender_bell.pointer, listen = space, ring = sender_ring);
+    memory.forget(at = at.sent.pointer);
+    memory.forget(at = at.shut.pointer);
+    memory.forget(at = at.receiver_waits.pointer);
+    memory.forget(at = at.count.pointer);
+    memory.forget(at = at.tail.pointer);
+    memory.forget(at = at.sender_capacity.pointer);
+    memory.forget(at = at.got.pointer);
+    memory.forget(at = at.sender_waits.pointer);
+    memory.forget(at = at.taken.pointer);
+    memory.forget(at = at.head.pointer);
+    memory.forget(at = at.closing.pointer);
+    memory.forget(at = at.receiver_capacity.pointer);
+    memory.forget(at = at.receiver_bell.pointer);
+    memory.forget(at = at.sender_bell.pointer);
+};

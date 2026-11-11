@@ -1,0 +1,92 @@
+// trade.lus
+// A trade: whoever gives a `Give` gets a `Get`, once.
+//
+// Trade(Give, Get, bound) is a token: it is used once, and it has no bytes. It
+// is what a function gives when it hands out a piece of something and has to
+// take the piece back to make the whole again: `lend` of vec.lus gives the
+// access to one element, and the Trade that takes that access back for the
+// access to the vector (lang.md 4.9).
+//
+// A trade keeps what it needs to do its part: the kept part, tokens of some
+// type that its maker chose, and a tracked function that makes the `Get` from
+// the kept part and the `Give`. Neither shows in the type, so the one who holds
+// a trade knows what it asks and what it gives, and nothing of how. The kept
+// part is no field of a record: Trade is declared, so that a trade stays at the
+// level of its `Give` and its `Get`, and may be the content of an invariant.
+//
+// `bound` is all the type says of the kept part: no Mask that it reaches has a
+// larger bound. So the depth of a Trade is what `Give` and `Get` reach, and
+// `bound` (lang.md 3.6). Trade(Give, Get) is the trade whose kept part reaches
+// no Mask: `bound` is 0 when it is not written.
+//
+// A Trade has no part. It is not split, and a content that holds one is not cut
+// below part 1 (lang.md 2.10).
+//
+// Nothing here is in the program: a type with no bytes and two tracked
+// functions. What is assumed is that `make` and `use` together are a call of
+// `step`, which the checker checked where the trade was made.
+
+public external Trade: function (Give: tracked Type, Get: tracked Type, bound: Natural = 0)
+    -> tracked Type;
+
+// Makes a trade. The kept part is found among the tokens in scope, and goes
+// into the trade. `Kept` says which tokens those are: a tuple type of tokens
+// and facts is answered field by field (lang.md 4.6). `shallow` says that the
+// depth of the kept part is at most `bound`, and the checker decides it by
+// looking at `Kept` (lang.md 3.6). `plain` says that the kept part mentions no
+// Mask or Opened, decided the same way (lang.md 4.8). A call that leaves
+// `bound` out makes a Trade(Give, Get).
+//
+// `step` is written at the call, a lambda. It lists no binder: `kept` and
+// `give` are tokens, in scope in its body with no name, and its result is found
+// where the body ends. It captures erased variables only (lang.md 2.5), so all
+// that it uses of the tokens in scope at the call is in the kept part.
+//
+//   trade.make(Give = ..., Get = ..., step = function () { });
+//
+// Nothing fixes `Give` and `Get` but the call, so it writes them. `Kept` left
+// out is the tuple of the tokens in scope that the body of `step` uses
+// (lang.md 4.9); a call writes it where the kept part is another, such as a
+// range cut around a cell the call keeps.
+public external make: tracked function (
+    Give: tracked Type,
+    Get: tracked Type,
+    bound: Natural = 0,
+    Kept: tracked Type = _,
+    shallow: depth(Kept) < .Successor(bound) = _,
+    plain: NoMask(Kept) = _,
+    kept: Kept = _,
+    step: tracked function (kept: Kept = _, give: Give = _) -> (get: Get = _),
+) -> (trade: Trade(Give, Get, bound = bound));
+
+// Uses a trade: it takes the trade and a `Give`, and gives the `Get`. A call
+// writes nothing when one trade is in scope: the trade is found, it fixes
+// `Give`, `Get` and `bound`, and the `Give` is found after it.
+//
+//   trade.use();
+public external use: tracked function (
+    Give: tracked Type = _,
+    Get: tracked Type = _,
+    bound: Natural = _,
+    trade: Trade(Give, Get, bound = bound) = _,
+    give: Give = _,
+) -> (get: Get);
+
+// An atomic update: the state it speaks of, and the trade that takes what the
+// state becomes and gives the result. It is no rule of the language, only a
+// tracked type over a trade (lang.md 4.9).
+//
+// Its holder looks at the state any number of times: it takes the update apart,
+// uses `state`, and builds the update again with the state, which is giving the
+// state up. It confirms once: the one instruction that changes the state makes
+// a `Post` of it, and `trade.use` gives the `Result` for it. Giving up is no
+// step of the trade: a step that gives the update back makes a trade whose step
+// makes a trade, and no recursion that ends writes it (lang.md 2.8).
+public AtomicUpdate = tracked type (
+    State: tracked Type,
+    Post: tracked Type,
+    Result: tracked Type,
+    bound: Natural = 0,
+) {
+    public Update(state: State, confirm: Trade(Post, Result, bound = bound)),
+};

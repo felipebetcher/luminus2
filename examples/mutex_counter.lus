@@ -1,0 +1,105 @@
+// mutex_counter.lus
+// Two threads add one to a counter, under a mutex.
+//
+// The counter and the flag of the mutex are two locals of main. What the mutex
+// protects is the access to the counter, whatever the counter holds: a thread
+// has it between `lock` and `unlock`, and nowhere else (mutex.lus). The mutex
+// has two tickets. Each thread takes, in the state it is spawned with, a half
+// of the Stake of the mutex, a half of the Seen of its flag and one ticket, and
+// gives them back in its result. After the two joins main holds the three
+// whole: no thread holds the mutex, so `cancel` gives the access to the
+// counter back, with no test. Where no thread can be made, `spawn` gives the
+// state back, and main adds one itself (lang.md 4.2).
+//
+// The program exits with the counter, 2.
+
+mutex = std.mutex;
+threads = std.threads;
+(Name) = std.logical;
+(Pointer, Access) = std.memory;
+logical = std.logical;
+(Event, Host, Blocking, exit, Exited) = std.effects;
+(ThreadId, Mask, Invariant, Stake) = std.invariant;
+(Seen) = std.atomic;
+
+// What the mutex protects.
+Counter = function (at: Pointer(u64)) -> tracked Type {
+    (value: ghost u64, access: Access(at, value))
+};
+
+// What a thread is spawned with: the two addresses, the fact of the mutex, a
+// half of what opens it, and a ticket.
+Worker = (
+    flag: Pointer(u64),
+    counter: Pointer(u64),
+    id: Name = _,
+    name: Name = _,
+    book: Name = _,
+    shared: Invariant(name, mutex.Inside(Counter(counter), flag, id, book, 2), .Atomic, 1) = _,
+    stake: Stake(name, 1/2) = _,
+    seen: Seen(flag, id, 1/2) = _,
+    ticket: mutex.Tickets(book, 2, 1),
+);
+
+Back = function (state: Worker) -> Type {
+    (
+        stake: Stake(state.name, 1/2),
+        seen: Seen(state.flag, state.id, 1/2),
+        ticket: mutex.Tickets(state.book, 2, 1),
+    )
+};
+
+// A lock, a load, a checked add, a store and an unlock. A counter that is full
+// stays as it is.
+add_one = function (state: Worker, thread: ThreadId, done: List(Event), host: Host(done), root: Mask(thread, .Top), may: Blocking)
+    -> (host: Host(append(_, done)) = _, root = _, may = _, result: Back(state) = _) {
+    (flag, counter, shared = fact) = state;
+    // The ticket goes into the mutex, and the access to the counter and the
+    // guard are in scope, with no name. The lock waits on the other thread, so
+    // it takes this thread's Blocking and gives it back.
+    mutex.lock(flag);
+    old = counter.dereference;
+    next: u64 = match checked_sum(a = old, b = 1) {
+        .Ok(value = (sum = more)) { more }
+        .Error { old }
+    };
+    mutable counter.dereference = next;
+    // What the mutex protects is built from the access as the write left it,
+    // and the ticket comes back.
+    mutex.unlock(flag, shared = fact);
+};
+
+main = function (host: Host(.Nil)) -> Exited {
+    flag: u64 = 0;
+    counter: u64 = 0;
+    // The accesses to the two locals go into the mutex, which has a ticket for
+    // each thread.
+    (shared = fact, all = both) = mutex.make(
+        P = Counter(counter.pointer),
+        flag = flag.pointer,
+        level = 1,
+        tickets = 2,
+    );
+    (left = one, right = other) = logical.cut(
+        algebra = logical.algebra(mutex.issued(2)),
+        a = 1,
+        b = 1,
+        own = both,
+    );
+    (running = first) = threads.start(
+        state = (flag = flag.pointer, counter = counter.pointer, ticket = one),
+        run = add_one,
+    );
+    (running = second) = threads.start(
+        state = (flag = flag.pointer, counter = counter.pointer, ticket = other),
+        run = add_one,
+    );
+    (ticket = one_back) = threads.finish(running = first).result;
+    (ticket = other_back) = threads.finish(running = second).result;
+    // The two halves and the two tickets are back. With every ticket no thread
+    // holds the mutex: the flag is a plain cell again, and what the mutex
+    // protected is main's.
+    (own = all) = logical.join(left = one_back, right = other_back);
+    mutex.cancel(flag = flag.pointer, shared = fact, all);
+    exit(status = counter)
+};

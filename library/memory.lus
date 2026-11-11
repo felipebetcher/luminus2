@@ -1,0 +1,1978 @@
+// memory.lus
+// Memory as a library. prelude.lus and fixed_integers.lus are in scope.
+//
+// An address is a value, a `Pointer(T)`: one word, copied as a u64 is. The right to
+// use it is a token, which the checker counts and the program does not run
+// (lang.md 2.10). An `Access(at, content, part)` is the right to read and write
+// the cell at `at`, and says what the cell holds. An `Allocation(at, by)` is the
+// right to free it. A call never writes a token: the checker finds it by its
+// address (lang.md 4.6).
+//
+// Everything here is `external` but `Part` and its functions, `Region` and
+// `Heap`, `at_cell`, `Allocator`, `HeapAllocation`, `malloc` with its three moves,
+// `Aligned`, and the laws that are proved from the others: `cell_of_offset_range_is_shifted_cell`,
+// `moving_back_to_own_number_restores_address`, `forget_at` and `held_ranges_do_not_overlap`. The types say what the checker assumes of each extern, and
+// what exists when the program runs:
+//   a function that runs   a read, a write, an address inside an array, the
+//                          same address at another type, the number of an
+//                          address, an allocator: an instruction of the
+//                          backend's table
+//   a tracked function     a move of the checker, or a fact it states: it takes
+//                          tokens and gives tokens, and is no code
+//   an erased function     at_cell, at_offset, size, align, the
+//                          laws of addresses and the functions of Part: named
+//                          in types and in proofs only
+//   a type                 Pointer is one word; Access, Shell, Allocation and Heap are
+//                          tokens; Part, Region, Frozen and Exposed have no
+//                          bytes and are not counted; Part, Region and Heap
+//                          are data
+//
+// What the backend does with each extern that runs (lang.md section 5):
+//   a load         read, move_out, read_at, move_out_at
+//   a store        write, write_at
+//   an addition    index, slice
+//   a comparison   decide_address_equal, decide_address_not_equal
+//   nothing        retype gives the word it is given
+//   a number       address (ptrtoaddr), with_address (a byte offset), expose
+//                  (ptrtoint), from_exposed (inttoptr)
+//   a call to C    alloc, allocate_array (malloc), resize_array (realloc),
+//                  free, deallocate_array and deallocate_libc (free), move_array (memmove)
+//   the frame      alloca grows it, and its block saves and restores the stack,
+//                  in a loop body at each turn
+//   the checker    static, checker_heap and close_checker_heap run in the
+//                  checker only; under const the allocators, the reads, the
+//                  writes, move_array, index and slice have equations there,
+//                  the cell of an alloca is the cell of a local, and retype
+//                  has none (lang.md 2.15)
+// The loads, the stores, index, slice, alloc, allocate_array, resize_array and
+// move_array need the size of T. The backend fills it in after
+// monomorphization.
+
+(Name) = std.logical;
+
+// ---- Addresses -------------------------------------------------------------
+// One word, the address of a cell of T. Its number is above zero, and the cell
+// ends below 2^64: the number plus size(T) is below 2^64. So no address made
+// inside the cell is null, and Option(Pointer(T)) is one word too, with .None the
+// zero. It is of class `free` whatever T is. A Pointer gives no right: a read or a
+// write through it asks an access to its cell. The checker and the backend
+// know it by name, for the address of a local and of a field (lang.md 2.10).
+
+public external Pointer: function (T: Type) -> free Type;
+
+// The size of a T in bytes, and its alignment, by its layout (lang.md 2.10,
+// section 5). Each computes to a number where the layout of T does, and is an
+// atom of the arithmetic otherwise.
+public size = function (T: Type) -> Natural { size_of(layout(T)) };
+public align = function (T: Type) -> Natural { align_of(layout(T)) };
+
+// The same two numbers as words of the program, with the equation that ties
+// each to the one of the checker. A type is closed at each instance, so the
+// backend writes each as a constant from the table of layouts, which is
+// trusted already (lang.md 5): Rust's `size_of`, C's `sizeof`. A generic
+// function that lays out memory by hand computes with them, as an arena does.
+public external size_word: function (T: Type) -> (n: u64, same: n == size(T));
+public external align_word: function (T: Type) -> (n: u64, same: n == align(T));
+
+// The same address at another type: one word, whatever it points to. It takes
+// no token, so it is a function of its argument, and it gives the word it was
+// given (lang.md 2.10, section 5). It owes that a cell of U is no larger than a
+// cell of T, so the cell at the address still ends below 2^64, as a Pointer says.
+// Its laws are what that says: at its own type it is the address, two in a row
+// are one, and its number is the number of the address (`address_retype`,
+// below `address`). Nothing else is known of it: the address of a field and the
+// address of its record are two addresses, at any type, even where their
+// numbers are one.
+public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
+
+public external retype_same: function (T: Type = _, at: Pointer(T) = _, fits: size(T) <= size(T))
+    -> Equal(retype(U = T, at, fits = fits), at);
+
+public external retype_retype: function (
+    T: Type = _,
+    U: Type,
+    V: Type,
+    at: Pointer(T),
+    first: size(U) <= size(T),
+    second: size(V) <= size(U),
+    both: size(V) <= size(T),
+) -> Equal(
+    retype(U = V, at = retype(U, at, fits = first), fits = second),
+    retype(U = V, at, fits = both),
+);
+
+// ---- Parts -----------------------------------------------------------------
+// A part is a positive rational: how much of a right a token is. Where a Part
+// is expected, `1` and `m/n` are its literals. Any part of an access reads, and
+// part 1, the whole, writes, moves out and ends the cell. An equation and an
+// order between parts are decided by the checker, which interprets the three
+// functions and the two orders by their names (lang.md 3.1).
+//
+// A part is data: its continued fraction, so that each rational has one
+// spelling and two equal parts are one value. `Whole(n)` is n + 1, and
+// `Fraction(whole, rest)` is whole + 1/rest, with `rest` above 1. The constructors
+// are not exported: a part comes from a literal or from the functions below.
+
+// A rational above 1: `Last(n)` is n + 2, and `More(n, rest)` is
+// n + 1 + 1/rest, with `rest` above 1.
+public Above = ghost type {
+    Last(n: Natural),
+    More(n: Natural, rest: Self),
+};
+
+public Part = ghost type {
+    Whole(n: Natural),
+    Fraction(whole: Natural, rest: Above),
+};
+
+// A rational above 1 as a fraction in lowest terms.
+above_fraction = function (a: Above) -> (top: Natural, bottom: Natural) {
+    match a {
+        .Last(n) { (n + 2, 1) }
+        .More(n, rest) {
+            inner = self(rest);
+            (.Successor(n) * inner.top + inner.bottom, inner.top)
+        }
+    }
+};
+
+// The numerator and the denominator of a part, in lowest terms.
+public part_top = function (p: Part) -> Natural {
+    match p {
+        .Whole(n) { .Successor(n) }
+        .Fraction(whole, rest) {
+            inner = above_fraction(rest);
+            whole * inner.top + inner.bottom
+        }
+    }
+};
+
+public part_bottom = function (p: Part) -> Natural {
+    match p {
+        .Whole(n) { 1 }
+        .Fraction(whole, rest) { above_fraction(rest).top }
+    }
+};
+
+// top / bottom, for top above bottom and bottom above zero. Each step makes
+// `bottom` smaller, so `fuel` at `bottom` is enough; at zero the result is
+// never read.
+above_of = function (fuel: Natural, top: Natural, bottom: Natural) -> Above {
+    match fuel {
+        .Zero { .Last(0) }
+        .Successor(less) {
+            whole = natural_total_quotient(top, bottom);
+            left = natural_total_remainder(top, bottom);
+            match left {
+                .Zero { .Last(truncated_difference(whole, 2)) }
+                .Successor(r) { .More(truncated_difference(whole, 1), self(less, bottom, left)) }
+            }
+        }
+    }
+};
+
+// The part top / bottom, for top and bottom above zero, in its one spelling.
+public part_fraction = function (top: Natural, bottom: Natural) -> Part {
+    whole = natural_total_quotient(top, bottom);
+    left = natural_total_remainder(top, bottom);
+    match left {
+        .Zero { .Whole(truncated_difference(whole, 1)) }
+        .Successor(r) { .Fraction(whole, above_of(bottom, bottom, left)) }
+    }
+};
+
+// The sum of two parts, the half of a part, and the product of two: the part
+// `inner` of a token held inside a content whose access has part `outer`.
+part_sum = function (p: Part, q: Part) -> Part {
+    part_fraction(
+        part_top(p) * part_bottom(q) + part_top(q) * part_bottom(p),
+        part_bottom(p) * part_bottom(q),
+    )
+};
+
+public part_half = function (p: Part) -> Part {
+    part_fraction(part_top(p), 2 * part_bottom(p))
+};
+
+part_product = function (outer: Part, inner: Part) -> Part {
+    part_fraction(
+        part_top(outer) * part_top(inner),
+        part_bottom(outer) * part_bottom(inner),
+    )
+};
+
+// The orders, by cross products. These, `part_sum` and `part_product` are
+// private: a program writes `p + q`, `p * q`, `p <= q` and `p < q`, which are
+// they at two parts (lang.md 2.12).
+PartLessOrEqual = function (p: Part, q: Part) -> proposition Type {
+    part_top(p) * part_bottom(q) <= part_top(q) * part_bottom(p)
+};
+
+PartLess = function (p: Part, q: Part) -> proposition Type {
+    part_top(p) * part_bottom(q) < part_top(q) * part_bottom(p)
+};
+
+// ---- The laws of parts -----------------------------------------------------
+// The spelling of a part is that of the ratio of its top and its bottom: two
+// fractions of one ratio give one part, and the top and the bottom of a part
+// give it back. A hole decides equations and orders between parts (lang.md
+// 3.1); these say what the functions above compute, for a proof that takes a
+// part apart.
+
+// A rational above 1 has its top above its bottom, and its bottom above zero.
+above_fraction_is_above_one = function (a: Above) -> (
+    bottom: 0 < above_fraction(a).bottom,
+    top: above_fraction(a).bottom < above_fraction(a).top,
+) {
+    match a {
+        .Last(n) { (_, _) }
+        .More(n, rest) {
+            inner = self(rest);
+            (_, _)
+        }
+    }
+};
+
+public part_top_is_positive = function (p: Part) -> 0 < part_top(p) {
+    match p {
+        .Whole(n) { _ }
+        .Fraction(whole, rest) {
+            inner = above_fraction_is_above_one(rest);
+            _
+        }
+    }
+};
+
+public part_bottom_is_positive = function (p: Part) -> 0 < part_bottom(p) {
+    match p {
+        .Whole(n) { _ }
+        .Fraction(whole, rest) {
+            inner = above_fraction_is_above_one(rest);
+            _
+        }
+    }
+};
+
+// One step of `above_of` and of `part_fraction`, where the remainder is zero
+// and where it is not.
+above_of_exact_division_is_last = function (less: Natural, top: Natural, bottom: Natural, none: natural_total_remainder(top, bottom) == 0)
+    -> above_of(.Successor(less), top, bottom) == Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) {
+    congruence(
+        function (left: Natural) -> Above {
+            match left {
+                .Zero { Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) }
+                .Successor(r) { Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, left)) }
+            }
+        },
+        none,
+    )
+};
+
+above_of_inexact_division_is_more = function (less: Natural, top: Natural, bottom: Natural, r: Natural = _, some: natural_total_remainder(top, bottom) == .Successor(r))
+    -> above_of(.Successor(less), top, bottom) == Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, .Successor(r))) {
+    congruence(
+        function (left: Natural) -> Above {
+            match left {
+                .Zero { Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) }
+                .Successor(r) { Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, left)) }
+            }
+        },
+        some,
+    )
+};
+
+part_fraction_of_exact_division_is_whole = function (top: Natural, bottom: Natural, none: natural_total_remainder(top, bottom) == 0)
+    -> part_fraction(top, bottom) == Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) {
+    congruence(
+        function (left: Natural) -> Part {
+            match left {
+                .Zero { Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) }
+                .Successor(r) { Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, left)) }
+            }
+        },
+        none,
+    )
+};
+
+part_fraction_of_inexact_division_is_fraction = function (top: Natural, bottom: Natural, r: Natural = _, some: natural_total_remainder(top, bottom) == .Successor(r))
+    -> part_fraction(top, bottom) == Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, .Successor(r))) {
+    congruence(
+        function (left: Natural) -> Part {
+            match left {
+                .Zero { Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) }
+                .Successor(r) { Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, left)) }
+            }
+        },
+        some,
+    )
+};
+
+// What `above_of` gives is top / bottom: the cross products are equal. Each
+// step takes the remainder below `bottom` as the next bottom, so a fuel at
+// least `bottom` never runs out.
+above_of_keeps_ratio = function (fuel: Natural, t: Natural, b: Natural, positive: 0 < b, above: b < t, enough: b <= fuel)
+    -> above_fraction(above_of(fuel, t, b)).top * b == t * above_fraction(above_of(fuel, t, b)).bottom {
+    match fuel {
+        .Zero { absurd() }
+        .Successor(less) {
+            known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+            match natural_total_remainder(t, b) {
+                .Zero {
+                    step = above_of_exact_division_is_last(less, t, b, _);
+                    match truncated_difference(2, natural_total_quotient(t, b)) {
+                        .Zero {
+                            back: truncated_difference(natural_total_quotient(t, b), 2) + 2 == natural_total_quotient(t, b) = _;
+                            product = congruence(function (n) { n * b }, back);
+                            there: { truncated_difference(natural_total_quotient(t, b), 2) + 2 } * b == t * 1 = _;
+                            cast(
+                                Family = function (a) { above_fraction(a).top * b == t * above_fraction(a).bottom },
+                                value = there,
+                                equal = symmetry(step),
+                            )
+                        }
+                        .Successor(k) {
+                            small: natural_total_quotient(t, b) <= 1 = _;
+                            bound = natural_product_keeps_less_or_equal(natural_total_quotient(t, b), 1, b, small);
+                            absurd()
+                        }
+                    }
+                }
+                .Successor(r) {
+                    step = above_of_inexact_division_is_more(less, t, b, _, r = r);
+                    inner = self(less, b, .Successor(r), _, known.below, _);
+                    rest = above_of(less, b, .Successor(r));
+                    T = above_fraction(rest).top;
+                    B = above_fraction(rest).bottom;
+                    match natural_total_quotient(t, b) {
+                        .Zero { absurd() }
+                        .Successor(w) {
+                            // (w + 1) T + B times b is t T, with t = (w + 1) b + r + 1 and
+                            // T (r + 1) = b B.
+                            spread = natural_product_distributes_over_left_sum(.Successor(w) * T, B, b);
+                            one = natural_product_is_associative(.Successor(w), T, b);
+                            two = natural_product_is_commutative(T, b);
+                            three = congruence(function (n: Natural) -> Natural { .Successor(w) * n }, two);
+                            four = natural_product_is_associative(.Successor(w), b, T);
+                            five = natural_product_distributes_over_left_sum(.Successor(w) * b, .Successor(r), T);
+                            six = natural_product_is_commutative(B, b);
+                            seven = natural_product_is_commutative(.Successor(r), T);
+                            quotient: natural_total_quotient(t, b) == .Successor(w) = _;
+                            times = congruence(function (n) { n * b }, quotient);
+                            split: .Successor(w) * b + .Successor(r) == t = _;
+                            whole = congruence(function (n) { n * T }, split);
+                            there: { .Successor(w) * T + B } * b == t * T = _;
+                            less_one: truncated_difference(natural_total_quotient(t, b), 1) == w = _;
+                            named = transitivity(step, congruence(function (n) { Above.More(n, rest) }, less_one));
+                            cast(
+                                Family = function (a) { above_fraction(a).top * b == t * above_fraction(a).bottom },
+                                value = there,
+                                equal = symmetry(named),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public part_fraction_keeps_ratio = function (t: Natural, b: Natural, above: 0 < t, positive: 0 < b)
+    -> part_top(part_fraction(t, b)) * b == t * part_bottom(part_fraction(t, b)) {
+    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+    match natural_total_remainder(t, b) {
+        .Zero {
+            step = part_fraction_of_exact_division_is_whole(t, b, _);
+            match natural_total_quotient(t, b) {
+                .Zero {
+                    quotient: natural_total_quotient(t, b) == 0 = _;
+                    times = congruence(function (n) { n * b }, quotient);
+                    absurd()
+                }
+                .Successor(w) {
+                    quotient: natural_total_quotient(t, b) == .Successor(w) = _;
+                    times = congruence(function (n) { n * b }, quotient);
+                    less_one: truncated_difference(natural_total_quotient(t, b), 1) == w = _;
+                    named = transitivity(step, congruence(function (n) { Part.Whole(n) }, less_one));
+                    there: .Successor(w) * b == t * 1 = _;
+                    cast(
+                        Family = function (p) { part_top(p) * b == t * part_bottom(p) },
+                        value = there,
+                        equal = symmetry(named),
+                    )
+                }
+            }
+        }
+        .Successor(r) {
+            step = part_fraction_of_inexact_division_is_fraction(t, b, _, r = r);
+            rest = above_of(b, b, .Successor(r));
+            T = above_fraction(rest).top;
+            B = above_fraction(rest).bottom;
+            inner = above_of_keeps_ratio(b, b, .Successor(r), _, known.below, _);
+            q = natural_total_quotient(t, b);
+            spread = natural_product_distributes_over_left_sum(q * T, B, b);
+            one = natural_product_is_associative(q, T, b);
+            two = natural_product_is_commutative(T, b);
+            three = congruence(function (n) { q * n }, two);
+            four = natural_product_is_associative(q, b, T);
+            split: q * b + .Successor(r) == t = _;
+            whole = congruence(function (n) { n * T }, split);
+            five = natural_product_distributes_over_left_sum(q * b, .Successor(r), T);
+            six = natural_product_is_commutative(B, b);
+            seven = natural_product_is_commutative(.Successor(r), T);
+            there: { q * T + B } * b == t * T = _;
+            cast(
+                Family = function (p) { part_top(p) * b == t * part_bottom(p) },
+                value = there,
+                equal = symmetry(step),
+            )
+        }
+    }
+};
+
+// Past `bottom`, more fuel changes nothing.
+above_of_ignores_enough_fuel = function (f: Natural, g: Natural, t: Natural, b: Natural, positive: 0 < b, on_f: b <= f, on_g: b <= g)
+    -> above_of(f, t, b) == above_of(g, t, b) {
+    match f {
+        .Zero { absurd() }
+        .Successor(f1) {
+            match g {
+                .Zero { absurd() }
+                .Successor(g1) {
+                    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+                    match natural_total_remainder(t, b) {
+                        .Zero { transitivity(above_of_exact_division_is_last(f1, t, b, _), symmetry(above_of_exact_division_is_last(g1, t, b, _))) }
+                        .Successor(r) {
+                            inner = self(f1, g1, b, .Successor(r), _, _, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, t, b, _, r = r),
+                                transitivity(
+                                    congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(t, b), 1), a) }, inner),
+                                    symmetry(above_of_inexact_division_is_more(g1, t, b, _)),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Where k times the remainder of t by b is above zero, it is the successor
+// of a number, as `above_of` and `part_fraction` take it apart.
+scaled_remainder_is_positive = function (k: Natural, t: Natural, b: Natural, r: Natural = _, factor: 0 < k, some: natural_total_remainder(t, b) == .Successor(r))
+    -> 0 < k * .Successor(r) {
+    natural_product_of_positives_is_positive(k, .Successor(r), factor, _)
+};
+
+// `above_of` reads only the ratio of its two numbers.
+above_of_ignores_common_factor = function (f: Natural, k: Natural, t: Natural, b: Natural, factor: 0 < k, positive: 0 < b)
+    -> above_of(f, k * t, k * b) == above_of(f, t, b) {
+    match f {
+        .Zero { .Reflexivity }
+        .Successor(f1) {
+            scaled = common_factor_keeps_quotient_scales_remainder(k, t, b, factor, positive);
+            known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+            match natural_total_remainder(t, b) {
+                .Zero {
+                    none: natural_total_remainder(t, b) == 0 = _;
+                    times = congruence(function (n) { k * n }, none);
+                    transitivity(
+                        above_of_exact_division_is_last(f1, k * t, k * b, _),
+                        transitivity(
+                            congruence(function (n) { Above.Last(truncated_difference(n, 2)) }, scaled.quotient),
+                            symmetry(above_of_exact_division_is_last(f1, t, b, _)),
+                        ),
+                    )
+                }
+                .Successor(r) {
+                    some: natural_total_remainder(t, b) == .Successor(r) = _;
+                    times = congruence(function (n) { k * n }, some);
+                    big = scaled_remainder_is_positive(k, t, b, factor, some);
+                    match k * .Successor(r) {
+                        .Zero { absurd() }
+                        .Successor(m) {
+                            named: Natural.Successor(m) == k * .Successor(r) = _;
+                            inner = self(f1, k, b, .Successor(r), factor, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, k * t, k * b, _, r = m),
+                                transitivity(
+                                    congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(k * t, k * b), 1), a) }, transitivity(
+                                        congruence(function (n) { above_of(f1, k * b, n) }, named),
+                                        inner,
+                                    )),
+                                    transitivity(
+                                        congruence(function (n) { Above.More(truncated_difference(n, 1), above_of(f1, b, .Successor(r))) }, scaled.quotient),
+                                        symmetry(above_of_inexact_division_is_more(f1, t, b, _)),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A part reads only the ratio of its top and its bottom.
+public part_fraction_ignores_common_factor = function (k: Natural, t: Natural, b: Natural, factor: 0 < k, positive: 0 < b)
+    -> part_fraction(k * t, k * b) == part_fraction(t, b) {
+    scaled = common_factor_keeps_quotient_scales_remainder(k, t, b, factor, positive);
+    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+    match natural_total_remainder(t, b) {
+        .Zero {
+            none: natural_total_remainder(t, b) == 0 = _;
+            times = congruence(function (n) { k * n }, none);
+            transitivity(
+                part_fraction_of_exact_division_is_whole(k * t, k * b, _),
+                transitivity(congruence(function (n) { Part.Whole(truncated_difference(n, 1)) }, scaled.quotient), symmetry(part_fraction_of_exact_division_is_whole(t, b, _))),
+            )
+        }
+        .Successor(r) {
+            some: natural_total_remainder(t, b) == .Successor(r) = _;
+            times = congruence(function (n) { k * n }, some);
+            big = scaled_remainder_is_positive(k, t, b, factor, some);
+            one_less_or_equal: 1 <= k = _;
+            at_least = natural_product_keeps_less_or_equal(1, k, b, one_less_or_equal);
+            match k * .Successor(r) {
+                .Zero { absurd() }
+                .Successor(m) {
+                    named: Natural.Successor(m) == k * .Successor(r) = _;
+                    rest = transitivity(
+                        congruence(function (n) { above_of(k * b, k * b, n) }, named),
+                        transitivity(
+                            above_of_ignores_common_factor(k * b, k, b, .Successor(r), factor, _),
+                            above_of_ignores_enough_fuel(k * b, b, b, .Successor(r), _, _, _),
+                        ),
+                    );
+                    transitivity(
+                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, _, r = m),
+                        transitivity(
+                            congruence(function (a) { Part.Fraction(natural_total_quotient(k * t, k * b), a) }, rest),
+                            transitivity(
+                                congruence(function (n) { Part.Fraction(n, above_of(b, b, .Successor(r))) }, scaled.quotient),
+                                symmetry(part_fraction_of_inexact_division_is_fraction(t, b, _)),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// `above_of` gives back the rational above 1 whose fraction it is given:
+// each step finds the term it was built from.
+above_of_its_fraction_is_itself = function (a: Above, f: Natural, enough: above_fraction(a).bottom <= f)
+    -> above_of(f, above_fraction(a).top, above_fraction(a).bottom) == a {
+    match f {
+        .Zero { inner = above_fraction_is_above_one(a); absurd() }
+        .Successor(f1) {
+            match a {
+                .Last(n) {
+                    whole: truncated_difference(natural_total_quotient(n + 2, 1), 2) == n = _;
+                    transitivity(above_of_exact_division_is_last(f1, n + 2, 1, _), congruence(function (m) { Above.Last(m) }, whole))
+                }
+                .More(n, rest) {
+                    inner = above_fraction_is_above_one(rest);
+                    T = above_fraction(rest).top;
+                    B = above_fraction(rest).bottom;
+                    found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = .Successor(n));
+                    match B {
+                        .Zero { absurd() }
+                        .Successor(b1) {
+                            named: B == .Successor(b1) = _;
+                            left: natural_total_remainder(.Successor(n) * T + B, T) == .Successor(b1) = _;
+                            whole: truncated_difference(natural_total_quotient(.Successor(n) * T + B, T), 1) == n = _;
+                            back = self(rest, f1, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, .Successor(n) * T + B, T, left),
+                                transitivity(
+                                    congruence(function (m) { Above.More(m, above_of(f1, T, .Successor(b1))) }, whole),
+                                    congruence(function (c) { Above.More(n, c) }, transitivity(
+                                        congruence(function (x) { above_of(f1, T, x) }, symmetry(named)),
+                                        back,
+                                    )),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// The top and the bottom of a part give it back.
+public part_fraction_rebuilds_part = function (p: Part = _) -> part_fraction(part_top(p), part_bottom(p)) == p {
+    match p {
+        .Whole(n) {
+            whole: truncated_difference(natural_total_quotient(.Successor(n), 1), 1) == n = _;
+            transitivity(part_fraction_of_exact_division_is_whole(.Successor(n), 1, _), congruence(function (m) { Part.Whole(m) }, whole))
+        }
+        .Fraction(w, rest) {
+            inner = above_fraction_is_above_one(rest);
+            T = above_fraction(rest).top;
+            B = above_fraction(rest).bottom;
+            found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = w);
+            match B {
+                .Zero { absurd() }
+                .Successor(b1) {
+                    named: B == .Successor(b1) = _;
+                    left: natural_total_remainder(w * T + B, T) == .Successor(b1) = _;
+                    back = above_of_its_fraction_is_itself(rest, T, _);
+                    transitivity(
+                        part_fraction_of_inexact_division_is_fraction(w * T + B, T, left),
+                        transitivity(
+                            congruence(function (m) { Part.Fraction(m, above_of(T, T, .Successor(b1))) }, found.quotient),
+                            congruence(function (c) { Part.Fraction(w, c) }, transitivity(
+                                congruence(function (x) { above_of(T, T, x) }, symmetry(named)),
+                                back,
+                            )),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// Two fractions of one ratio are one part.
+public equal_cross_products_give_equal_parts = function (
+    t1: Natural,
+    b1: Natural,
+    t2: Natural,
+    b2: Natural,
+    pos1: 0 < b1,
+    pos2: 0 < b2,
+    cross: t1 * b2 == t2 * b1,
+) -> part_fraction(t1, b1) == part_fraction(t2, b2) {
+    first = part_fraction_ignores_common_factor(b2, t1, b1, pos2, pos1);
+    second = part_fraction_ignores_common_factor(b1, t2, b2, pos1, pos2);
+    one = natural_product_is_commutative(b2, t1);
+    two = natural_product_is_commutative(b1, t2);
+    tops: b2 * t1 == b1 * t2 = _;
+    bottoms = natural_product_is_commutative(b2, b1);
+    transitivity(
+        symmetry(first),
+        transitivity(
+            congruence(function (n) { part_fraction(n, b2 * b1) }, tops),
+            transitivity(congruence(function (m) { part_fraction(b1 * t2, m) }, bottoms), second),
+        ),
+    )
+};
+
+// Two parts whose cross products are equal are one part: each is the part of
+// its top and its bottom.
+parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cross: part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a))
+    -> a == b {
+    same = equal_cross_products_give_equal_parts(
+        part_top(a),
+        part_bottom(a),
+        part_top(b),
+        part_bottom(b),
+        part_bottom_is_positive(a),
+        part_bottom_is_positive(b),
+        cross,
+    );
+    transitivity(symmetry(part_fraction_rebuilds_part()), transitivity(same, part_fraction_rebuilds_part()))
+};
+
+// The entries of `decide` at two parts (lang.md 2.12): each decides the
+// claim on the cross products, which is the claim on the parts.
+decide_part_equal = ghost function (a: Part = _, b: Part = _) -> Decision(a == b) {
+    match part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a) {
+        .Yes(proof = cross) { .Yes(proof = parts_of_equal_cross_products_are_equal(cross)) }
+        .No(refutation = differ) {
+            .No(refutation = function (same) {
+                match same {
+                    .Reflexivity { differ(.Reflexivity) }
+                }
+            })
+        }
+    }
+};
+
+decide_part_less = ghost function (a: Part, b: Part) -> Decision(a < b) {
+    part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a)
+};
+
+decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b) {
+    part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a)
+};
+
+// The laws of the order of parts. Each claim is one on the cross products,
+// whose products are the same unknowns on both sides, so a hole decides it;
+// transitivity is read on the parts as rationals (lang.md 3.1).
+part_less_is_irreflexive = function (a: Part, less: a < a) -> Empty {
+    cross: part_top(a) * part_bottom(a) < part_top(a) * part_bottom(a) = less;
+    absurd()
+};
+
+// Each claim times the bottom of the third part, then the bottom of `b`
+// cancelled: a product of two unknowns is one unknown to a hole, so the
+// laws of the product say which products are one.
+part_less_is_transitive = function (a: Part, b: Part, c: Part, ab: a < b, bc: b < c) -> a < c {
+    top_a = part_top(a);
+    top_b = part_top(b);
+    top_c = part_top(c);
+    bottom_a = part_bottom(a);
+    bottom_b = part_bottom(b);
+    bottom_c = part_bottom(c);
+    first: top_a * bottom_b < top_b * bottom_a = ab;
+    second: top_b * bottom_c < top_c * bottom_b = bc;
+    one = natural_product_by_positive_keeps_less(top_a * bottom_b, top_b * bottom_a, bottom_c, first, part_bottom_is_positive(c));
+    two = natural_product_by_positive_keeps_less(top_b * bottom_c, top_c * bottom_b, bottom_a, second, part_bottom_is_positive(a));
+    turn_ab = natural_product_is_associative(top_a, bottom_b, bottom_c);
+    turn_ac = natural_product_is_associative(top_a, bottom_c, bottom_b);
+    swap_a = congruence(function (k: Natural) -> Natural { top_a * k }, natural_product_is_commutative(bottom_b, bottom_c));
+    turn_ba = natural_product_is_associative(top_b, bottom_a, bottom_c);
+    turn_bc = natural_product_is_associative(top_b, bottom_c, bottom_a);
+    swap_b = congruence(function (k: Natural) -> Natural { top_b * k }, natural_product_is_commutative(bottom_a, bottom_c));
+    turn_cb = natural_product_is_associative(top_c, bottom_b, bottom_a);
+    turn_ca = natural_product_is_associative(top_c, bottom_a, bottom_b);
+    swap_c = congruence(function (k: Natural) -> Natural { top_c * k }, natural_product_is_commutative(bottom_b, bottom_a));
+    scaled: top_a * bottom_c * bottom_b < top_c * bottom_a * bottom_b = _;
+    match top_a * bottom_c < top_c * bottom_a {
+        .Yes(proof = below) { below }
+        .No(refutation = not_below) {
+            at_most: top_c * bottom_a <= top_a * bottom_c = _;
+            more = natural_product_keeps_less_or_equal(top_c * bottom_a, top_a * bottom_c, bottom_b, at_most);
+            absurd()
+        }
+    }
+};
+
+part_not_below_gives_at_most = function (a: Part, b: Part, no_less: Not(b < a)) -> a <= b {
+    cross: Not(part_top(b) * part_bottom(a) < part_top(a) * part_bottom(b)) = no_less;
+    at_most: part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a) = _;
+    at_most
+};
+
+part_at_most_gives_not_below = function (a: Part, b: Part, at_most: a <= b) -> Not(b < a) {
+    function (less: b < a) -> Empty {
+        cross_at_most: part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a) = at_most;
+        cross_less: part_top(b) * part_bottom(a) < part_top(a) * part_bottom(b) = less;
+        absurd()
+    }
+};
+
+// Which of two parts is below the other, by their cross products. A hole
+// reads a claim on parts as one on rationals (lang.md 3.1), so the case that
+// is neither below nor equal is stated on the cross products, as the other
+// two are.
+decide_order_of_part = ghost function (a: Part = _, b: Part = _) -> Comparison(a < b, a == b, b < a) {
+    match part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a) {
+        .Yes(proof = less) { .Less(proof = less) }
+        .No(refutation = not_less) {
+            match part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a) {
+                .Yes(proof = cross) { .Equal(proof = parts_of_equal_cross_products_are_equal(cross)) }
+                .No(refutation = differ) {
+                    greater: part_top(b) * part_bottom(a) < part_top(a) * part_bottom(b) = _;
+                    .Greater(proof = greater)
+                }
+            }
+        }
+    }
+};
+
+// ---- The access to a cell --------------------------------------------------
+// Access(at, content, part) is a token: it is used once, and it has no bytes.
+// `content` is what the cell holds, .Uninitialized or a value, and for an array the
+// list of the contents of its cells. Access(at, content) is the whole access.
+
+public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
+    -> tracked Type;
+
+// Frozen(at, content) is a fact: the cell at `at` holds `content`, and a part of
+// its access is gone for good, so nobody writes the cell, moves out of it or
+// ends it. It is copied as any fact is, and it answers a request that only
+// reads (lang.md 4.6). `freeze` and `thaw` below make one and read through one.
+public external Frozen: function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type;
+
+// A token a cut gave out, with its type, as a shell names it: the `taken` of
+// a shell is a list of them, in the order of the fields (lang.md 2.10). A
+// piece only names its token, so it holds it erased.
+public Piece = ghost type {
+    public Piece(T: tracked Type = _, token: ghost T),
+};
+
+// Shell(at, content, part, taken) is what is left of the access to a record
+// when the accesses to its fields are taken: its erased fields and its
+// padding. The cut of a record by field gives it after the accesses to the
+// fields and the tokens of its content, and `taken` names those tokens, in
+// the order of their fields, `.Nil` where none came out. The mend takes it back
+// with them (lang.md 2.10). Where each field holds what the content of the
+// shell has, a token by being the one `taken` names, the mend gives back that
+// content, at any part. Otherwise it asks part 1 and is a use of the whole:
+// the constructor applied to the fields as they are then. So the erased
+// fields of a record that is shared are not chosen again. A write that
+// leaves fields of a constructor `.Uninitialized` gives a shell whose
+// content is `.Uninitialized`, and `kept` is then the number of that
+// constructor in its declaration, from 0; `.None` where the content states
+// the constructor (lang.md 2.10). The cut, the start and the mend are built
+// into the checker, and nothing declared here makes a shell or takes one.
+public external Shell: function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T),
+    part: Part = 1,
+    taken: List(Piece) = .Nil,
+    kept: Option(Natural) = .None,
+) -> tracked Type;
+
+// ---- Reads and writes ------------------------------------------------------
+// `p.dereference` and `p.f` where a value is expected are calls of `read` or of
+// `move_out`, and `mutable p.dereference = e;` is a call of `write`, as an operator is
+// a call of an extern of fixed_integers.lus (lang.md 2.10). Each is one load or one
+// store. The call names `at`, and `value` for a write: the access is found,
+// and what comes back goes into scope with no name. A write over a content of
+// class `free` is `forget` then `write`: the content needs nothing to end, and
+// the store is the same.
+//
+// A read gives the value and the equation between it and the content, which
+// the checker takes apart where it binds the value: the value read is the
+// content, by conversion. `full` is decided by the checker (lang.md 3.1).
+
+// A read at a type of class `free`. It copies: any part of the access reads, and
+// the access comes back as it was.
+public external read: function (
+    T: free Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    full: Full(content) = _,
+    access: Access(at, content, part = part) = _,
+) -> (got: T, same: .Initialized(got) == content, access);
+
+// A read at any other type. The value moves out, so it asks the whole access
+// and leaves the cell .Uninitialized.
+public external move_out: function (
+    T: linear Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    full: Full(content) = _,
+    access: Access(at, content) = _,
+) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized));
+
+// A write over .Uninitialized. Nothing is dropped: there was nothing in the cell.
+public external write: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T)
+    -> (access: Access(at, value));
+
+// The same three at an index: `x[i]` where a value is expected, and
+// `mutable x[i] = e;`. Each takes the access to the array, owes `inside`, and
+// leaves `update` in the content. One load or one store at the offset of `i`
+// cells. `cells` is the content of the array. A write at an index over a
+// content of class `free` is `forget_at` then `write_at`, and the two updates it
+// leaves are one by `second_update_overwrites_first` of the prelude.
+public external read_at: function (
+    T: free Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    part: Part = _,
+    i: u64,
+    inside: i < n = _,
+    full: Full(content_at(cells, i)) = _,
+    access: Access(at, cells, part = part),
+) -> (got: T, same: .Initialized(got) == content_at(cells, i), access);
+
+public external move_out_at: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    i: u64,
+    inside: i < n,
+    full: Full(content_at(cells, i)),
+    access: Access(at, cells),
+) -> (
+    got: T,
+    same: .Initialized(got) == content_at(cells, i),
+    access: Access(at, update(cells, i, .Uninitialized)),
+);
+
+// `empty` says of the cell at `i` what `write` asks of its access: nothing is
+// in it, so nothing is dropped.
+public external write_at: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    i: u64,
+    inside: i < n = _,
+    empty: content_at(cells, i) == .Uninitialized = _,
+    access: Access(at, cells) = _,
+    value: T,
+) -> (access: Access(at, update(cells, i, value)));
+
+// ---- Addresses inside an array ---------------------------------------------
+// There is no `+` on a Pointer. at_cell and at_offset name the address of one cell
+// and of a range of an array, in types. index and slice make them: each is one
+// addition, takes no token, and so is a function of its arguments. `x[i].pointer`
+// is `index(at = x.pointer, i).cell`. `inside` keeps the cell that `index` gives
+// inside the array, and `fits` the range that `slice` gives: each address is a
+// Pointer whose cell ends where the array ends or before, so below 2^64. The
+// address one past the end is `slice(from = n, count = 0)`, the address of an
+// array of no cell, and no access is at it. `index` does not give it: a cell of
+// T there may end above 2^64, and the address of a field of it be zero.
+// `count` of at_offset occurs in its result, so a call gives it by name, or
+// leaves it to the expected type.
+//
+// at_cell and at_offset ask nothing of `i` and `from`. They are erased, so
+// what they name is no word of the program: a Pointer that runs is made by `index`
+// or `slice`, which owe the bound.
+
+public external at_offset: ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: Natural, count: Natural = _)
+    -> Pointer(Array(T, count));
+
+// A cell is a range of one, at the type of its element, which is no larger
+// than the range (lang.md 3.1). The proof is a lemma of its own and no hole in
+// the body: a hole is read at its site, and a call of at_cell is unfolded at
+// many.
+element_fits_in_array_of_one = function (T: linear Type) -> size(T) <= size(Array(T, 1)) {
+    _
+};
+
+public at_cell = ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T) {
+    retype(U = T, at = at_offset(at, i), fits = element_fits_in_array_of_one(T))
+};
+
+public external index: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: u64, inside: i < n = _)
+    -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)));
+
+public external slice: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    from: u64,
+    count: u64,
+    fits: from + count <= n = _,
+) -> (
+    piece: Pointer(Array(T, count)),
+    same: Equal(piece, at_offset(at, from)),
+);
+
+// The laws of addresses. A range of a range is a range of the array, a cell of
+// a range is a cell of the array, and the range that is the whole array is the
+// array. The search states them where it cuts an access by range and by cell,
+// as it states the facts below, and with them it proves that two addresses are
+// the same (lang.md 3.2). They ask nothing of the numbers: an address is an
+// allocation and an offset in it, and the laws are the arithmetic of offsets.
+// What keeps an address inside its array is what `index` and `slice` owe, and
+// what a cut owes.
+public external offset_of_offset: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+    k: Natural,
+) -> Equal(at_offset(at_offset(at, i, count = m), j, count = k), at_offset(at, i + j));
+
+public cell_of_offset_range_is_shifted_cell = function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+) -> Equal(at_cell(at_offset(at, i, count = m), j), at_cell(at, i + j)) {
+    congruence(function (range) { retype(U = T, at = range, fits = element_fits_in_array_of_one(T)) }, offset_of_offset(at, i, m, j, 1))
+};
+
+public external offset_whole: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)) = _)
+    -> Equal(at_offset(at, 0, count = n), at);
+
+// The first `k` cells of an array are the array at the smaller count: one
+// address, at another type, as `offset_whole` is at the whole count. With
+// `retype` it names the first bytes of a cell as a cell of a smaller type
+// (lang.md 2.10).
+public external offset_zero_is_retype: function (
+    T: Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    k: Natural,
+    within: k <= n = _,
+) -> Equal(at_offset(at, 0, count = k), retype(U = Array(T, k), at));
+
+// ---- The number of an address ----------------------------------------------
+// An address is an allocation and a number. Four functions go between an
+// address and its number (lang.md 2.10).
+
+// The number of an address. It takes no token, so it is a function of its
+// argument, and it exposes nothing: it is no way back to the address.
+public external address: function (T: Type = _, at: Pointer(T)) -> u64;
+
+// The same address at another type has the same number.
+public external address_retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T))
+    -> address(at = retype(U, at)) == address(at);
+
+// A range of an array starts `i` cells after the array: its number is the
+// array's and `i` times the size of a cell, whatever its count. It is the
+// arithmetic of offsets on numbers, as `offset_of_offset` is on addresses,
+// and only the number is said, since the two addresses are of two types.
+// `within` keeps the range inside the array, so the sum is below 2^64. An
+// allocator that carves cells from one block knows each cell's number, so
+// its alignment, and that two cells at two offsets are two addresses.
+public external address_offset: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    k: Natural,
+    within: i + k <= n,
+) -> address(at = at_offset(at, i, count = k)) == address(at) + i * size(T);
+
+// `a == b` on two addresses: one comparison of their numbers. Two addresses of
+// two allocations are never equal, whatever their numbers, so it decides
+// nothing of the addresses themselves (lang.md 2.12).
+external decide_address_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
+    -> Decision(address(at = a) == address(at = b));
+
+// `a != b` on two addresses, the same comparison the other way.
+external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
+    -> Decision(address(at = a) != address(at = b));
+
+// The address of the same allocation at another number: a byte offset by the
+// difference. It is how a tag is kept in the low bits of an address and taken
+// out again. No access is at `to` unless a law below says which address it is.
+//
+// It makes a Pointer from a number, so it owes what a Pointer says: `not_null`, the
+// number is not zero, and `fits`, a cell of T at it ends below 2^64. With
+// `not_null` alone a Pointer to a record at 2^64 - 8 would be made, and the
+// address of its field at offset 8 is zero.
+public external with_address: function (
+    T: Type = _,
+    at: Pointer(T),
+    a: u64,
+    not_null: natural(a) != 0 = _,
+    fits: a + size(T) < power_of_two(64) = _,
+) -> (to: Pointer(T), same: address(at = to) == a);
+
+// The record whose field is at `at`: C's `container_of`. `field` is the
+// address of that field of the record, `node.link.pointer`, read where
+// nothing runs, and `is` says that `at` is it, found where it is left out.
+// The checker writes the call as a form of its own (lang.md 2.10): its type
+// is a Pointer of the record, it is the record's address by conversion, and
+// what runs is `at` less the offset of the field. The type below is what a
+// call that is not read so would say.
+public external outer: function (F: Type = _, at: Pointer(F), field: ghost Pointer(F), is: Equal(at, field) = _) -> Pointer(F);
+
+// The laws that bring an address back. An address at its own number is that
+// address, and two steps are the second one alone.
+public external with_address_same: function (
+    T: Type = _,
+    at: Pointer(T) = _,
+    not_null: natural(address(at)) != 0,
+    fits: address(at) + size(T) < power_of_two(64),
+) -> Equal(with_address(at, a = address(at), not_null = not_null, fits = fits).to, at);
+
+public external with_address_twice: function (
+    T: Type = _,
+    at: Pointer(T),
+    a: u64,
+    b: u64,
+    first: natural(a) != 0,
+    first_fits: a + size(T) < power_of_two(64),
+    second: natural(b) != 0,
+    second_fits: b + size(T) < power_of_two(64),
+) -> Equal(
+    with_address(
+        at = with_address(at, a, not_null = first, fits = first_fits).to,
+        a = b,
+        not_null = second,
+        fits = second_fits,
+    ).to,
+    with_address(at, a = b, not_null = second, fits = second_fits).to,
+);
+
+// So an address that was moved to the number `a`, and then to a number that is
+// the one it had, is the address it was.
+public moving_back_to_own_number_restores_address = function (
+    T: Type = _,
+    at: Pointer(T),
+    a: u64,
+    b: u64,
+    first: natural(a) != 0,
+    first_fits: a + size(T) < power_of_two(64),
+    second: natural(b) != 0,
+    second_fits: b + size(T) < power_of_two(64),
+    same: natural(b) == natural(address(at)),
+) -> Equal(
+    with_address(
+        at = with_address(at, a, not_null = first, fits = first_fits).to,
+        a = b,
+        not_null = second,
+        fits = second_fits,
+    ).to,
+    at,
+) {
+    .Reflexivity = equal_naturals_give_equal_unsigned(b, address(at), same);
+    transitivity(
+        with_address_twice(at, a, b, first, first_fits, second, second_fits),
+        with_address_same(second, second_fits),
+    )
+};
+
+// Exposed(at) is a fact: the number of `at` was given out with the right to
+// make the address from it again. It is copied as any fact is, and a call
+// finds it by its address (lang.md 4.6).
+public external Exposed: function (T: Type = _, at: Pointer(T)) -> ghost Type;
+
+// Gives the number and the fact. It takes any part of the access to the cell
+// and gives it back: it is no function of its argument, so it takes a token
+// (lang.md 1.3, rule 6). The cell has a size, `sized`: a cell of no size is at
+// any address, so the access tells no address of a number from another, and
+// the number would give back no one address (lang.md 2.10).
+public external expose: function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    sized: 0 < size(T) = _,
+    access: Access(at, content, part = part) = _,
+) -> (number: u64, same: number == address(at), exposed: Exposed(at), access);
+
+// The only way from a number to an address: the number of an address that was
+// exposed gives that address back. `at` is erased, and the call names it.
+// It takes any part of the access to the cell and gives it back, as `expose`
+// does: the cell is still there. The number of a cell that was freed may be
+// the number of a cell allocated since, so it names no one address. The
+// access also gives the bound of the number: `at` is not null and ends below
+// 2^64 (`placed` below), and `back` is `at`.
+public external from_exposed: function (
+    T: Type = _,
+    a: u64,
+    at: ghost Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    exposed: Exposed(at) = _,
+    same: natural(a) == natural(address(at)) = _,
+    access: Access(at, content, part = part) = _,
+) -> (back: Pointer(T), is: Equal(back, at), access);
+
+// ---- The right to free -----------------------------------------------------
+// The memory the C library gives back to C's `free` is of two kinds: what
+// malloc gave, which a Heap counts, and what another function of C gave, which
+// no Heap counts. A Region says which. It is erased data, its constructors are
+// not exported, and it is no identity of an allocator: an allocator written in
+// Luminus declares the token of its own cells beside its record, and the
+// record names it (lang.md 4.7).
+
+public Region = ghost type {
+    Malloc,
+    Libc,
+};
+
+// What malloc gave, and its state: a token that allocating and freeing take
+// and give back. A Heap says nothing of memory: the model reads it as true, so
+// one made from nothing proves nothing. `open_heap` of effects.lus gives one
+// for the Host.
+public heap: Region = .Malloc;
+
+// The instance of malloc. The program has one Heap, so malloc has one
+// instance, and its name is a constant, the default of a Heap: a `Heap` is
+// `Heap(heap_instance)`, and a call finds the instance from the Heap in
+// scope, so a program that uses malloc writes no name. No ghost state is made
+// at it: `ghost.make` gives a name that only its result type speaks of.
+public external heap_instance: Name;
+
+public Heap = tracked type (instance: Name = heap_instance) {
+    public Heap,
+};
+
+// What another function of C gave. Nothing allocates in it from Luminus, so it
+// has a `free` and no instance.
+public libc: Region = .Libc;
+
+// Allocation(at, by, part) is the right to free the allocation at `at`, which C
+// gave, of the kind `by`. It is a token apart from the access, and it has a
+// part as an access has. Allocation(at) is the whole one, of `heap`, and only the
+// whole one frees.
+public external Allocation: function (T: Type = _, at: Pointer(T), by: Region = heap, part: Part = 1)
+    -> tracked Type;
+
+// Gives an Allocation up, of any region and of any part. Nobody holds the whole
+// Allocation again, so the allocation is never freed: a leak is written, by name
+// (lang.md 4.2).
+public external leak: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    by: Region = _,
+    part: Part = _,
+    allocation: Allocation(at, by = by, part = part) = _,
+);
+
+// By part, as an access is: an Allocation is split into two of the same allocation
+// whose parts sum to its part, and two are joined into one. They are moves of
+// the checker, as `split_part` and `join_part` below are. An Allocation holds
+// nothing, so there is nothing to ask of T.
+public external split_allocation: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    by: Region,
+    p: Part,
+    q: Part,
+    allocation: Allocation(at, by = by, part = p + q) = _,
+) -> (left: Allocation(at, by = by, part = p), right: Allocation(at, by = by, part = q));
+
+public external join_allocation: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    by: Region,
+    p: Part,
+    q: Part,
+    left: Allocation(at, by = by, part = p) = _,
+    right: Allocation(at, by = by, part = q) = _,
+) -> (allocation: Allocation(at, by = by, part = p + q));
+
+// ---- The C allocator -------------------------------------------------------
+// Each takes the Heap and gives it back as `state`, and a call names only what
+// is in the program: `memory.allocate(T = u64)`, `memory.deallocate(at = cell)`.
+//
+// alloc and allocate_array give fresh cells, .Uninitialized, each with its whole access
+// and its Allocation. `.None` is what a null from malloc becomes, and it also covers
+// a count whose size in bytes does not fit in 64 bits. In the program `made` is
+// one word, the address or zero.
+
+public external allocate: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, fits: Unit = _)
+    -> (state, made: Option((at: Pointer(T), access: Access(at, .Uninitialized), allocation: Allocation(at))));
+
+public external allocate_array: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, count: u64, fits: Unit = _)
+    -> (
+        state,
+        made: Option((
+            at: Pointer(Array(T, count)),
+            access: Access(at, [.Uninitialized; count]),
+            allocation: Allocation(at),
+        )),
+    );
+
+// realloc. It asks the cells it may drop .Uninitialized, and gives a block of `count`
+// cells at an address `to`, with the prefix that was kept and the cells that
+// were added .Uninitialized. When it cannot, the access and the Allocation of `at` come
+// back as they were, and the caller decides.
+public external resize_array: function (
+    T: linear Type = _,
+    n: Natural = _,
+    instance: Name = _,
+    state: Heap(instance = instance) = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n),
+    count: u64,
+    spare: drop(count, cells) == [.Uninitialized; truncated_difference(n, count)],
+    access: Access(at, cells) = _,
+    allocation: Allocation(at) = _,
+    fits: Unit = _,
+) -> (
+    state,
+    made: Result(
+        (
+            to: Pointer(Array(T, count)),
+            access: Access(
+                to,
+                append(take(count, cells), [.Uninitialized; truncated_difference(count, n)]),
+            ),
+            allocation: Allocation(to),
+        ),
+        (access: Access(at, cells), allocation: Allocation(at)),
+    ),
+);
+
+// free takes the three back: the address, the whole access with the content
+// .Uninitialized, and the whole Allocation. A content of class `free` is forgotten where
+// .Uninitialized is asked, so a cell of copyable data is freed as it is, and a cell
+// that holds a value used once is not freed. deallocate_array asks every cell of its
+// array .Uninitialized.
+public external deallocate: function (
+    T: linear Type = _,
+    instance: Name = _,
+    state: Heap(instance = instance) = _,
+    at: Pointer(T),
+    access: Access(at, .Uninitialized) = _,
+    allocation: Allocation(at) = _,
+) -> (state);
+
+public external deallocate_array: function (
+    T: linear Type = _,
+    n: Natural = _,
+    instance: Name = _,
+    state: Heap(instance = instance) = _,
+    at: Pointer(Array(T, n)),
+    access: Access(at, [.Uninitialized; n]) = _,
+    allocation: Allocation(at) = _,
+) -> (state);
+
+// C's `free`, for memory that an `external` of C gave with an Allocation(at, libc).
+// It takes no Heap: the memory is not malloc's to count.
+public external deallocate_libc: function (
+    T: linear Type = _,
+    at: Pointer(T),
+    access: Access(at, .Uninitialized) = _,
+    allocation: Allocation(at, by = libc) = _,
+);
+
+// memmove of `count` cells into an array that is .Uninitialized, so nothing in the
+// target is overwritten. It leaves the source .Uninitialized: the values moved. The
+// two arrays are whole arrays or ranges that `slice` gave.
+public external move_array: function (
+    T: linear Type = _,
+    n: Natural = _,
+    count: u64,
+    same: count == n = _,
+    cells: ghost Array(T, n) = _,
+    source: Pointer(Array(T, n)),
+    target: Pointer(Array(T, n)),
+    from: Access(source, cells) = _,
+    to: Access(target, [.Uninitialized; n]) = _,
+) -> (from: Access(source, [.Uninitialized; n]), to: Access(target, cells));
+
+// ---- Allocators ------------------------------------------------------------
+// An allocator is a record of the functions that give cells and take them
+// back (lang.md 4.7). It chooses the type of its instances and three formers
+// over an instance: `State(instance)`, what a program holds to reach it, a value
+// that each operation takes and gives back; `Owned(instance, at, part)`, the
+// right to free the cell at `at` that it gave, at a part, which the one who
+// writes the allocator declares beside the record; and `Fits(T)`, what it
+// asks of the type of a cell. A function that allocates takes the record as
+// a key, `A: constant Allocator`, so every call through it is direct. A call
+// leaves out a state that is a token, as malloc's Heap is, and writes one
+// that is a value.
+//
+// The five that allocate and free have the types of the externs above, with
+// `State(instance)` in the place of Heap and `Owned(instance, ...)` in the place of
+// Allocation. `split`,
+// `join` and `leak` are the moves of `split_allocation`, `join_allocation` and `leak`
+// over `Owned`. The token is the record's, so only that record takes it back:
+// the `Owned` of two records are two formers, and the token of one does not
+// answer a request of the other (lang.md 4.6). A token that holds another,
+// as one over malloc holds an Allocation, keeps its constructor private, so that
+// outside its module nothing opens it to reach the one inside (lang.md 4.1).
+
+public Allocator = free type {
+    public Allocator(
+        Instance: ghost Type,
+        State: function (instance: Instance) -> linear Type,
+        Owned: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> tracked Type,
+        Fits: function (T: Type) -> ghost Type,
+        allocate: function (T: linear Type, instance: Instance, state: State(instance), fits: Fits(T))
+            -> (
+                state,
+                made: Option((at: Pointer(T), access: Access(at, .Uninitialized), allocation: Owned(instance, at, 1))),
+            ),
+        allocate_array: function (T: linear Type, instance: Instance, state: State(instance), count: u64, fits: Fits(T))
+            -> (
+                state,
+                made: Option((
+                    at: Pointer(Array(T, count)),
+                    access: Access(at, [.Uninitialized; count]),
+                    allocation: Owned(instance, at, 1),
+                )),
+            ),
+        resize: function (
+            T: linear Type = _,
+            n: Natural = _,
+            instance: Instance,
+            state: State(instance),
+            at: Pointer(Array(T, n)),
+            cells: ghost Array(T, n) = _,
+            count: u64,
+            spare: drop(count, cells) == [.Uninitialized; truncated_difference(n, count)] = _,
+            access: Access(at, cells) = _,
+            allocation: Owned(instance, at, 1) = _,
+            fits: Fits(T),
+        ) -> (
+            state,
+            made: Result(
+                (
+                    to: Pointer(Array(T, count)),
+                    access: Access(
+                        to,
+                        append(take(count, cells), [.Uninitialized; truncated_difference(count, n)]),
+                    ),
+                    allocation: Owned(instance, to, 1),
+                ),
+                (access: Access(at, cells), allocation: Owned(instance, at, 1)),
+            ),
+        ),
+        deallocate: function (
+            T: linear Type = _,
+            instance: Instance,
+            state: State(instance),
+            at: Pointer(T),
+            access: Access(at, .Uninitialized) = _,
+            allocation: Owned(instance, at, 1) = _,
+        ) -> (state),
+        deallocate_array: function (
+            T: linear Type = _,
+            n: Natural = _,
+            instance: Instance,
+            state: State(instance),
+            at: Pointer(Array(T, n)),
+            access: Access(at, [.Uninitialized; n]) = _,
+            allocation: Owned(instance, at, 1) = _,
+        ) -> (state),
+        split: tracked function (
+            instance: Instance,
+            T: Type,
+            at: Pointer(T),
+            p: Part,
+            q: Part,
+            allocation: Owned(instance, at, p + q),
+        ) -> (left: Owned(instance, at, p), right: Owned(instance, at, q)),
+        join: tracked function (
+            instance: Instance,
+            T: Type,
+            at: Pointer(T),
+            p: Part,
+            q: Part,
+            left: Owned(instance, at, p),
+            right: Owned(instance, at, q),
+        ) -> (allocation: Owned(instance, at, p + q)),
+        leak: tracked function (instance: Instance, T: Type, at: Pointer(T), part: Part, allocation: Owned(instance, at, part)),
+        plain: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part, plain: NoMask(T))
+            -> NoMask(Owned(instance, at, part)) = _,
+        objective: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Objective(Owned(instance, at, part)) = _,
+        shallow: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part)
+            -> depth(Owned(instance, at, part)) < .Successor(depth(T)) = _,
+        objective_instance: Objective(Instance) = _,
+        home: function (here: Unit) -> Instance,
+    ),
+};
+
+// The state, the right to free a cell and the premise on a type of malloc, as
+// the record writes them: the Heap, an Allocation of `heap`, and nothing. The
+// right to free is no new token, so the checker splits and joins it as it
+// does any Allocation.
+public HeapState = function (instance: Name) -> tracked Type { Heap(instance = instance) };
+public HeapAllocation = function (instance: Name, T: Type = _, at: Pointer(T), part: Part) -> tracked Type {
+    Allocation(at, by = heap, part = part)
+};
+public HeapFits = function (T: Type) -> ghost Type { Unit };
+
+heap_split = tracked function (
+    instance: Name,
+    T: Type,
+    at: Pointer(T),
+    p: Part,
+    q: Part,
+    allocation: Allocation(at, by = heap, part = p + q),
+) -> (left: Allocation(at, by = heap, part = p), right: Allocation(at, by = heap, part = q)) {
+    split_allocation(at, by = heap, p, q)
+};
+
+heap_join = tracked function (
+    instance: Name,
+    T: Type,
+    at: Pointer(T),
+    p: Part,
+    q: Part,
+    left: Allocation(at, by = heap, part = p),
+    right: Allocation(at, by = heap, part = q),
+) -> (allocation: Allocation(at, by = heap, part = p + q)) {
+    join_allocation(at, by = heap, p, q)
+};
+
+heap_leak = tracked function (instance: Name, T: Type, at: Pointer(T), part: Part, allocation: Allocation(at, by = heap, part = part)) {
+    leak(at, by = heap, part = part)
+};
+
+// The one instance of the library.
+public malloc: Allocator = .Allocator(
+    Instance = Name,
+    State = HeapState,
+    Owned = HeapAllocation,
+    Fits = HeapFits,
+    allocate,
+    allocate_array,
+    resize = resize_array,
+    deallocate,
+    deallocate_array,
+    split = heap_split,
+    join = heap_join,
+    leak = heap_leak,
+    home = function (here) { heap_instance },
+);
+
+// The state of malloc in the checker's memory. Both run in the checker only:
+// the Heap is `constant` in both, the result of the first and the key of the
+// second, and a Heap of the checker never reaches the
+// program, so everything allocated under it is freed before the value that
+// was computed leaves (lang.md 2.15).
+public checker_heap = function () -> constant Heap {
+    .Heap
+};
+
+public close_checker_heap = function (heap: Heap = _) -> constant Unit {
+    .Heap = heap;
+    .Unit
+};
+
+// ---- Static memory ---------------------------------------------------------
+// A cell that lives as long as the program. `static` runs in the checker: its
+// result is `constant`, and `value` is computed there and holds no token. A call
+// stands as the value of a definition at the top level and nowhere else, and
+// it is no term: each definition is a cell of its own (lang.md 2.2, 2.15).
+//
+//   pub counter = memory.static(value = 0, T = u64);
+//
+// The name is the address of the cell, which the linker resolves. The access
+// is not in the result: it is in scope in `main` from its first statement,
+// whole, with the content `value`, and `main` passes it on (lang.md 4.2).
+public external static: function (T: linear Type, value: constant T) -> constant Pointer(T);
+
+// ---- The stack -------------------------------------------------------------
+// An array in the frame whose length arrives when the program runs is C99's
+// variable-length array. The checker writes a call of alloca as the cell of a
+// local with an address, so no call of it runs: it comes with its whole access,
+// empty, and with no Allocation, since nothing frees it, and it ends at the `}` of
+// the block that called alloca, where the access has to be whole and in scope
+// (lang.md 4.2). In a loop body it ends at the end of each turn.
+
+public external alloca: function (T: linear Type, count: u64)
+    -> (at: Pointer(Array(T, count)), access: Access(at, .Uninitialized));
+
+// ---- The moves of the checker ----------------------------------------------
+// The checker cuts a token that covers what a request asks, and mends the
+// pieces that together cover it (lang.md 4.6). Each thing it does to a token is
+// a call that it writes of one of the tracked functions below, so what the
+// library assumes of memory is in their types. None is code, and a program has
+// no need to call one. The cell of a local, the address of a field and the cut
+// of a record by field, which gives its Shell, are built into the checker, and
+// are no declaration.
+
+// A content of class `free` needs nothing to end, so it may be forgotten where
+// .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of
+// the content, as a write is, and not an equation.
+public external forget: tracked function (
+    T: free Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    access: Access(at, content) = _,
+) -> (access: Access(at, .Uninitialized));
+
+// An array that is .Uninitialized is n cells that are .Uninitialized, and back. Both take the
+// whole access: two parts of one cell never spell its content two ways, which
+// `agree` below would make an equation between .Uninitialized and a list.
+public external spread: tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    access: Access(at, .Uninitialized) = _,
+) -> (access: Access(at, [.Uninitialized; n]));
+
+public external gather: tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    access: Access(at, [.Uninitialized; n]) = _,
+) -> (access: Access(at, .Uninitialized));
+
+// By part: an access is split into two at the same address, with the same
+// content, whose parts sum to its part, and two are joined into one. A content
+// is split with its access, so every token it holds has to have a part:
+// `splits`, which the checker decides by looking at T (Splits in prelude.lus).
+// An access below part 1 never holds a token that cannot be shared.
+public external split_part: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    p: Part,
+    q: Part,
+    splits: Splits(T) = _,
+    access: Access(at, content, part = p + q) = _,
+) -> (left: Access(at, content, part = p), right: Access(at, content, part = q));
+
+public external join_part: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    p: Part = _,
+    q: Part = _,
+    left: Access(at, content, part = p),
+    right: Access(at, content, part = q),
+) -> (access: Access(at, content, part = p + q));
+
+// By range: an access to an array is cut at `k` into the accesses to its first
+// `k` cells and to the rest, whose contents are the `take` and the `drop` of
+// its content, and mended from them. This is the iterated separating
+// conjunction of ATS's array_v, stated once.
+public external cut: tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    part: Part = _,
+    k: Natural,
+    within: k <= n = _,
+    access: Access(at, cells, part = part) = _,
+) -> (
+    left: Access(at_offset(at, 0, count = k), take(k, cells), part = part),
+    right: Access(at_offset(at, k, count = truncated_difference(n, k)), drop(k, cells), part = part),
+);
+
+public external mend: tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    k: Natural,
+    within: k <= n = _,
+    front: ghost Array(T, k) = _,
+    back: ghost Array(T, truncated_difference(n, k)) = _,
+    part: Part = _,
+    left: Access(at_offset(at, 0, count = k), front, part = part) = _,
+    right: Access(at_offset(at, k, count = truncated_difference(n, k)), back, part = part) = _,
+) -> (access: Access(at, append(front, back), part = part));
+
+// By cell: the access to an array of one cell is the access to that cell, and
+// back.
+public external as_cell: tracked function (
+    T: linear Type = _,
+    at: Pointer(Array(T, 1)),
+    content: Content(T) = _,
+    part: Part = _,
+    access: Access(at, [content], part = part) = _,
+) -> (access: Access(at_cell(at, 0), content, part = part));
+
+public external as_array: tracked function (
+    T: linear Type = _,
+    at: Pointer(Array(T, 1)),
+    content: Content(T) = _,
+    part: Part = _,
+    access: Access(at_cell(at, 0), content, part = part) = _,
+) -> (access: Access(at, [content], part = part));
+
+// One cell of an array forgotten in place. It is no assumption: the access is
+// cut around the cell, the cell is forgotten, and the pieces are mended.
+public forget_at = tracked function (
+    T: free Type,
+    n: Natural,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n),
+    i: Natural,
+    inside: i < n,
+    access: Access(at, cells),
+) -> (access: Access(at, update(cells, i, .Uninitialized)) = _) {
+    forget(at = at_cell(at, i));
+};
+
+// freeze takes any part of an access and gives the fact. That part never comes
+// back. thaw reads through the fact: it gives an access of some part with the
+// content of the Frozen, which `below_frozen` says is below 1. Each thaw gives
+// the content again, so it asks `splits` as `split_part` does. A program calls
+// freeze by name, `pinned = memory.freeze(at = table);`, and what it binds is
+// the fact; the checker calls both around a request that only reads and that a
+// Frozen answers (lang.md 4.6).
+public external freeze: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    access: Access(at, content, part = part) = _,
+) -> Frozen(at, content);
+
+public external thaw: tracked function (
+    T: Type,
+    at: Pointer(T),
+    content: Content(T),
+    splits: Splits(T),
+    frozen: Frozen(at, content),
+) -> (part: Part, access: Access(at, content, part = part));
+
+// ---- What the checker knows of the tokens it holds --------------------------
+// The checker states each fact itself, where a token comes into scope beside
+// the others: it writes a call of the tracked function that assumes the fact.
+// The call takes the tokens and gives them back with the fact, so it is counted
+// as any call is, and a token that was used gives no fact. A fact is never
+// stated from a binder held at `ghost` (lang.md 4.6).
+//
+// Each of the first four facts is of a cell that is not empty, `sized`. A cell
+// of no size is at any address, so an access to it holds at any part and with
+// any content, and none of the four follows from holding one. `size` and
+// `align` are declared with the number of an address, above.
+
+// The part of an access is at most 1.
+public external bounded: tracked function (
+    T: Type,
+    at: Pointer(T),
+    content: Content(T),
+    part: Part,
+    sized: 0 < size(T),
+    access: Access(at, content, part = part),
+) -> (access, fact: part <= 1);
+
+// Two accesses whose parts sum above 1 are at two addresses.
+public external apart: tracked function (
+    T: Type = _,
+    a: Pointer(T),
+    b: Pointer(T),
+    x: Content(T) = _,
+    y: Content(T) = _,
+    p: Part = _,
+    q: Part = _,
+    above: 1 < p + q = _,
+    sized: 0 < size(T) = _,
+    left: Access(a, x, part = p),
+    right: Access(b, y, part = q),
+) -> (left, right, fact: Not(Equal(a, b)));
+
+// The first cell of a range that starts at `j`, at or after `i`, is the cell
+// at `j - i` of the range that starts at `i`.
+offset_into_range_meets_later_start = function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+    k: Natural,
+    starts: i <= j,
+) -> Equal(
+    at_offset(
+        at_offset(at_offset(at, i, count = m), truncated_difference(j, i), count = truncated_difference(m, truncated_difference(j, i))),
+        0,
+        count = 1,
+    ),
+    at_offset(at_offset(at, j, count = k), 0),
+) {
+    inner = offset_of_offset(at_offset(at, i, count = m), truncated_difference(j, i), truncated_difference(m, truncated_difference(j, i)), 0, 1);
+    outer = offset_of_offset(at, i, m, truncated_difference(j, i) + 0, 1);
+    there = offset_of_offset(at, j, k, 0, 1);
+    transitivity(
+        transitivity(inner, outer),
+        transitivity(congruence(function (z) { at_offset(at, z) }, _), symmetry(there)),
+    )
+};
+
+// Two arrays, neither of them empty, whose parts sum above 1 do not start at
+// one address: the pieces of their first cells are apart.
+arrays_with_parts_above_whole_start_apart = tracked function (
+    T: linear Type = _,
+    m: Natural = _,
+    k: Natural = _,
+    a: Pointer(Array(T, m)),
+    b: Pointer(Array(T, k)),
+    x: ghost Array(T, m),
+    y: ghost Array(T, k),
+    p: Part = _,
+    q: Part = _,
+    above: 1 < p + q,
+    sized: 0 < size(T),
+    first: 0 < m = _,
+    second: 0 < k = _,
+    left: Access(a, x, part = p),
+    right: Access(b, y, part = q),
+) -> (left = _, right = _, fact: Not(Equal(at_offset(a, 0, count = 1), at_offset(b, 0)))) {
+    (left = one, right = ones) = cut(at = a, k = 1, cells = x, part = p, access = left);
+    (left = other, right = others) = cut(at = b, k = 1, cells = y, part = q, access = right);
+    (left = one_back, right = other_back, fact = differ) = apart(
+        a = at_offset(a, 0),
+        b = at_offset(b, 0),
+        left = one,
+        right = other,
+    );
+    (fact = differ)
+};
+
+// Two ranges where the second starts inside the first hold its first cell
+// twice. The range of the first from there and the second start at one
+// address by the laws of addresses, and `arrays_with_parts_above_whole_start_apart` says that they do not.
+meet_apart = tracked function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+    k: Natural,
+    x: ghost Array(T, m),
+    y: ghost Array(T, k),
+    p: Part,
+    q: Part,
+    above: 1 < p + q,
+    sized: 0 < size(T),
+    second: 0 < k,
+    starts: i <= j = _,
+    meet: j < i + m = _,
+    left: Access(at_offset(at, i, count = m), x, part = p),
+    right: Access(at_offset(at, j, count = k), y, part = q),
+) -> (left = _, right, never: Empty) {
+    (left = front, right = rest) = cut(
+        at = at_offset(at, i),
+        k = truncated_difference(j, i),
+        cells = x,
+        part = p,
+        access = left,
+    );
+    (left = rest_back, right = right_back, fact = differ) = arrays_with_parts_above_whole_start_apart(
+        a = at_offset(at_offset(at, i, count = m), truncated_difference(j, i), count = truncated_difference(m, truncated_difference(j, i))),
+        b = at_offset(at, j, count = k),
+        x = drop(truncated_difference(j, i), x),
+        y,
+        above,
+        sized,
+        left = rest,
+        right,
+    );
+    (right = right_back, never = differ(offset_into_range_meets_later_start(at, i, m, j, k, starts)))
+};
+
+// The same of two ranges of one array, neither of them empty: they do not meet.
+// The fact is in the form the arithmetic of the checker reads (lang.md 3.1): if
+// the second range starts before the end of the first, it ends at or before
+// its start.
+//
+// It is no assumption. Where the ranges meet, the cell where the later one
+// starts is in both, and `meet_apart` refutes that.
+public held_ranges_do_not_overlap = tracked function (
+    T: linear Type,
+    n: Natural,
+    at: Pointer(Array(T, n)),
+    i: Natural,
+    m: Natural,
+    j: Natural,
+    k: Natural,
+    x: ghost Array(T, m),
+    y: ghost Array(T, k),
+    p: Part,
+    q: Part,
+    above: 1 < p + q,
+    sized: 0 < size(T),
+    first: 0 < m,
+    second: 0 < k,
+    left: Access(at_offset(at, i, count = m), x, part = p),
+    right: Access(at_offset(at, j, count = k), y, part = q),
+) -> (left = _, right = _, fact: function (meet: j < i + m) -> j + k <= i) {
+    match j + k <= i {
+        .Yes(proof = before) { (fact = function (meet) { before }) }
+        .No(refutation = after) {
+            match i + m <= j {
+                .Yes(proof = past) { (fact = function (meet) { absurd() }) }
+                .No(refutation = met) {
+                    match i <= j {
+                        .Yes(proof = starts) {
+                            (left = back, right = other, never = contra) = meet_apart(
+                                at,
+                                i,
+                                m,
+                                j,
+                                k,
+                                x,
+                                y,
+                                p,
+                                q,
+                                above,
+                                sized,
+                                second,
+                                left,
+                                right,
+                            );
+                            (
+                                fact = function (meet) { absurd(e = contra) },
+                                left = back,
+                                right = other,
+                            )
+                        }
+                        .No(refutation = later) {
+                            turned: 1 < q + p = _;
+                            (left = other, right = back, never = contra) = meet_apart(
+                                at,
+                                i = j,
+                                m = k,
+                                j = i,
+                                k = m,
+                                x = y,
+                                y = x,
+                                p = q,
+                                q = p,
+                                above = turned,
+                                sized,
+                                second = first,
+                                left = right,
+                                right = left,
+                            );
+                            (
+                                fact = function (meet) { absurd(e = contra) },
+                                left = back,
+                                right = other,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Two accesses at one address hold the same content.
+public external agree: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    x: Content(T) = _,
+    y: Content(T) = _,
+    p: Part = _,
+    q: Part = _,
+    sized: 0 < size(T) = _,
+    left: Access(at, x, part = p),
+    right: Access(at, y, part = q),
+) -> (left, right, fact: x == y);
+
+// Where a cell is frozen, every access to it is below 1 and holds what the
+// Frozen says.
+public external below_frozen: tracked function (
+    T: Type,
+    at: Pointer(T),
+    x: Content(T),
+    y: Content(T),
+    part: Part,
+    sized: 0 < size(T),
+    access: Access(at, x, part = part),
+    frozen: Frozen(at, y),
+) -> (access, fact: part < 1, same: x == y);
+
+// Aligned(T, at) says that the address `at` is aligned for T: the alignment of
+// T divides its number. It is an equation of numbers, so the arithmetic of the
+// checker reads it, and a program proves from it that the low bits of an
+// address are zero (lang.md 2.10). `at` is an address of any type: the bytes of
+// a cell are at the address of the cell (bytes.lus).
+public Aligned = function (T: Type, U: Type = _, at: Pointer(U)) -> ghost Type {
+    natural_total_remainder(address(at), align(T)) == 0
+};
+
+// The address of an access is aligned for its type, is not null, and is inside
+// its allocation: the cell ends below 2^64, since no allocation ends at the
+// last number of an address. It is what the type of the address says
+// (lang.md 2.10), given as facts the arithmetic reads. It asks no `sized`: a
+// cell of no size is at such an address too.
+public external placed: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    access: Access(at, content, part = part) = _,
+) -> (
+    access,
+    aligned: Aligned(T, at),
+    not_null: natural(address(at)) != 0,
+    inside: address(at) + size(T) < power_of_two(64),
+);
+
+// ---- Instances --------------------------------------------------------------
+// The order and the arithmetic of parts, which the table gives (lang.md 4.7).
+// The laws of the order are holes: a hole reads a claim on parts as one on
+// rationals (lang.md 3.1).
+
+public order_of_part: Order(Part) = .Order(
+    PartLess,
+    function (a, less) { part_less_is_irreflexive(a, less) },
+    function (a, b, c, ab, bc) { part_less_is_transitive(a, b, c, ab, bc) },
+    decide_order_of_part,
+    function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
+    function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
+    LessOrEqual = PartLessOrEqual,
+);
+public addition_of_part: Addition(Part) = .Addition(sum = function (p, q) { p + q });
+public multiplication_of_part: Multiplication(Part) = .Multiplication(product = function (p, q) { p * q });
