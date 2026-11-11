@@ -311,8 +311,8 @@ pieces read by value, cycles of definitions, and when a definition
 unfolds inside its block.
 Not there yet, of rule 6: a call under `constant`, a key and a function
 the checker runs; a local with an address; that what a binder its type
-calls through is given ends, which waits for what may not end. A field a pattern binds out of a value held
-`ghost`, where code runs, is not known to be held `ghost`. Of levels: the
+calls through is given ends, which waits for what may not end. Of
+levels: the
 levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told where the term is in a type of a
 `type` or of an `external`, in the body of a member that gives a proof,

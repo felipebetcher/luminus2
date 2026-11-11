@@ -312,13 +312,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a call through a variable is a term: the variable is held
     /// `ghost`, so it only mentions a function, or it is a binder that
-    /// the type of its function calls through.
+    /// the type of its function calls through. A field bound out of a
+    /// value is held `ghost` where the value is, at any depth of
+    /// patterns: O(that depth).
     fn variable_known(&mut self, local: Local<R::Unknown>) -> Rule<'s, Verdict, R> {
         let node = self.state.region.locals[local.0];
         if node.called_through {
             return Ok(Verdict::Term);
         }
-        let ghost = match node.bound {
+        let mut ghost = match node.bound {
             BoundAs::Unnoted | BoundAs::Erased => true,
             BoundAs::Held { mark, tracked } => match self.held(mark, node.type_, Held::Linear) {
                 Ok(Held::Ghost) => true,
@@ -327,6 +329,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Err(wrong) => return Err(wrong),
             },
         };
+        // A field a pattern bound out of a value is held as the value
+        // holds it: `ghost` out of a value held `ghost`
+        // (`language/syntax.md`, Taking a value apart). The value is read
+        // as it was written, before what a branch learned of it.
+        if !ghost && let Some(from) = node.taken_from {
+            ghost = match from {
+                Value::Local(outer) if outer != local => {
+                    self.nested(|check| check.variable_known(outer))? == Verdict::Term
+                }
+                Value::Neutral(neutral) => self.field_held_ghost(neutral)?,
+                _ => false,
+            };
+        }
         Ok(if ghost {
             Verdict::Term
         } else {

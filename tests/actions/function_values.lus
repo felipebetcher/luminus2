@@ -78,3 +78,25 @@ local = function (word: Word) -> Word {
     step = function (inner: Word) -> Word { fresh(inner) };
     add(step(word), step(word))
 };
+
+// A field a pattern binds out of a value held `ghost` is held `ghost`:
+// a call through it is a term, and stands in a type.
+Count = type { None, One };
+Held = type (count: Count) {
+    Empty: Self(.None),
+    Holds(run: function (word: Word) -> Word): Self(.One),
+};
+Ran = type (word: Word) { Shown: Self(word) };
+through_branch = function (held: ghost Held(.One), word: Word) -> Word {
+    match held {
+        .Holds(run = run) {
+            shown: Ran(run(word)) = .Shown;
+            word
+        }
+    }
+};
+through_binding = function (held: ghost Held(.One), word: Word) -> Word {
+    .Holds(run = run) = held;
+    shown: Ran(run(word)) = .Shown;
+    word
+};
