@@ -333,7 +333,7 @@ pub trait Read {
 
     fn form(&self, term: Term) -> Form<'_, Self::Unknown>;
 
-    fn branch(&self, branch: Branch) -> BranchForm<'_>;
+    fn branch_form(&self, branch: Branch) -> BranchForm<'_>;
 
     /// The number of enclosing binders a term can see: one more than its
     /// highest free variable, and zero for a closed term. O(1).

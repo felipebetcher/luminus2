@@ -1,0 +1,524 @@
+//! The kernel through its public interface: blocks it admits, blocks it
+//! refuses, and the rules run by someone who has unknowns.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use luminus_kernel::{
+    Check, Conversion, Environment, Kernel, Limits, Refused, Region, Run, Value, Wrong,
+};
+use luminus_terms::{
+    Binder, Block, Declaration, Default, Import, Kind, Member, Read, Target, Term, TermBuilder,
+    Unknown, Variable,
+};
+
+fn binder(type_: Term) -> Binder {
+    Binder {
+        type_,
+        name: None,
+        mark: None,
+        default: Default::Written,
+    }
+}
+
+/// `function (binders) -> result`, for types that mention no binder.
+fn arrow(builder: &mut TermBuilder, types: &[Term], result: Term) -> Term {
+    let binders: Vec<(Variable, Binder)> = types
+        .iter()
+        .map(|type_| (builder.bind(), binder(*type_)))
+        .collect();
+    builder.function_type(Kind::Runs, &binders, result)
+}
+
+fn plain_type(builder: &mut TermBuilder) -> Term {
+    let site = builder.site();
+    builder.sort(None, site)
+}
+
+/// `Natural = type { Zero, Successor(predecessor: Self) }`.
+struct Naturals {
+    block: Arc<Block>,
+    natural: Member,
+    zero: Member,
+    successor: Member,
+}
+
+fn naturals(kernel: &mut Kernel) -> Naturals {
+    let mut builder = TermBuilder::new();
+    let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    builder.former(natural, type_);
+    let itself = builder.mention(Target::Own(natural), None);
+    builder.constructor(zero, natural, itself);
+    let successor_type = arrow(&mut builder, &[itself], itself);
+    builder.constructor(successor, natural, successor_type);
+    let block = Arc::new(builder.freeze().unwrap());
+    kernel.admit(Arc::clone(&block)).unwrap();
+    Naturals {
+        block,
+        natural,
+        zero,
+        successor,
+    }
+}
+
+impl Naturals {
+    fn type_(&self, builder: &mut TermBuilder) -> Term {
+        let target = builder.import(&self.block, self.natural);
+        builder.mention(target, None)
+    }
+
+    fn number(&self, builder: &mut TermBuilder, number: u32) -> Term {
+        let zero = builder.import(&self.block, self.zero);
+        let successor = builder.import(&self.block, self.successor);
+        let successor = builder.mention(successor, None);
+        let mut term = builder.mention(zero, None);
+        for _ in 0..number {
+            term = builder.application(successor, &[term]);
+        }
+        term
+    }
+}
+
+/// `add = function (a: Natural, b: Natural) -> Natural { match a { .Zero {
+/// b } .Successor(p) { .Successor(add(p, b)) } } }`.
+fn addition(kernel: &mut Kernel, naturals: &Naturals) -> (Arc<Block>, Member) {
+    let mut builder = TermBuilder::new();
+    let add = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let type_ = arrow(&mut builder, &[natural, natural], natural);
+
+    let (a, b) = (builder.bind(), builder.bind());
+    let scrutinee = builder.variable(a);
+    let scrutinized = builder.bind();
+    let motive = builder.branch(&[(scrutinized, None)], natural);
+    let b_term = builder.variable(b);
+    let zero = builder.branch(&[], b_term);
+    let p = builder.bind();
+    let itself = builder.mention(Target::Own(add), None);
+    let (p_term, b_term) = (builder.variable(p), builder.variable(b));
+    let rest = builder.application(itself, &[p_term, b_term]);
+    let successor = builder.import(&naturals.block, naturals.successor);
+    let successor = builder.mention(successor, None);
+    let next = builder.application(successor, &[rest]);
+    let successor = builder.branch(&[(p, None)], next);
+    let chosen = builder.match_(scrutinee, motive, &[Some(zero), Some(successor)]);
+    let body = builder.function(
+        Kind::Runs,
+        &[(a, binder(natural)), (b, binder(natural))],
+        chosen,
+    );
+    builder.define(add, type_, body);
+    let block = Arc::new(builder.freeze().unwrap());
+    kernel.admit(Arc::clone(&block)).unwrap();
+    (block, add)
+}
+
+/// `Sized = type (size: Natural) { Make }`: a type that depends on a
+/// number, so that typing a `Make` compares two numbers.
+struct Sized {
+    block: Arc<Block>,
+    sized: Member,
+    make: Member,
+}
+
+fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
+    let mut builder = TermBuilder::new();
+    let (sized, make) = (builder.reserve(), builder.reserve());
+    let natural = naturals.type_(&mut builder);
+    let type_ = plain_type(&mut builder);
+    let former_type = arrow(&mut builder, &[natural], type_);
+    builder.former(sized, former_type);
+    let size = builder.bind();
+    let itself = builder.mention(Target::Own(sized), None);
+    let size_term = builder.variable(size);
+    let result = builder.application(itself, &[size_term]);
+    let make_type = builder.function_type(Kind::Runs, &[(size, binder(natural))], result);
+    builder.constructor(make, sized, make_type);
+    let block = Arc::new(builder.freeze().unwrap());
+    kernel.admit(Arc::clone(&block)).unwrap();
+    Sized { block, sized, make }
+}
+
+impl Sized {
+    /// A definition `Sized(expected) = .Make(given)`.
+    fn definition(&self, builder: &mut TermBuilder, expected: Term, given: Term) -> Member {
+        let member = builder.reserve();
+        let sized = builder.import(&self.block, self.sized);
+        let sized = builder.mention(sized, None);
+        let type_ = builder.application(sized, &[expected]);
+        let make = builder.import(&self.block, self.make);
+        let make = builder.mention(make, None);
+        let body = builder.application(make, &[given]);
+        builder.define(member, type_, body);
+        member
+    }
+}
+
+fn admit(kernel: &mut Kernel, builder: TermBuilder) -> Result<(), Refused> {
+    kernel
+        .admit(Arc::new(builder.freeze().unwrap()))
+        .map(|_| ())
+}
+
+fn refused(member: Member, reason: Wrong) -> Result<(), Refused> {
+    Err(Refused {
+        member: Some(member),
+        reason,
+    })
+}
+
+#[test]
+fn a_type_that_computes_is_admitted_and_a_wrong_one_refused() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let (add_block, add) = addition(&mut kernel, &naturals);
+    let sized = sized(&mut kernel, &naturals);
+
+    let sum = |builder: &mut TermBuilder| {
+        let add = builder.import(&add_block, add);
+        let add = builder.mention(add, None);
+        let two = naturals.number(builder, 2);
+        builder.application(add, &[two, two])
+    };
+
+    let mut builder = TermBuilder::new();
+    let four = naturals.number(&mut builder, 4);
+    let given = sum(&mut builder);
+    sized.definition(&mut builder, four, given);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+
+    let mut builder = TermBuilder::new();
+    let three = naturals.number(&mut builder, 3);
+    let given = sum(&mut builder);
+    let member = sized.definition(&mut builder, three, given);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::Mismatch)
+    );
+}
+
+#[test]
+fn a_function_over_any_type_is_admitted_and_called() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+
+    // identity = function (T: Type, value: T) -> T { value }
+    let mut builder = TermBuilder::new();
+    let (identity, used) = (builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    let signature = |builder: &mut TermBuilder| {
+        let t = builder.bind();
+        let t_term = builder.variable(t);
+        let value = builder.bind();
+        let t_inside = builder.variable(t);
+        (
+            [(t, binder(type_)), (value, binder(t_term))],
+            t_inside,
+            value,
+        )
+    };
+    let (binders, result, _) = signature(&mut builder);
+    let identity_type = builder.function_type(Kind::Runs, &binders, result);
+    let (binders, _, value) = signature(&mut builder);
+    let value = builder.variable(value);
+    let body = builder.function(Kind::Runs, &binders, value);
+    builder.define(identity, identity_type, body);
+
+    // used: Natural = identity(Natural, 1)
+    let natural = naturals.type_(&mut builder);
+    let one = naturals.number(&mut builder, 1);
+    let itself = builder.mention(Target::Own(identity), None);
+    let call = builder.application(itself, &[natural, one]);
+    builder.define(used, natural, call);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+}
+
+#[test]
+fn a_match_on_a_type_with_a_parameter_is_admitted() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let sized = sized(&mut kernel, &naturals);
+
+    // Option = type (T: Type) { None, Some(value: T) }
+    let mut builder = TermBuilder::new();
+    let (option, none, some) = (builder.reserve(), builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    let former_type = arrow(&mut builder, &[type_], type_);
+    builder.former(option, former_type);
+    let itself = builder.mention(Target::Own(option), None);
+    let t = builder.bind();
+    let t_term = builder.variable(t);
+    let result = builder.application(itself, &[t_term]);
+    let none_type = builder.function_type(Kind::Runs, &[(t, binder(type_))], result);
+    builder.constructor(none, option, none_type);
+    let t = builder.bind();
+    let t_term = builder.variable(t);
+    let value = builder.bind();
+    let t_inside = builder.variable(t);
+    let result = builder.application(itself, &[t_inside]);
+    let some_type = builder.function_type(
+        Kind::Runs,
+        &[(t, binder(type_)), (value, binder(t_term))],
+        result,
+    );
+    builder.constructor(some, option, some_type);
+    let options = Arc::new(builder.freeze().unwrap());
+    kernel.admit(Arc::clone(&options)).unwrap();
+
+    // or = function (T: Type, option: Option(T), otherwise: T) -> T {
+    //     match option { .None { otherwise } .Some(value) { value } } }
+    let mut builder = TermBuilder::new();
+    let or = builder.reserve();
+    let type_ = plain_type(&mut builder);
+    let option_target = builder.import(&options, option);
+    let option_term = builder.mention(option_target, None);
+    let signature = |builder: &mut TermBuilder| {
+        let t = builder.bind();
+        let t_term = builder.variable(t);
+        let option_type = builder.application(option_term, &[t_term]);
+        let option = builder.bind();
+        let t_term = builder.variable(t);
+        let otherwise = builder.bind();
+        let binders = [
+            (t, binder(type_)),
+            (option, binder(option_type)),
+            (otherwise, binder(t_term)),
+        ];
+        (binders, t, option, otherwise)
+    };
+    let (binders, t, _, _) = signature(&mut builder);
+    let result = builder.variable(t);
+    let or_type = builder.function_type(Kind::Runs, &binders, result);
+    let (binders, t, option_variable, otherwise) = signature(&mut builder);
+    let scrutinee = builder.variable(option_variable);
+    let scrutinized = builder.bind();
+    let t_term = builder.variable(t);
+    let motive = builder.branch(&[(scrutinized, None)], t_term);
+    let otherwise = builder.variable(otherwise);
+    let none_branch = builder.branch(&[], otherwise);
+    let value = builder.bind();
+    let value_term = builder.variable(value);
+    let some_branch = builder.branch(&[(value, None)], value_term);
+    let chosen = builder.match_(scrutinee, motive, &[Some(none_branch), Some(some_branch)]);
+    let body = builder.function(Kind::Runs, &binders, chosen);
+    builder.define(or, or_type, body);
+
+    // Sized(2) = .Make(or(Natural, .Some(Natural, 2), 0))
+    let natural = naturals.type_(&mut builder);
+    let (zero, two) = (
+        naturals.number(&mut builder, 0),
+        naturals.number(&mut builder, 2),
+    );
+    let some_target = builder.import(&options, some);
+    let some_term = builder.mention(some_target, None);
+    let some_two = builder.application(some_term, &[natural, two]);
+    let itself = builder.mention(Target::Own(or), None);
+    let call = builder.application(itself, &[natural, some_two, zero]);
+    sized.definition(&mut builder, two, call);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+}
+
+#[test]
+fn what_does_not_stand_is_refused_with_its_reason() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+
+    // A body that is not of the declared type.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let type_ = arrow(&mut builder, &[natural], natural);
+    let zero = naturals.number(&mut builder, 0);
+    builder.define(member, type_, zero);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::Mismatch)
+    );
+
+    // A call with too many arguments.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let zero = naturals.number(&mut builder, 0);
+    let successor = builder.import(&naturals.block, naturals.successor);
+    let successor = builder.mention(successor, None);
+    let call = builder.application(successor, &[zero, zero]);
+    builder.define(member, natural, call);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::ArgumentCount)
+    );
+
+    // A `match` with a branch for one constructor of two.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let zero = naturals.number(&mut builder, 0);
+    let scrutinized = builder.bind();
+    let motive = builder.branch(&[(scrutinized, None)], natural);
+    let only = builder.branch(&[], zero);
+    let chosen = builder.match_(zero, motive, &[Some(only)]);
+    builder.define(member, natural, chosen);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::BranchCount)
+    );
+
+    // A constructor whose type ends in another type.
+    let mut builder = TermBuilder::new();
+    let (former, constructor) = (builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    builder.former(former, type_);
+    let natural = naturals.type_(&mut builder);
+    builder.constructor(constructor, former, natural);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(constructor, Wrong::ConstructorResult)
+    );
+
+    // A declared type that mentions a member declared after it.
+    let mut builder = TermBuilder::new();
+    let (first, second) = (builder.reserve(), builder.reserve());
+    let later = builder.mention(Target::Own(second), None);
+    builder.external(first, later);
+    let type_ = plain_type(&mut builder);
+    builder.external(second, type_);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(first, Wrong::Undeclared)
+    );
+}
+
+#[test]
+fn a_block_that_mentions_a_block_not_admitted_is_refused() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut Kernel::default());
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let zero = naturals.number(&mut builder, 0);
+    builder.define(member, natural, zero);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        Err(Refused {
+            member: None,
+            reason: Wrong::NotAdmitted
+        })
+    );
+}
+
+#[test]
+fn a_term_nested_past_the_bound_is_refused() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let deep = naturals.number(&mut builder, 100_000);
+    builder.define(member, natural, deep);
+    assert_eq!(admit(&mut kernel, builder), refused(member, Wrong::Bound));
+}
+
+/// Someone who runs the rules with unknowns: it solves an unknown that
+/// stands alone to the other side, and waits otherwise.
+struct Trial<'s> {
+    builder: TermBuilder,
+    blocks: &'s [Arc<Block>],
+    solutions: HashMap<Unknown, Value<Unknown>>,
+}
+
+impl<'s> Run<'s> for Trial<'s> {
+    type Unknown = Unknown;
+    type Root = TermBuilder;
+
+    fn root(&self) -> &TermBuilder {
+        &self.builder
+    }
+
+    fn imported(&self, import: Import) -> (&'s Block, Member) {
+        let (block, member) = self.builder.imported(import);
+        let held = self.blocks.iter().find(|held| Arc::ptr_eq(held, block));
+        (held.unwrap(), member)
+    }
+
+    fn solution(&self, unknown: Unknown) -> Option<Value<Unknown>> {
+        self.solutions.get(&unknown).copied()
+    }
+
+    fn type_of(&self, unknown: Unknown) -> Value<Unknown> {
+        unreachable!("no test types {unknown:?}")
+    }
+
+    fn flexible(
+        check: &mut Check<'s, Self>,
+        unknown: Unknown,
+        flexible: Value<Unknown>,
+        other: Value<Unknown>,
+    ) -> Result<Conversion<Unknown>, Wrong> {
+        if flexible == Value::Unknown(unknown) {
+            check.run_mut().solutions.insert(unknown, other);
+            Ok(Conversion::Equal)
+        } else {
+            Ok(Conversion::Stuck(unknown))
+        }
+    }
+}
+
+#[test]
+fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let (add_block, add) = addition(&mut kernel, &naturals);
+    let blocks = [Arc::clone(&naturals.block), Arc::clone(&add_block)];
+
+    let mut builder = TermBuilder::new();
+    let (unknown, unknown_term) = builder.unknown();
+    let zero = naturals.number(&mut builder, 0);
+    let one = naturals.number(&mut builder, 1);
+    let add = builder.import(&add_block, add);
+    let add = builder.mention(add, None);
+    let sum = builder.application(add, &[unknown_term, zero]);
+
+    let trial = Trial {
+        builder,
+        blocks: &blocks,
+        solutions: HashMap::new(),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+    let mut value = |term| check.evaluate(term, Environment::EMPTY).unwrap();
+    let (unknown_value, zero, one, sum) =
+        (value(unknown_term), value(zero), value(one), value(sum));
+
+    // `add(?, 0)` against `0` waits on the unknown the `match` looks at.
+    assert_eq!(check.convert(sum, zero), Ok(Conversion::Stuck(unknown)));
+
+    // With the unknown solved to `0`, the sum is `0`.
+    let checkpoint = check.checkpoint();
+    assert_eq!(check.convert(unknown_value, zero), Ok(Conversion::Equal));
+    assert_eq!(check.convert(sum, zero), Ok(Conversion::Equal));
+
+    // Given up, and solved to `1` instead: the sum is `1`, and nothing the
+    // first attempt computed or found equal is left.
+    check.rollback(checkpoint);
+    check.run_mut().solutions.clear();
+    assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
+    assert_eq!(check.convert(sum, zero), Ok(Conversion::Different));
+    assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));
+}
+
+#[test]
+fn a_frozen_block_reads_as_it_was_written() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let Some(Declaration::Constructor { former, number, .. }) =
+        naturals.block.declaration(naturals.successor)
+    else {
+        panic!("the successor is a constructor");
+    };
+    assert_eq!((former, number), (naturals.natural, 1));
+    assert_eq!(
+        naturals.block.constructors(naturals.natural),
+        [naturals.zero, naturals.successor]
+    );
+}

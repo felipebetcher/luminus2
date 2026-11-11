@@ -128,6 +128,10 @@ impl<T> Table<T> {
         self.values.get(id.index())
     }
 
+    pub fn get_mut(&mut self, id: Id<T>) -> Option<&mut T> {
+        self.values.get_mut(id.index())
+    }
+
     /// Drops every value pushed after the table held `length` values.
     pub fn truncate(&mut self, length: usize) {
         self.values.truncate(length);

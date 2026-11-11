@@ -1,0 +1,147 @@
+//! Who runs the rules, and what a rule answers.
+
+use std::fmt::Debug;
+use std::hash::Hash;
+
+use luminus_terms::{Block, Declaration, Import, Member, Read};
+
+use crate::check::Check;
+use crate::value::Value;
+
+/// Who runs the rules: the kernel over a frozen block, or an elaborator
+/// over the block it is writing, with its unknowns.
+///
+/// `'s` is how long the blocks a check reads are held.
+pub trait Run<'s>: Sized {
+    /// What an unknown is. The kernel's has no value.
+    type Unknown: Copy + Eq + Ord + Hash + Debug;
+
+    /// Where the terms of the block in work are read.
+    type Root: Read<Unknown = Self::Unknown>;
+
+    fn root(&self) -> &Self::Root;
+
+    /// The block and the member a slot of the imports of the block in work
+    /// names.
+    fn imported(&self, import: Import) -> (&'s Block, Member);
+
+    /// What a member of the block in work is, where a mention may read it.
+    fn declared(&self, member: Member) -> Option<Declaration> {
+        self.root().declaration(member)
+    }
+
+    /// The value an unknown was solved to.
+    fn solution(&self, unknown: Self::Unknown) -> Option<Value<Self::Unknown>>;
+
+    /// The type of an unknown.
+    fn type_of(&self, unknown: Self::Unknown) -> Value<Self::Unknown>;
+
+    /// Compares two values where the head of `flexible` is the unsolved
+    /// `unknown`. Whoever has unknowns solves here, or answers that the
+    /// comparison waits on one.
+    ///
+    /// # Errors
+    ///
+    /// What the comparisons it makes refuse.
+    fn flexible(
+        check: &mut Check<'s, Self>,
+        unknown: Self::Unknown,
+        flexible: Value<Self::Unknown>,
+        other: Value<Self::Unknown>,
+    ) -> Result<Conversion<Self::Unknown>, Wrong>;
+}
+
+/// What comparing two values answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Conversion<U> {
+    Equal,
+    Different,
+    /// Not known until this unknown is solved.
+    Stuck(U),
+}
+
+impl<U> Conversion<U> {
+    /// The answer for two comparisons that must both hold: one difference
+    /// decides, and otherwise the first that waits.
+    pub(crate) fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Different, _) | (_, Self::Different) => Self::Different,
+            (Self::Equal, other) => other,
+            (stuck, _) => stuck,
+        }
+    }
+}
+
+/// Why a rule refuses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wrong {
+    /// The check reached its bound of steps or of depth. Nothing is
+    /// accepted at the bound.
+    Bound,
+    /// A term that no typed term reduces to: a variable with no binder, a
+    /// call of what is no function, a `match` on what is no constructor.
+    Malformed,
+    /// A mention of a member that is not declared where it is read.
+    Undeclared,
+    /// A block mentions a block the kernel did not admit.
+    NotAdmitted,
+    /// The type found is not the type expected.
+    Mismatch,
+    NotAType,
+    NotAFunction,
+    /// A call gives more or fewer arguments than the function has binders.
+    ArgumentCount,
+    /// A function stands where no function type is expected.
+    FunctionUnexpected,
+    /// A function binds more or fewer names than its type.
+    BinderCount,
+    /// A function is not of the kind of its type.
+    Kind,
+    /// A binder of a function does not have the mark its type gives it.
+    Mark,
+    /// The scrutinee of a `match` is not of a `type`.
+    NotAnInductive,
+    /// A `match` has more or fewer branches than the type has constructors.
+    BranchCount,
+    MissingBranch,
+    /// A branch binds more or fewer names than the constructor has fields.
+    FieldCount,
+    /// The type of a former does not end in a sort.
+    FormerType,
+    /// The type of a constructor does not end in its former at the
+    /// constructor's own leading binders.
+    ConstructorResult,
+}
+
+/// Why a rule gives no answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal<U> {
+    /// It waits on this unknown.
+    Stuck(U),
+    Wrong(Wrong),
+}
+
+impl<U> From<Wrong> for Refusal<U> {
+    fn from(wrong: Wrong) -> Self {
+        Self::Wrong(wrong)
+    }
+}
+
+/// The bounds of one check.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The steps of evaluation and of conversion.
+    pub steps: u64,
+    /// How deep the rules nest. A level of nesting takes about two
+    /// kilobytes of the stack of the thread that runs the check.
+    pub depth: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            steps: 1 << 28,
+            depth: 400,
+        }
+    }
+}

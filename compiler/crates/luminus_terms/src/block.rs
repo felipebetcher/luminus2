@@ -185,7 +185,7 @@ impl Freezer<'_> {
 
     fn children(&self, node: Id<Node>, mut child: impl FnMut(Id<Node>)) {
         let node = self.from.nodes[node];
-        let extra = &self.from.extra[node.payload as usize..];
+        let extra = self.from.words(node);
         let mut word = |word: u32| {
             if let Some(id) = Id::from_word(word) {
                 child(id);
@@ -238,7 +238,7 @@ impl Freezer<'_> {
 
     fn emit(&mut self, from: Id<Node>) -> Result<(), FreezeError> {
         let node = self.from.nodes[from];
-        let extra = &self.from.extra[node.payload as usize..];
+        let extra = self.from.words(node);
         let start = self.to.extra.len();
         let mut height = 0;
         let mut copy = node;

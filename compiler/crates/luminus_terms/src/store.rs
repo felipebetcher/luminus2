@@ -259,6 +259,15 @@ impl Store {
         }
     }
 
+    /// The words of a node from where its parts start; none for a node
+    /// that is whole in itself.
+    pub(crate) fn words(&self, node: Node) -> &[u32] {
+        match node.tag() {
+            VARIABLE | MENTION | SORT | UNKNOWN => &[],
+            _ => &self.extra[node.payload as usize..],
+        }
+    }
+
     pub(crate) fn entry(&self, member: Member) -> Option<&Entry> {
         self.members.get(member.index())?.as_ref()
     }
@@ -267,7 +276,7 @@ impl Store {
 /// What a builder and a block read alike.
 macro_rules! read_store {
     () => {
-        fn branch(&self, branch: Branch) -> BranchForm<'_> {
+        fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
             self.store.branch(branch)
         }
 

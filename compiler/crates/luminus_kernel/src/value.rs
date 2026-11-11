@@ -1,0 +1,423 @@
+//! Values, and the region of one check that holds them.
+//!
+//! A value is 8 bytes: what it is and, for all but a sort, a local and an
+//! unknown, the index of its node in a table of the region. A table holds
+//! the nodes of one kind, so nothing is decoded and an unknown is a value
+//! of the type of unknowns of whoever runs the rules: in the kernel that
+//! type has no value, and every branch on an unknown is dead by type.
+//!
+//! | Value | Node | Holds |
+//! |---|---|---|
+//! | sort | | its class |
+//! | function, function type | closure | the instance, the term, the environment |
+//! | rigid | rigid | a former, a constructor or a declared member, its site, its arguments |
+//! | local | | a variable of the check; its type is in the table of locals |
+//! | neutral | neutral | a head, the neutral it eliminates, the elimination, and a cell for the value once the head is opened |
+//! | suspended | suspension | a closure and a cell for its value |
+//!
+//! A local is made once and never used again for another variable, which
+//! is what lets an answer about two values be kept (`convert`).
+//!
+//! **Environments.** A frame is a run of values and the environment
+//! outside it; an environment is a frame and how many of its values are
+//! visible. A call makes one frame over the run of its arguments, which it
+//! does not copy, and a telescope fills one frame binder by binder. A
+//! variable is found in one step for each frame between it and its binder.
+//!
+//! **Instances and sites.** An instance is one reading of a block: the
+//! block in work, or the block of a member mentioned, under the instance
+//! and the site of the mention. So the site of a value is a path, the
+//! instance and the site its term writes, and no path is made until a
+//! mention is opened. A sort holds no level yet: no rule here reads one.
+//!
+//! **Space.** The region grows by O(1) for each step of evaluation and of
+//! conversion, whatever is still reachable, until the check of its block
+//! ends; then it is cleared whole and keeps its memory. The bound on the
+//! steps of a check is so the bound on its space. Releasing to a mark
+//! inside a check is sound only with every cell written since the mark
+//! emptied and every answer kept since forgotten, since both name values
+//! past the mark: `rollback` does exactly that, for a comparison that is
+//! given up. A check that goes on does not release, since the cells it
+//! would empty are the unfoldings the next comparison would pay again.
+
+use luminus_structures::{Id, Memo, Table};
+use luminus_terms::{Class, Member, Site, Term};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Value<U> {
+    Sort(Option<Class>),
+    FunctionType(Closure),
+    Function(Closure),
+    Rigid(Rigid),
+    Local(Local<U>),
+    Unknown(U),
+    Neutral(Neutral<U>),
+    Suspended(Suspended<U>),
+}
+
+const _: () = assert!(size_of::<Value<luminus_terms::Unknown>>() == 8);
+
+impl<U> Value<U> {
+    /// Whether an answer about the value is worth keeping: it has a node,
+    /// so comparing it may cost more than looking the answer up.
+    pub(crate) fn has_node(&self) -> bool {
+        matches!(
+            self,
+            Self::FunctionType(_) | Self::Function(_) | Self::Rigid(_) | Self::Neutral(_)
+        )
+    }
+}
+
+macro_rules! handle {
+    ($(#[$doc:meta])* $name:ident, $node:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        pub struct $name(pub(crate) Id<$node>);
+    };
+    ($(#[$doc:meta])* $name:ident<U>, $node:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        pub struct $name<U>(pub(crate) Id<$node<U>>);
+    };
+}
+
+handle!(
+    /// A term with the environment it is read in.
+    Closure, ClosureNode
+);
+handle!(
+    /// A member that never unfolds, bare or with its arguments.
+    Rigid, RigidNode
+);
+handle!(
+    /// A variable of the check.
+    Local<U>, LocalNode
+);
+handle!(
+    /// A head that does not reduce yet, with what eliminates it.
+    Neutral<U>, NeutralNode
+);
+handle!(
+    /// A term whose value is computed when first asked.
+    Suspended<U>, SuspensionNode
+);
+handle!(Frame, FrameNode);
+handle!(Instance, InstanceNode);
+
+/// The values a term is read in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Environment {
+    pub(crate) frame: Option<Frame>,
+    pub(crate) visible: u32,
+}
+
+impl Environment {
+    /// The environment of a closed term.
+    pub const EMPTY: Self = Self {
+        frame: None,
+        visible: 0,
+    };
+}
+
+/// A block read in a check: the block in work, or one it reaches.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Source(pub(crate) u32);
+
+/// A member of a block read in a check.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Global {
+    pub(crate) source: Source,
+    pub(crate) member: Member,
+}
+
+/// A run of values of the region.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arguments {
+    pub(crate) start: u32,
+    pub(crate) count: u32,
+}
+
+impl Arguments {
+    pub(crate) const NONE: Self = Self { start: 0, count: 0 };
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ClosureNode {
+    pub(crate) instance: Instance,
+    pub(crate) term: Term,
+    pub(crate) environment: Environment,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RigidNode {
+    pub(crate) global: Global,
+    /// The instance and the site of the mention.
+    pub(crate) at: Instance,
+    pub(crate) site: Option<Site>,
+    /// None for the member alone, as a function not called yet is.
+    pub(crate) arguments: Option<Arguments>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LocalNode<U> {
+    pub(crate) type_: Value<U>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Head<U> {
+    Local(Local<U>),
+    Unknown(U),
+    /// A definition mentioned at a site of an instance.
+    Definition {
+        global: Global,
+        at: Instance,
+        site: Option<Site>,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Elimination {
+    Apply(Arguments),
+    /// The `match` whose scrutinee is the neutral.
+    Match(Closure),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NeutralNode<U> {
+    pub(crate) head: Head<U>,
+    /// The neutral this one eliminates; none where it eliminates a local
+    /// or an unknown itself, or is a definition alone.
+    pub(crate) of: Option<Neutral<U>>,
+    /// None for a definition alone.
+    pub(crate) elimination: Option<Elimination>,
+    /// The same value with the head opened one step, once it is asked.
+    pub(crate) unfolded: Option<Value<U>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SuspensionNode<U> {
+    pub(crate) closure: ClosureNode,
+    pub(crate) forced: Option<Value<U>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameNode {
+    pub(crate) parent: Environment,
+    pub(crate) start: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InstanceNode {
+    pub(crate) source: Source,
+    /// The mention this reading is under; none for the block in work.
+    #[expect(dead_code, reason = "the rules of levels read the path of a site")]
+    pub(crate) under: Option<(Instance, Option<Site>)>,
+}
+
+/// A cell of the region that was written after a checkpoint.
+enum Cell<U> {
+    Unfolded(Neutral<U>),
+    Forced(Suspended<U>),
+}
+
+/// The storage of the values of one check. It is handed from one check to
+/// the next, cleared, so that its memory is asked for once.
+pub struct Region<U> {
+    pub(crate) closures: Table<ClosureNode>,
+    pub(crate) rigids: Table<RigidNode>,
+    pub(crate) locals: Table<LocalNode<U>>,
+    pub(crate) neutrals: Table<NeutralNode<U>>,
+    pub(crate) suspensions: Table<SuspensionNode<U>>,
+    pub(crate) frames: Table<FrameNode>,
+    pub(crate) instances: Table<InstanceNode>,
+    /// The arguments of calls and the values of frames; none where a
+    /// telescope has not given the value yet.
+    values: Vec<Option<Value<U>>>,
+    /// The pairs of values a comparison found equal.
+    pub(crate) equal: Memo<(Value<U>, Value<U>), ()>,
+    /// The type found for a term in an environment.
+    pub(crate) types: Memo<(Term, Environment), Value<U>>,
+    trail: Vec<Cell<U>>,
+    checkpoints: u32,
+}
+
+/// The state of a region to come back to.
+#[derive(Debug)]
+pub struct Checkpoint {
+    lengths: [usize; 10],
+    trail: usize,
+}
+
+impl<U: Copy + Eq + std::hash::Hash> Region<U> {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            closures: Table::new(),
+            rigids: Table::new(),
+            locals: Table::new(),
+            neutrals: Table::new(),
+            suspensions: Table::new(),
+            frames: Table::new(),
+            instances: Table::new(),
+            values: Vec::new(),
+            equal: Memo::new(),
+            types: Memo::new(),
+            trail: Vec::new(),
+            checkpoints: 0,
+        }
+    }
+
+    /// Drops every value and keeps the memory.
+    pub(crate) fn clear(&mut self) {
+        self.release(&[0; 10]);
+        self.trail.clear();
+        self.checkpoints = 0;
+    }
+
+    fn lengths(&self) -> [usize; 10] {
+        [
+            self.closures.len(),
+            self.rigids.len(),
+            self.locals.len(),
+            self.neutrals.len(),
+            self.suspensions.len(),
+            self.frames.len(),
+            self.instances.len(),
+            self.values.len(),
+            self.equal.len(),
+            self.types.len(),
+        ]
+    }
+
+    fn release(&mut self, lengths: &[usize; 10]) {
+        self.closures.truncate(lengths[0]);
+        self.rigids.truncate(lengths[1]);
+        self.locals.truncate(lengths[2]);
+        self.neutrals.truncate(lengths[3]);
+        self.suspensions.truncate(lengths[4]);
+        self.frames.truncate(lengths[5]);
+        self.instances.truncate(lengths[6]);
+        self.values.truncate(lengths[7]);
+        self.equal.truncate(lengths[8]);
+        self.types.truncate(lengths[9]);
+    }
+
+    /// O(1). From here to the matching `rollback` or `commit`, each cell
+    /// written is noted.
+    pub(crate) fn checkpoint(&mut self) -> Checkpoint {
+        self.checkpoints += 1;
+        Checkpoint {
+            lengths: self.lengths(),
+            trail: self.trail.len(),
+        }
+    }
+
+    /// Brings the region back to a checkpoint: O(1) for each cell written
+    /// and each answer kept since, and the values made since are released.
+    pub(crate) fn rollback(&mut self, checkpoint: &Checkpoint) {
+        for cell in self.trail.drain(checkpoint.trail..) {
+            match cell {
+                Cell::Unfolded(neutral) => {
+                    if let Some(node) = self.neutrals.get_mut(neutral.0) {
+                        node.unfolded = None;
+                    }
+                }
+                Cell::Forced(suspended) => {
+                    if let Some(node) = self.suspensions.get_mut(suspended.0) {
+                        node.forced = None;
+                    }
+                }
+            }
+        }
+        self.release(&checkpoint.lengths);
+        self.close();
+    }
+
+    /// Keeps what was done since a checkpoint.
+    pub(crate) fn commit(&mut self) {
+        self.close();
+    }
+
+    fn close(&mut self) {
+        self.checkpoints -= 1;
+        if self.checkpoints == 0 {
+            self.trail.clear();
+        }
+    }
+
+    pub(crate) fn unfold(&mut self, neutral: Neutral<U>, value: Value<U>) {
+        self.neutrals[neutral.0].unfolded = Some(value);
+        if self.checkpoints > 0 {
+            self.trail.push(Cell::Unfolded(neutral));
+        }
+    }
+
+    pub(crate) fn force(&mut self, suspended: Suspended<U>, value: Value<U>) {
+        self.suspensions[suspended.0].forced = Some(value);
+        if self.checkpoints > 0 {
+            self.trail.push(Cell::Forced(suspended));
+        }
+    }
+
+    /// A run of `count` values, each to be given once.
+    pub(crate) fn reserve(&mut self, count: usize) -> Arguments {
+        let start = self.values.len();
+        self.values.resize(start + count, None);
+        Arguments {
+            start: start as u32,
+            count: count as u32,
+        }
+    }
+
+    pub(crate) fn give(&mut self, index: u32, value: Value<U>) {
+        self.values[index as usize] = Some(value);
+    }
+
+    /// The value at an index of a run, if it was given.
+    pub(crate) fn value(&self, index: u32) -> Option<Value<U>> {
+        self.values.get(index as usize).copied().flatten()
+    }
+
+    /// A frame of `count` values to give, inside an environment.
+    pub(crate) fn frame(&mut self, parent: Environment, count: usize) -> Frame {
+        let start = self.reserve(count).start;
+        self.frame_over(parent, start)
+    }
+
+    /// A frame over values that are in the region already.
+    pub(crate) fn frame_over(&mut self, parent: Environment, start: u32) -> Frame {
+        Frame(self.frames.push(FrameNode { parent, start }))
+    }
+
+    pub(crate) fn local(&mut self, type_: Value<U>) -> Value<U> {
+        Value::Local(Local(self.locals.push(LocalNode { type_ })))
+    }
+
+    pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {
+        Closure(self.closures.push(closure))
+    }
+
+    pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value<U> {
+        Value::Rigid(Rigid(self.rigids.push(rigid)))
+    }
+
+    pub(crate) fn neutral(
+        &mut self,
+        head: Head<U>,
+        of: Option<Neutral<U>>,
+        elimination: Option<Elimination>,
+    ) -> Value<U> {
+        Value::Neutral(Neutral(self.neutrals.push(NeutralNode {
+            head,
+            of,
+            elimination,
+            unfolded: None,
+        })))
+    }
+}
+
+impl<U: Copy + Eq + std::hash::Hash> Default for Region<U> {
+    fn default() -> Self {
+        Self::new()
+    }
+}

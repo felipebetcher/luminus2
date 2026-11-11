@@ -1,0 +1,82 @@
+//! One check: who runs the rules, and the state the rules work in.
+
+use luminus_terms::Term;
+
+use crate::evaluate::State;
+use crate::run::{Limits, Run, Wrong};
+use crate::value::{Checkpoint, Environment, Region, Value};
+
+/// The rules, run by `R` over the block it has in work. The kernel makes
+/// one to admit a block; an elaborator makes one for the block it writes.
+pub struct Check<'s, R: Run<'s>> {
+    pub(crate) run: R,
+    pub(crate) state: State<'s, R::Unknown>,
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A check that uses the memory of a region, emptied first.
+    pub fn new(run: R, region: Region<R::Unknown>, limits: Limits) -> Self {
+        Self {
+            run,
+            state: State::new(region, limits),
+        }
+    }
+
+    /// Ends the check and gives back who ran it and the region, for the
+    /// next check.
+    pub fn finish(self) -> (R, Region<R::Unknown>) {
+        (self.run, self.state.region)
+    }
+
+    pub fn run(&self) -> &R {
+        &self.run
+    }
+
+    pub fn run_mut(&mut self) -> &mut R {
+        &mut self.run
+    }
+
+    /// The value of a term of the block in work.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a term no typed term reduces to.
+    pub fn evaluate(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let root = self.state.root;
+        self.state.evaluate(&self.run, root, term, environment)
+    }
+
+    /// Marks the state of the check, to come back to with `rollback`.
+    /// Checkpoints nest: the last one made is the first one closed.
+    pub fn checkpoint(&mut self) -> Checkpoint {
+        self.state.region.checkpoint()
+    }
+
+    /// Gives up what was done since a checkpoint: the cells forced and the
+    /// answers kept since are emptied, in O(1) each, and every value made
+    /// since is released and must not be used again. Whoever runs the
+    /// rules takes back the unknowns it solved since.
+    pub fn rollback(&mut self, checkpoint: Checkpoint) {
+        self.state.region.rollback(&checkpoint);
+    }
+
+    /// Keeps what was done since a checkpoint.
+    pub fn commit(&mut self, _checkpoint: Checkpoint) {
+        self.state.region.commit();
+    }
+
+    /// One level of nesting of the rules, refused at the bound.
+    pub(crate) fn nested<T, E: From<Wrong>>(
+        &mut self,
+        inside: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.state.enter()?;
+        let result = inside(self);
+        self.state.leave();
+        result
+    }
+}
