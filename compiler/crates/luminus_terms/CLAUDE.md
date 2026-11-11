@@ -14,7 +14,12 @@ only way to make one, and the block a finished one is frozen into.
   another depth.
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
-  type, or one name for each field of a value. A tuple type holds its
+  type, or one name for each field of a value, or one name for each
+  field of one constructor of a value, with a branch for each other
+  constructor.
+- A `match` holds the branch of each constructor that has one, by the
+  number of the constructor, and may hold one branch for all the others.
+  A former states how many of its binders are parameters. A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value
   and the number of a field.
 - A member is declared ahead of its body (`declare_ahead`): it has a type

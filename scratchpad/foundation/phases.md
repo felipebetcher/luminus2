@@ -146,13 +146,10 @@ What phase 4 leaves to those after it:
 - A call of a function written in place has no term the kernel can type,
   and is LUS9003 until a binding is a term.
 - Block 2: the entries of a call and of a pattern go by name or by
-  position by the class of the callee; until then both are read. The
-  motive of a `match` is the type expected, whatever the scrutinee. A
+  position by the class of the callee; until then both are read. A
   sort written back gets a new site, since a value holds no level. The
   variables a quote makes for the fields of a branch have a sort for a
-  type, which no rule reads. A constructor with an index reaches the
-  kernel and is LUS7001 (`tests/elaboration/kernel.lus`), which block 2
-  turns into an accepted program.
+  type, which no rule reads.
 - Block 3: an unknown read outside the environment of its scope waits
   (`luminus_elaborator`, `unify.rs`), and the rule of a call with implicit
   binders leans on solving it there. A rule that waits, other than a
@@ -200,9 +197,7 @@ What phase 5 leaves to those after it:
   `name =` and by position otherwise; `(name)` alone on a tuple of several
   fields is the field of that name. The class of the callee decides it in
   phase 7.
-- Block 2: where a scrutinee is a binding whose value is the constructor
-  of the branch, the fields the branch binds are still new variables. A
-  block with no value needs `Unit`. A tuple with no type to take whose
+- Block 2: a block with no value needs `Unit`. A tuple with no type to take whose
   later type names a local that two fields hold needs `Equal`. A field
   through a some-type is not read. The names of a statement that opens,
   read back by quote where the value does not wait, have a sort for a
@@ -238,11 +233,8 @@ What phase 6 leaves to those after it:
   is refused (LUS2002) where the whole `type` gives another. Whether a
   function type takes or gives a value used once is found again at each
   call, O(its binders): it is kept nowhere.
-- Phase 9: a `match` that runs looks at a value out of the program only
-  where its type has one constructor or none, counted as declared: which
-  constructors fit the indices is not read. A `match` binds every field
-  of a constructor as a new local, so a field used once that its pattern
-  leaves out is "never used".
+- A `match` binds every field of a constructor as a new local, so a
+  field used once that its pattern leaves out is "never used".
 - Phase 11: `proposition` is counted as `ghost`, and a type is known to
   be a proposition where its declared sort says so or where it is a
   tuple of propositions. What a proposition holds (rule 4 of Rules,
@@ -361,11 +353,6 @@ What phase 8 leaves to those after it:
 - A comparison that is tried and may be given up inside the rules marks
   what it keeps (`Run::facts_mark`) and gives it back (`facts_undo`) with
   the pairs found equal since.
-- Phase 9: the level of a field is asked against the sort of its `type`
-  by `fields_at_most`, with the level of the sort of each binder of the
-  constructor from `function_type_levels`; an index is "in the indices of
-  a `type`", which `places` reads as the result of the constructor's
-  type.
 - Phase 11: `places` (`level.rs`) is where a site in a proof becomes
   irrelevant, and where `cast` and `ap` add no constraint.
 - Phase 22: the levels of the program. A cell of static memory is the
@@ -375,6 +362,65 @@ What phase 8 leaves to those after it:
   is numbered by first appearance as it stands. What a block read of
   another's levels is the ranks and the edges of that block, for a path
   it raised.
+
+What phase 9 leaves to those after it:
+
+- A branch learns by definitions made in place. A rule that reads a
+  variable reads what a branch defined it as wherever it opens a
+  binding, with nothing more to do. What is kept across the end of a
+  branch must not have been found under it: the region forgets the
+  unfoldings, the pairs found equal, the types and the classes found
+  under a refinement when it ends (`luminus_kernel`, `value.rs`), and a
+  new table of answers is forgotten there too.
+- A driver that leaves work for later keeps `Check::refinement` with it
+  and stands under it again (`refine_to`): the elaborator does for a
+  comparison and a walk that wait (`elaboration.rs`, `stand_under`), and
+  an unknown keeps the one it was made under.
+- Phase 10: the fields a branch binds are `Offer::fields`, each a
+  variable or what the unification defined it as; which argument of a
+  call is one of them, or a field of one, is what makes it smaller. A
+  statement that takes a value apart binds them as names of its
+  sequence. A definition that calls itself is opened by positivity one
+  call at a time (`positive.rs`), which ends by its own stack and not by
+  termination.
+- Phase 11: the equations a unification leaves are `Offer::left`, in
+  order, each with the type of each side; they become the hypotheses of
+  the branch once `Equal` is a type, and a branch then binds its fields,
+  then its hypotheses. A branch for a constructor that does not fit is
+  checked with nothing refined, against the motive at the scrutinee
+  (`Offer::dead`): its hypotheses, which contradict, enter there, and so
+  does a written `absurd()`. Two `match`es that wait are compared as
+  before, and two sequences stopped at one statement by the names bound
+  before it and what the sequence reads of its scope
+  (`convert.rs`, `compare_matches`). Deletion asks conversion, so what
+  conversion gains for propositions the unification gains with it.
+- Phase 12: a constructor is looked up by its name among those of its
+  type (`rows.rs`, `arms`; `expression.rs`, `construct`): what a module
+  does not export is left out there.
+- Phase 13: a closed `Natural` is `.Zero` or `.Successor` to the
+  unification where `unify_step` reads the two sides, and to the rows
+  where a pattern names a constructor.
+- Phase 16: a `match` or a binding with `else` that changes an outside
+  local is one more thing bound in front (`front::named`), and the value
+  the branches agree on is a join the count has no place for yet.
+- Phase 22: a `match` on an address is a scrutinee of another kind
+  for `rows.rs`, `kind`, and is refused by positivity where it stands
+  under a type of the block.
+- Phase 27: a `type` needs a tag by `Check::needs_tag`
+  (`matching.rs`), and a `match` that has a default branch says which
+  constructors have a branch of their own. A statement that takes a
+  value apart is a jump on the tag with the rest of the block as one
+  target.
+- The library's formers that are not positive in an argument of a sort
+  (`Trade`, the wand, `Splits`, `Objective`, `Capturable`, `NoMask`)
+  have no way to say so: a declared former is positive in each argument
+  of a sort (`positive.rs`, `strictly_applied`).
+- Not built: a row reached on two paths checked once; the value no row
+  takes written as a pattern; LUS2037; a `type` in a block; an
+  or-pattern in a binding; a some-type whose former leaves out a
+  parameter that has a default; the kernel's own check that the
+  parameters a `type` states are the longest run it could state
+  (`scratchpad/foundation/README.md`, Open).
 
 ### Block 2: the whole theory
 

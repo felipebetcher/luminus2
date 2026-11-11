@@ -108,8 +108,25 @@ built yet, and what is open.
   block 1, for the classes and the count of uses, and for the rule of a
   call with implicit binders and defaults (`compiler/architecture.md`, Who
   runs the rules, A call, Classes and the count of uses). Whether it holds
-  for the rules to come is shown by each: the refinement of a `match` is
-  the one that asks most of an elaborator.
+  for the rules to come is shown by each. It holds for the refinement of
+  a `match`: the unification of indices is one rule both runs take
+  (`luminus_kernel`, `unify.rs`, `matching.rs`).
+- A row of a `match` reached on two paths is checked on each, where
+  `syntax.md` asks one body checked once with its names as variables. A
+  function that runs may mention no local of the program around it
+  (`Captured`), so a shared body would take every local it reads as a
+  parameter. The cost is the body once for each leaf that takes it,
+  exponential for or-patterns over many places.
+- A `match` whose default branch takes only constructors that cannot be
+  counts them as fitting, so rule 5 may refuse it on an erased value: the
+  rule asks no constructor that has no branch of its own whether it fits,
+  which is what keeps a few rows over thousands of constructors cheap.
+- A catch-all row that names the scrutinee binds the name to it, which
+  is a second use of a scrutinee used once.
+- The kernel checks that each constructor repeats the parameters its
+  `type` states, and not that the `type` could state more. Stating fewer
+  makes an index of a parameter, which is sound and changes the level
+  and the eta of the type; only the elaborator makes it the longest run.
 - A part whose walk waited on an unknown, and which gives a new value
   once it is walked, is refused (LUS2002) unless it is the whole value of
   the statement still in work: terms were written around where it stood,
@@ -221,6 +238,26 @@ built yet, and what is open.
   24.4 (a feasible potential shows no negative cycle); Bender, Fineman,
   Gilbert and Tarjan on incremental cycle detection; Agda's level
   solver.
+- Inductive types and `match`. Read at the source: the earlier
+  compiler's `lus_core/index_unify.rs` and the heads of
+  `lus_kernel/matching.rs` and `positivity.rs` (a trace of the steps
+  that the kernel replays, and the same logic twice); Lean 4
+  `src/kernel/inductive.cpp` (`is_valid_ind_app`, no type being declared
+  in an index, issue #2125); Agda `TypeChecking/Telescope.hs`
+  (`instantiateTelescope`: a variable is not solved with a term whose
+  variables depend on it). Read by sessions #862 and #863, whose reports
+  hold the places: Cockx, Devriese and Piessens, "Unifiers as
+  equivalences", ICFP 2016; Cockx and Abel, "Elaborating dependent
+  (co)pattern matching", ICFP 2018; Cockx's thesis, chapters 2 and 3;
+  Agda `Rules/LHS/Unify.hs` and `Positivity.hs`; Lean 4
+  `Meta/Match/Match.lean` and the PRs #8037, #9951, #10823 on what a
+  `match` compiled to `casesOn` costs; Rocq `kernel/typeops.ml`,
+  `indtypes.ml` and `dev/doc/case-repr.md`; the Equations paper, ICFP
+  2019; Maranget, "Compiling pattern matching to good decision trees",
+  2008, and "Warnings for pattern matching", 2007;
+  `rustc_pattern_analysis`. Recalled, not read: Goguen, McBride and
+  McKinna, "Eliminating dependent pattern matching", 2006; Dybjer,
+  "Inductive families", 1994.
 - A loop's carried tokens. Read at the source: Verus
   `source/vir/src/sst_to_air.rs` (a loop havocs its modified variables and
   assumes only their type invariants; `loop_isolation` keeps the loop's

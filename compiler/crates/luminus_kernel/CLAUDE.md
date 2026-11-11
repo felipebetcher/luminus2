@@ -22,8 +22,8 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 - A rule of typing owns the order of its steps and its checks, and is
   given the type of each part by whoever drives it: `call`, `function`,
   `function_type`, `eliminate`, `is_sort`, and for sequences, tuples and
-  records `sequence` with `bind_statement` and `open_statement`,
-  `tuple_type`, `tuple` and `projection`. The kernel's driver, `infer`
+  records `sequence` with `bind_statement`, `open_statement` and
+  `take_statement`, `tuple_type`, `tuple` and `projection`. The kernel's driver, `infer`
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
@@ -97,9 +97,41 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   statement in a loop, by evaluation and by its rule alike. Its rule gives
   each name a binding: a local that has a value, equal to itself in O(1)
   and opened where a rule needs the value, as a definition is.
-- A record, a tuple type or a `type` of one constructor, is taken apart
-  by its fields alone: `eliminate` refuses it, and conversion has eta for
-  it (`convert.rs`).
+- A record, a tuple type or a `type` of one constructor and no index, is
+  taken apart by its fields alone: `eliminate` refuses it, and conversion
+  has eta for it (`convert.rs`).
+- A `type` states how many of its binders are parameters; the rest are
+  indices, which the result of each constructor fixes. `matching.rs` is
+  the rule of a `match`: it refines. For each constructor the indices of
+  the type of the scrutinee are unified with those the constructor fixes,
+  then the scrutinee with the constructor over its fields (`unify.rs`:
+  deletion, solution, cycle, injectivity, conflict, tried in one order
+  over one list, with no search). A constructor that does not fit needs
+  no branch; the branch of one that fits is checked with the variables
+  the unification defined in force. A `match` holds its branches by the
+  number of their constructor, with a default branch for the
+  constructors that have none.
+- A variable a branch learns the value of is a binding for the extent of
+  the branch (`value.rs`, Refinements): nothing is substituted in the
+  context. The refinements are a tree, of which those in force are one
+  path; ending one forgets what was found under it, and a class found
+  before one is not read under it. The count's log holds each, and its
+  replay defines the variable again where the branch stands. A driver
+  that leaves work for later keeps `Check::refinement` and stands under
+  it again with `refine_to`.
+- `take_statement` is a `match` whose branch for one constructor is the
+  rest of its sequence: the fields are names of the sequence and what
+  was learned holds to its end (`take_ends`), so a block of such
+  statements is one frame. A sequence that holds one is checked against
+  a type and never has its type found.
+- `positive.rs` is positivity, asked of the formers of a block together
+  once each is declared: one read of the value of each field, with the
+  parameters a `type` or a definition uses only positively found as the
+  greatest set that reads so, and no type of the block in an index.
+- `mentions.rs` answers whether a value mentions a variable or a member,
+  as written: a closure is read by its term and by what the term reads
+  of its environment. Unification, positivity and a driver that solves
+  an unknown ask it.
 - An environment shows at least one value of its frame, so one scope is
   one environment (`value.rs`).
 - An unknown is read in an environment: its value holds the environment
@@ -121,7 +153,9 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 
 Sorts, function types with the defaults of their binders, functions,
 functions with no value, calls, definitions and their unfolding,
-types with parameters and their constructors, `match`, sequences of
+types with parameters and indices and their constructors, `match` with
+the refinement of its branches by the unification of indices, a default
+branch, a statement that takes a value apart, positivity, sequences of
 statements, tuple types, tuples, projections, and eta of functions, of
 records and of types of one value. The class of a type, the marks, the
 three kinds of function, the count of uses of every local, the erased
@@ -140,6 +174,13 @@ calls through is given ends. A field a pattern binds out of a value held
 `ghost`, where code runs, is not known to be held `ghost`. Of levels: the
 levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told only where the term is in a type of a
-`type` or of an `external`; `cast` and `ap`. Beyond it: what a
-proposition holds; indices, positivity, termination, propositions,
-tokens, arithmetic, the rules of computation.
+`type` or of an `external`; `cast` and `ap`. Of a `match`: the equations
+a unification leaves are given to the driver and are no hypotheses of
+the branch yet, which need `Equal`; a closed `Natural` is no constructor
+to it; with a default branch the constructors that have no branch count
+as fitting, so rule 5 may refuse a `match` on an erased value whose
+default takes only constructors that cannot be. Of positivity: a
+declared former is positive in each argument of a sort, and nothing
+states one that is not. Beyond it: what a proposition holds;
+termination, propositions, tokens, arithmetic, the rules of
+computation.

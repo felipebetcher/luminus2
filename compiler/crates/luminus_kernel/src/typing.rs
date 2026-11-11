@@ -6,10 +6,10 @@
 //! once and has two drivers. The kernel's, `infer` and `check` below,
 //! walks a finished term. An elaborator's walks the source, and writes the
 //! term as each part is typed. The rules are `is_sort`, `call`,
-//! `function`, `function_type` and `eliminate`, and the rules of a
-//! declaration in `admit.rs`; and, for sequences, tuples and records,
-//! `sequence` with `bind_statement` and `open_statement`, `tuple_type`,
-//! `tuple` and `projection`. Whether a call is a term, and what a
+//! `function` and `function_type`, `eliminate` and `take_statement` in
+//! `matching.rs`, and the rules of a declaration in `admit.rs`; and, for
+//! sequences, tuples and records, `sequence` with `bind_statement` and
+//! `open_statement`, `tuple_type`, `tuple` and `projection`. Whether a call is a term, and what a
 //! definition runs, are the rules of `action.rs`, which `call`,
 //! `mention_type` and `function` ask.
 //!

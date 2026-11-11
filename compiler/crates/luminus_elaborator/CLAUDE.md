@@ -23,6 +23,15 @@ language. Where a rule does not serve it, the rule changes in
   rule for it and gives the rule the type of each part. A block is a loop
   over its statements and is written as one sequence; a pattern that
   takes a tuple or a record apart is a statement that opens it.
+- `rows`: the rows of a `match` and of a binding by a pattern, written
+  as the one level of constructors the core sees: a tree that splits the
+  first place in reading order where the first row has a constructor,
+  with the rows that test nothing there in the default branch. A binding
+  by a pattern is the same rows with one that goes on with the block,
+  each split a statement that takes the value apart.
+- `some`: some value of a type, which is a tuple type to the kernel:
+  where one is formed, where a value is packed, and where a path, a
+  pattern and a constructor go through to the value.
 - `front`: a part that gives a new value, written as a statement in
   front of the statement in work, and the sequences such a statement can
   be added to: a block, the body of a function, a branch.
@@ -53,7 +62,10 @@ language. Where a rule does not serve it, the rule changes in
 
 An unknown belongs to the scope it was made in and is applied to nothing.
 Making one, reading one and checking a variable against its scope do not
-cost in the size of the scope; `elaboration.rs` says how. It has a role,
+cost in the size of the scope; `elaboration.rs` says how. It keeps the
+refinement it was made under: a branch entered since does not solve it
+with a variable the branch learned the value of, and a comparison or a
+walk that waits is taken up under the refinement it was left under. It has a role,
 a `_`, a binder left out with its default, a token, the term of a walk
 that waits, which says what fills it when its statement ends and what is
 said where nothing does.
@@ -72,7 +84,11 @@ the dot, entries by name and by position by the class of the callee,
 implicit binders and their defaults, binders left out, `_` as a hole and
 in a signature, a function with no `->` and a block with no value, a
 result tuple with bare names of parameters, a lambda that binds an
-implicit binder by name, `match` on a constructor at each branch, `self`
+implicit binder by name, `type` with indices and the result each
+constructor writes, a `type` declared ahead, some-types, `match` with
+patterns that nest, or-patterns, `as`, a name or `_` that takes any
+value, no row at all, and the refinement of each branch, a binding by a
+pattern on a type of several constructors and with `else`, `self`
 and `Self`,
 the names of the file, blocks of statements (a binding with or without
 its type, a statement whose value is dropped, a pattern on a tuple or on
@@ -88,11 +104,12 @@ there yet: a token a call leaves out, which waits for the search; a
 binder that a decision, an instance or a hypothesis in scope fills; the
 warning for `= _` that no call can find (LUS2053); the value unification
 would give, in the message of LUS2021; the kind of a function type in a
-block whose result or binders are left to be found; a binding with
-exits and a pattern in a binding on a type of several
-constructors or with an index; a write; or-patterns; a pattern inside a
-pattern of a `match` and a branch that binds the scrutinee; the
-refinement of a `match`; the equality a tuple with no type states where
+block whose result or binders are left to be found; a write; a row
+reached on two paths checked once, which is checked on each today; the
+value no row takes written as a pattern, in LUS2014; LUS2037; a `type`
+in a block; an or-pattern in a binding; a some-type whose former leaves
+out a parameter that has a default; the equality a tuple with no type
+states where
 two fields hold one local that a later type names; a mark on a
 declaration; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
@@ -101,12 +118,16 @@ its code and its place.
 
 A test of what the compiler says of a program is a program of
 `tests/elaboration/`, of `tests/usage/` for the classes, the marks and
-the count of uses, of `tests/actions/` for rule 6 of Rules, and of
-`tests/levels/` for universe levels.
+the count of uses, of `tests/actions/` for rule 6 of Rules, of
+`tests/levels/` for universe levels, of `tests/inductive/` for a `type`
+with indices, positivity and some-types, and of `tests/matching/` for
+the rows of a `match`, refinement and `else`.
 `tests/elaborator.rs` holds what no program shows: the grouping, the
 reads, the site of a value written back, a sequence written back, a body
 of thousands of statements under the default bound of depth, thousands of
 calls that each leave a binder out and hold a part that waits, a
-cycle of thousands of actions with the rank of each, and programs shaped
+cycle of thousands of actions with the rank of each, a `match` of a few
+rows over a type of thousands of constructors, thousands of bindings
+with `else` in one sequence, a pattern nested sixty deep, and programs shaped
 like mathematics at a size and at twice it, with what their blocks state
 of levels.

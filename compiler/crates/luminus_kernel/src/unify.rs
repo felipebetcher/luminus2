@@ -2,10 +2,11 @@
 //! Unification): whether a constructor fits the type of a scrutinee, and
 //! what its branch learns where it does.
 //!
-//! The equations are the indices of the two types, left to right, then
-//! the scrutinee against the constructor over its fields. Each step takes
-//! the first equation a rule fits, each side read in weak head normal
-//! form, and the rules are tried in this order:
+//! The equations are the indices of the two types, left to right. Once
+//! they are all decided the two types are one, and the scrutinee against
+//! the constructor over its fields is one more equation (`matching.rs`).
+//! Each step takes the first equation a rule fits, each side read in weak
+//! head normal form, and the rules are tried in this order:
 //!
 //! - **Deletion.** The two sides convert: the equation is dropped. This
 //!   is the K rule, and it covers an equation at a type of one value,

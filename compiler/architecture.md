@@ -88,6 +88,41 @@ and conversion has eta for it. What still nests is a comparison that has
 to compute through a chain of definitions or of bindings, one level for
 each link.
 
+## A match
+
+The kernel's `match` refines, and nothing is compiled to a recursor. A
+`type` states which of its binders are parameters; the rest are indices,
+which the result of each constructor fixes. For each constructor the rule
+unifies the indices of the type of the scrutinee with those of the
+constructor, then the scrutinee with the constructor over its fields, by
+rules tried in one order over one list: no search, and each step an
+equivalence. A constructor that does not fit needs no branch. The branch
+of one that fits is checked with each variable the unification defined
+as a binding, in place, for the extent of the branch: nothing is
+substituted in the context, and what the check found under a definition
+is forgotten when it ends. Both runs of the rules take the same
+unification, so the elaborator writes no proof of it and the kernel
+trusts none.
+
+A `match` holds a branch for each constructor that has one and may hold
+one for all the others, so it costs its branches whatever the type has.
+A binding by a pattern is a statement of its sequence that takes the
+value apart, the other constructors going to branches of their own, so a
+block of such statements is one frame.
+
+The elaborator writes the rows of the source as that one level of
+constructors: a tree that splits the first place in reading order where
+the first row has a constructor, the rows that test nothing there going
+to the default branch. The motive is the type expected, since a variable
+is refined where it stands; for a scrutinee that is no variable, each
+value of that type that converts with the scrutinee is written as the
+motive's binder. An unknown made before a branch is not solved inside it
+with what only the branch knows, and work left under a branch is taken
+up under it.
+
+Some value of a type is a tuple type, and positivity is one read of the
+value of each field of the types of a block.
+
 ## Classes and the count of uses
 
 The class of a type is found on its value, after substitution: whether a

@@ -603,6 +603,13 @@ a parameter of one (LUS5004). The check is made after formers are unfolded,
 over every type of a cycle of forward declarations, the types that mention
 one another through the definitions they call being one cycle.
 
+No type of the cycle stands in an index, of the result of a constructor or of
+a type of the cycle in a field (LUS5004). An index is compared and never held,
+so positivity says nothing of it, and a function of the type there would tell
+which index a value is at by whether the type has a value: with `f` giving
+`.Yes` where its argument has one, `Make: Self(f(Self(.No)))` proves a
+contradiction.
+
 `Self` inside an argument of another former follows that former: a `type` by
 whether its body uses the parameter only positively, so `List(Self)` is
 accepted; a declared former as its declaration assumes, positive in each
@@ -794,7 +801,9 @@ The rules, in the order they are tried:
 - A variable against a term that does not mention it, both of one type,
   where the variable is a field of the constructor or a local with no
   definition: it is solved, and the solution applied to the other equations
-  and the context. Of two variables, the one bound later is solved.
+  and the context. Of two variables, the one bound later is solved. A term
+  mentions the variable too where the type of a variable of the term, bound
+  after it, does: the two would have no order.
 - An equation at a type of one value (a claim, a token, a constructor of a type
   with no other and no field, or a tuple of those) is dropped
   ([Conversion and equality](theory.md#conversion-and-equality)).
@@ -804,6 +813,14 @@ The rules, in the order they are tried:
   or `.Successor`.
 - Two different constructors of one type: no unifier. Two constructors of
   two types fit no rule.
+
+Every rule asks first that the two sides of its equation have one type, up
+to conversion: an index is at the type its binder has under the indices
+before it, on each side, so an equation after one that is left may be between
+two types, and no rule fits it. The scrutinee against the constructor over its
+fields is the last equation, read once the indices are all decided: a name is
+so refined, a value written with a constructor gives each field, and any other
+scrutinee leaves it.
 
 No unifier omits the constructor, whatever was left open before it. When no
 rule fits, the equations left are hypotheses of the branch with no name,
