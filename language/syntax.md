@@ -1077,7 +1077,7 @@ constructor is visible: elsewhere the request is LUS4022
 a function of the module.
 
 **Roots and paths.** Each root given to the compiler is a named directory,
-`lus check --root std=library --root app=src src/main.lus`. Root names and the
+`luminus check --root std=library --root app=src src/main.lus`. Root names and the
 names of the prelude form a scope outside every file, which a definition or
 local of the file hides. A path from a root is `root.folder.file`, folders
 then a file `name.lus`; a path that ends in a folder or names a missing file

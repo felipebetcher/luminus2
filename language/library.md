@@ -9,8 +9,8 @@ library, and its `external`s are C symbols. `std.prelude` and
 library is and how a program uses it is in its file.
 
 **The target.** A run checks and builds for one target, `arm64-apple` or
-`x86_64-linux`, given by `--target` to `lus check` and `lus build`, and this
-machine otherwise; `lus run` builds for this machine. The compiler writes the
+`x86_64-linux`, given by `--target` to `luminus check` and `luminus build`, and this
+machine otherwise; `luminus run` builds for this machine. The compiler writes the
 module `std.target` for it, and a `target.lus` under `std` is not read:
 
 ```lus

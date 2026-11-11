@@ -155,7 +155,7 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
   field.
 
 **Symbols.** The root module is the file named on the command line of `lus
-build` or `lus run`, the one that holds `main`. Each `public` definition of
+build` or `luminus run`, the one that holds `main`. Each `public` definition of
 it that runs is a symbol whose C prototype is read as that of a declared
 function is (below), but one with a `Type` binder or a key, or that takes or
 gives an array by value or a code address, is no symbol. A `public` constant
@@ -222,13 +222,13 @@ narrower than 32 bits, a `Byte`, a variant or an `f32`, is LUS6013.
 
 No C header is read: each C function and type a program uses is declared by
 an `external`. The linker finds a symbol in the C library of the target, or
-in what `lus build` and `lus run` are given: a library by `-l NAME` in the
+in what `luminus build` and `luminus run` are given: a library by `-l NAME` in the
 directories `-L DIR` adds, and C files, objects and static libraries by their
 paths, in that order.
 
 The compiler tells LLVM what the checker proved of the accesses of a `Pointer`
 parameter, as `noalias`, `readonly`, `dereferenceable` and `nonnull`. None
-changes what a program means, and `lus build --no-attributes` drops them; the
+changes what a program means, and `luminus build --no-attributes` drops them; the
 attributes of [Definitions](syntax.md#definitions) stay.
 
 ## References

@@ -16,7 +16,7 @@ path, `std.memory.Access`
 operator where one stands for the call ([Operators](values.md#operators)), in
 `{ }` where what stands around it would bind otherwise; `x` for `natural(x)`
 and `integer(x)` where the place reads `x` so; and a literal of `Integer` as
-its number. `lus dump core` writes every call by its name.
+its number. `luminus dump core` writes every call by its name.
 
 **What a run reports.** Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.
@@ -32,7 +32,7 @@ ties by path, and inside a module by position; the same source gives the
 same bytes. The exit status is not zero when there is an error, and a run
 with an error compiles nothing.
 
-The text form writes `error[LUS2001]`. `lus check --format json` writes one
+The text form writes `error[LUS2001]`. `luminus check --format json` writes one
 object on each line for each error, with `code`, `error`, `file`, `start`,
 `end`, `message`, `data`, `notes` and `edits`, and an object `{"not_checked":
 NAME, "because": NAME}` for what was not checked. `start` and `end` have
@@ -43,7 +43,7 @@ what the error names, a number that may pass `2^53` as a string. A note has
 **Fixes.** An edit has `file`, `start`, `end` and `replacement`: the bytes
 from `start` to `end` give way to the replacement. The edits of one
 error are applied together or not at all, and may stand in another file
-of the run. `lus check --fix` applies them in rounds, writes only the files
+of the run. `luminus check --fix` applies them in rounds, writes only the files
 of the paths the run names, and checks again after each round. A round that
 brings an error with no edit that the round before did not have is taken
 back, and the fixes stop.
