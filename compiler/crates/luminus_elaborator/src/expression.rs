@@ -1144,15 +1144,8 @@ fn block<'s>(
     expected: Option<Value<Unknown>>,
 ) -> Elab<(Term, Value<Unknown>)> {
     let mut items: Vec<Node> = items.collect();
-    let Some(value) = items.pop().filter(|_| has_value) else {
-        return Err(check
-            .run_mut()
-            .error(Code::BlockHasNoValue, at_node(node), Message::new("")));
-    };
-    let result = |check: &mut Ck<'s>| match expected {
-        Some(expected) => Ok((check_against(check, value, expected)?, expected)),
-        None => infer(check, value),
-    };
+    let value = if has_value { items.pop() } else { None };
+    let result = |check: &mut Ck<'s>| block_value(check, node, value, expected);
     if items.is_empty() {
         return result(check);
     }
@@ -1165,6 +1158,65 @@ fn block<'s>(
     }
     let (term, type_) = result(check)?;
     Ok((writing.finish(check, depth, environment, term), type_))
+}
+
+/// The term and the type of what a block ends in: its value, or nothing
+/// where it has none (`language/syntax.md`, Blocks). A block with no value
+/// stands only where nothing is expected, and one with a value stands
+/// there only where its value gives nothing itself.
+fn block_value(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: Option<Node>,
+    expected: Option<Value<Unknown>>,
+) -> Elab<(Term, Value<Unknown>)> {
+    let nothing_expected = match expected {
+        Some(expected) => check.gives_nothing(expected),
+        None => Ok(false),
+    };
+    match (value, expected) {
+        (Some(value), Some(expected)) => {
+            if let Ok(true) = nothing_expected {
+                let (term, found) = infer(check, value)?;
+                if let Ok(false) = check.gives_nothing(found) {
+                    return Err(check.run_mut().error(
+                        Code::BlockHasValue,
+                        at_node(value),
+                        Message::new("no value is expected here: end the statement with `;`"),
+                    ));
+                }
+                fits(check, found, expected, at_node(value))?;
+                return Ok((term, expected));
+            }
+            Ok((check_against(check, value, expected)?, expected))
+        }
+        (Some(value), None) => infer(check, value),
+        (None, expected) => {
+            let (term, nothing) = nothing(check)?;
+            match (expected, nothing_expected) {
+                (None, _) => return Ok((term, nothing)),
+                (Some(_), Ok(true)) => {}
+                (Some(_), Ok(false)) => {
+                    return Err(check.run_mut().error(
+                        Code::BlockHasNoValue,
+                        at_node(node),
+                        Message::new(""),
+                    ));
+                }
+                (Some(expected), Err(_)) => fits(check, nothing, expected, at_node(node))?,
+            }
+            Ok((term, expected.unwrap_or(nothing)))
+        }
+    }
+}
+
+/// The value that holds nothing and its type, the tuple type of no field:
+/// what a block with no value and a function with no `->` give.
+fn nothing(check: &mut Ck<'_>) -> Elab<(Term, Value<Unknown>)> {
+    let run = check.run_mut();
+    let (term, type_term) = (run.builder.tuple(&[]), run.builder.tuple_type(&[]));
+    let environment = run.environment;
+    Ok((term, check.evaluate(type_term, environment)?))
 }
 
 /// One statement of a block.
@@ -1244,6 +1296,13 @@ fn bind<'s>(
                 Some(expected) => (check_against(check, value, expected)?, expected),
                 None => {
                     let (term, found) = infer(check, value)?;
+                    if let (Some(name), Ok(true)) = (name, check.gives_nothing(found)) {
+                        return Err(check.run_mut().error(
+                            Code::BlockHasValue,
+                            at_token(name),
+                            Message::new("this gives no value to bind"),
+                        ));
+                    }
                     type_term.set(Some(write_back(check, found)?));
                     (term, found)
                 }
@@ -1439,12 +1498,12 @@ pub(crate) fn function<'s>(
     let statement = check.run().statement;
     let Expression::Function {
         binders,
-        result: Some(result),
+        result,
         body,
         ..
     } = statement.expression(node)
     else {
-        return Err(not_read(check, node, "a function with no result"));
+        return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let stated = match mark {
         Some(Mark::Ghost) => Some(Kind::Erased),
@@ -1453,7 +1512,14 @@ pub(crate) fn function<'s>(
     };
     let binders: Vec<Node> = binders.collect();
     let (type_term, sort, kind) =
-        binders_to(check, stated, &binders, |check| infer(check, result))?;
+        binders_to(check, stated, &binders, |check| match result {
+            Some(result) => infer(check, result),
+            // A function with no `->` gives nothing.
+            None => {
+                let builder = &mut check.run_mut().builder;
+                Ok((builder.tuple_type(&[]), Value::Sort(None)))
+            }
+        })?;
     let Some(body) = body else {
         return Ok(Written {
             term: type_term,

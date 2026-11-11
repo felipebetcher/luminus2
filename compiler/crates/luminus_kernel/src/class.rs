@@ -553,9 +553,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(inside.holds(Held::of(mark, class)))
     }
 
-    /// The kind of a function type that states none: erased where its
-    /// result is a type, or is `ghost` with no binder declared of a type
-    /// known to be used once.
+    /// Whether a type is the tuple type of no field: the result of a
+    /// function with no value, and the type of a block with none
+    /// (`language/syntax.md`, Functions).
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound of the check.
+    pub fn gives_nothing(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        match self.weak_head(type_)? {
+            Value::TupleType(closure) => Ok(self.telescope_of(closure)?.count() == 0),
+            other => match self.state.flexible(other) {
+                Some(unknown) => Err(Refusal::Stuck(unknown)),
+                None => Ok(false),
+            },
+        }
+    }
+
+    /// The kind of a function type that states none: one that runs where
+    /// it gives nothing, erased where its result is a type, or is `ghost`
+    /// with no binder declared of a type known to be used once.
     pub(crate) fn kind_found(
         &mut self,
         binders: &[(Option<Class>, Value<R::Unknown>)],
@@ -564,6 +581,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let result = self.weak_head(result)?;
         if let Value::Sort(_) = result {
             return Ok(Kind::Erased);
+        }
+        if self.gives_nothing(result)? {
+            return Ok(Kind::Runs);
         }
         let class = self.class_of(result)?;
         if class.in_program != Answer::No || class.used_once != Answer::No {

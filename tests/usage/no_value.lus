@@ -1,0 +1,32 @@
+// A function with no `->` gives nothing: it runs, its body has no value,
+// and a call of it is a statement.
+
+external Resource: linear Type;
+external Word: free Type;
+Natural = type { Zero, Successor(predecessor: Self) };
+external drop: function (resource: Resource) -> Natural;
+external give_back: function (resource: Resource);
+external eat: function (resource: Resource) -> Resource;
+
+release = function (resource: Resource) {
+    give_back(resource);
+};
+last = function (resource: Resource) {
+    give_back(resource)
+};
+both = function (first: Resource, second: Resource) {
+    release(first);
+    last(second);
+};
+Nothing: Type = function (word: Word);
+valued = function (word: Word) {
+    word //~ ERROR LUS2027
+};
+none = function (word: Word) -> Word { //~ ERROR LUS2012
+    word;
+};
+bound = function (resource: Resource) {
+    gone = give_back(resource); //~ ERROR LUS2027
+};
+leak = function (resource: Resource) { //~ ERROR LUS4001
+};
