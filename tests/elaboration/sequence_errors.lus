@@ -1,0 +1,82 @@
+// What a block, a pattern, a tuple and a field are refused for.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Flag = type { Yes, No };
+
+Point = type { (x: Natural, y: Natural) };
+
+two: Natural = .Successor(.Successor(.Zero));
+
+// A block that ends in a statement has no value.
+no_value = function (n: Natural) -> Natural { x = n; }; //~ ERROR LUS2012
+
+// A value has the fields of its type, and a type with no field has none.
+no_field = function (p: Point) -> Natural {
+    p.z //~ ERROR LUS2011
+};
+no_fields = function (n: Natural) -> Natural {
+    n.x //~ ERROR LUS2011
+};
+no_tuple_field = function (t: (a: Natural, b: Natural)) -> Natural {
+    (c) = t; //~ ERROR LUS2011
+    c
+};
+
+// A pattern binds a name once.
+twice = function (p: Point) -> Natural {
+    .(a, a) = p; //~ ERROR LUS1007
+    a
+};
+
+// A pattern has as many entries as there are fields, at most, and names
+// the fields there are.
+too_many = function (p: Point) -> Natural {
+    .(a, b, c) = p; //~ ERROR LUS2008
+    a
+};
+no_such = function (p: Point) -> Natural {
+    .(z = a) = p; //~ ERROR LUS2009
+    a
+};
+
+// `(a, b)` is a tuple and `.(a, b)` a constructor.
+tuple_on_record = function (p: Point) -> Natural {
+    (a, b) = p; //~ ERROR LUS2001
+    a
+};
+record_on_tuple = function (t: (a: Natural, b: Natural)) -> Natural {
+    .(a, b) = t; //~ ERROR LUS2024
+    a
+};
+wrong_constructor = function (p: Point) -> Natural {
+    .Make(a, b) = p; //~ ERROR LUS2024
+    a
+};
+
+// A tuple stands where a tuple type is expected, with all its fields of
+// their types.
+not_a_tuple: Natural = (a = two, b = two); //~ ERROR LUS2001
+too_few: (a: Natural, b: Natural) = (a = two); //~ ERROR LUS2008
+wrong_field: (a: Natural, b: Flag) = (a = two, b = two); //~ ERROR LUS2001
+
+// The value of a binding has its declared type.
+wrong_type = function (n: Natural) -> Natural {
+    flag: Flag = n; //~ ERROR LUS2001
+    n
+};
+
+// A name bound in a block ends with the block.
+ended = function (n: Natural) -> Natural {
+    kept = { inner = n; inner };
+    inner //~ ERROR LUS1004
+};
+
+// A field of a tuple with no type to take is named.
+unnamed = function (n: Natural) -> Natural {
+    pair = (n, .Successor(n)); //~ ERROR LUS2002
+    n
+};

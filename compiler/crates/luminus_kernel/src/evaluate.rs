@@ -16,18 +16,39 @@
 //! frozen block, and those of every block it reaches: a closure names its
 //! instance, and the instance its block.
 //!
+//! A sequence is evaluated in a loop: one frame holds the names of all its
+//! statements, each statement is evaluated in order into its slots, with
+//! the names before it visible, and the result goes on in the same loop.
+//! The environment of the statement after `i` names is that frame with `i`
+//! of its values visible, so no environment is copied and a name of the
+//! sequence is found in one step. O(the statements) in time and in space,
+//! and no nesting for their number. The value of a statement is computed
+//! when the statement is reached, with no definition opened, so reading a
+//! name later never computes through the names before it. The same layout
+//! serves the rule of a sequence (`typing.rs`), which gives each slot a
+//! binding: a local that has the value.
+//!
 //! Time: O(1) for each step, and for a variable one step for each frame
 //! between it and its binder. Space: O(1) for each step, in the region. A
-//! call, a branch taken and a definition opened go on in a loop, so the
-//! nesting of evaluation is that of the terms, not the length of the
-//! computation.
+//! call, a branch taken, a sequence and a definition opened go on in a
+//! loop, so the nesting of evaluation is that of the terms, not the length
+//! of the computation. What still nests is opening: a comparison that has
+//! to compute a value through a chain of definitions or of bindings, each
+//! waiting on the one before, nests one level for each link, within the
+//! bound of depth.
 
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use luminus_terms::{Binder, Block, BranchForm, Declaration, Form, Kind, Read, Site, Target, Term};
+use luminus_terms::{
+    Binder, Block, BranchForm, Declaration, Form, Kind, Member, Read, SequenceStatement, Site,
+    Target, Term,
+};
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use luminus_structures::WordBuildHasher;
 
 use crate::run::{Limits, Part, Run, Wrong};
 use crate::value::{
@@ -41,6 +62,9 @@ struct SourceNode<'s> {
     block: Option<&'s Arc<Block>>,
     /// For each slot of the block's imports read so far, what it names.
     resolved: Vec<Option<Global>>,
+    /// For each former whose constructor was projected, how many
+    /// parameters it has.
+    parameters: HashMap<Member, u32, WordBuildHasher>,
 }
 
 /// The state of one check, apart from who runs it.
@@ -74,6 +98,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             sources: vec![SourceNode {
                 block: None,
                 resolved: Vec::new(),
+                parameters: HashMap::default(),
             }],
             root,
             steps: limits.steps,
@@ -158,13 +183,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// The kind of a function or of a function type, how many binders it
-    /// has, and its body or its result.
+    /// has, and its body or its result. A tuple type has its fields for
+    /// binders and nothing under them.
     pub(crate) fn shape<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
         closure: ClosureNode,
-    ) -> Result<(Kind, usize, Term), Wrong> {
+    ) -> Result<(Kind, usize, Option<Term>), Wrong> {
         match self.form(run, closure.instance, closure.term) {
+            Form::TupleType { binders } => Ok((Kind::Runs, binders.len(), None)),
             Form::FunctionType {
                 kind,
                 binders,
@@ -174,7 +201,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 kind,
                 binders,
                 body: inside,
-            } => Ok((kind, binders.len(), inside)),
+            } => Ok((kind, binders.len(), Some(inside))),
             _ => Err(Wrong::Malformed),
         }
     }
@@ -186,7 +213,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         position: usize,
     ) -> Result<Binder, Wrong> {
         match self.form(run, closure.instance, closure.term) {
-            Form::FunctionType { binders, .. } | Form::Function { binders, .. }
+            Form::FunctionType { binders, .. }
+            | Form::Function { binders, .. }
+            | Form::TupleType { binders }
                 if position < binders.len() =>
             {
                 Ok(binders.get(position))
@@ -252,6 +281,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         number: Option<usize>,
         values: &[Value<U>],
     ) -> Result<Value<U>, Wrong> {
+        let body = self.branch_body(run, closure, number, values)?;
+        self.evaluate(run, body.instance, body.term, body.environment)
+    }
+
+    /// The body of a branch of the `match` of a closure, or of its motive
+    /// where `number` is none, with the environment of values for the
+    /// names it binds, not evaluated.
+    pub(crate) fn branch_body<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        number: Option<usize>,
+        values: &[Value<U>],
+    ) -> Result<ClosureNode, Wrong> {
         let form = match number {
             Some(number) => self.branch(run, closure, number)?,
             None => {
@@ -274,15 +317,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.region.give(given.start + position as u32, *value);
         }
         let frame = self.region.frame_over(closure.environment, given.start);
-        self.evaluate(
-            run,
-            closure.instance,
-            body,
-            Environment {
-                frame: Some(frame),
-                visible: given.count,
-            },
-        )
+        Ok(ClosureNode {
+            instance: closure.instance,
+            term: body,
+            environment: Environment::of(closure.environment, frame, given.count),
+        })
     }
 
     /// The free range of the term of a closure.
@@ -345,6 +384,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         self.sources.push(SourceNode {
             block: Some(block),
             resolved: Vec::new(),
+            parameters: HashMap::default(),
         });
         let resolved = &mut self.sources[source.0 as usize].resolved;
         if resolved.len() <= import.index() {
@@ -439,13 +479,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     }
 
     /// An environment without its `under` innermost values. O(1) for each
-    /// frame it leaves.
+    /// frame it leaves. Where it takes every visible value of a frame the
+    /// answer is the environment outside that frame, which is the same
+    /// scope (`Environment::of`).
     pub(crate) fn outside(
         &self,
         mut environment: Environment,
         mut under: u32,
     ) -> Result<Environment, Wrong> {
-        while under > environment.visible {
+        while under >= environment.visible && under > 0 {
             under -= environment.visible;
             environment = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].parent;
         }
@@ -480,6 +522,61 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     return Ok(Value::FunctionType(self.region.closure(closure)));
                 }
                 Form::Function { .. } => return Ok(Value::Function(self.region.closure(closure))),
+                Form::TupleType { .. } => {
+                    return Ok(Value::TupleType(self.region.closure(closure)));
+                }
+                Form::Tuple { fields } => {
+                    let given = self.region.reserve(fields.len());
+                    for (position, field) in fields.iter().enumerate() {
+                        let value = self.argument(run, instance, field, environment)?;
+                        self.region.give(given.start + position as u32, value);
+                    }
+                    return Ok(self.region.tuple(given));
+                }
+                Form::Projection { value, field } => {
+                    let value =
+                        self.nested(|state| state.evaluate(run, instance, value, environment))?;
+                    return self.project(run, value, field);
+                }
+                Form::Sequence { statements, result } => {
+                    let slots = statements.slots();
+                    let frame = self.region.frame(environment, slots as usize);
+                    let start = self.region.frames[frame.0].start;
+                    let mut given = 0;
+                    for statement in statements.iter() {
+                        let inside = Environment::of(environment, frame, given);
+                        let (value, fields) = match statement {
+                            SequenceStatement::Bind { value, .. } => (value, None),
+                            SequenceStatement::Open { value, names } => {
+                                (value, Some(names.len() as u32))
+                            }
+                        };
+                        self.step()?;
+                        let value =
+                            self.nested(|state| state.evaluate(run, instance, value, inside))?;
+                        match fields {
+                            None => {
+                                self.region.give(start + given, value);
+                                given += 1;
+                            }
+                            Some(fields) => {
+                                for field in 0..fields {
+                                    let projected = self.project(run, value, field)?;
+                                    self.region.give(start + given + field, projected);
+                                }
+                                given += fields;
+                            }
+                        }
+                    }
+                    if given != slots {
+                        return Err(Wrong::Malformed);
+                    }
+                    Step::Enter(ClosureNode {
+                        instance,
+                        term: result,
+                        environment: Environment::of(environment, frame, slots),
+                    })
+                }
                 Form::Unknown { unknown, under } => {
                     let environment = self.outside(environment, under)?;
                     match run.solution(unknown) {
@@ -533,7 +630,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         environment: Environment,
     ) -> Result<Value<U>, Wrong> {
         match self.form(run, instance, term) {
-            Form::Application { .. } | Form::Match { .. } => {
+            Form::Application { .. }
+            | Form::Match { .. }
+            | Form::Projection { .. }
+            | Form::Sequence { .. } => {
                 let suspension = self.region.suspensions.push(SuspensionNode {
                     closure: ClosureNode {
                         instance,
@@ -593,7 +693,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         match self.force(run, function)? {
             Value::Function(closure) => {
                 let closure = self.region.closures[closure.0];
-                let (_, count, body) = self.shape(run, closure)?;
+                let (_, count, Some(body)) = self.shape(run, closure)? else {
+                    return Err(Wrong::Malformed);
+                };
                 if count != arguments.count as usize {
                     return Err(Wrong::Malformed);
                 }
@@ -601,10 +703,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Ok(Step::Enter(ClosureNode {
                     instance: closure.instance,
                     term: body,
-                    environment: Environment {
-                        frame: Some(frame),
-                        visible: arguments.count,
-                    },
+                    environment: Environment::of(closure.environment, frame, arguments.count),
                 }))
             }
             Value::Rigid(rigid) => {
@@ -619,6 +718,83 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             stuck => self.eliminated(stuck, Elimination::Apply(arguments)),
         }
+    }
+
+    /// What a function comes to at its arguments.
+    pub(crate) fn applied<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        function: Value<U>,
+        arguments: Arguments,
+    ) -> Result<Value<U>, Wrong> {
+        let step = self.apply(run, function, arguments)?;
+        self.finish(run, step)
+    }
+
+    /// How many parameters the former of a constructor has: the binders of
+    /// its declared type. O(1) after the first time for a former.
+    pub(crate) fn parameters<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        former: Global,
+        at: Instance,
+        site: Option<Site>,
+    ) -> Result<u32, Wrong> {
+        let source = former.source.0 as usize;
+        if let Some(count) = self.sources[source].parameters.get(&former.member) {
+            return Ok(*count);
+        }
+        let declared = self.declared_type(run, former, at, site)?;
+        let count = match self.weak_head(run, declared)? {
+            Value::FunctionType(closure) => {
+                let closure = self.region.closures[closure.0];
+                self.shape(run, closure)?.1 as u32
+            }
+            _ => 0,
+        };
+        self.sources[source].parameters.insert(former.member, count);
+        Ok(count)
+    }
+
+    /// The field of that number of a value: the field itself where the
+    /// value is a tuple or a constructor with its arguments, in O(1), and
+    /// otherwise the neutral that waits on the value.
+    pub(crate) fn project<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        field: u32,
+    ) -> Result<Value<U>, Wrong> {
+        let (fields, skipped) = match self.force(run, value)? {
+            Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
+            Value::Rigid(rigid) => {
+                let rigid = self.region.rigids[rigid.0];
+                let Some(Declaration::Constructor { former, .. }) =
+                    self.declaration(run, rigid.global, Part::Kind)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let former = Global {
+                    source: rigid.global.source,
+                    member: former,
+                };
+                let parameters = self.parameters(run, former, rigid.at, rigid.site)?;
+                (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
+            }
+            stuck => {
+                return match self.eliminated(stuck, Elimination::Project(field))? {
+                    Step::Done(value) => Ok(value),
+                    Step::Enter(_) => Err(Wrong::Malformed),
+                };
+            }
+        };
+        let position = skipped.checked_add(field).ok_or(Wrong::Malformed)?;
+        if position >= fields.count {
+            return Err(Wrong::Malformed);
+        }
+        self.region
+            .value(fields.start + position)
+            .ok_or(Wrong::Malformed)
     }
 
     /// The `match` of a closure on the value of its scrutinee. `made` is
@@ -650,10 +826,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 Ok(Step::Enter(ClosureNode {
                     instance: closure.instance,
                     term: branch.body,
-                    environment: Environment {
-                        frame: Some(frame),
-                        visible: fields,
-                    },
+                    environment: Environment::of(closure.environment, frame, fields),
                 }))
             }
             stuck => {
@@ -743,8 +916,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// A neutral with its head opened one step: the body of the definition
     /// or the solution of the unknown, under the neutral's eliminations.
-    /// None where the head is a local, an unsolved unknown or a definition
-    /// whose body is not written yet. Computed once for each neutral.
+    /// None where the head is a variable, an unsolved unknown or a
+    /// definition whose body is not written yet. Computed once for each
+    /// neutral.
     pub(crate) fn unfolded<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
@@ -756,7 +930,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         let opened = match (node.of, node.head) {
             (Some(of), _) => self.nested(|state| state.unfolded(run, of))?,
-            (None, Head::Local(_)) => None,
+            (None, Head::Local(local)) => self.region.locals[local.0].value,
             (None, Head::Unknown(flexible)) => self.solved(run, flexible)?,
             (None, Head::Definition { global, at, site }) => {
                 match self.declaration(run, global, Part::Body) {
@@ -781,13 +955,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let closure = self.region.closures[made.0];
                 self.scrutinize(run, opened, closure, Some(made))?
             }
+            Some(Elimination::Project(field)) => Step::Done(self.project(run, opened, field)?),
         };
         let value = self.finish(run, step)?;
         self.region.unfold(neutral, value);
         Ok(Some(value))
     }
 
-    /// The value with definitions opened until its head is none.
+    /// The value with definitions and bindings opened until its head is
+    /// none.
     pub(crate) fn weak_head<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
@@ -795,10 +971,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Result<Value<U>, Wrong> {
         loop {
             value = self.force(run, value)?;
-            let Value::Neutral(neutral) = value else {
-                return Ok(value);
+            let opened = match value {
+                Value::Neutral(neutral) => self.unfolded(run, neutral)?,
+                Value::Local(local) => self.region.locals[local.0].value,
+                _ => None,
             };
-            match self.unfolded(run, neutral)? {
+            match opened {
                 Some(opened) => value = opened,
                 None => return Ok(value),
             }

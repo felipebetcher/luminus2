@@ -39,3 +39,32 @@ two_is_even: Is(even(.Successor(.Successor(.Zero)))) = Is(.Yes).Shown;
 one_is_odd: Is(flip(even(.Successor(.Zero)))) = Is(.Yes).Shown;
 
 external assumed: function (n: Natural) -> Flag;
+
+// A local that takes the name of a member of a cycle mentions no member:
+// `apart` stands between the declaration and the definition of `first`,
+// binds a `first` of its own, and is a block of its own, checked before
+// the cycle. So is `fields`, whose `first` is a field and a constructor.
+first: function (n: Natural) -> Flag;
+
+apart = function (first: Natural) -> Natural {
+    second = first;
+    second
+};
+
+Named = type { First(first: Natural), Other };
+
+fields = function (named: Named) -> Natural {
+    match named {
+        .First(first) { first }
+        .Other { .Zero }
+    }
+};
+
+second = function (n: Natural) -> Flag { first(n) };
+
+first = function (n) {
+    match n {
+        .Zero { .Yes }
+        .Successor(p) { second(p) }
+    }
+};

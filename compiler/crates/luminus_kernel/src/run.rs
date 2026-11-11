@@ -124,6 +124,14 @@ pub enum Wrong {
     MissingBranch,
     /// A branch binds more or fewer names than the constructor has fields.
     FieldCount,
+    /// A tuple stands where no tuple type is expected.
+    TupleUnexpected,
+    /// A value is taken apart by its fields, and its type is neither a
+    /// tuple type nor a `type` of one constructor.
+    NotARecord,
+    /// A `match` on a value whose type has eta: it is taken apart by its
+    /// fields.
+    RecordMatched,
     /// The type of a former does not end in a sort.
     FormerType,
     /// The type of a constructor does not end in its former at the

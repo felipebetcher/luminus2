@@ -12,6 +12,11 @@ only way to make one, and the block a finished one is frozen into.
   binders, held by the builder, and `freeze` writes the solution where the
   unknown stood. `detach` sets the open binders aside, to write a term at
   another depth.
+- A sequence is one term: statements that each bind names for those
+  after them, then a result. A statement binds one name to a value of a
+  type, or one name for each field of a value. A tuple type holds its
+  fields as binders, a tuple is its fields, and a projection is a value
+  and the number of a field.
 - A member is declared ahead of its body (`declare_ahead`): it has a type
   and does not unfold until `define`.
 - `freeze` gives a `Block`: the members of one block of the program

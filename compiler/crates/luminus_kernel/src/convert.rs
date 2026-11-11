@@ -39,13 +39,42 @@
 //! comparison up when it does not answer equal.
 //!
 //! Two functions are compared under their binders, two function types
-//! binder by binder with the marks, and two `match`es that wait by being
-//! one term over environments that agree. Eta, propositions, tokens,
-//! arithmetic and the rules of computation are not here yet.
+//! and two tuple types binder by binder with the marks, two tuples field
+//! by field, and two `match`es that wait by being one term over
+//! environments that agree. Propositions, tokens, arithmetic and the
+//! rules of computation are not here yet.
+//!
+//! **Bindings.** A binding, a local that has a value, is compared as a
+//! definition is: as written first, and opened where that does not show
+//! the two equal. A binding is opened before a definition, and of two
+//! bindings the one bound later, which may hold the other.
+//!
+//! **Eta** (`language/theory.md`, Conversion and equality) stands where
+//! the answer would otherwise be that the two differ, so it costs nothing
+//! to a comparison that succeeds without it:
+//!
+//! - a function against a value that waits: both at new variables;
+//! - a constructor of a `type` of one constructor, or a tuple, against a
+//!   value that waits: field by field against the projections of that
+//!   value, once the type of the value is seen to be the record of the
+//!   constructor or a tuple type of as many fields (the guard of Lean's
+//!   `try_eta_struct_core`, `src/kernel/type_checker.cpp`; Rocq expands
+//!   the same pair, `eta_expand_ind_stack` in `kernel/conversion.ml`).
+//!   Unlike Lean, a record that mentions itself has this rule too: it
+//!   descends the constructor, so it ends;
+//! - two values that wait and differ: equal where their type has one
+//!   value, a record all of whose fields have one value, or a function
+//!   type into one (Lean's `is_unit_like`, there; Agda's
+//!   `isSingletonRecordModuloRelevance`). A record met again inside its
+//!   own fields is not counted as having one value, which ends the test.
+//!
+//! The type of a value that waits is the type of its head, then one step
+//! for each elimination: O(the eliminations) the first time, kept for the
+//! neutral, O(1) after.
 
 use crate::check::Check;
 use crate::run::{Conversion, Run, Wrong};
-use crate::value::{Arguments, Closure, Elimination, Environment, Head, Neutral, Value};
+use crate::value::{Arguments, Closure, Elimination, Environment, Global, Head, Neutral, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -178,10 +207,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             return Ok(Next::Answer(R::flexible(self, unknown, flexible, other)?));
         }
+        let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
+        match (waits(left), waits(right)) {
+            (true, true) => return self.compare_waiting(left, right, mode),
+            (true, false) => return self.compare_with_waiting(left, right, mode),
+            (false, true) => return self.compare_with_waiting(right, left, mode),
+            (false, false) => {}
+        }
         let answer = match (left, right) {
             (Value::Sort(left), Value::Sort(right)) => equal_if(left == right),
-            (Value::FunctionType(left), Value::FunctionType(right)) => {
-                self.compare_function_types(left, right, mode)?
+            (Value::FunctionType(left), Value::FunctionType(right))
+            | (Value::TupleType(left), Value::TupleType(right)) => {
+                self.compare_binders(left, right, mode)?
             }
             (Value::Function(left), Value::Function(right)) => {
                 self.compare_functions(left, right, mode)?
@@ -202,26 +239,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => Conversion::Different,
                 }
             }
-            (Value::Neutral(left), Value::Neutral(right)) => {
-                return self.compare_neutrals(left, right, mode);
-            }
-            (Value::Neutral(neutral), other) | (other, Value::Neutral(neutral)) => {
-                let definition = matches!(
-                    self.state.region.neutrals[neutral.0].head,
-                    Head::Definition { .. }
+            (Value::Tuple(left), Value::Tuple(right)) => {
+                let (left, right) = (
+                    self.state.region.tuples[left.0].fields,
+                    self.state.region.tuples[right.0].fields,
                 );
-                if !definition || mode == Mode::AsWritten {
-                    return Ok(Next::Answer(Conversion::Different));
-                }
-                return Ok(match self.opened(neutral)? {
-                    Some(opened) => Next::Pair {
-                        before: Conversion::Equal,
-                        left: opened,
-                        right: other,
-                        mode,
-                    },
-                    None => Next::Answer(Conversion::Different),
-                });
+                return self.compare_calls(left, right, mode);
             }
             _ => Conversion::Different,
         };
@@ -233,106 +256,399 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.unfolded(&self.run, neutral)
     }
 
-    fn compare_neutrals(
+    /// A value that waits, opened one step: a binding as its value, and a
+    /// neutral with its head opened.
+    fn opened_value(
         &mut self,
-        left: Neutral<R::Unknown>,
-        right: Neutral<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        match value {
+            Value::Local(local) => Ok(self.state.region.locals[local.0].value),
+            Value::Neutral(neutral) => self.opened(neutral),
+            _ => Ok(None),
+        }
+    }
+
+    fn head(&self, value: Value<R::Unknown>) -> Option<Head<R::Unknown>> {
+        match value {
+            Value::Local(local) => Some(Head::Local(local)),
+            Value::Neutral(neutral) => Some(self.state.region.neutrals[neutral.0].head),
+            _ => None,
+        }
+    }
+
+    /// When the head of a value that waits is opened, among heads that
+    /// open: a binding before a definition, the binding bound later first,
+    /// and the definition of greater height first. None for a head that
+    /// never opens.
+    fn opening_order(&self, head: Head<R::Unknown>) -> Option<(u8, u32)> {
+        match head {
+            Head::Local(local) => self.state.region.locals[local.0]
+                .value
+                .map(|_| (1, local.0.index() as u32)),
+            Head::Definition { global, .. } => Some((0, self.state.height(&self.run, global))),
+            Head::Unknown(_) => None,
+        }
+    }
+
+    /// Two values that wait, a local or a neutral each.
+    fn compare_waiting(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
         mode: Mode,
     ) -> Answer<Next<R::Unknown>> {
-        let heads = (
-            self.state.region.neutrals[left.0].head,
-            self.state.region.neutrals[right.0].head,
-        );
-        let pair = |left, right, mode| Next::Pair {
-            before: Conversion::Equal,
-            left,
-            right,
-            mode,
+        let (Some(left_head), Some(right_head)) = (self.head(left), self.head(right)) else {
+            return Err(Wrong::Malformed);
         };
-        Ok(match heads {
-            (Head::Local(left_local), Head::Local(right_local)) => {
-                Next::Answer(if left_local == right_local {
-                    self.compare_spines(left, right, mode)?
+        let same = match (left_head, right_head) {
+            (Head::Local(left), Head::Local(right)) => left == right,
+            (Head::Definition { global: left, .. }, Head::Definition { global: right, .. }) => {
+                self.state.same_global(left, right)
+            }
+            _ => false,
+        };
+        let (left_order, right_order) = (
+            self.opening_order(left_head),
+            self.opening_order(right_head),
+        );
+        if mode == Mode::AsWritten {
+            return Ok(Next::Answer(if same {
+                self.compare_spines_of(left, right, mode)?
+            } else {
+                Conversion::Different
+            }));
+        }
+        if left_order.is_none() && right_order.is_none() {
+            let written = if same {
+                self.compare_spines_of(left, right, mode)?
+            } else {
+                Conversion::Different
+            };
+            return Ok(Next::Answer(self.unless_one_value(written, left)?));
+        }
+        if same
+            && mode == Mode::Lazy
+            && self.compare_spines_of(left, right, Mode::AsWritten)? == Conversion::Equal
+        {
+            return Ok(Next::Answer(Conversion::Equal));
+        }
+        // Of two different heads the one that opens first is opened, and
+        // both where neither comes first; of two of one head, both.
+        let (open_left, open_right) = if same || mode == Mode::Opened {
+            (true, true)
+        } else {
+            (left_order >= right_order, right_order >= left_order)
+        };
+        let mut left_opened = if open_left {
+            self.opened_value(left)?
+        } else {
+            None
+        };
+        let mut right_opened = if open_right {
+            self.opened_value(right)?
+        } else {
+            None
+        };
+        if left_opened.is_none() && right_opened.is_none() && !same {
+            // The one chosen does not open: the other may.
+            left_opened = self.opened_value(left)?;
+            right_opened = self.opened_value(right)?;
+        }
+        Ok(match (left_opened, right_opened) {
+            (None, None) => {
+                let written = if same {
+                    self.compare_spines_of(left, right, mode)?
                 } else {
                     Conversion::Different
+                };
+                Next::Answer(self.unless_one_value(written, left)?)
+            }
+            (Some(left_value), Some(right_value)) if same => {
+                let opened = self.compare(left_value, right_value, Mode::Opened)?;
+                Next::Answer(match opened {
+                    Conversion::Stuck(_) if self.state.at_last => {
+                        match self.compare_spines_of(left, right, Mode::Lazy)? {
+                            Conversion::Equal => Conversion::Equal,
+                            _ => opened,
+                        }
+                    }
+                    _ => opened,
                 })
             }
-            (
-                Head::Definition {
-                    global: left_global,
-                    ..
-                },
-                Head::Definition {
-                    global: right_global,
-                    ..
-                },
-            ) => {
-                let same = self.state.same_global(left_global, right_global);
-                if mode == Mode::AsWritten {
-                    return Ok(Next::Answer(if same {
-                        self.compare_spines(left, right, mode)?
-                    } else {
-                        Conversion::Different
-                    }));
-                }
-                if same
-                    && mode == Mode::Lazy
-                    && self.compare_spines(left, right, Mode::AsWritten)? == Conversion::Equal
-                {
-                    return Ok(Next::Answer(Conversion::Equal));
-                }
-                // Of two different definitions the higher is opened, and
-                // both at one height; of two calls of one, both.
-                let (open_left, open_right) = if same || mode == Mode::Opened {
-                    (true, true)
-                } else {
-                    let left_height = self.state.height(&self.run, left_global);
-                    let right_height = self.state.height(&self.run, right_global);
-                    (left_height >= right_height, right_height >= left_height)
-                };
-                let mut left_opened = if open_left { self.opened(left)? } else { None };
-                let mut right_opened = if open_right {
-                    self.opened(right)?
-                } else {
-                    None
-                };
-                if left_opened.is_none() && right_opened.is_none() && !same {
-                    // The one chosen does not open: the other may.
-                    left_opened = self.opened(left)?;
-                    right_opened = self.opened(right)?;
-                }
-                match (left_opened, right_opened) {
-                    (None, None) if same => Next::Answer(self.compare_spines(left, right, mode)?),
-                    (None, None) => Next::Answer(Conversion::Different),
-                    (Some(left_value), Some(right_value)) if same => {
-                        let opened = self.compare(left_value, right_value, Mode::Opened)?;
-                        Next::Answer(match opened {
-                            Conversion::Stuck(_) if self.state.at_last => {
-                                match self.compare_spines(left, right, Mode::Lazy)? {
-                                    Conversion::Equal => Conversion::Equal,
-                                    _ => opened,
-                                }
-                            }
-                            _ => opened,
-                        })
-                    }
-                    (left_value, right_value) => pair(
-                        left_value.unwrap_or(Value::Neutral(left)),
-                        right_value.unwrap_or(Value::Neutral(right)),
-                        mode,
-                    ),
-                }
-            }
-            (Head::Definition { .. }, _) if mode != Mode::AsWritten => match self.opened(left)? {
-                Some(opened) => pair(opened, Value::Neutral(right), mode),
-                None => Next::Answer(Conversion::Different),
+            (left_value, right_value) => Next::Pair {
+                before: Conversion::Equal,
+                left: left_value.unwrap_or(left),
+                right: right_value.unwrap_or(right),
+                mode,
             },
-            (_, Head::Definition { .. }) if mode != Mode::AsWritten => match self.opened(right)? {
-                Some(opened) => pair(Value::Neutral(left), opened, mode),
-                None => Next::Answer(Conversion::Different),
-            },
-            _ => Next::Answer(Conversion::Different),
         })
+    }
+
+    /// A value that waits against one that does not: the first is opened
+    /// where it opens, and eta answers where it does not.
+    fn compare_with_waiting(
+        &mut self,
+        waiting: Value<R::Unknown>,
+        other: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        if mode == Mode::AsWritten {
+            return Ok(Next::Answer(Conversion::Different));
+        }
+        if let Some(opened) = self.opened_value(waiting)? {
+            return Ok(Next::Pair {
+                before: Conversion::Equal,
+                left: opened,
+                right: other,
+                mode,
+            });
+        }
+        let (fields, skipped) = match other {
+            Value::Function(function) => {
+                return self.compare_with_function(waiting, function, mode);
+            }
+            Value::Tuple(tuple) => {
+                let fields = self.state.region.tuples[tuple.0].fields;
+                let Some(record) = self.record_of(waiting)? else {
+                    return Ok(Next::Answer(Conversion::Different));
+                };
+                if record.constructor.is_some() || record.fields() != fields.count {
+                    return Ok(Next::Answer(Conversion::Different));
+                }
+                (fields, 0)
+            }
+            Value::Rigid(rigid) => {
+                let rigid = self.state.region.rigids[rigid.0];
+                let Some(record) = self.record_of(waiting)? else {
+                    return Ok(Next::Answer(Conversion::Different));
+                };
+                let same = record
+                    .constructor
+                    .is_some_and(|constructor| self.state.same_global(constructor, rigid.global));
+                let fields = rigid.arguments.unwrap_or(Arguments::NONE);
+                if !same || fields.count != record.parameters + record.fields() {
+                    return Ok(Next::Answer(Conversion::Different));
+                }
+                (fields, record.parameters)
+            }
+            _ => return Ok(Next::Answer(Conversion::Different)),
+        };
+        // Each field against that field of the value that waits; the last
+        // pair is left to the caller's loop.
+        let count = fields.count - skipped;
+        let mut answer = Conversion::Equal;
+        for field in 0..count {
+            let written = self
+                .state
+                .region
+                .value(fields.start + skipped + field)
+                .ok_or(Wrong::Malformed)?;
+            let projected = self.state.project(&self.run, waiting, field)?;
+            if field + 1 == count {
+                return Ok(Next::Pair {
+                    before: answer,
+                    left: written,
+                    right: projected,
+                    mode,
+                });
+            }
+            answer = answer.and(self.compare(written, projected, mode)?);
+            if answer == Conversion::Different {
+                break;
+            }
+        }
+        Ok(Next::Answer(answer))
+    }
+
+    /// Eta of functions: a function and a value that waits are one where
+    /// the body and the value at the same new variables are.
+    fn compare_with_function(
+        &mut self,
+        waiting: Value<R::Unknown>,
+        function: Closure,
+        mode: Mode,
+    ) -> Answer<Next<R::Unknown>> {
+        let mut telescope = self.telescope_of(function)?;
+        let count = telescope.count();
+        let given = self.state.region.reserve(count as usize);
+        for position in 0..count {
+            let variable = self.bind(&mut telescope)?;
+            self.state.region.give(given.start + position, variable);
+        }
+        let body = self.result(&telescope)?;
+        let applied = self.state.applied(&self.run, waiting, given)?;
+        Ok(Next::Pair {
+            before: Conversion::Equal,
+            left: body,
+            right: applied,
+            mode,
+        })
+    }
+
+    /// The fields of the type of a value that waits, where that type is a
+    /// record.
+    pub(crate) fn record_of(
+        &mut self,
+        waiting: Value<R::Unknown>,
+    ) -> Answer<Option<crate::typing::Record>> {
+        match self.type_of_waiting(waiting)? {
+            Some(type_) => self.record(type_),
+            None => Ok(None),
+        }
+    }
+
+    /// What two values that wait and differ as written come to: equal
+    /// where their type has one value.
+    fn unless_one_value(
+        &mut self,
+        written: Conversion<R::Unknown>,
+        waiting: Value<R::Unknown>,
+    ) -> Answer<Conversion<R::Unknown>> {
+        if written != Conversion::Different {
+            return Ok(written);
+        }
+        let Some(type_) = self.type_of_waiting(waiting)? else {
+            return Ok(written);
+        };
+        let mut inside = Vec::new();
+        Ok(equal_if(self.has_one_value(type_, &mut inside)?))
+    }
+
+    /// Whether every value of a type is one value: a record all of whose
+    /// fields are of such types, or a function type into one. `inside`
+    /// holds the records the question stands inside, and one met again
+    /// answers no.
+    fn has_one_value(
+        &mut self,
+        type_: Value<R::Unknown>,
+        inside: &mut Vec<Option<Global>>,
+    ) -> Answer<bool> {
+        let type_ = self.weak_head(type_)?;
+        if let Value::FunctionType(closure) = type_ {
+            let mut telescope = self.telescope_of(closure)?;
+            while telescope.given() < telescope.count() {
+                self.bind(&mut telescope)?;
+            }
+            let result = self.result(&telescope)?;
+            return self.nested(|check| check.has_one_value(result, inside));
+        }
+        let Some(mut record) = self.record(type_)? else {
+            return Ok(false);
+        };
+        if let Some(constructor) = record.constructor
+            && inside
+                .iter()
+                .flatten()
+                .any(|other| self.state.same_global(*other, constructor))
+        {
+            return Ok(false);
+        }
+        inside.push(record.constructor);
+        let mut one = true;
+        for _ in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                return Err(Wrong::Malformed);
+            };
+            let field = self.parameter(telescope)?;
+            let variable = self.state.region.local(field);
+            self.give(telescope, variable)?;
+            if !self.nested(|check| check.has_one_value(field, inside))? {
+                one = false;
+                break;
+            }
+        }
+        inside.pop();
+        Ok(one)
+    }
+
+    /// The type of a value that waits: that of its head, then one step
+    /// for each elimination. None where the head is an unknown. O(the
+    /// eliminations) the first time for a neutral, O(1) after.
+    fn type_of_waiting(&mut self, waiting: Value<R::Unknown>) -> Answer<Option<Value<R::Unknown>>> {
+        let neutral = match waiting {
+            Value::Local(local) => return Ok(Some(self.state.region.locals[local.0].type_)),
+            Value::Neutral(neutral) => neutral,
+            _ => return Ok(None),
+        };
+        // The eliminations from the neutral in to its head, or to one
+        // whose type is kept.
+        let mut pending = Vec::new();
+        let mut at = Some(neutral);
+        let mut type_ = None;
+        while let Some(neutral) = at {
+            if let Some(kept) = self.state.region.neutral_types.get(neutral) {
+                type_ = Some(kept);
+                break;
+            }
+            pending.push(neutral);
+            at = self.state.region.neutrals[neutral.0].of;
+        }
+        while let Some(neutral) = pending.pop() {
+            let node = self.state.region.neutrals[neutral.0];
+            let (before, eliminated) = match (type_, node.of) {
+                (Some(type_), Some(of)) => (type_, Value::Neutral(of)),
+                _ => match node.head {
+                    Head::Local(local) => {
+                        (self.state.region.locals[local.0].type_, Value::Local(local))
+                    }
+                    Head::Definition { global, at, site } => (
+                        self.state.declared_type(&self.run, global, at, site)?,
+                        Value::Neutral(neutral),
+                    ),
+                    Head::Unknown(_) => return Ok(None),
+                },
+            };
+            let after = match node.elimination {
+                None => before,
+                Some(Elimination::Apply(arguments)) => {
+                    let Value::FunctionType(closure) = self.weak_head(before)? else {
+                        return Ok(None);
+                    };
+                    let mut telescope = self.telescope_of(closure)?;
+                    for position in 0..arguments.count {
+                        let argument = self.state.region.value(arguments.start + position);
+                        self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+                    }
+                    self.result(&telescope)?
+                }
+                Some(Elimination::Match(closure)) => {
+                    let node = self.state.region.closures[closure.0];
+                    self.state
+                        .enter_branch(&self.run, node, None, &[eliminated])?
+                }
+                Some(Elimination::Project(field)) => {
+                    let Some(record) = self.record(before)? else {
+                        return Ok(None);
+                    };
+                    let (Some(mut telescope), true) = (record.telescope, field < record.fields())
+                    else {
+                        return Ok(None);
+                    };
+                    for earlier in 0..field {
+                        let projected = self.state.project(&self.run, eliminated, earlier)?;
+                        self.give(&mut telescope, projected)?;
+                    }
+                    self.parameter(&telescope)?
+                }
+            };
+            self.state.region.neutral_types.insert(neutral, after);
+            type_ = Some(after);
+        }
+        Ok(type_)
+    }
+
+    /// Compares what eliminates two values that wait on one head.
+    fn compare_spines_of(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        match (left, right) {
+            (Value::Neutral(left), Value::Neutral(right)) => self.compare_spines(left, right, mode),
+            _ => Ok(equal_if(left == right)),
+        }
     }
 
     /// Compares what eliminates two neutrals of one head, from the head
@@ -367,6 +683,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             (Some(Elimination::Match(left)), Some(Elimination::Match(right))) => {
                 self.compare_matches(left, right, mode)?
+            }
+            (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
+                equal_if(left == right)
             }
             _ => Conversion::Different,
         };
@@ -461,7 +780,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer)
     }
 
-    fn compare_function_types(
+    /// Two function types, or two tuple types: the same kind and count,
+    /// each binder's mark and type under the same variables, then the
+    /// results where they have one.
+    fn compare_binders(
         &mut self,
         left: Closure,
         right: Closure,
@@ -478,9 +800,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let left_frame = self.state.region.frame(left.environment, count);
         let right_frame = self.state.region.frame(right.environment, count);
-        let inside = |frame, visible: usize| Environment {
-            frame: Some(frame),
-            visible: visible as u32,
+        let (left_outside, right_outside) = (left.environment, right.environment);
+        let inside = |frame, visible: usize| {
+            let outside = if frame == left_frame {
+                left_outside
+            } else {
+                right_outside
+            };
+            Environment::of(outside, frame, visible as u32)
         };
         let mut answer = Conversion::Equal;
         for position in 0..count {
@@ -511,6 +838,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.state.region.give(start + position as u32, local);
             }
         }
+        let (left_result, right_result) = match (left_result, right_result) {
+            (Some(left_result), Some(right_result)) => (left_result, right_result),
+            (None, None) => return Ok(answer),
+            _ => return Ok(Conversion::Different),
+        };
         let left_result = self.state.evaluate(
             &self.run,
             left.instance,
@@ -538,8 +870,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.closures[left.0],
             self.state.region.closures[right.0],
         );
-        let (_, count, left_body) = self.state.shape(&self.run, left)?;
-        let (_, right_count, right_body) = self.state.shape(&self.run, right)?;
+        let (_, count, Some(left_body)) = self.state.shape(&self.run, left)? else {
+            return Err(Wrong::Malformed);
+        };
+        let (_, right_count, Some(right_body)) = self.state.shape(&self.run, right)? else {
+            return Err(Wrong::Malformed);
+        };
         if count != right_count {
             return Ok(Conversion::Different);
         }
@@ -551,10 +887,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 &self.run,
                 left.instance,
                 binder.type_,
-                Environment {
-                    frame: Some(left_frame),
-                    visible: position as u32,
-                },
+                Environment::of(left.environment, left_frame, position as u32),
             )?;
             let local = self.state.region.local(type_);
             for frame in [left_frame, right_frame] {
@@ -562,16 +895,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.state.region.give(start + position as u32, local);
             }
         }
-        let inside = |frame| Environment {
-            frame: Some(frame),
-            visible: count as u32,
-        };
-        let left_body =
-            self.state
-                .evaluate(&self.run, left.instance, left_body, inside(left_frame))?;
-        let right_body =
-            self.state
-                .evaluate(&self.run, right.instance, right_body, inside(right_frame))?;
+        let left_body = self.state.evaluate(
+            &self.run,
+            left.instance,
+            left_body,
+            Environment::of(left.environment, left_frame, count as u32),
+        )?;
+        let right_body = self.state.evaluate(
+            &self.run,
+            right.instance,
+            right_body,
+            Environment::of(right.environment, right_frame, count as u32),
+        )?;
         self.compare(left_body, right_body, mode)
     }
 }

@@ -1,0 +1,63 @@
+// Eta: a function is the function of its calls, a value of a record or
+// of a tuple type is its constructor at its fields, and a type of one
+// value has one value.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Point = type { (x: Natural, y: Natural) };
+Unit = type { () };
+Wrapped = type { (inner: Unit, other: Unit) };
+
+IsPoint = type (p: Point) { Is };
+IsUnit = type (u: Unit) { Is };
+IsWrapped = type (w: Wrapped) { Is };
+IsPair = type (p: (a: Natural, b: Natural)) { Is };
+Holds = type (f: function (n: Natural) -> Natural) { Held };
+Gives = type (f: function (n: Natural) -> Unit) { Given };
+
+of_function = function (f: function (n: Natural) -> Natural) -> Holds(f) {
+    Holds(function (n) { f(n) }).Held
+};
+
+of_record = function (p: Point) -> IsPoint(p) {
+    IsPoint(.(x = p.x, y = p.y)).Is
+};
+
+of_tuple = function (p: (a: Natural, b: Natural)) -> IsPair(p) {
+    IsPair((a = p.a, b = p.b)).Is
+};
+
+// The fields a pattern binds are the fields of the value.
+of_pattern = function (p: Point) -> IsPoint(p) {
+    .(x, y) = p;
+    IsPoint(.(x, y)).Is
+};
+
+// A record with no field has one value, and so has a record of such
+// records, and a function into one.
+of_unit = function (a: Unit, b: Unit) -> IsUnit(a) { IsUnit(b).Is };
+of_units = function (a: Wrapped, b: Wrapped) -> IsWrapped(a) { IsWrapped(b).Is };
+of_unit_written = function (a: Unit) -> IsUnit(a) { IsUnit(.()).Is };
+into_unit = function (
+    f: function (n: Natural) -> Unit,
+    g: function (n: Natural) -> Unit,
+) -> Gives(f) {
+    Gives(g).Given
+};
+
+// Two values of a record with a field are two values.
+two_points = function (p: Point, q: Point) -> IsPoint(p) {
+    IsPoint(q).Is //~ ERROR LUS2001
+};
+
+// A record that holds itself has eta against its constructor, and two
+// values of it are still two.
+Chain = type { (next: Self) };
+IsChain = type (c: Chain) { Is };
+of_chain = function (c: Chain) -> IsChain(c) { IsChain(.(next = c.next)).Is };
+two_chains = function (c: Chain, d: Chain) -> IsChain(c) {
+    IsChain(d).Is //~ ERROR LUS2001
+};

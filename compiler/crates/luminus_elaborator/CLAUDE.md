@@ -7,19 +7,23 @@ language. Where a rule does not serve it, the rule changes in
 `luminus_kernel`.
 
 - `blocks`: the statements of a file grouped into the blocks of
-  `language/theory.md`, each after those it mentions.
+  `language/theory.md`, each after those it mentions, by a walk that
+  knows which names the locals of a statement hide.
 - `definition`: `elaborate`, one block from its statements to an
   `Elaborated`: the frozen block, the names it gives, the place of each
   member, its diagnostics, what was not checked, and what it read of other
   blocks.
 - `expression`: the walk over an expression. Each form asks the kernel's
-  rule for it and gives the rule the type of each part.
+  rule for it and gives the rule the type of each part. A block is a loop
+  over its statements and is written as one sequence; a pattern that
+  takes a tuple or a record apart is a statement that opens it.
 - `elaboration`: who runs the rules, `Elaboration`: the builder, the scope,
   the unknowns, what waits on them, and the trail of a comparison given
   up.
 - `unify`: what the rules call where a comparison meets an unknown, the
   comparisons that wait, and the end of a definition.
-- `quote`: a value written back as a term.
+- `quote`: a value written back as a term. A binding in scope is written
+  as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
   it.
 
@@ -31,14 +35,24 @@ What is read of the language: definitions with and without a type, forward
 declarations, `external`, `type` with parameters, function types,
 functions, lambdas, calls, constructors with and without their type before
 the dot, `_`, `match` on a constructor at each branch, `self` and `Self`,
-and the names of the file. Any other form is LUS9003, "the compiler does
-not read this yet". Not there yet: the class of a callee, which says
-whether its entries go by name or by position (both are read: `name =` by
-name, the rest by position); implicit binders and defaults; statements in
-a block; patterns inside patterns and a branch that binds the scrutinee;
-the refinement of a `match`; modules. A term in a message is not written:
-a mismatch says no more than its code and its place.
+the names of the file, blocks of statements (a binding with or without
+its type, a statement whose value is dropped, a pattern on a tuple or on
+a record, patterns inside it and `as`), tuple types, tuples with and
+without a type to take, a field of a value, and a `match` on a record.
+Any other form is LUS9003, "the compiler does not read this yet". Not
+there yet: the class of a callee, which says whether its entries go by
+name or by position (both are read: `name =` by name, the rest by
+position); implicit binders and defaults; a block with no value; a
+binding with exits and a pattern in a binding on a type of several
+constructors or with an index; a write; or-patterns; a pattern inside a
+pattern of a `match` and a branch that binds the scrutinee; the
+refinement of a `match`; the equality a tuple with no type states where
+two fields hold one local that a later type names; modules. A term in a
+message is not written: a mismatch says no more than its code and its
+place.
 
 A test of what the compiler says of a program is a program of
 `tests/elaboration/`. `tests/elaborator.rs` holds what no program shows:
-the grouping, the reads, and the site of a value written back.
+the grouping, the reads, the site of a value written back, a sequence
+written back, and a body of thousands of statements under the default
+bound of depth.

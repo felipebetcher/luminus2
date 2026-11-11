@@ -1,0 +1,64 @@
+// A block of statements: each binds a name for the statements after it,
+// and the block is its last expression. A binding is transparent: the
+// checker reads through it.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) { Make };
+
+// A name bound to a value is that value.
+transparent: Sized(two) = {
+    x = two;
+    y = x;
+    Sized(y).Make
+};
+
+// A binding with its type, and a statement whose value is dropped.
+typed = function (n: Natural) -> Natural {
+    next: Natural = .Successor(n);
+    next;
+    next
+};
+
+// A new local takes the name of an old one, which still names what it
+// named in what was written before.
+hides = function (n: Natural) -> Sized(.Successor(n)) {
+    m = n;
+    made = Sized(.Successor(m)).Make;
+    m = two;
+    made
+};
+
+// A function bound in a block is called through its name, and the call
+// computes.
+called: Sized(.Successor(two)) = {
+    next = function (k: Natural) -> Natural { .Successor(k) };
+    Sized(next(two)).Make
+};
+
+// A block inside a block, and a block as the value of a binding.
+nested = function (n: Natural) -> Natural {
+    inner = {
+        a = n;
+        { b = a; b }
+    };
+    inner
+};
+
+// The type of a block may name what the block bound: it is read through.
+leaves = {
+    x = two;
+    Sized(x).Make
+};
+left: Sized(two) = leaves;
+
+// `_` binds nothing.
+ignored = function (n: Natural) -> Natural {
+    _ = two;
+    n
+};

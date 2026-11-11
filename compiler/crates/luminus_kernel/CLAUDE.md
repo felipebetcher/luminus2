@@ -21,15 +21,27 @@ rules has no unknown, by type. `extern` is the only trust boundary.
   needs of whoever runs it, as a fact about levels, is a method of `Run`.
 - A rule of typing owns the order of its steps and its checks, and is
   given the type of each part by whoever drives it: `call`, `function`,
-  `function_type`, `eliminate`, `is_sort`. The kernel's driver, `infer`
+  `function_type`, `eliminate`, `is_sort`, and for sequences, tuples and
+  records `sequence` with `bind_statement` and `open_statement`,
+  `tuple_type`, `tuple` and `projection`. The kernel's driver, `infer`
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
+- A sequence is one frame of the environment, filled statement by
+  statement in a loop, by evaluation and by its rule alike. Its rule gives
+  each name a binding: a local that has a value, equal to itself in O(1)
+  and opened where a rule needs the value, as a definition is.
+- A record, a tuple type or a `type` of one constructor, is taken apart
+  by its fields alone: `eliminate` refuses it, and conversion has eta for
+  it (`convert.rs`).
+- An environment shows at least one value of its frame, so one scope is
+  one environment (`value.rs`).
 - An unknown is read in an environment: its value holds the environment
   cut to the binders it was made under, and its solution is a term
   evaluated there.
-- `shape.rs` reads a value one level deep, for whoever writes a value back
-  as a term. No rule reads a value that way.
+- `shape.rs` reads a value one level deep, and a body that is a sequence
+  statement by statement, for whoever writes a value back as a term. No
+  rule reads a value that way.
 - `Kernel::admit` runs them over a frozen block with `Admission`, whose
   unknown is `Never`. It is the only maker of an `Admitted`.
 - A check owns a `Region` (`value.rs`): the values, the pairs found equal
@@ -42,7 +54,9 @@ rules has no unknown, by type. `extern` is the only trust boundary.
 ## What the rules cover
 
 Sorts, function types, functions, calls, definitions and their unfolding,
-types with parameters and their constructors, and `match`. A sort is
-compared by its class alone. Not there yet: classes and the count of uses,
-levels, indices, positivity, termination, eta, propositions, tokens,
-arithmetic, the rules of computation.
+types with parameters and their constructors, `match`, sequences of
+statements, tuple types, tuples, projections, and eta of functions, of
+records and of types of one value. A sort is compared by its class alone.
+Not there yet: classes and the count of uses, which decide whether a
+binding has its value; levels, indices, positivity, termination,
+propositions, tokens, arithmetic, the rules of computation.

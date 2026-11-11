@@ -18,17 +18,28 @@
 //! | sort | | its class |
 //! | function, function type | closure | the instance, the term, the environment |
 //! | rigid | rigid | a former, a constructor or a declared member, its site, its arguments |
-//! | local | | a variable of the check; its type is in the table of locals |
+//! | tuple type | closure | the instance, the term, the environment |
+//! | tuple | tuple | its fields |
+//! | local | | a variable of the check; its type, and its value where it is bound, are in the table of locals |
 //! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
-//! | neutral | neutral | a head, the neutral it eliminates, the elimination, and a cell for the value once the head is opened |
+//! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match` or a projection), and a cell for the value once the head is opened |
 //! | suspended | suspension | a closure and a cell for its value |
 //!
 //! A local is made once and never used again for another variable, which
 //! is what lets an answer about two values be kept (`convert`).
 //!
+//! **Bindings.** A local that a statement of a sequence binds has a value.
+//! It is still the local: equal to itself in O(1), written back as its
+//! name, and the head of a neutral when it is eliminated. It opens to its
+//! value where a rule needs the value, as a definition does (Lean's
+//! variables of the local context that have a value, `is_let_fvar` in
+//! `src/kernel/type_checker.cpp`; Rocq's `FFlex (RelKey _)`,
+//! `kernel/cClosure.ml`). So a type that mentions a binding holds the
+//! binding and not its value.
+//!
 //! **Environments.** A frame is a run of values and the environment
 //! outside it; an environment is a frame and how many of its values are
-//! visible. A call makes one frame over the run of its arguments, which it
+//! visible, one at least, so that a scope has one environment. A call makes one frame over the run of its arguments, which it
 //! does not copy, and a telescope fills one frame binder by binder. A
 //! variable is found in one step for each frame between it and its binder.
 //!
@@ -57,6 +68,8 @@ pub enum Value<U> {
     FunctionType(Closure),
     Function(Closure),
     Rigid(Rigid),
+    TupleType(Closure),
+    Tuple(Tuple),
     Local(Local<U>),
     Unknown(Flexible<U>),
     Neutral(Neutral<U>),
@@ -71,7 +84,12 @@ impl<U> Value<U> {
     pub(crate) fn has_node(&self) -> bool {
         matches!(
             self,
-            Self::FunctionType(_) | Self::Function(_) | Self::Rigid(_) | Self::Neutral(_)
+            Self::FunctionType(_)
+                | Self::Function(_)
+                | Self::Rigid(_)
+                | Self::TupleType(_)
+                | Self::Tuple(_)
+                | Self::Neutral(_)
         )
     }
 }
@@ -96,6 +114,10 @@ handle!(
 handle!(
     /// A member that never unfolds, bare or with its arguments.
     Rigid, RigidNode
+);
+handle!(
+    /// A value of a tuple type.
+    Tuple, TupleNode
 );
 handle!(
     /// A variable of the check.
@@ -132,6 +154,22 @@ impl Environment {
         frame: None,
         visible: 0,
     };
+
+    /// The environment of the first `visible` values of a frame that
+    /// stands inside `outside`. With none visible it is `outside` itself,
+    /// so that one scope is one environment: no environment shows a frame
+    /// with nothing of it, and two environments of the same values in the
+    /// same frames are equal.
+    pub(crate) fn of(outside: Self, frame: Frame, visible: u32) -> Self {
+        if visible == 0 {
+            outside
+        } else {
+            Self {
+                frame: Some(frame),
+                visible,
+            }
+        }
+    }
 }
 
 /// A block read in a check: the block in work, or one it reaches.
@@ -180,8 +218,15 @@ pub(crate) struct RigidNode {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct TupleNode {
+    pub(crate) fields: Arguments,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct LocalNode<U> {
     pub(crate) type_: Value<U>,
+    /// What a binding is bound to; none for a variable.
+    pub(crate) value: Option<Value<U>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -201,6 +246,8 @@ pub(crate) enum Elimination {
     Apply(Arguments),
     /// The `match` whose scrutinee is the neutral.
     Match(Closure),
+    /// The field of that number of the neutral.
+    Project(u32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -255,6 +302,7 @@ enum Cell<U> {
 pub struct Region<U> {
     pub(crate) closures: Table<ClosureNode>,
     pub(crate) rigids: Table<RigidNode>,
+    pub(crate) tuples: Table<TupleNode>,
     pub(crate) locals: Table<LocalNode<U>>,
     pub(crate) neutrals: Table<NeutralNode<U>>,
     pub(crate) suspensions: Table<SuspensionNode<U>>,
@@ -268,6 +316,8 @@ pub struct Region<U> {
     pub(crate) equal: Memo<(Value<U>, Value<U>), ()>,
     /// The type found for a term in an environment.
     pub(crate) types: Memo<(Term, Environment), Value<U>>,
+    /// The type found for a neutral (`convert`).
+    pub(crate) neutral_types: Memo<Neutral<U>, Value<U>>,
     trail: Vec<Cell<U>>,
     checkpoints: u32,
 }
@@ -275,7 +325,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 11],
+    lengths: [usize; 13],
     trail: usize,
 }
 
@@ -285,6 +335,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Self {
             closures: Table::new(),
             rigids: Table::new(),
+            tuples: Table::new(),
             locals: Table::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
@@ -294,6 +345,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             values: Vec::new(),
             equal: Memo::new(),
             types: Memo::new(),
+            neutral_types: Memo::new(),
             trail: Vec::new(),
             checkpoints: 0,
         }
@@ -301,12 +353,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 11]);
+        self.release(&[0; 13]);
         self.trail.clear();
         self.checkpoints = 0;
     }
 
-    fn lengths(&self) -> [usize; 11] {
+    fn lengths(&self) -> [usize; 13] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -319,10 +371,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.equal.len(),
             self.types.len(),
             self.flexibles.len(),
+            self.tuples.len(),
+            self.neutral_types.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 11]) {
+    fn release(&mut self, lengths: &[usize; 13]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -334,6 +388,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.equal.truncate(lengths[8]);
         self.types.truncate(lengths[9]);
         self.flexibles.truncate(lengths[10]);
+        self.tuples.truncate(lengths[11]);
+        self.neutral_types.truncate(lengths[12]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -435,8 +491,22 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Frame(self.frames.push(FrameNode { parent, start }))
     }
 
+    /// A new variable of a type.
     pub(crate) fn local(&mut self, type_: Value<U>) -> Value<U> {
-        Value::Local(Local(self.locals.push(LocalNode { type_ })))
+        Value::Local(Local(self.locals.push(LocalNode { type_, value: None })))
+    }
+
+    /// A new binding: a local of a type that has a value.
+    pub(crate) fn binding(&mut self, type_: Value<U>, value: Value<U>) -> Value<U> {
+        Value::Local(Local(self.locals.push(LocalNode {
+            type_,
+            value: Some(value),
+        })))
+    }
+
+    /// A tuple over a run of values.
+    pub(crate) fn tuple(&mut self, fields: Arguments) -> Value<U> {
+        Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
     }
 
     pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {

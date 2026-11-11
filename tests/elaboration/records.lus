@@ -1,0 +1,74 @@
+// A `type` of one constructor is a record: it is built by its
+// constructor, read by its fields, and taken apart by a pattern.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) { Make };
+
+Point = type { (x: Natural, y: Natural) };
+
+Pair = type (A: Type, B: Type) { Make(first: A, second: B) };
+
+origin: Point = .(x = .Zero, y = .Zero);
+stated = Point.(x = two, y = .Zero);
+
+// A field of a value, and a field of a field.
+x_of = function (p: Point) -> Natural { p.x };
+deep = function (p: Pair(Natural, Point)) -> Natural { p.second.y };
+
+// A field of a constructor written out is that field.
+read: Sized(two) = Sized(stated.x).Make;
+
+// A pattern in a binding binds the fields, by position and by name.
+swap = function (p: Point) -> Point {
+    .(a, b) = p;
+    .(x = b, y = a)
+};
+by_name = function (p: Point) -> Natural {
+    .(y = high) = p;
+    high
+};
+named = function (p: Pair(Natural, Point)) -> Natural {
+    .Make(count, at) = p;
+    .(x, _) = at;
+    x
+};
+
+// A pattern inside a pattern, and `as` for the whole value.
+inside = function (p: Pair(Natural, Point)) -> Point {
+    .Make(_, .(x, y) as whole) = p;
+    whole
+};
+whole_value = function (p: Point) -> Point {
+    .(x, y) as all = p;
+    all
+};
+
+// A `match` on a record takes it apart the same way.
+matched = function (p: Point) -> Natural {
+    match p {
+        .(x, y) { y }
+    }
+};
+
+// A field bound by a pattern is that field of the value.
+Is = type (n: Natural) { Shown };
+same_field = function (p: Point) -> Is(p.x) {
+    .(x, y) = p;
+    Is(x).Shown
+};
+
+// A type with a dependent field: the type of `made` names the field
+// before it.
+Counted = type { (count: Natural, made: Sized(count)) };
+count_of = function (c: Counted) -> Sized(c.count) { c.made };
+opened = function (c: Counted) -> Natural {
+    .(count, made) = c;
+    kept: Sized(count) = made;
+    count
+};

@@ -522,6 +522,14 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::TypeMismatch,
                 "a binder does not have the mark its type gives it",
             ),
+            Wrong::TupleUnexpected => (
+                Code::TypeMismatch,
+                "a tuple stands where no tuple type is expected",
+            ),
+            Wrong::NotARecord => (
+                Code::NoSuchField,
+                "the type of this value has no fields to read",
+            ),
             Wrong::NotAFunction => (Code::CallOfWhatIsNoFunction, ""),
             Wrong::ArgumentCount | Wrong::BinderCount | Wrong::FieldCount => {
                 (Code::WrongNumberOfArguments, "")
@@ -529,6 +537,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::NotAnInductive => (Code::MatchOnTypeWithoutConstructors, ""),
             Wrong::BranchCount | Wrong::MissingBranch => (Code::ConstructorHasNoBranch, ""),
             Wrong::Malformed
+            | Wrong::RecordMatched
             | Wrong::Undeclared
             | Wrong::NotAdmitted
             | Wrong::FormerType

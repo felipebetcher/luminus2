@@ -4,14 +4,22 @@
 //! terms. An elaborator does, to write the solution of an unknown and the
 //! type it found for a definition. Each reading is O(1), but a `shape`
 //! first computes what is suspended at the head of the value.
+//!
+//! The body of a function, a motive and a branch are read as a `Body`, a
+//! term in its environment that is not evaluated yet. One that is a
+//! sequence is read statement by statement, each name a binding, so that
+//! whoever writes it back writes a sequence and not its result with every
+//! name replaced: O(1) for each statement.
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Class, Default, Member, Site};
+use luminus_terms::{
+    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor,
+};
 
 use crate::check::Check;
 use crate::run::{Refusal, Run, Wrong};
-use crate::typing::Telescope;
+use crate::typing::{Sequence, Telescope};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
     Local, Neutral, Value,
@@ -35,6 +43,10 @@ pub enum Shape<'s, U> {
     FunctionType,
     /// Read through `Check::open`.
     Function,
+    /// Read through `Check::open`: its fields are its binders.
+    TupleType,
+    /// A value of a tuple type, with its fields.
+    Tuple(Arguments),
     /// A former, a constructor or a declared member, with its arguments
     /// once it is called.
     Rigid(Mentioned<'s>, Option<Arguments>),
@@ -75,8 +87,52 @@ pub struct NeutralShape<'s, U> {
 pub enum EliminationShape {
     Apply(Arguments),
     /// The `match` whose scrutinee is the neutral, read through
-    /// `branch_count`, `motive_at` and `branch_at`.
+    /// `branch_count`, `branch_fields` and `branch_body`.
     Match(Closure),
+    /// The field of that number.
+    Project(u32),
+}
+
+/// A term in its environment, not evaluated yet: the body of a function,
+/// a motive, a branch, or the result of a sequence.
+#[derive(Clone, Copy, Debug)]
+pub struct Body(ClosureNode);
+
+/// A body, one level deep.
+#[derive(Clone, Copy, Debug)]
+pub enum BodyShape<U> {
+    Value(Value<U>),
+    /// A sequence, read through `Check::next_statement` and then
+    /// `Check::sequence_result`.
+    Sequence(SequenceReader),
+}
+
+/// A sequence being read statement by statement.
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceReader {
+    closure: ClosureNode,
+    sequence: Sequence,
+    cursor: StatementCursor,
+}
+
+/// A statement of a sequence read, with the bindings made for its names.
+#[derive(Clone, Debug)]
+pub enum StatementShape<U> {
+    Bind {
+        name: Option<String>,
+        mark: Option<Class>,
+        type_: Value<U>,
+        value: Value<U>,
+        binding: Value<U>,
+    },
+    Open {
+        value: Value<U>,
+        names: Vec<Option<String>>,
+        bindings: Vec<Value<U>>,
+    },
+    /// A statement that opens a tuple written out: each name is that
+    /// field itself, and there is nothing to write.
+    Fields,
 }
 
 /// What a binder says beside its type.
@@ -133,6 +189,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Sort(class) => Shape::Sort(class),
             Value::FunctionType(_) => Shape::FunctionType,
             Value::Function(_) => Shape::Function,
+            Value::TupleType(_) => Shape::TupleType,
+            Value::Tuple(tuple) => Shape::Tuple(self.state.region.tuples[tuple.0].fields),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 Shape::Rigid(
@@ -175,6 +233,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             elimination: node.elimination.map(|elimination| match elimination {
                 Elimination::Apply(arguments) => EliminationShape::Apply(arguments),
                 Elimination::Match(closure) => EliminationShape::Match(closure),
+                Elimination::Project(field) => EliminationShape::Project(field),
             }),
         }
     }
@@ -224,6 +283,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.locals[local.0].type_
     }
 
+    /// What a binding is bound to; none for a variable.
+    #[must_use]
+    pub fn local_value(&self, local: Local<R::Unknown>) -> Option<Value<R::Unknown>> {
+        self.state.region.locals[local.0].value
+    }
+
     /// A new variable of a type.
     pub fn variable(&mut self, type_: Value<R::Unknown>) -> Value<R::Unknown> {
         self.state.region.local(type_)
@@ -244,8 +309,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.argument(&self.run, root, term, environment)
     }
 
-    /// The binders of a function type or of a function, with none given.
-    /// For a function, `result` is its body.
+    /// The binders of a function type, of a function or of a tuple type,
+    /// with none given. For a function, `result` is its body; a tuple type
+    /// has none.
     ///
     /// # Errors
     ///
@@ -253,7 +319,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// on.
     pub fn open(&mut self, value: Value<R::Unknown>) -> Result<Telescope, Refusal<R::Unknown>> {
         match self.force(value)? {
-            Value::FunctionType(closure) | Value::Function(closure) => {
+            Value::FunctionType(closure) | Value::Function(closure) | Value::TupleType(closure) => {
                 Ok(self.telescope_of(closure)?)
             }
             other => Err(self.refuse(other, Wrong::NotAFunction)),
@@ -336,20 +402,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.match_parts(&self.run, self.match_of(closure))
     }
 
-    /// The motive of the `match` of an elimination at a value.
-    ///
-    /// # Errors
-    ///
-    /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn motive_at(
-        &mut self,
-        closure: Closure,
-        value: Value<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, Wrong> {
-        let node = self.match_of(closure);
-        self.state.enter_branch(&self.run, node, None, &[value])
-    }
-
     /// How many fields a branch of the `match` of an elimination binds;
     /// none for a constructor that has no branch.
     ///
@@ -361,20 +413,186 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .branch_fields(&self.run, self.match_of(closure), number)
     }
 
-    /// A branch of the `match` of an elimination at values for its fields.
+    /// The body of a function, once every binder has a value, not
+    /// evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `ArgumentCount` where a binder has none.
+    pub fn body(&self, telescope: &Telescope) -> Result<Body, Wrong> {
+        if telescope.given() != telescope.count() {
+            return Err(Wrong::ArgumentCount);
+        }
+        let node = self.closure_of(telescope);
+        let (_, _, Some(term)) = self.state.shape(&self.run, node)? else {
+            return Err(Wrong::Malformed);
+        };
+        Ok(Body(ClosureNode {
+            instance: node.instance,
+            term,
+            environment: Self::inside(telescope),
+        }))
+    }
+
+    /// A branch of the `match` of an elimination at values for its
+    /// fields, or its motive where `number` is none, not evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the closure is of no `match`.
+    pub fn branch_body(
+        &mut self,
+        closure: Closure,
+        number: Option<usize>,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Body, Wrong> {
+        let node = self.match_of(closure);
+        Ok(Body(
+            self.state.branch_body(&self.run, node, number, values)?,
+        ))
+    }
+
+    /// A body one level deep: a sequence to read, or its value.
     ///
     /// # Errors
     ///
     /// At the bound of the check, and for a term no typed term reduces to.
-    pub fn branch_at(
+    pub fn read_body(&mut self, body: Body) -> Result<BodyShape<R::Unknown>, Wrong> {
+        let closure = body.0;
+        match self.state.form(&self.run, closure.instance, closure.term) {
+            Form::Sequence { statements, .. } => {
+                let (slots, cursor) = (statements.slots() as usize, statements.start());
+                Ok(BodyShape::Sequence(SequenceReader {
+                    closure,
+                    sequence: self.sequence(closure.environment, slots),
+                    cursor,
+                }))
+            }
+            _ => Ok(BodyShape::Value(self.state.evaluate(
+                &self.run,
+                closure.instance,
+                closure.term,
+                closure.environment,
+            )?)),
+        }
+    }
+
+    /// The next statement of a sequence being read, its names bound; none
+    /// after the last. A name of a statement that binds has the type the
+    /// statement writes. A name of one that opens has the type of its
+    /// field where the value waits and its type is found, and otherwise a
+    /// sort stands for it, which no rule reads. Where the value opened is
+    /// a tuple written out, its names are the fields themselves.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a term no typed term reduces to.
+    pub fn next_statement(
         &mut self,
-        closure: Closure,
-        number: usize,
-        fields: &[Value<R::Unknown>],
-    ) -> Result<Value<R::Unknown>, Wrong> {
-        let node = self.match_of(closure);
-        self.state
-            .enter_branch(&self.run, node, Some(number), fields)
+        reader: &mut SequenceReader,
+    ) -> Result<Option<StatementShape<R::Unknown>>, Wrong> {
+        let closure = reader.closure;
+        let Form::Sequence { statements, .. } =
+            self.state.form(&self.run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let Some((statement, next)) = statements.read(reader.cursor) else {
+            return Ok(None);
+        };
+        reader.cursor = next;
+        let inside = reader.sequence.inside();
+        let text = |check: &Self, name: Option<luminus_terms::Name>| {
+            name.map(|name| check.state.text(&check.run, closure, name).to_owned())
+        };
+        match statement {
+            SequenceStatement::Bind {
+                type_,
+                name,
+                mark,
+                value,
+            } => {
+                let name = text(self, name);
+                let type_ = self
+                    .state
+                    .evaluate(&self.run, closure.instance, type_, inside)?;
+                let value = self
+                    .state
+                    .argument(&self.run, closure.instance, value, inside)?;
+                let binding = self.give_name(&mut reader.sequence, type_, value)?;
+                Ok(Some(StatementShape::Bind {
+                    name,
+                    mark,
+                    type_,
+                    value,
+                    binding,
+                }))
+            }
+            SequenceStatement::Open { value, names } => {
+                let names: Vec<Option<String>> = (0..names.len())
+                    .map(|at| text(self, names.get(at)))
+                    .collect();
+                let value = self
+                    .state
+                    .evaluate(&self.run, closure.instance, value, inside)?;
+                let value = self.force(value)?;
+                if let Value::Tuple(_) = value {
+                    // A tuple has no type to be found by, so it is not
+                    // written as the value a statement opens.
+                    for field in 0..names.len() {
+                        let field = self.state.project(&self.run, value, field as u32)?;
+                        self.give_value(&mut reader.sequence, field)?;
+                    }
+                    return Ok(Some(StatementShape::Fields));
+                }
+                let mut record = self
+                    .record_of(value)?
+                    .filter(|record| record.fields() as usize == names.len());
+                let mut bindings = Vec::with_capacity(names.len());
+                for field in 0..names.len() {
+                    let type_ = match record.as_mut().and_then(|record| record.telescope.as_mut()) {
+                        Some(telescope) => self.parameter(telescope)?,
+                        None => Value::Sort(None),
+                    };
+                    let projected = self.state.project(&self.run, value, field as u32)?;
+                    let binding = self.give_name(&mut reader.sequence, type_, projected)?;
+                    if let Some(telescope) =
+                        record.as_mut().and_then(|record| record.telescope.as_mut())
+                    {
+                        self.give(telescope, binding)?;
+                    }
+                    bindings.push(binding);
+                }
+                Ok(Some(StatementShape::Open {
+                    value,
+                    names,
+                    bindings,
+                }))
+            }
+        }
+    }
+
+    /// The result of a sequence whose statements were all read, not
+    /// evaluated.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a statement is left.
+    pub fn sequence_result(&self, reader: &SequenceReader) -> Result<Body, Wrong> {
+        let closure = reader.closure;
+        let Form::Sequence { statements, result } =
+            self.state.form(&self.run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        if statements.read(reader.cursor).is_some() {
+            return Err(Wrong::Malformed);
+        }
+        Ok(Body(ClosureNode {
+            instance: closure.instance,
+            term: result,
+            environment: reader.sequence.inside(),
+        }))
     }
 }
 

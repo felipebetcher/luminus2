@@ -8,8 +8,8 @@ use luminus_kernel::{
     Check, Conversion, Environment, Kernel, Limits, Refused, Region, Run, Value, Wrong,
 };
 use luminus_terms::{
-    Binder, Block, Declaration, Default, Import, Kind, Member, Read, Target, Term, TermBuilder,
-    Unknown, Variable,
+    Binder, Block, Bound, Declaration, Default, Import, Kind, Member, Read, Target, Term,
+    TermBuilder, Unknown, Variable,
 };
 
 fn binder(type_: Term) -> Binder {
@@ -524,5 +524,141 @@ fn a_frozen_block_reads_as_it_was_written() {
     assert_eq!(
         naturals.block.constructors(naturals.natural),
         [naturals.zero, naturals.successor]
+    );
+}
+
+/// `{ x0: Natural = 0; x1: Natural = .Successor(x0); ...; x_count }`.
+fn counting(naturals: &Naturals, builder: &mut TermBuilder, count: u32) -> Term {
+    let natural = naturals.type_(builder);
+    let successor = builder.import(&naturals.block, naturals.successor);
+    let successor = builder.mention(successor, None);
+    let (mut statements, mut names) = (Vec::new(), Vec::new());
+    let mut value = naturals.number(builder, 0);
+    for _ in 0..=count {
+        statements.push(Bound::Bind {
+            type_: natural,
+            mark: None,
+            value,
+        });
+        let name = builder.bind();
+        names.push((name, None));
+        let before = builder.variable(name);
+        value = builder.application(successor, &[before]);
+    }
+    let last = builder.variable(names[count as usize].0);
+    builder.sequence(&statements, &names, last)
+}
+
+/// A sequence is typed, evaluated and compared in loops: thousands of
+/// statements stand under the default bound of depth, and the kernel
+/// computes the number they come to.
+#[test]
+fn a_long_sequence_is_admitted_and_computes() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let sized = sized(&mut kernel, &naturals);
+    let count = 3000;
+
+    let mut builder = TermBuilder::new();
+    let expected = counting(&naturals, &mut builder, count);
+    let given = counting(&naturals, &mut builder, count);
+    sized.definition(&mut builder, expected, given);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+
+    let mut builder = TermBuilder::new();
+    let expected = counting(&naturals, &mut builder, count - 1);
+    let given = counting(&naturals, &mut builder, count);
+    let member = sized.definition(&mut builder, expected, given);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::Mismatch)
+    );
+}
+
+#[test]
+fn a_record_is_taken_apart_by_its_fields_alone() {
+    let mut kernel = Kernel::default();
+    let naturals = naturals(&mut kernel);
+    let sized = sized(&mut kernel, &naturals);
+
+    // `Box = type { (value: Natural) }`.
+    let mut builder = TermBuilder::new();
+    let (boxed, make) = (builder.reserve(), builder.reserve());
+    let type_ = plain_type(&mut builder);
+    builder.former(boxed, type_);
+    let natural = naturals.type_(&mut builder);
+    let itself = builder.mention(Target::Own(boxed), None);
+    let make_type = arrow(&mut builder, &[natural], itself);
+    builder.constructor(make, boxed, make_type);
+    let boxes = Arc::new(builder.freeze().unwrap());
+    kernel.admit(Arc::clone(&boxes)).unwrap();
+    let box_type = |builder: &mut TermBuilder| {
+        let former = builder.import(&boxes, boxed);
+        builder.mention(former, None)
+    };
+
+    // `function (made: Box) -> Natural { made.value }`, and the field of
+    // a constructor written out is that field: `Sized(Box.(2).value)`.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let two = naturals.number(&mut builder, 2);
+    let record = box_type(&mut builder);
+    let type_ = arrow(&mut builder, &[record], natural);
+    let made = builder.bind();
+    let made_term = builder.variable(made);
+    let field = builder.projection(made_term, 0);
+    let body = builder.function(Kind::Runs, &[(made, binder(record))], field);
+    builder.define(member, type_, body);
+    let make = builder.import(&boxes, make);
+    let make = builder.mention(make, None);
+    let written = builder.application(make, &[two]);
+    let read = builder.projection(written, 0);
+    sized.definition(&mut builder, read, two);
+    assert_eq!(admit(&mut kernel, builder), Ok(()));
+
+    // A `match` on it is refused: a record has eta.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let record = box_type(&mut builder);
+    let type_ = arrow(&mut builder, &[record], natural);
+    let made = builder.bind();
+    let scrutinee = builder.variable(made);
+    let motive_variable = builder.bind();
+    let motive = builder.branch(&[(motive_variable, None)], natural);
+    let size = builder.bind();
+    let size_term = builder.variable(size);
+    let branch = builder.branch(&[(size, None)], size_term);
+    let matched = builder.match_(scrutinee, motive, &[Some(branch)]);
+    let body = builder.function(Kind::Runs, &[(made, binder(record))], matched);
+    builder.define(member, type_, body);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::RecordMatched)
+    );
+
+    // A field of what is no record, and a tuple where no tuple type is
+    // expected.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let two = naturals.number(&mut builder, 2);
+    let field = builder.projection(two, 0);
+    builder.define(member, natural, field);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::NotARecord)
+    );
+
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let natural = naturals.type_(&mut builder);
+    let two = naturals.number(&mut builder, 2);
+    let tuple = builder.tuple(&[two]);
+    builder.define(member, natural, tuple);
+    assert_eq!(
+        admit(&mut kernel, builder),
+        refused(member, Wrong::TupleUnexpected)
     );
 }

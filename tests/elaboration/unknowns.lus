@@ -67,13 +67,15 @@ differs = function (maybe: Maybe(Natural)) -> Natural {
     })
 };
 
-Only = type { One(value: Natural) };
+Either = type { Left(value: Natural), Right(value: Natural) };
 
 ignore = function (T: Type, value: T) -> Natural { .Zero };
 
-// With no other branch, and no type asked of the call, nothing gives it.
-escapes = function (only: Only) -> Natural {
-    ignore(_, match only { //~ ERROR LUS2002
-        .One(value) { Sized(value).Make }
+// Where every branch names its field, and no type is asked of the call,
+// nothing gives it.
+escapes = function (either: Either) -> Natural {
+    ignore(_, match either { //~ ERROR LUS2002
+        .Left(value) { Sized(value).Make }
+        .Right(value) { Sized(value).Make }
     })
 };

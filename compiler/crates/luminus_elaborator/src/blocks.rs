@@ -4,21 +4,29 @@
 //! declaration and its definition that mentions the cycle, is one block;
 //! any other top-level statement is a block of its own
 //! (`language/theory.md`, Universes). A statement mentions the cycle when
-//! one of its tokens is a name the cycle declares or defines. So a
-//! statement whose local hides such a name joins a cycle it does not
-//! mention: the exact answer needs the scope of every binding form, which
-//! comes with the forms.
+//! a name in it stands for a member of the cycle: a name where an
+//! expression stands, that no binder, pattern, binding, label or loop
+//! around it binds. A constructor after a dot, a field, the label of an
+//! entry and the name a binder binds are no mentions. The statement is
+//! walked with the names of the cycle that its locals hide: a stack of
+//! the names bound, and for each name how many times it is hidden, so
+//! entering a scope, leaving one and asking a name are O(1) (the ribs of
+//! rustc's resolver, `rustc_resolve/src/late.rs`, kept as one stack since
+//! only the names of the cycle are followed).
 //!
 //! The blocks come in an order in which each stands after those it
 //! mentions: by the last statement of each, since a statement between that
 //! does not join a cycle is whole before the cycle ends.
 //!
-//! Time: O(the tokens of the file), each statement read once for each
-//! cycle it stands inside. Space: the names of one cycle.
+//! Time: O(the nodes of the file), each statement walked once for each
+//! cycle it stands inside, with a stack of its own and none of the
+//! thread. Space: the names of one cycle and the depth of one statement.
 
 use std::collections::{HashMap, HashSet};
 
-use luminus_syntax::{Statement, StatementForm, TokenKind};
+use luminus_syntax::{
+    BinderForm, Children, Expression, Node, Pattern, Postfix, Statement, StatementForm, Token,
+};
 
 /// The statements of one block, by their place in the file, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,12 +50,297 @@ fn role(statement: Statement<'_>) -> Role<'_> {
     }
 }
 
-fn mentions(statement: Statement<'_>, names: &HashSet<&str>) -> bool {
-    (0..statement.token_count(statement.root())).any(|index| {
-        let token = luminus_syntax::Token::from_index(index);
-        statement.token_kind(token) == TokenKind::Name
-            && names.contains(statement.token_text(token))
-    })
+/// A piece of the walk of a statement.
+enum Work<'s> {
+    Expression(Node),
+    /// A statement of a block: what it binds is bound for those after it.
+    Statement(Node),
+    /// A branch: its pattern is bound for its body.
+    Branch(Node),
+    /// The binders of a list in order, each bound for those after it,
+    /// then what stands under them all.
+    Binders(Children<'s>, Option<Node>),
+    /// A scope of its own for the binders of a list and what stands under
+    /// them.
+    Scope(Children<'s>, Option<Node>),
+    /// A name bound from here to the end of the scope.
+    Bind(Token),
+    /// The names a pattern binds, bound from here to the end of the scope.
+    Pattern(Node),
+    /// The end of a scope: the names bound past this many are let go.
+    Leave(usize),
+}
+
+/// The names of a cycle that are hidden where the walk stands.
+struct Hidden<'a, 's> {
+    names: &'a HashSet<&'s str>,
+    /// The names of the cycle bound by a local, innermost last.
+    bound: Vec<&'s str>,
+    /// How many locals hide each.
+    times: HashMap<&'s str, u32>,
+}
+
+impl<'s> Hidden<'_, 's> {
+    fn bind(&mut self, name: &'s str) {
+        if self.names.contains(name) {
+            self.bound.push(name);
+            *self.times.entry(name).or_insert(0) += 1;
+        }
+    }
+
+    fn leave(&mut self, depth: usize) {
+        for name in self.bound.drain(depth..) {
+            if let Some(times) = self.times.get_mut(name) {
+                *times -= 1;
+            }
+        }
+    }
+
+    fn mentions(&self, name: &str) -> bool {
+        self.names.contains(name) && self.times.get(name).is_none_or(|times| *times == 0)
+    }
+}
+
+/// Whether a statement mentions one of the names, where no local of the
+/// statement hides it.
+fn mentions<'s>(statement: Statement<'s>, names: &HashSet<&'s str>) -> bool {
+    let mut hidden = Hidden {
+        names,
+        bound: Vec::new(),
+        times: HashMap::new(),
+    };
+    let mut work = Vec::new();
+    match statement.statement(statement.root()) {
+        StatementForm::Definition {
+            declared_type,
+            value,
+            ..
+        } => {
+            work.push(Work::Expression(value));
+            work.extend(declared_type.map(Work::Expression));
+        }
+        StatementForm::Declaration { declared_type, .. }
+        | StatementForm::External { declared_type, .. } => {
+            work.push(Work::Expression(declared_type));
+        }
+        StatementForm::Binding { value, .. } | StatementForm::Write { value, .. } => {
+            work.push(Work::Expression(value));
+        }
+        StatementForm::Expression(value) => work.push(Work::Expression(value)),
+        StatementForm::Error => {}
+    }
+    // What is pushed last is walked first.
+    while let Some(next) = work.pop() {
+        match next {
+            Work::Leave(depth) => hidden.leave(depth),
+            Work::Bind(name) => hidden.bind(statement.token_text(name)),
+            Work::Pattern(pattern) => match statement.pattern(pattern) {
+                Pattern::Name(name) => hidden.bind(statement.token_text(name)),
+                Pattern::Constructor {
+                    fields: Some(fields),
+                    ..
+                }
+                | Pattern::UnnamedConstructor { fields }
+                | Pattern::Tuple { fields } => {
+                    work.extend(fields.map(|field| Work::Pattern(statement.entry(field).value)));
+                }
+                Pattern::Alternatives(patterns) => work.extend(patterns.map(Work::Pattern)),
+                Pattern::As { pattern, name } => {
+                    work.push(Work::Bind(name));
+                    work.push(Work::Pattern(pattern));
+                }
+                Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
+            },
+            Work::Branch(branch) => {
+                if let Some(branch) = statement.branch(branch) {
+                    work.push(Work::Leave(hidden.bound.len()));
+                    work.push(Work::Expression(branch.body));
+                    work.push(Work::Pattern(branch.pattern));
+                }
+            }
+            Work::Scope(binders, under) => {
+                work.push(Work::Leave(hidden.bound.len()));
+                work.push(Work::Binders(binders, under));
+            }
+            Work::Binders(mut binders, under) => match binders.next() {
+                None => work.extend(under.map(Work::Expression)),
+                Some(binder) => {
+                    work.push(Work::Binders(binders, under));
+                    match statement.binder(binder) {
+                        BinderForm::Binder {
+                            name,
+                            declared_type,
+                            default,
+                        } => {
+                            work.push(Work::Bind(name));
+                            work.extend(default.map(Work::Expression));
+                            work.push(Work::Expression(declared_type));
+                        }
+                        BinderForm::Given { default, .. } => {
+                            work.extend(default.map(Work::Expression));
+                        }
+                        BinderForm::Variadic | BinderForm::Error => {}
+                    }
+                }
+            },
+            Work::Statement(item) => match statement.statement(item) {
+                StatementForm::Definition {
+                    name,
+                    declared_type,
+                    value,
+                    ..
+                } => {
+                    work.push(Work::Bind(name));
+                    work.push(Work::Expression(value));
+                    work.extend(declared_type.map(Work::Expression));
+                }
+                StatementForm::Binding {
+                    pattern,
+                    value,
+                    exits,
+                } => {
+                    work.push(Work::Pattern(pattern));
+                    work.extend(exits.into_iter().flatten().map(Work::Branch));
+                    work.push(Work::Expression(value));
+                }
+                StatementForm::Write { name, steps, value } => {
+                    if hidden.mentions(statement.token_text(name)) {
+                        return true;
+                    }
+                    work.push(Work::Expression(value));
+                    for step in steps {
+                        if let Postfix::Index(index) = statement.postfix(step) {
+                            work.push(Work::Expression(index));
+                        }
+                    }
+                }
+                StatementForm::Expression(value) => work.push(Work::Expression(value)),
+                StatementForm::Declaration { .. }
+                | StatementForm::External { .. }
+                | StatementForm::Error => {}
+            },
+            Work::Expression(node) => {
+                match statement.expression(node) {
+                    Expression::Name(name) => {
+                        if hidden.mentions(statement.token_text(name)) {
+                            return true;
+                        }
+                    }
+                    Expression::Marked { operand, .. } => work.push(Work::Expression(operand)),
+                    Expression::Operand { primary, postfixes } => {
+                        for postfix in postfixes {
+                            match statement.postfix(postfix) {
+                                Postfix::Call(entries) | Postfix::UnnamedConstructor(entries) => {
+                                    work.extend(entries.map(|entry| {
+                                        Work::Expression(statement.entry(entry).value)
+                                    }));
+                                }
+                                Postfix::Index(index) => work.push(Work::Expression(index)),
+                                Postfix::Field(_)
+                                | Postfix::Dereference
+                                | Postfix::Pointer
+                                | Postfix::Break
+                                | Postfix::Error => {}
+                            }
+                        }
+                        work.push(Work::Expression(primary));
+                    }
+                    Expression::UnnamedConstructor { entries } | Expression::Tuple { entries } => {
+                        work.extend(
+                            entries.map(|entry| Work::Expression(statement.entry(entry).value)),
+                        );
+                    }
+                    Expression::List { items } => work.extend(items.map(Work::Expression)),
+                    Expression::Array { item, count } => {
+                        work.push(Work::Expression(count));
+                        work.push(Work::Expression(item));
+                    }
+                    Expression::TupleType { binders } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        work.push(Work::Binders(binders, None));
+                    }
+                    Expression::Block { items, .. } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        let first = work.len();
+                        work.extend(items.map(Work::Statement));
+                        work[first..].reverse();
+                    }
+                    Expression::Type {
+                        name,
+                        parameters,
+                        constructors,
+                    } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        // Each constructor stands under the parameters, and
+                        // its result under its own fields.
+                        for constructor in constructors {
+                            let form = statement.constructor(constructor);
+                            if let Some(fields) = form.fields {
+                                work.push(Work::Scope(fields, form.result));
+                            } else {
+                                work.extend(form.result.map(Work::Expression));
+                            }
+                        }
+                        if let Some(parameters) = parameters {
+                            work.push(Work::Binders(parameters, None));
+                        }
+                        work.extend(name.map(Work::Bind));
+                    }
+                    Expression::Function {
+                        name,
+                        binders,
+                        result,
+                        body,
+                    } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        work.extend(body.map(Work::Expression));
+                        work.extend(name.map(Work::Bind));
+                        work.push(Work::Binders(binders, result));
+                    }
+                    Expression::Lambda { parameters, body } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        work.push(Work::Expression(body));
+                        work.extend(
+                            parameters.map(|entry| Work::Pattern(statement.entry(entry).value)),
+                        );
+                    }
+                    Expression::Match {
+                        scrutinee,
+                        branches,
+                    } => {
+                        work.extend(branches.map(Work::Branch));
+                        work.push(Work::Expression(scrutinee));
+                    }
+                    Expression::Loop {
+                        name,
+                        invariants,
+                        body,
+                        ..
+                    } => {
+                        work.push(Work::Leave(hidden.bound.len()));
+                        work.push(Work::Expression(body));
+                        if let Some(invariants) = invariants {
+                            work.push(Work::Binders(invariants, None));
+                        }
+                        work.push(Work::Bind(name));
+                    }
+                    Expression::Operation { operands, .. } => {
+                        work.extend(operands.map(|(_, operand)| Work::Expression(operand)));
+                    }
+                    Expression::Number(_)
+                    | Expression::Float(_)
+                    | Expression::String(_)
+                    | Expression::Hole
+                    | Expression::Sort
+                    | Expression::SelfValue
+                    | Expression::SelfType
+                    | Expression::Constructor { .. }
+                    | Expression::Error => {}
+                }
+            }
+        }
+    }
+    false
 }
 
 /// The blocks of a file, each after those it mentions.
@@ -74,7 +367,13 @@ pub fn blocks(statements: &[Statement<'_>]) -> Vec<BlockSource> {
             let mut next = first + 1;
             while end.is_some_and(|end| next <= end) {
                 let statement = statements[next];
-                if !taken[next] && mentions(statement, &names) {
+                // A statement is of the cycle where it declares or defines
+                // a member, or mentions one.
+                let member = match role(statement) {
+                    Role::Declares(name) | Role::Defines(name) => names.contains(name),
+                    Role::Other => false,
+                };
+                if !taken[next] && (member || mentions(statement, &names)) {
                     taken[next] = true;
                     members.push(next as u32);
                     match role(statement) {

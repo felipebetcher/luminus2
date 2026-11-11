@@ -1,0 +1,62 @@
+// A tuple type is a list of binders, and its values are tuples.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+two: Natural = .Successor(.Successor(.Zero));
+
+Sized = type (size: Natural) { Make };
+
+// A function gives several things back, and a later field's type names
+// an earlier field.
+both = function (n: Natural) -> (low: Natural, high: Natural) {
+    (low = n, high = .Successor(n))
+};
+sized = function (n: Natural) -> (count: Natural, made: Sized(count)) {
+    (count = n, made = Sized(n).Make)
+};
+
+// A tuple pattern, a field by its name, and one field alone.
+sum = function (n: Natural) -> Natural {
+    (low, high) = both(n);
+    pair = both(high);
+    (high) = pair;
+    pair.low
+};
+
+// A tuple type as a type, and two tuple types are one where their fields
+// are, whatever their names.
+Bounds = (low: Natural, high: Natural);
+renamed: (a: Natural, b: Natural) = both(two);
+bounds: Bounds = renamed;
+
+// A tuple with no type to take makes its own.
+made = function (n: Natural) -> Natural {
+    pair = (first = n, second = two);
+    pair.second
+};
+
+// Its later types name the earlier field that holds a local bare.
+dependent = function (n: Natural, held: Sized(n)) -> (n: Natural, held: Sized(n)) {
+    (n, held)
+};
+
+// A field of a tuple written out is that field.
+read: Sized(two) = Sized((a = two, b = Natural.Zero).a).Make;
+
+// A tuple in a tuple, taken apart by one pattern.
+inner = function (t: (pair: (a: Natural, b: Natural), c: Natural)) -> Natural {
+    ((a, b), c) = t;
+    b
+};
+
+// A tuple taken apart where it is written, in a function that a type
+// then names: the type found for `held` holds the function.
+Holds = type (f: function (n: Natural) -> Natural) { Held };
+held = Holds(function (n) { (low, high) = (low = n, high = two); high }).Held;
+kept: Holds(function (n) { two }) = held;
+
+// A `match` on a tuple written out.
+matched: Natural = match (a = two, b = Natural.Zero) { _ { two } };

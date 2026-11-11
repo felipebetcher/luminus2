@@ -11,6 +11,13 @@
 //! inside another block the path of that reading and the site
 //! (`scratchpad/foundation/levels.md`).
 //!
+//! A binding in scope is written as its name, and one out of scope as its
+//! value. The body of a function, a motive and a branch that are a
+//! sequence are read statement by statement and written as a sequence, in
+//! a loop, so that a name bound there is written once and mentioned, never
+//! replaced by its value at each mention: the quote of a sequence costs
+//! its statements.
+//!
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
 //! stands at the depth of the unknown's scope and each variable is checked
@@ -20,10 +27,10 @@
 //! each unknown O(1). Space: the term. Nothing costs in the scope.
 
 use luminus_kernel::{
-    Arguments, DefaultShape, EliminationShape, Environment, HeadShape, Instance, Local, Mentioned,
-    Neutral, Refusal, Shape, Value, Wrong,
+    Arguments, Body, BodyShape, DefaultShape, EliminationShape, Environment, HeadShape, Instance,
+    Local, Mentioned, Neutral, Refusal, Shape, StatementShape, Value, Wrong,
 };
-use luminus_terms::{Binder, Default, Site, Target as Mention, Term, Unknown};
+use luminus_terms::{Binder, Bound, Default, Site, Target as Mention, Term, Unknown};
 
 use crate::elaboration::Ck;
 
@@ -64,10 +71,23 @@ impl From<Refusal<Unknown>> for Escape {
     }
 }
 
+/// What the binders written are those of.
+#[derive(Clone, Copy)]
+enum Binders {
+    FunctionType,
+    Function,
+    TupleType,
+}
+
 struct Quote {
     target: Target,
-    /// The variables of the binders the quote opened, with their levels.
+    /// The locals the quote was given names for, then the variables of the
+    /// binders the quote opened, with their levels.
     bound: Vec<(Local<Unknown>, u32)>,
+    /// How many of `bound` the quote was given.
+    naming: usize,
+    /// Those of them the term mentions.
+    named: Vec<Local<Unknown>>,
 }
 
 /// Writes a value as a term of a scope.
@@ -76,33 +96,57 @@ pub(crate) fn quote<'s>(
     value: Value<Unknown>,
     target: Target,
 ) -> Result<Term, Escape> {
+    quote_naming(check, value, target, &[], &mut Vec::new())
+}
+
+/// Writes a value as a term of a scope, where each of the locals of
+/// `naming` is written as the binder at the level beside it: a local that
+/// a field of a tuple type being written stands for. `named` is told each
+/// such local the term mentions.
+pub(crate) fn quote_naming<'s>(
+    check: &mut Ck<'s>,
+    value: Value<Unknown>,
+    target: Target,
+    naming: &[(Local<Unknown>, u32)],
+    named: &mut Vec<Local<Unknown>>,
+) -> Result<Term, Escape> {
     let mut state = Quote {
         target,
-        bound: Vec::new(),
+        bound: naming.to_vec(),
+        naming: naming.len(),
+        named: Vec::new(),
     };
-    match target {
-        Target::Here => {
-            let depth = check.run().builder.depth();
-            let term = state.value(check, value);
-            if term.is_err() {
-                check.run_mut().builder.abandon(depth);
-            }
-            term
-        }
-        Target::ScopeOf(unknown) => {
-            let builder = &mut check.run_mut().builder;
-            let depth = builder.unknown_depth(unknown);
-            let detached = builder.detach(depth);
-            let term = state.value(check, value);
-            let builder = &mut check.run_mut().builder;
-            builder.abandon(depth);
-            builder.attach(detached);
-            term
-        }
-    }
+    let term = state.write(check, value);
+    named.append(&mut state.named);
+    term
 }
 
 impl Quote {
+    /// Writes a value in the scope of the quote, and leaves the builder
+    /// at the depth it stood at.
+    fn write<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
+        match self.target {
+            Target::Here => {
+                let depth = check.run().builder.depth();
+                let term = self.value(check, value);
+                if term.is_err() {
+                    check.run_mut().builder.abandon(depth);
+                }
+                term
+            }
+            Target::ScopeOf(unknown) => {
+                let builder = &mut check.run_mut().builder;
+                let depth = builder.unknown_depth(unknown);
+                let detached = builder.detach(depth);
+                let term = self.value(check, value);
+                let builder = &mut check.run_mut().builder;
+                builder.abandon(depth);
+                builder.attach(detached);
+                term
+            }
+        }
+    }
+
     fn value<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
         check.nested(|check| self.shape(check, value))
     }
@@ -115,8 +159,13 @@ impl Quote {
                 let site = builder.site();
                 Ok(builder.sort(class, site))
             }
-            Shape::FunctionType => self.binders(check, value, true),
-            Shape::Function => self.binders(check, value, false),
+            Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
+            Shape::Function => self.binders(check, value, Binders::Function),
+            Shape::TupleType => self.binders(check, value, Binders::TupleType),
+            Shape::Tuple(fields) => {
+                let terms = self.arguments(check, fields)?;
+                Ok(check.run_mut().builder.tuple(&terms))
+            }
             Shape::Rigid(mentioned, arguments) => {
                 let head = self.mention(check, mentioned);
                 match arguments {
@@ -124,7 +173,13 @@ impl Quote {
                     Some(arguments) => self.application(check, head, arguments),
                 }
             }
-            Shape::Local(local) => self.local(check, local),
+            Shape::Local(local) => match self.local(check, local) {
+                Err(Escape::OutOfScope) => match check.local_value(local) {
+                    Some(bound_to) => self.value(check, bound_to),
+                    None => Err(Escape::OutOfScope),
+                },
+                term => term,
+            },
             Shape::Unknown {
                 unknown,
                 environment,
@@ -150,7 +205,7 @@ impl Quote {
         &mut self,
         check: &mut Ck<'s>,
         value: Value<Unknown>,
-        is_type: bool,
+        of: Binders,
     ) -> Result<Term, Escape> {
         let mut telescope = check.open(value)?;
         let bound = self.bound.len();
@@ -181,15 +236,96 @@ impl Quote {
                 },
             ));
         }
-        let inside = check.result(&telescope)?;
-        let inside = self.value(check, inside)?;
+        let inside = match of {
+            Binders::FunctionType => {
+                let result = check.result(&telescope)?;
+                Some(self.value(check, result)?)
+            }
+            Binders::Function => {
+                let body = check.body(&telescope)?;
+                Some(self.body(check, body)?)
+            }
+            Binders::TupleType => None,
+        };
         self.bound.truncate(bound);
         let builder = &mut check.run_mut().builder;
-        Ok(if is_type {
-            builder.function_type(telescope.kind(), &binders, inside)
-        } else {
-            builder.function(telescope.kind(), &binders, inside)
+        Ok(match (of, inside) {
+            (Binders::FunctionType, Some(result)) => {
+                builder.function_type(telescope.kind(), &binders, result)
+            }
+            (Binders::Function, Some(body)) => builder.function(telescope.kind(), &binders, body),
+            _ => builder.tuple_type(&binders),
         })
+    }
+
+    /// A body: its value, or where it is a sequence its statements in a
+    /// loop, each name a binder of the sequence written, then its result.
+    fn body<'s>(&mut self, check: &mut Ck<'s>, body: Body) -> Result<Term, Escape> {
+        let mut reader = match check.read_body(body)? {
+            BodyShape::Value(value) => return self.value(check, value),
+            BodyShape::Sequence(reader) => reader,
+        };
+        let bound = self.bound.len();
+        let (mut statements, mut names) = (Vec::new(), Vec::new());
+        while let Some(statement) = check.next_statement(&mut reader)? {
+            let (written, bindings) = match statement {
+                StatementShape::Bind {
+                    name,
+                    mark,
+                    type_,
+                    value,
+                    binding,
+                } => {
+                    let type_ = self.value(check, type_)?;
+                    let value = self.value(check, value)?;
+                    let written = Bound::Bind { type_, mark, value };
+                    (written, vec![(name, binding)])
+                }
+                StatementShape::Open {
+                    value,
+                    names,
+                    bindings,
+                } => {
+                    let value = self.value(check, value)?;
+                    let count = bindings.len() as u32;
+                    let written = Bound::Open { value, count };
+                    (written, names.into_iter().zip(bindings).collect())
+                }
+                StatementShape::Fields => continue,
+            };
+            statements.push(written);
+            let builder = &mut check.run_mut().builder;
+            for (name, binding) in bindings {
+                let variable = builder.bind();
+                if let Value::Local(local) = binding {
+                    self.bound.push((local, builder.depth() - 1));
+                }
+                names.push((variable, name.map(|name| builder.name(&name))));
+            }
+        }
+        let result = check.sequence_result(&reader)?;
+        let result = check.nested(|check| self.body(check, result))?;
+        self.bound.truncate(bound);
+        if statements.is_empty() {
+            return Ok(result);
+        }
+        Ok(check
+            .run_mut()
+            .builder
+            .sequence(&statements, &names, result))
+    }
+
+    fn arguments<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        arguments: Arguments,
+    ) -> Result<Vec<Term>, Escape> {
+        let mut terms = Vec::with_capacity(arguments.count());
+        for position in 0..arguments.count() {
+            let argument = check.argument_at(arguments, position)?;
+            terms.push(self.value(check, argument)?);
+        }
+        Ok(terms)
     }
 
     fn application<'s>(
@@ -198,11 +334,7 @@ impl Quote {
         head: Term,
         arguments: Arguments,
     ) -> Result<Term, Escape> {
-        let mut terms = Vec::with_capacity(arguments.count());
-        for position in 0..arguments.count() {
-            let argument = check.argument_at(arguments, position)?;
-            terms.push(self.value(check, argument)?);
-        }
+        let terms = self.arguments(check, arguments)?;
         Ok(check.run_mut().builder.application(head, &terms))
     }
 
@@ -233,8 +365,13 @@ impl Quote {
 
     fn local<'s>(&mut self, check: &mut Ck<'s>, local: Local<Unknown>) -> Result<Term, Escape> {
         let run = check.run_mut();
-        let level = match self.bound.iter().rev().find(|(bound, _)| *bound == local) {
-            Some((_, level)) => *level,
+        let level = match self.bound.iter().rposition(|(bound, _)| *bound == local) {
+            Some(position) => {
+                if position < self.naming {
+                    self.named.push(local);
+                }
+                self.bound[position].1
+            }
             None => {
                 let binder = *run.locals.get(&local).ok_or(Escape::OutOfScope)?;
                 let record = run.binders[binder as usize];
@@ -315,6 +452,9 @@ impl Quote {
         match shape.elimination {
             None => Ok(inner),
             Some(EliminationShape::Apply(arguments)) => self.application(check, inner, arguments),
+            Some(EliminationShape::Project(field)) => {
+                Ok(check.run_mut().builder.projection(inner, field))
+            }
             Some(EliminationShape::Match(closure)) => {
                 // The variables of a branch are read by no rule here, so
                 // their type is not asked: a sort stands for it.
@@ -330,8 +470,8 @@ impl Quote {
                     (local, variable)
                 };
                 let (local, bound_variable) = variable(self, check);
-                let motive = check.motive_at(closure, local)?;
-                let motive = self.value(check, motive)?;
+                let motive = check.branch_body(closure, None, &[local])?;
+                let motive = self.body(check, motive)?;
                 self.bound.truncate(bound);
                 let motive = check
                     .run_mut()
@@ -345,8 +485,8 @@ impl Quote {
                     };
                     let (locals, variables): (Vec<_>, Vec<_>) =
                         (0..fields).map(|_| variable(self, check)).unzip();
-                    let body = check.branch_at(closure, number, &locals)?;
-                    let body = self.value(check, body)?;
+                    let body = check.branch_body(closure, Some(number), &locals)?;
+                    let body = self.body(check, body)?;
                     self.bound.truncate(bound);
                     let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
                     branches.push(Some(check.run_mut().builder.branch(&names, body)));
