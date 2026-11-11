@@ -1,0 +1,75 @@
+//! A run of the command: its arguments in, what it writes and its exit
+//! status out.
+
+use std::io::Write;
+
+use luminus_diagnostics::{Code, Severity, write_json, write_text};
+
+use crate::arguments::{self, Command, Format, USAGE};
+use crate::{Sources, available_threads, check};
+
+/// The run has no error.
+const PASSED: u8 = 0;
+/// The files have an error.
+const FAILED: u8 = 1;
+/// The command was used wrongly, or a file could not be read.
+const WRONG_USE: u8 = 2;
+
+/// Runs the command of `arguments`, which are those after the name of the
+/// program, and gives its exit status. What the command reports goes to
+/// `output`, and what went wrong with the run itself to `errors`. A write
+/// that fails, as to a closed pipe, is not reported: nobody reads it.
+pub fn run(arguments: &[String], output: &mut dyn Write, errors: &mut dyn Write) -> u8 {
+    let command = match arguments::read(arguments) {
+        Ok(command) => command,
+        Err(wrong) => {
+            let _ = write!(errors, "luminus: {}\n{USAGE}", wrong.0);
+            return WRONG_USE;
+        }
+    };
+    let mut written = String::new();
+    let status = match command {
+        Command::Codes => {
+            for code in Code::all() {
+                let warning = match code.severity() {
+                    Severity::Error => "",
+                    Severity::Warning => "warning: ",
+                };
+                let rules = code.rules().join(", ");
+                written.push_str(&format!("{code}  {warning}{}  ({rules})\n", code.title()));
+            }
+            PASSED
+        }
+        Command::Check(arguments) => {
+            let sources = match Sources::read(&arguments.paths, available_threads()) {
+                Ok(sources) => sources,
+                Err(error) => {
+                    let _ = writeln!(errors, "luminus: {error}");
+                    return WRONG_USE;
+                }
+            };
+            let report = check(&sources);
+            for (index, diagnostic) in report.diagnostics().iter().enumerate() {
+                match arguments.format {
+                    Format::Text => {
+                        if index > 0 {
+                            written.push('\n');
+                        }
+                        write_text(diagnostic, &sources, &mut written);
+                    }
+                    Format::Json => {
+                        write_json(diagnostic, &sources, &mut written);
+                        written.push('\n');
+                    }
+                }
+            }
+            if report.fails(arguments.deny_warnings) {
+                FAILED
+            } else {
+                PASSED
+            }
+        }
+    };
+    let _ = output.write_all(written.as_bytes());
+    status
+}

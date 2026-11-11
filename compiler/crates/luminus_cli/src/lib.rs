@@ -1,0 +1,13 @@
+//! What the program `luminus` does, as functions: the files of a run, the
+//! check of them and the report, and the command line over those.
+
+mod arguments;
+mod check;
+mod command;
+mod parallel;
+mod sources;
+
+pub use check::{Report, check};
+pub use command::run;
+pub use parallel::{available_threads, in_parallel};
+pub use sources::{ReadError, Sources};

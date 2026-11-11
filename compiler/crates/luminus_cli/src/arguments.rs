@@ -1,0 +1,81 @@
+//! The arguments of the command, read by hand.
+
+use std::path::PathBuf;
+
+/// How the command is used. A command to come, as `build` or `run`, is one
+/// more line here and one more variant of `Command`.
+pub const USAGE: &str = "\
+usage: luminus check [--format text|json] [--deny-warnings] PATH...
+       luminus codes
+
+check   reports the errors and the warnings of the files; a PATH that is a
+        directory names every .lus file under it
+codes   lists every code with what it names and the sections of its rule
+
+exit status: 0 with no error, 1 with an error in the files, 2 on a wrong use
+";
+
+/// What a run was asked to do.
+pub enum Command {
+    Check(Check),
+    Codes,
+}
+
+/// The arguments of `check`.
+pub struct Check {
+    pub format: Format,
+    pub deny_warnings: bool,
+    pub paths: Vec<PathBuf>,
+}
+
+/// The form the diagnostics are written in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Text,
+    Json,
+}
+
+/// A wrong use of the command, in words.
+pub struct WrongUse(pub String);
+
+/// Reads the arguments after the name of the program. An option may stand
+/// before or after the paths.
+pub fn read(arguments: &[String]) -> Result<Command, WrongUse> {
+    let wrong = |text: String| Err(WrongUse(text));
+    let Some((command, rest)) = arguments.split_first() else {
+        return wrong("no command".to_owned());
+    };
+    match command.as_str() {
+        "codes" if rest.is_empty() => Ok(Command::Codes),
+        "codes" => wrong("`codes` takes no argument".to_owned()),
+        "check" => {
+            let mut check = Check {
+                format: Format::Text,
+                deny_warnings: false,
+                paths: Vec::new(),
+            };
+            let mut rest = rest.iter();
+            while let Some(argument) = rest.next() {
+                match argument.as_str() {
+                    "--deny-warnings" => check.deny_warnings = true,
+                    "--format" => {
+                        check.format = match rest.next().map(String::as_str) {
+                            Some("text") => Format::Text,
+                            Some("json") => Format::Json,
+                            _ => return wrong("`--format` takes `text` or `json`".to_owned()),
+                        };
+                    }
+                    option if option.starts_with('-') => {
+                        return wrong(format!("unknown option `{option}`"));
+                    }
+                    path => check.paths.push(PathBuf::from(path)),
+                }
+            }
+            if check.paths.is_empty() {
+                return wrong("`check` takes at least one path".to_owned());
+            }
+            Ok(Command::Check(check))
+        }
+        other => wrong(format!("unknown command `{other}`")),
+    }
+}
