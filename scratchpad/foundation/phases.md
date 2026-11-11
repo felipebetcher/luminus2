@@ -31,9 +31,9 @@ You are the session of one phase. The first message names it.
    forty lines: what exists now, what you left out and why, what the next
    phases should know.
 
-You do the work yourself. For exploring code or for research you may use
-sonnet or haiku agents or sessions; check at the source what they bring
-before you rely on it.
+You do the work yourself. For exploring code or for research you may start
+Board sessions on Sonnet or Haiku (`start_session`), never an in-process
+agent; check at the source what they bring before you rely on it.
 
 What is asked of the code:
 
