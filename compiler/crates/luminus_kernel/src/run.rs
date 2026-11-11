@@ -291,19 +291,37 @@ impl<U> From<Wrong> for Refusal<U> {
 pub struct Limits {
     /// The steps of evaluation and of conversion.
     pub steps: u64,
-    /// How deep the rules nest. A level of nesting takes about two
-    /// kilobytes of the stack of the thread that runs the check, and
-    /// near six in a build that is not optimized: the default stands
-    /// under the two megabytes a thread has where nothing sizes its
-    /// stack.
+    /// How deep the rules nest on the stack of the thread that runs the
+    /// check.
     pub depth: u32,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
+impl Limits {
+    /// The stack one level of nesting is given, in bytes. The largest
+    /// step between two levels, measured in a build that is not
+    /// optimized, is a `match` inside a branch of a `match`: near 21
+    /// kilobytes where an elaborator drives the rules and 14 where the
+    /// kernel does. A level of a value written with constructors takes 8
+    /// and 3.5, and an optimized build about a third of each. No large
+    /// value is on the stack: a frame holds the locals of every arm of
+    /// its function in such a build, so a level costs what its functions
+    /// are long.
+    pub const LEVEL: usize = 32 << 10;
+
+    /// The limits a thread with a stack of that many bytes holds: a
+    /// check refuses at its bound of depth before the stack is spent.
+    #[must_use]
+    pub fn for_stack(bytes: usize) -> Self {
         Self {
             steps: 1 << 28,
-            depth: 320,
+            depth: u32::try_from(bytes / Self::LEVEL).unwrap_or(u32::MAX),
         }
+    }
+}
+
+impl Default for Limits {
+    /// The limits of a thread whose stack nothing sized: two megabytes.
+    fn default() -> Self {
+        Self::for_stack(2 << 20)
     }
 }

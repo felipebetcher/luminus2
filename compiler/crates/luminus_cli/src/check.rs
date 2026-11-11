@@ -38,16 +38,10 @@ use std::sync::Arc;
 
 use crate::{Sources, available_threads, parallel::in_parallel_with_stack};
 
-/// How deep the rules nest on a thread that elaborates or admits.
-const DEPTH: u32 = 1 << 15;
-
-/// The stack of such a thread: 32 kilobytes for each level. The largest
-/// step between two levels, measured in a build that is not optimized, is
-/// a `match` inside a branch of a `match`: near 20 kilobytes in the
-/// elaborator and 12 in the kernel. A level of a value written with
-/// constructors takes 8 and 3.5. The stack is reserved and not touched
-/// until a check nests that deep.
-const STACK: usize = (DEPTH as usize) * (32 << 10);
+/// The stack of a thread that elaborates or admits: a gigabyte, which
+/// holds 32,768 levels of the rules (`Limits::LEVEL`). It is reserved and
+/// not touched until a check nests that deep.
+const STACK: usize = 1 << 30;
 
 /// A definition that could not be checked, and the first name it mentions
 /// that has no type.
@@ -133,10 +127,7 @@ fn sorted(mut diagnostics: Vec<Diagnostic<Location>>, not_checked: Vec<NotChecke
 /// Checks the files.
 #[must_use]
 pub fn check(sources: &Sources) -> Report {
-    let limits = Limits {
-        depth: DEPTH,
-        ..Limits::default()
-    };
+    let limits = Limits::for_stack(STACK);
     let files: Vec<File> = sources.files().collect();
     let (to_kernel, proposed) = mpsc::channel::<Proposed>();
     let (found, refused) = std::thread::scope(|scope| {

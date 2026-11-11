@@ -19,15 +19,34 @@ four: Sized(.Successor(.Successor(two))) = .Make;
 
 /// Elaborates a text, and has the kernel admit every block.
 fn elaborated(text: &str) -> Vec<Elaborated> {
+    elaborated_within(text, Limits::default())
+}
+
+/// Elaborates a text that nests deeper than a thread whose stack nothing
+/// sized holds, on a thread of 16 megabytes with the limits of that
+/// stack.
+fn elaborated_deep(text: &str) -> Vec<Elaborated> {
+    const STACK: usize = 16 << 20;
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || elaborated_within(text, Limits::for_stack(STACK)))
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}
+
+fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
     let mut names = Names::new();
     let mut region = Region::new();
-    let mut kernel = Kernel::default();
+    let mut kernel = Kernel::new(limits);
     let mut all = Vec::new();
     for block in blocks(&statements) {
-        let (found, used) = elaborate(&statements, &block, &names, region, Limits::default());
+        let (found, used) = elaborate(&statements, &block, &names, region, limits);
         region = used;
         assert!(found.diagnostics.is_empty() && found.whole);
         kernel.admit(found.block.clone().unwrap()).unwrap();
@@ -431,7 +450,7 @@ deep = function (option: {type_}) -> Color {{
 built: {type_} = {value};
 "
     );
-    assert_eq!(elaborated(&text).len(), 4);
+    assert_eq!(elaborated_deep(&text).len(), 4);
 }
 
 /// Thousands of calls, each of which leaves a binder out and holds a part
