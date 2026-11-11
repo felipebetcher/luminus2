@@ -284,9 +284,10 @@ value = larger.dereference;              // the access is found under each case:
 ```
 
 **Where paths meet.** A token that the branches of a `match` must leave the
-same ([`match`](syntax.md#match)), or that a loop has at every call and exit
-([`loop`](values.md#loop)), is asked at the end of each branch and at each
-call and exit. One that differs is LUS4023.
+same ([`match`](syntax.md#match)) is asked at the end of each branch, and one
+that differs is LUS4023. A token a loop carries is asked at each call and exit
+at its carried type, with the parts the loop opened left open; where none
+answers, the loop opens what differs ([`loop`](values.md#loop)).
 
 **What the checker knows of the tokens it holds.** Five facts hold of the
 tokens in scope. The checker states each by a call of the `tracked function`

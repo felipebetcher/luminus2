@@ -158,7 +158,7 @@ broken, so it is no LUS7001.
 | LUS4020 | several tokens answer a request | [The search for tokens](tokens.md#the-search-for-tokens) |
 | LUS4021 | a call that takes or gives a value used once stands where nothing is counted | [Rules](theory.md#rules), [Constants and keys](values.md#constants-and-keys) |
 | LUS4022 | a value that holds tokens is opened outside its module | [The search for tokens](tokens.md#the-search-for-tokens) |
-| LUS4023 | tokens differ where paths meet | [`match`](syntax.md#match), [`loop`](values.md#loop), [The search for tokens](tokens.md#the-search-for-tokens) |
+| LUS4023 | tokens differ where paths meet, or a loop cannot tell which token comes back | [`match`](syntax.md#match), [`loop`](values.md#loop), [The search for tokens](tokens.md#the-search-for-tokens) |
 | LUS4024 | a step that an open atomic invariant does not admit | [Invariants](concurrency.md#invariants) |
 | LUS4025 | a mask, an open invariant or a `Blocking` is stored | [Invariants](concurrency.md#invariants) |
 | LUS4026 | an order that its instruction does not admit | [Atomics](concurrency.md#atomics) |

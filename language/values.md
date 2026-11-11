@@ -542,10 +542,10 @@ never a loop ([Definitions](syntax.md#definitions)).
   takes its type as a literal does, from its uses in the body too
   ([Literals](#literals)).
 - **A local with an address** that the body writes keeps its cell, made where
-  it was bound ([Cells and paths](memory.md)). Where its content at the entry
-  is `.Initialized` of its value, it is `.Initialized` of its current value at
-  every call and every exit. Any other content, a buffer the body fills cell by
-  cell, is a token the body changes (below).
+  it was bound ([Cells and paths](memory.md)). Its access is a token the loop
+  carries (below): where its content at the entry is `.Initialized` of its
+  value, the value follows the local, and the content is `.Initialized` of its
+  current value at every call and every exit.
 - **Invariants.** The list after the name holds the invariants: binders that do
   not run, facts, erased values and tokens, stated over the current values of
   the written variables. Each is held at the class of its type
@@ -600,22 +600,26 @@ never a loop ([Definitions](syntax.md#definitions)).
   them. What else is known is what the value of the exit says: an invariant
   need not hold at an exit, and what the body learned stays in it.
 - **Tokens.** A value used once from outside that the body uses and does not
-  write enters the loop. At every call, and at every exit that does not take
-  it, it is in scope at its type at the entry read over the current values of
-  the written variables, as a written variable is. So the body takes it only on
-  a path that leaves (LUS4001 otherwise), and a token that has another type
-  there is LUS4023, whose fix states it as an invariant. A token of an
-  invariant leaves at an exit in the value, or as a token of the scope after
-  the loop with the type the first exit gives it, as a token leaves a `match`
+  write enters the loop, which **carries** it. At every call, and at every
+  exit that does not take it, it is in scope at its carried type (below), read
+  over the current values of the written variables, and after the loop it has
+  that type with its opened parts as at the exit taken. So the body takes it
+  only on a path that leaves (LUS4001 otherwise). A token of an invariant
+  leaves at an exit in the value, or as a token of the scope after the loop
+  with the type the first exit gives it, as a token leaves a `match`
   ([`match`](syntax.md#match)). Where the value takes a token as a `tracked`
   field, or several where it is split by part
   ([The search for tokens](tokens.md#the-search-for-tokens)), every exit takes
   the same ones. The tokens a loop takes come back after it with no name, as
   what a call gives back.
-- **The `Host`** of a body that does an effect is a token the body changes.
-  Where the list does not state it, its invariant is `Host(append(did, t))`,
-  with `t` its trace at the entry and `did`, what the turns did, an erased
-  invariant with no name ([The trace](library.md#the-trace)).
+- **The `Host`** of a body that does an effect is a token the body changes,
+  and the one whose carried type is not found by opening parts. Where the
+  list does not state it, its invariant is `Host(append(did, t))`, with `t`
+  its trace at the entry and `did`, what the turns did, an erased invariant
+  with no name ([The trace](library.md#the-trace)). Opening parts would take
+  `Host(t)` and `Host(.Prepend(e, t))` to `Host(_)` and lose `t`, which every
+  function with effects asks at its end: `append(did, t)` is in neither type,
+  and two turns give one `append` only by `append_is_associative`, a lemma.
 - **Locals of the body** are new at every turn; the cell of one with an address
   ends at the `}` of its block, before a jump leaves the block
   ([Cells and paths](memory.md)).
@@ -639,6 +643,78 @@ found = loop rows {
     rows()
 };
 ```
+
+**The carried type** of a token is its type at the entry where that fits
+every call and every exit. Where one of them leaves the token with another
+type, the checker **opens** the parts that differ and checks the body again,
+in rounds. An opened part is an erased invariant with no name, of the type of
+its place. So the carried type holds at the entry and at every call and exit
+by construction.
+
+- **Parts.** The two types are compared from the top, each before any
+  definition in it is unfolded. A part that is the same, by conversion and,
+  for an address, a `Natural`, an `Integer` or a `Part`, by
+  [Decided equality](proofs.md#decided-equality), is kept. Where both have one
+  head, a type former, a constructor, a definition applied or a stuck `match`,
+  their arguments are compared in turn. Any other part is opened. A part under
+  a binder, in a lambda, a function type or a branch, is compared whole. The
+  type former of the token is never opened.
+- **Well formed.** A part whose type names an opened part is opened with it.
+- **Shared.** Opened parts that hold one value at the entry and one value at
+  each call and exit are one invariant, so indices that change together, in
+  one token or in several, stay together.
+- **Following.** An opened part whose value at the entry is that of a written
+  variable of its type, or `natural` of an unsigned one, follows the first such
+  variable in the order of their bindings, as a type that names the variable
+  does. Where a call gives it another value it follows the next, and with none
+  left it is a value with no name.
+- **Which token.** At each call and exit, the carried type with its opened
+  parts open is a request
+  ([The search for tokens](tokens.md#the-search-for-tokens)). Where no token
+  answers it, the token that comes back is the one of its type former that
+  keeps the most of it: each part that another token of that former has the
+  same as the request, it has the same too. With none of that former the body
+  took it (LUS4001); where no one keeps the most, it is LUS4023.
+- **Rounds.** Each round checks the whole body against one carried type of
+  each token, then opens at once every part that some call or exit opens, so
+  the order in which calls are met changes nothing. The rounds end when none
+  opens a part. What the checker says of the body is what it finds in the last
+  round.
+
+**What it costs.** A round opens a part, splits a shared one, or drops a
+variable a part followed. So a loop has at most `1 + N·(V + 2)` rounds, with
+`N` the parts of the types of its tokens at the entry and `V` its written
+variables; a token that changes by a step each turn takes two rounds. A round
+checks the body once and compares each call and exit with the carried types,
+in time linear in `N`; the carried types take space linear in `N`. An inner
+loop keeps what it opened from one round of the loop around it to the next, so
+a body is checked at most once more than the rounds, of its loop and of the
+loops around it, that open something.
+
+```
+counted: u64 = 0;                   // a `Tally(0, .Nil)` is in scope
+loop tally {
+    .Yes = counted < limit else { .No { } };
+    note(item = counted);           // `Tally(c, items)` becomes `Tally(c + 1, .Prepend(counted, items))`
+    mutable counted = counted + 1;
+    tally()                         // carried as `Tally(natural(counted), _)`
+}
+```
+
+`Tally` is a token of the program's own module. The first round finds
+`Tally(1, .Prepend(counted, .Nil))` at the call, so both parts open. The
+count was `0` at the entry, as `counted` was, so it follows `counted`. The
+second round checks the body with `Tally(natural(counted), items)`, `items`
+with no name, and the call fits.
+
+**What is written.** The rounds keep, of the type at the entry, what no call
+changes and what follows a written variable, and open the rest. A relation
+that the entry does not show is written as an invariant: in `fill` below the
+content is `[.Uninitialized; n]` at the entry and a prefix of `i` cells filled
+at every call, which the rounds open to a value with no name. Where an opened
+part is too little for the body or for what follows the loop, the error stands
+where more is asked, a read of a cell not full or a result that asks a
+content, with a note at the call that opened it. Its fix states the invariant.
 
 A buffer filled by a loop has its access as an invariant:
 
@@ -716,22 +792,24 @@ The loop may still leave, and the definition around it may not end
 ([Termination](syntax.md#termination)).
 
 **The translation.** A `loop name (p1: P1, ..., pk: Pk) { body }` whose
-written variables are `x1: T1, ..., xn: Tn`, and that takes from outside the
-values used once `c1: C1, ..., cm: Cm`, is the function
+written variables are `x1: T1, ..., xn: Tn`, whose opened parts are
+`o1: O1, ..., ol: Ol`, and that carries the values used once
+`c1: C1, ..., cm: Cm` at their carried types, is the function
 
 ```
-function (x1: T1, ..., xn: Tn, c1: C1, ..., cm: Cm, p1: P1, ..., pk: Pk,
-          fuel: Accessible(NaturalLess, m)) -> (x1: T1, ..., xn: Tn, value: R, ...) {
+function (x1: T1, ..., xn: Tn, o1: ghost O1, ..., ol: ghost Ol, c1: C1, ..., cm: Cm,
+          p1: P1, ..., pk: Pk, fuel: Accessible(NaturalLess, m)) -> (x1: T1, ..., xn: Tn, value: R, ...) {
     body
 }
 ```
 
 named `name#fuel`, with `m` the measure and `R` the type of the value. It is
-applied at the entry to the current values, the invariants found there and
-`every_natural_is_accessible()`. Its result holds the written variables, the
-value and the tokens that leave beside it; after the loop each `xi` is bound
-to its field. In the body every `name(a1, ..., ak)` is `name#fuel(x1, ..., xn,
-c1, ..., cm, a1, ..., ak, fuel = fuel.below(_))` over the current values, and
+applied at the entry to the current values, the opened parts and the
+invariants found there, and `every_natural_is_accessible()`. Its result holds
+the written variables, the value and the tokens that leave beside it; after
+the loop each `xi` is bound to its field. In the body every `name(a1, ...,
+ak)` is `name#fuel(x1, ..., xn, o1, ..., ol, c1, ..., cm, a1, ..., ak, fuel =
+fuel.below(_))` over the current values and the opened parts found there, and
 every exit and every `name.break(e)` is that result, with `e` as `value`. A
 call that comes back is the same call: the written variables are bound to the
 fields of its result, and its value is the call's value.
@@ -755,7 +833,8 @@ fields of its result, and its value is the call's value.
   declared one calls with `every_natural_is_accessible()`.
 - An `unbounded` loop is the same without `fuel`: the one recursion the core
   takes on trust.
-- The `did` of a `Host` is an erased field of the result.
+- The opened parts and the `did` of a `Host` are erased fields of the
+  result, values with no name after the loop.
 
 ## Constants and keys
 

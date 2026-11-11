@@ -55,8 +55,10 @@ built yet, and what is open.
    `loop`) take the form of [`loop`](../../language/values.md#loop): a name,
    the variables bound before the loop and written with `mutable`, the list
    holding only invariants, `name()` and `name.break(...)` for `self` and the
-   exits, the `Host` and the accesses the body changes as invariants. Until
-   then those files keep the old form, and a test drawn from them waits.
+   exits, and as invariants only what the carried types do not find: a
+   relation between a token and the written variables that the entry does
+   not show, as `fill` states. Until then those files keep the old form, and
+   a test drawn from them waits.
 2. The rule of waits, settled above: in `language/`, the turn that waits
    in the rule of termination, `Obligations` among what is never stored,
    and what `unbounded` asks; in the library, the signals, the lock by
@@ -94,6 +96,21 @@ built yet, and what is open.
   skeleton, the orchestrator, the kernel in parallel. Named by the user; to
   be written down with them.
 - Outside libraries beyond BLAKE3 and SQLite.
+- The carried type of a loop's token opens parts by first-order
+  generalization over heads, so the `Host` stays a named exception: its
+  invariant `append(did, t)` needs generalization modulo the unit and
+  associativity of `append`, which is finitary, not unitary (Cerna and
+  Kutsia 2020, in the survey below). A declaration on a type former, "this
+  index grows by this function, with these laws", would make it general and
+  would also serve the `items` of an `ArrayList`, which grows by
+  `with_last`. It costs a form of declaration and a finder of `did` over the
+  declared function; worth it when a second former needs it.
+- The join of a `match` (`syntax.md`, `match`) still names an access and the
+  `Host`. Where its scrutinee is not a variable it could open the parts that
+  differ as a loop does, for every token.
+- The search chooses a candidate by its address for a list of formers of the
+  library (`tokens.md`). A loop's choice of the token that comes back is
+  general; the search's could be the same.
 
 ## Sources read
 
@@ -102,6 +119,25 @@ built yet, and what is open.
 - Universe levels: Bezem and Coquand, "Loop-checking and the uniform word
   problem for join-semilattices with an inflationary endomorphism", TCS
   2022; Rocq `kernel/loop_checking.ml` and PR #22721.
+- A loop's carried tokens. Read at the source: Verus
+  `source/vir/src/sst_to_air.rs` (a loop havocs its modified variables and
+  assumes only their type invariants; `loop_isolation` keeps the loop's
+  query apart from the function's) and its guide on `while`; Rondon,
+  Kawaguchi and Jhala, "Liquid Types", PLDI 2008 (templates from the shape
+  of the types, a least fixpoint that only weakens, the same answer in any
+  order); Balabonski, Pottier and Protzenko, "The Design and Formalization
+  of Mezzo", TOPLAS 2016, section on the join (no principal join with
+  tokens used once; a heuristic choice and a warning; no loops, only
+  annotated tail recursion); RFC 2094 (NLL: lifetimes grow by fixed-point
+  iteration, types at a loop head are fixed); Cerna and Kutsia,
+  "Anti-unification and generalization: a survey", IJCAI 2023, arXiv
+  2302.00277 (first-order lgg unique, Plotkin and Reynolds 1970, Huet 1976;
+  modulo A, U, AU finitary; modulo beta and eta nullary; Pfenning 1991 for
+  patterns in the calculus of constructions). Recalled, not read: Flanagan
+  and Leino, "Houdini", FME 2001 (drop candidates until inductive), the
+  source of following a written variable; Bourdoncle, "Efficient chaotic
+  iteration strategies with widenings", 1993 (an inner component kept
+  between rounds of the outer one), the source of the cost of nested loops.
 - Prompting Claude Fable 5.2:
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2
 - The components of agent memory:

@@ -101,8 +101,10 @@ checker proves `Equal(held, append(did, done))` with the lemmas
 the program holds (rule 6 of [Rules](theory.md#rules)). Nothing is inferred
 across functions.
 
-**In a loop.** A body that does an effect changes its `Host`. Where the
-invariants do not state it, the checker does: `Host(append(did, entry))`, with
+**In a loop.** A body that does an effect changes its `Host`, the one token
+a loop does not carry by opening the parts that differ
+([`loop`](values.md#loop)). Where the invariants do not state it, the checker
+does: `Host(append(did, entry))`, with
 `entry` the trace at the entry and `did` an erased invariant with no name,
 found at every call as above ([`loop`](values.md#loop)). At the entry `did` is
 `.Nil`. After the loop the trace is `append(did, entry)`, with `did` what the
