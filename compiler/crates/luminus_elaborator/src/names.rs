@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use luminus_diagnostics::Diagnostic;
-use luminus_kernel::Part;
+use luminus_kernel::{Part, Rule, Rules};
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Member};
@@ -92,6 +92,9 @@ pub struct Elaborated {
     /// What the rules read of other blocks, each part once, in the order
     /// first read.
     pub reads: Vec<ReadOf>,
+    /// The rules of computation its lemmas state, each asked what
+    /// LUS2051 asks: they are in force in the blocks after this one.
+    pub rules: Vec<Arc<Rule>>,
 }
 
 pub(crate) struct Named {
@@ -108,6 +111,17 @@ pub struct Names {
     /// The constructors of each `type`, by the address of its block and
     /// its member.
     pub(crate) types: HashMap<(usize, Member), Vec<Constructor>, WordBuildHasher>,
+    /// The rules of computation in force after the blocks added: those
+    /// of the lemmas of each block that stands before, in the order
+    /// `blocks` gives the blocks of the file. So the rules a block is
+    /// elaborated under are a fact of the file, whatever order a run
+    /// takes its blocks in: whoever elaborates a block gives it the
+    /// names of exactly the blocks before it.
+    pub(crate) rules: Rules,
+    /// The place of each block added among them, by its address: a
+    /// definition is above those of the blocks before its own in the
+    /// order of the rules.
+    pub(crate) order: HashMap<usize, u32, WordBuildHasher>,
 }
 
 impl Names {
@@ -119,6 +133,13 @@ impl Names {
     /// Adds the names a block gives. A name the file has already keeps
     /// what it stood for.
     pub fn add(&mut self, elaborated: &Elaborated) {
+        if let Some(block) = &elaborated.block {
+            let place = self.order.len() as u32;
+            self.order.insert(Arc::as_ptr(block) as usize, place);
+        }
+        for rule in &elaborated.rules {
+            self.rules = self.rules.with(Arc::clone(rule));
+        }
         for export in &elaborated.exports {
             let member = elaborated.block.as_ref().zip(export.member);
             if let Some((block, member)) = member {

@@ -26,11 +26,13 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_kernel::{Check, Limits, RecordError, Region, Value, Wrong};
+use luminus_kernel::{
+    Check, Limits, RecordError, Region, Rule, RuleRefused, Value, Wrong, rule_stands,
+};
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
 };
-use luminus_terms::{Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
+use luminus_terms::{Block, Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
@@ -167,6 +169,7 @@ fn elaborate_once<'s>(
     let mut diagnostics = run.diagnostics;
     let mut said = std::collections::HashSet::new();
     diagnostics.retain(|diagnostic| said.insert((diagnostic.code, diagnostic.place)));
+    let mut rules = Vec::new();
     let block = if run.places.is_empty() {
         None
     } else {
@@ -189,7 +192,39 @@ fn elaborate_once<'s>(
                         ));
                     }
                 }
-                Some(Arc::new(block))
+                let block = Arc::new(block);
+                // A lemma that states a rule of computation is asked what
+                // keeps conversion a decision, with the rules in force
+                // where it is declared.
+                if whole {
+                    for member in block.members() {
+                        if !Rule::is_stated(&block, member) {
+                            continue;
+                        }
+                        let own = names.order.len() as u32;
+                        let precedence = |of: &Arc<Block>, member: Member| {
+                            let place = if Arc::ptr_eq(of, &block) {
+                                own
+                            } else {
+                                let address = Arc::as_ptr(of) as usize;
+                                names.order.get(&address).copied().unwrap_or(0)
+                            };
+                            (
+                                place,
+                                of.written(member).map_or(0, |written| written.defined),
+                            )
+                        };
+                        match rule_stands(&block, member, &names.rules, &precedence, limits) {
+                            Ok(rule) => rules.push(rule),
+                            Err(refused) => {
+                                whole = false;
+                                let place = run.places[member.index()];
+                                diagnostics.push(no_rule(names, &refused, place));
+                            }
+                        }
+                    }
+                }
+                Some(block)
             }
             Err(_) => {
                 whole = false;
@@ -210,8 +245,44 @@ fn elaborate_once<'s>(
         diagnostics,
         not_checked: run.not_checked,
         reads,
+        rules,
     };
     (Ok(elaborated), region)
+}
+
+/// What is said of a lemma that states a rule of computation and is
+/// none (LUS2051).
+fn no_rule(names: &Names, refused: &RuleRefused, place: Place) -> Diagnostic<Place> {
+    let why = match refused {
+        RuleRefused::NoPattern => "its left side is no call of a definition on patterns that \
+                                   name every parameter of the lemma"
+            .to_owned(),
+        RuleRefused::MayNotEnd => "its right side is not below its left side in the order of \
+                                   the rules, so reading it might not end"
+            .to_owned(),
+        RuleRefused::Overlaps(block, member) => {
+            let other = names.entries.iter().find(|(_, named)| {
+                named
+                    .member
+                    .as_ref()
+                    .is_some_and(|(of, at)| Arc::ptr_eq(of, block) && at == member)
+            });
+            let name = other.map_or("itself", |(name, _)| name.as_str());
+            format!(
+                "a term that its left side and the left side of `{name}` both read is read \
+                 two ways that do not convert"
+            )
+        }
+        RuleRefused::DoesNotJoin => "its left side computes, by the definitions, to a value \
+                                     that does not convert with its right side"
+            .to_owned(),
+        RuleRefused::Bound => "the check reached its bound".to_owned(),
+    };
+    Diagnostic::new(
+        Code::LemmaIsNoRuleOfComputation,
+        place,
+        Message::new("{why}").with("why", Named::Text(why)),
+    )
 }
 
 /// What is said where the levels of a block are not recorded: a cycle of
@@ -486,6 +557,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member);
+            if outcome.is_ok() {
+                state_known(check, written, member);
+            }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
                 let run = check.run_mut();
@@ -559,6 +633,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
             .zip(companion("Empty"))
             .map(|(unit, empty)| Known::Equal { unit, empty }),
         "Quotient" => companion("Equivalent").map(|equivalent| Known::Quotient { equivalent }),
+        "Computes" => companion("Equal").map(|equal| Known::Computes { equal }),
         _ => None,
     };
     if known.is_none() {

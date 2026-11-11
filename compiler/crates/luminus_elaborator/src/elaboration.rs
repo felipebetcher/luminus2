@@ -38,8 +38,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refinement, Refusal, Run,
-    Value, Wrong,
+    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refinement, Refusal, Rule,
+    Rules, Run, Value, Wrong,
 };
 use luminus_structures::WordBuildHasher;
 use luminus_syntax::{Node, Statement, Token};
@@ -270,6 +270,9 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
     pub(crate) site_places: Vec<(Site, Place)>,
+    /// The mention of the lemma of each rule of computation a comparison
+    /// read, by the address of its block and its member.
+    rule_mentions: HashMap<(usize, Member), Term>,
 
     reads: RefCell<Reads<'s>>,
 
@@ -356,6 +359,7 @@ impl<'s> Elaboration<'s> {
             not_checked: Vec::new(),
             places: Vec::new(),
             site_places: Vec::new(),
+            rule_mentions: HashMap::new(),
             reads: RefCell::default(),
             fronts: Vec::new(),
             proposal: None,
@@ -756,6 +760,28 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.cycles.whole(member)
     }
 
+    fn rules(&self) -> Option<&'s Rules> {
+        let names: &'s Names = self.names;
+        (!names.rules.is_empty()).then_some(&names.rules)
+    }
+
+    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
+        let (lemma, member) = rule.lemma();
+        let key = (Arc::as_ptr(lemma) as usize, member);
+        if let Some(mention) = self.rule_mentions.get(&key) {
+            return Some(*mention);
+        }
+        // The block mentions the lemma, at a site of its own where the
+        // lemma's block has levels, and states the mention: the kernel
+        // reads the rules stated and no other.
+        let target = self.import(lemma, member);
+        let site = lemma.has_levels().then(|| self.site());
+        let mention = self.builder.mention(target, site);
+        self.builder.state_rule(mention);
+        self.rule_mentions.insert(key, mention);
+        Some(mention)
+    }
+
     fn leans(&mut self, member: Member, place: Option<Place>) {
         let place = place.unwrap_or_else(|| self.place(self.standing_at));
         self.leans.push((member, place));
@@ -894,6 +920,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             Wrong::Malformed
             | Wrong::HypothesisType
             | Wrong::KnownShape
+            | Wrong::NoRule
             | Wrong::ProofNotShown
             | Wrong::ActionNotStated
             | Wrong::ActionNotWitnessed
