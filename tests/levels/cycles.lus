@@ -1,0 +1,18 @@
+// A constraint that goes up a level around a cycle is refused.
+
+Pack = ghost type { Pack(T: Type, value: T) };
+
+// A local is no instance: it stands at one level.
+own_type = function () -> Type {
+    T = Type; //~ ERROR LUS2006
+    inside: T = T;
+    T
+};
+
+// A value cannot hold its own type one level down.
+holds_itself = function (pack: Pack) -> Pack {
+    again: Pack = pack;
+    wrapped: Pack = .Pack(Pack, again);
+    same: (first: Pack, second: Pack) = (first = again, second = wrapped);
+    again
+};

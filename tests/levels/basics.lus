@@ -1,0 +1,26 @@
+// Universe levels are inferred: each `Type` is a level of its own, and a
+// mention of a definition of another block reads it at levels of its own.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+Pack = ghost type { Pack(T: Type, value: T) };
+
+// A `Type` used as a value of a `Type` lives one level up.
+Z = Type;
+W: Z = Z;
+kinds: List(Type) = .Prepend(Natural, .Prepend(Type, .Nil));
+
+// `List(Natural)` and `List(Type)` share no level.
+numbers: List(Natural) = .Prepend(.Zero, .Nil);
+lists: List(List(Type)) = .Prepend(kinds, .Nil);
+
+// A type that holds a type holds itself at another level.
+small: Pack = .Pack(Natural, .Zero);
+packed: Pack = .Pack(Pack, small);
+twice: Pack = .Pack(Pack, packed);
+
+// A type at one level is a type at every level above.
+identity = function (T: Type, value: T) -> T { value };
+of_type = identity(Type, Natural);
+of_types = identity(Type, Type);
+of_pack = identity(Pack, twice);

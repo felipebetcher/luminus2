@@ -1,0 +1,46 @@
+// A tower of structures on one carrier, each holding the one below, with
+// an instance at each height built on the one below and read through its
+// fields; and containers of types that hold one another.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+Pack = ghost type { Pack(T: Type, value: T) };
+
+S0 = ghost type (T: Type) {
+    S0(operation: ghost function (a: T, b: T) -> T),
+};
+S1 = ghost type (T: Type) {
+    S1(base: S0(T), operation: ghost function (a: T, b: T) -> T),
+};
+S2 = ghost type (T: Type) {
+    S2(base: S1(T), operation: ghost function (a: T, b: T) -> T),
+};
+S3 = ghost type (T: Type) {
+    S3(base: S2(T), operation: ghost function (a: T, b: T) -> T),
+};
+
+i0: S0(Natural) = .S0(function (a, b) { a });
+i1: S1(Natural) = .S1(i0, function (a, b) { b });
+i2: S2(Natural) = .S2(i1, function (a, b) { a });
+i3: S3(Natural) = .S3(i2, function (a, b) { b });
+use2 = i2.base.base.operation(.Zero, .Zero);
+use3 = i3.base.base.base.operation(.Zero, .Zero);
+
+// The same structures on a carrier one level up.
+k0: S0(Type) = .S0(function (a, b) { a });
+k1: S1(Type) = .S1(k0, function (a, b) { b });
+k2: S2(List(Type)) = .S2(.S1(.S0(function (a, b) { a }), function (a, b) { b }), function (a, b) { a });
+
+// Containers of types in one body: each pack holds the pack below, one
+// level up, beside a list of types whose head is the list type below.
+climb = function () -> Pack {
+    p0: Pack = .Pack(Natural, .Zero);
+    l0: List(Type) = .Prepend(Natural, .Nil);
+    p1 = Pack.Pack(Pack, p0);
+    l1: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    p2 = Pack.Pack(Pack, p1);
+    l2: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    p3 = Pack.Pack(Pack, p2);
+    l3: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));
+    p3
+};

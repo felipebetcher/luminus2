@@ -1,0 +1,81 @@
+// Structures that hold types and functions between them, used at several
+// levels at once: categories, functors, and the category of categories,
+// which holds categories as its objects one level up.
+
+Category = ghost type {
+    Category(
+        Object: Type,
+        Arrow: ghost function (from: Object, to: Object) -> Type,
+        identity: ghost function (at: Object) -> Arrow(at, at),
+    ),
+};
+
+Functor = ghost type (C: Category, D: Category) {
+    Functor(
+        object: ghost function (at: C.Object) -> D.Object,
+        map: ghost function (from: C.Object, to: C.Object, arrow: C.Arrow(from, to))
+            -> D.Arrow(object(from), object(to)),
+    ),
+};
+
+identity_functor = function (C: Category) -> Functor(C, C) {
+    .Functor(function (at) { at }, function (from, to, arrow) { arrow })
+};
+
+// The category of types and functions.
+types: Category = .Category(
+    Type,
+    function (from, to) { function (value: from) -> to },
+    function (at) { function (value) { value } },
+);
+
+// The category of categories and functors.
+categories: Category = .Category(
+    Category,
+    function (C, D) { Functor(C, D) },
+    function (C) { identity_functor(C) },
+);
+
+// Each mention of `categories` is an instance, so a category of
+// categories is an object of another, and that one of a third.
+c0: Category = types;
+c1: Category = categories;
+in1: c1.Object = c0;
+c2: Category = categories;
+in2: c2.Object = c1;
+c3: Category = categories;
+in3: c3.Object = c2;
+
+// The same climb in one body, where each step is a local.
+tower = function () -> Category {
+    t0: Category = types;
+    t1 = Category.Category(
+        Category,
+        function (C, D) { Functor(C, D) },
+        function (C) { identity_functor(C) },
+    );
+    step1: t1.Object = t0;
+    t2 = Category.Category(
+        Category,
+        function (C, D) { Functor(C, D) },
+        function (C) { identity_functor(C) },
+    );
+    step2: t2.Object = t1;
+    t2
+};
+
+// A definition is read at an instance at each mention, so `c1` is an
+// object of `c1` at other levels.
+again: c1.Object = c1;
+
+// A local stands at one level: a category of categories is no object of
+// itself.
+itself = function () -> Category {
+    all = Category.Category( //~ ERROR LUS2006
+        Category,
+        function (C, D) { Functor(C, D) },
+        function (C) { identity_functor(C) },
+    );
+    inside: all.Object = all;
+    all
+};
