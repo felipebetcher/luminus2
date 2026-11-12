@@ -5,7 +5,9 @@
 //! `Computes(T, lhs, rhs)`, and is stored nowhere else: `Rule::read`
 //! gives the two sides as terms of the lemma's block and the left side
 //! in preorder, one key for each position. A position is a parameter of
-//! the lemma or a member applied to positions.
+//! the lemma, a member applied to positions, or a number as written: a
+//! number is one position whatever it is, and is matched by a closed
+//! number equal to it, so a rule on `f(1000000)` costs one key.
 //!
 //! `Rules` is the rules in force somewhere: a persistent map from a head
 //! to a discrimination tree of the left sides on it (first-order term
@@ -72,6 +74,9 @@ pub(crate) enum Key {
         arity: u32,
         call: bool,
     },
+    /// A number as written: its sign and its magnitude are in the term
+    /// of the position (`Rule::number`).
+    Number,
 }
 
 /// A rule of computation, as its lemma states it.
@@ -154,6 +159,10 @@ impl Rule {
                     keys.push(Key::Parameter(parameter));
                     continue;
                 }
+                Form::Number { .. } => {
+                    keys.push(Key::Number);
+                    continue;
+                }
                 Form::Mention(target, _) => (target, None),
                 Form::Application {
                     function,
@@ -208,12 +217,45 @@ impl Rule {
         (&self.lemma, self.member)
     }
 
+    /// The number written at a position: whether it is below zero, and
+    /// its magnitude.
+    pub(crate) fn number(&self, position: usize) -> Option<(bool, &[u32])> {
+        match self.lemma.form(self.terms[position]) {
+            Form::Number {
+                negative,
+                magnitude,
+                ..
+            } => Some((negative, magnitude)),
+            _ => None,
+        }
+    }
+
+    /// The constructors of the `Natural` a number written at a position
+    /// is of, `.Zero` then `.Successor`: none for a number of another
+    /// type, which no constructor writes.
+    pub(crate) fn natural_constructors(&self, position: usize) -> Option<[Symbol; 2]> {
+        let Form::Number { type_, .. } = self.lemma.form(self.terms[position]) else {
+            return None;
+        };
+        let Form::Mention(target, _) = self.lemma.form(type_) else {
+            return None;
+        };
+        let (of, former) = named(&self.lemma, target);
+        if of.known(former) != Some(Known::Natural) {
+            return None;
+        }
+        match of.constructors(former) {
+            [zero, successor] => Some([Symbol::of(of, *zero), Symbol::of(of, *successor)]),
+            _ => None,
+        }
+    }
+
     /// The head of the left side.
     #[must_use]
     pub fn head(&self) -> Symbol {
         match self.keys[0] {
             Key::Applied { symbol, .. } => symbol,
-            Key::Parameter(_) => unreachable!("a left side is a call"),
+            Key::Parameter(_) | Key::Number => unreachable!("a left side is a call"),
         }
     }
 
@@ -254,6 +296,8 @@ pub(crate) struct Node {
     pub(crate) parameter: Option<Arc<Node>>,
     /// Where it is a member applied, by the member and its arity.
     pub(crate) applied: Vec<(Symbol, u32, Arc<Node>)>,
+    /// Where it is a number as written, by its sign and its magnitude.
+    pub(crate) numbers: Vec<(bool, Box<[u32]>, Arc<Node>)>,
     /// The rules whose left side ends here.
     pub(crate) rules: Vec<Arc<Rule>>,
 }
@@ -266,27 +310,51 @@ impl Node {
             .map(|(_, _, node)| node)
     }
 
-    /// The tree with one more left side: the nodes on the way of its
-    /// keys are copied, the last holding the rule, and every other node
-    /// is shared. A loop down the keys and one back up, so a long left
-    /// side nests nothing. O(the keys, and the edges of each node on the
-    /// way).
-    fn with(node: Option<&Arc<Node>>, keys: &[Key], rule: &Arc<Rule>) -> Arc<Node> {
+    pub(crate) fn number(&self, negative: bool, magnitude: &[u32]) -> Option<&Arc<Node>> {
+        self.numbers
+            .iter()
+            .find(|(held, words, _)| *held == negative && **words == *magnitude)
+            .map(|(_, _, node)| node)
+    }
+
+    /// The tree with one more left side, from the position `first` of
+    /// its keys on: the nodes on the way of its keys are copied, the
+    /// last holding the rule, and every other node is shared. A loop
+    /// down the keys and one back up, so a long left side nests nothing.
+    /// O(the keys, and the edges of each node on the way).
+    fn with(node: Option<&Arc<Node>>, first: usize, rule: &Arc<Rule>) -> Arc<Node> {
         let copy_of =
             |node: Option<&Arc<Node>>| node.map_or_else(Node::default, |node| (**node).clone());
+        let keys = &rule.keys[first..];
+        let number = |position: usize| rule.number(first + position).expect("a number is written");
         let mut copies = Vec::with_capacity(keys.len());
         let mut at = copy_of(node);
-        for key in keys {
+        for (position, key) in keys.iter().enumerate() {
             let next = match key {
                 Key::Parameter(_) => copy_of(at.parameter.as_ref()),
                 Key::Applied { symbol, arity, .. } => copy_of(at.child(*symbol, *arity)),
+                Key::Number => {
+                    let (negative, magnitude) = number(position);
+                    copy_of(at.number(negative, magnitude))
+                }
             };
             copies.push(std::mem::replace(&mut at, next));
         }
         at.rules.push(Arc::clone(rule));
         let mut below = Arc::new(at);
-        for (key, mut copy) in keys.iter().zip(copies).rev() {
+        for ((position, key), mut copy) in keys.iter().enumerate().zip(copies).rev() {
             match key {
+                Key::Number => {
+                    let (negative, magnitude) = number(position);
+                    let place = copy
+                        .numbers
+                        .iter()
+                        .position(|(held, words, _)| *held == negative && **words == *magnitude);
+                    match place {
+                        Some(place) => copy.numbers[place].2 = below,
+                        None => copy.numbers.push((negative, magnitude.into(), below)),
+                    }
+                }
                 Key::Parameter(_) => copy.parameter = Some(below),
                 Key::Applied { symbol, arity, .. } => {
                     let place = copy
@@ -313,7 +381,10 @@ impl Drop for Node {
         let held = |node: &mut Node| -> Vec<Arc<Node>> {
             let applied = std::mem::take(&mut node.applied);
             let applied = applied.into_iter().map(|(_, _, node)| node);
-            node.parameter.take().into_iter().chain(applied).collect()
+            let numbers = std::mem::take(&mut node.numbers);
+            let numbers = numbers.into_iter().map(|(_, _, node)| node);
+            let parameter = node.parameter.take().into_iter();
+            parameter.chain(applied).chain(numbers).collect()
         };
         let mut last = held(self);
         while let Some(node) = last.pop() {
@@ -361,7 +432,7 @@ impl Rules {
     pub fn with(&self, rule: Arc<Rule>) -> Self {
         let head = rule.head();
         let mut entry = self.heads.get(&head).cloned().unwrap_or_default();
-        entry.tree = Some(Node::with(entry.tree.as_ref(), &rule.keys[1..], &rule));
+        entry.tree = Some(Node::with(entry.tree.as_ref(), 1, &rule));
         entry.rules.push(Arc::clone(&rule));
         let mut heads = self.heads.with(head, entry);
         for (_, symbol) in rule.calls_inside() {

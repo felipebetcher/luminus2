@@ -35,8 +35,10 @@
 //! then stuck on the unknown and never different.
 //!
 //! `symbol_of` is the one place that says which member a value is
-//! written with: a closed `Natural` is `.Zero` or `.Successor` there
-//! once literals are values (phase 13).
+//! written with: a closed `Natural` is `.Zero` or `.Successor` there,
+//! and a list `.Nil` or `.Prepend`. Where a left side writes a number,
+//! the argument is read as a closed number, through every layer, and
+//! goes down the edge of the number equal to it (`closed_number`).
 //!
 //! Time: O(1) for a head with no rule. Otherwise one read of each
 //! position the left sides on the head name, each tried as its member
@@ -75,6 +77,8 @@ struct Call<U> {
 /// How a value is written, for a pattern.
 enum Written<U> {
     Applied(Symbol, Arguments),
+    /// A closed number: whether it is below zero, and its magnitude.
+    Number(bool, Vec<u32>),
     Unknown(U),
     Other,
 }
@@ -220,6 +224,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// A value as the closed number it is: a number of a fixed type as
+    /// it stands, and a `Natural` through every layer of it, however it
+    /// is written. O(the layers, each costing its words).
+    fn closed_number(&mut self, value: Value<R::Unknown>) -> Result<Written<R::Unknown>, Wrong> {
+        if let Value::Literal(literal) = value
+            && let crate::value::LiteralNode::Word {
+                negative,
+                magnitude,
+                ..
+            } = self.state.region.literals[literal.0]
+        {
+            let words = self.state.region.words(magnitude).to_vec();
+            return Ok(Written::Number(negative, words));
+        }
+        if self.state.layer(&self.run, value).of.is_none() {
+            return Ok(Written::Other);
+        }
+        let form = self.natural_form(value)?;
+        Ok(match form.rest {
+            None => Written::Number(false, form.closed),
+            Some(rest) => match self.state.flexible(rest) {
+                Some(unknown) => Written::Unknown(unknown),
+                None => Written::Other,
+            },
+        })
+    }
+
     /// The rules whose left side matches the values still to read, from
     /// a node of the tree, with the value each parameter position met.
     /// `todo` holds the values to read, the next one last.
@@ -233,11 +264,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((&value, rest)) = todo.split_last() else {
             return Ok((!node.rules.is_empty()).then_some(&node.rules[..]));
         };
-        if !node.applied.is_empty() {
+        if !node.applied.is_empty() || !node.numbers.is_empty() {
             let mut at = value;
             loop {
                 self.state.step()?;
                 at = self.state.force(&self.run, at)?;
+                if !node.numbers.is_empty() {
+                    match self.closed_number(at)? {
+                        Written::Unknown(unknown) => {
+                            waits.get_or_insert(unknown);
+                        }
+                        Written::Number(negative, magnitude) => {
+                            if let Some(child) = node.number(negative, &magnitude) {
+                                let kept = bound.len();
+                                let found = self
+                                    .nested(|check| check.match_node(child, rest, bound, waits))?;
+                                if found.is_some() {
+                                    return Ok(found);
+                                }
+                                bound.truncate(kept);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 match self.symbol_of(at) {
                     Written::Unknown(unknown) => {
                         waits.get_or_insert(unknown);
@@ -263,7 +313,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             bound.truncate(kept);
                         }
                     }
-                    Written::Other => {}
+                    Written::Other | Written::Number(..) => {}
                 }
                 match self.opened_value(at)? {
                     Some(next) => at = next,
@@ -381,7 +431,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut values = vec![None; rule.binders as usize];
         let parameters = rule.keys.iter().filter_map(|key| match key {
             Key::Parameter(parameter) => Some(*parameter),
-            Key::Applied { .. } => None,
+            Key::Applied { .. } | Key::Number => None,
         });
         for (parameter, value) in parameters.zip(bound) {
             values[parameter as usize].get_or_insert(*value);

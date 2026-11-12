@@ -15,9 +15,10 @@
 //! term-rewriting systems", 1982), where a definition is above every one
 //! whose body is written before its own, and a constructor, a former and
 //! a sort are below every definition. Both sides are read as first-order
-//! terms: a parameter, or a member applied. A right side that holds a
-//! function, a `match`, a binder or a parameter applied is not shown to
-//! end. O(the pairs of positions of the two sides), each pair asked
+//! terms: a parameter, a member applied, or a number as written, which
+//! is above a lesser number of its sign and above nothing else. A right
+//! side that holds a function, a `match`, a binder or a parameter
+//! applied is not shown to end. O(the pairs of positions of the two sides), each pair asked
 //! once.
 //!
 //! **Its critical pairs join** (Knuth and Bendix, 1970; with the order
@@ -29,7 +30,11 @@
 //! way and the two results are compared, every rule in force. Two left
 //! sides that match no term together make no pair. Unification is of
 //! first-order terms (Robinson, 1965), with a parameter defined in place
-//! as a branch of a `match` defines a variable. O(the left sides on the
+//! as a branch of a `match` defines a variable. A number of the
+//! `Natural` meets `.Zero` where it is zero and `.Successor(p)` where it
+//! is not, `p` then meeting the number one less: a position says how
+//! many less than the number written there it stands for, so a number
+//! is never written out as its constructors. O(the left sides on the
 //! heads the rule names) to find the pairs, and one comparison for each.
 //!
 //! **It joins the definitions.** The same question against unfolding.
@@ -52,6 +57,8 @@ use std::sync::Arc;
 use luminus_terms::{
     Block, Declaration, Form, Import, Member, Read, Target, Term, TermBuilder, Unknown,
 };
+
+use luminus_structures::natural;
 
 use crate::check::Check;
 use crate::rules::{Key, Rule, Rules, Symbol, named};
@@ -206,8 +213,10 @@ struct Shapes {
     equal: HashMap<(u32, u32), bool>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Symbolic {
+    /// A number as written: whether it is below zero, and its magnitude.
+    Number(bool, Box<[u32]>),
     Parameter(u32),
     /// A member, with its rank where it is a definition or a declared
     /// member.
@@ -238,6 +247,15 @@ impl Shapes {
             }
             Form::Sort(..) => {
                 self.nodes.push((Symbolic::Sort, Vec::new()));
+                return Some(self.nodes.len() as u32 - 1);
+            }
+            Form::Number {
+                negative,
+                magnitude,
+                ..
+            } => {
+                let number = Symbolic::Number(negative, magnitude.into());
+                self.nodes.push((number, Vec::new()));
                 return Some(self.nodes.len() as u32 - 1);
             }
             Form::Mention(target, _) => (target, None),
@@ -294,9 +312,18 @@ impl Shapes {
 
     fn greater_asked(&mut self, left: u32, right: u32) -> bool {
         let (head, arguments) = self.nodes[left as usize].clone();
-        let Symbolic::Member(symbol, rank) = head else {
+        let (symbol, rank) = match head {
+            Symbolic::Member(symbol, rank) => (symbol, rank),
+            // A number is above a lesser number of its sign.
+            Symbolic::Number(negative, magnitude) => {
+                return matches!(
+                    &self.nodes[right as usize].0,
+                    Symbolic::Number(other, lesser) if *other == negative
+                        && natural::compare(&magnitude, lesser) == std::cmp::Ordering::Greater
+                );
+            }
             // A parameter and a sort are above nothing.
-            return false;
+            Symbolic::Parameter(_) | Symbolic::Sort => return false,
         };
         if arguments
             .iter()
@@ -307,7 +334,7 @@ impl Shapes {
         let (other, theirs) = self.nodes[right as usize].clone();
         let (same, above) = match other {
             Symbolic::Parameter(_) => return false,
-            Symbolic::Sort => (false, rank.is_some()),
+            Symbolic::Sort | Symbolic::Number(..) => (false, rank.is_some()),
             Symbolic::Member(other_symbol, other_rank) => (
                 symbol == other_symbol,
                 match (rank, other_rank) {
@@ -359,8 +386,18 @@ fn ends(rule: &Rule, precedence: &dyn Fn(&Arc<Block>, Member) -> Rank) -> bool {
     }
 }
 
-/// A position of the left side of one of the two rules of a pair.
-type Position = (usize, usize);
+/// A position of the left side of one of the two rules of a pair: the
+/// rule, the position, and how many less than the number written there
+/// it stands for, zero at any other position.
+type Position = (usize, usize, u32);
+
+/// The number a position stands for, where a number is written there
+/// and is not less than what is taken from it.
+fn number_at(rules: [&Rule; 2], at: Position) -> Option<(bool, Vec<u32>)> {
+    let (negative, magnitude) = rules[at.0].number(at.1)?;
+    let magnitude = natural::difference(magnitude, &[at.2][..usize::from(at.2 > 0)])?;
+    Some((negative, magnitude))
+}
 
 /// The most general unifier of two patterns, where they have one: what
 /// each parameter it defines is, as a position. A parameter is named by
@@ -377,7 +414,7 @@ fn unify(
                 Some(next) => at = *next,
                 None => return at,
             },
-            Key::Applied { .. } => return at,
+            Key::Applied { .. } | Key::Number => return at,
         }
     };
     let occurs =
@@ -394,7 +431,7 @@ fn unify(
                                 work.push(*next);
                             }
                         }
-                        Key::Applied { .. } => {}
+                        Key::Applied { .. } | Key::Number => {}
                     }
                 }
             }
@@ -430,9 +467,33 @@ fn unify(
                 }
                 let (mut left, mut right) = (one.1 + 1, other.1 + 1);
                 for _ in 0..arity {
-                    work.push(((one.0, left), (other.0, right)));
+                    work.push(((one.0, left, 0), (other.0, right, 0)));
                     left = rules[one.0].end(left);
                     right = rules[other.0].end(right);
+                }
+            }
+            (Key::Number, Key::Number) => {
+                if number_at(rules, one)? != number_at(rules, other)? {
+                    return None;
+                }
+            }
+            (Key::Number, Key::Applied { symbol, arity, .. })
+            | (Key::Applied { symbol, arity, .. }, Key::Number) => {
+                let (number, applied) = match rules[one.0].keys[one.1] {
+                    Key::Number => (one, other),
+                    _ => (other, one),
+                };
+                // A number of the `Natural` is the constructor it
+                // stands for; a number of any other type is none.
+                let [zero, successor] = rules[number.0].natural_constructors(number.1)?;
+                let (_, magnitude) = number_at(rules, number)?;
+                match magnitude.is_empty() {
+                    true if (symbol, arity) == (zero, 0) => {}
+                    false if (symbol, arity) == (successor, 1) => work.push((
+                        (number.0, number.1, number.2.checked_add(1)?),
+                        (applied.0, applied.1 + 1, 0),
+                    )),
+                    _ => return None,
                 }
             }
         }
@@ -645,7 +706,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         position: usize,
         inner: &'s Arc<Rule>,
     ) -> Asked<'s, bool, R> {
-        let Some(defined) = unify([host, inner], (0, position), (1, 0)) else {
+        let Some(defined) = unify([host, inner], (0, position, 0), (1, 0, 0)) else {
             return Ok(true);
         };
         let sides = [self.rule_opened(host)?, self.rule_opened(inner)?];
@@ -662,6 +723,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     rules[at.0].terms[at.1],
                     sides[at.0].environment,
                 )?;
+                let value = self.state.less(&self.run, value, at.2)?;
                 self.state.region.refine(local, value);
             }
             let by_inner = self.state.evaluate(

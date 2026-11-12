@@ -1,0 +1,16 @@
+// What LUS2051 asks of a rule whose left side writes a number.
+
+external before: function (n: Natural) -> Natural;
+external before_proved: function (p: Natural) -> Equal(before(.Successor(p)), p);
+before_successor = function (p: Natural) -> Computes(before(.Successor(p)), p) {
+    before_proved(p)
+};
+
+// The number is read by the rule on `.Successor` too, to another value.
+external before_five_proved: Equal(before(5), 3);
+before_five: Computes(before(5), 3) = before_five_proved; //~ ERROR LUS2051
+
+// A rule that goes up from a number to a greater one may not end.
+external up: function (n: Natural) -> Natural;
+external up_proved: Equal(up(2), up(3));
+up_two: Computes(up(2), up(3)) = up_proved; //~ ERROR LUS2051

@@ -230,6 +230,32 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         self.region.literal(LiteralNode::Offset { of, by, rest })
     }
 
+    /// A closed `Natural` that many less: the number itself where
+    /// nothing is taken from it.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the value is no closed number that large.
+    pub(crate) fn less<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        by: u32,
+    ) -> Result<Value<U>, Wrong> {
+        if by == 0 {
+            return Ok(value);
+        }
+        let value = self.force(run, value)?;
+        let layer = self.layer(run, value);
+        match (layer.of, layer.rest) {
+            (Some(of), None) => {
+                let words = natural::difference(&layer.closed, &[by]).ok_or(Wrong::Malformed)?;
+                Ok(self.number(of, &words))
+            }
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
     /// A layer as a value again.
     fn rebuilt(&mut self, layer: &Layer<U>, of: Rigid) -> Value<U> {
         match layer.rest {

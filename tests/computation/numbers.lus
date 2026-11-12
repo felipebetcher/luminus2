@@ -1,0 +1,39 @@
+// A number written in the left side of a rule is one position, matched
+// by a closed number equal to it however that number is written.
+
+external at: function (n: Natural, m: Natural) -> Natural;
+
+external at_million_proved: function (m: Natural) -> Equal(at(1000000, m), m);
+at_million = function (m: Natural) -> Computes(at(1000000, m), m) {
+    at_million_proved(m)
+};
+
+read = function (m: Natural) -> Equal(at(1000000, m), m) { .Reflexivity };
+by_constructor = function (m: Natural) -> Equal(at(.Successor(999999), m), m) { .Reflexivity };
+computed = function (m: Natural) -> Equal(at(1000 * 1000, m), m) { .Reflexivity };
+
+// Another number is another position: the two rules meet at no value.
+external at_seven_proved: function (m: Natural) -> Equal(at(7, m), 0);
+at_seven = function (m: Natural) -> Computes(at(7, m), 0) {
+    at_seven_proved(m)
+};
+seven = function (m: Natural) -> Equal(at(3 + 4, m), 0) { .Reflexivity };
+
+// A left side written with `.Successor` reads a closed number.
+external before: function (n: Natural) -> Natural;
+external before_proved: function (p: Natural) -> Equal(before(.Successor(p)), p);
+before_successor = function (p: Natural) -> Computes(before(.Successor(p)), p) {
+    before_proved(p)
+};
+of_number: Equal(before(18446744073709551616), 18446744073709551615) = .Reflexivity;
+
+// A rule on a number and one on `.Successor` read that number both: they
+// are one rule set where the two readings convert.
+external before_five_proved: Equal(before(5), 4);
+before_five: Computes(before(5), 4) = before_five_proved;
+
+// A rule that goes down from a number to a lesser one ends.
+external down: function (n: Natural) -> Natural;
+external down_proved: Equal(down(3), down(2));
+down_three: Computes(down(3), down(2)) = down_proved;
+stepped: Equal(down(3), down(2)) = .Reflexivity;
