@@ -717,7 +717,7 @@ impl Quote {
         unknown: Unknown,
         solved: Unknown,
     ) -> Result<Term, Escape> {
-        let type_ = check.run.unknown_type(unknown);
+        let type_ = check.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
         quote(check, type_, Target::ScopeOf(solved))?;
         let restricted = check.unknown_beside(solved, type_);
         let builder = Self::builder(check);

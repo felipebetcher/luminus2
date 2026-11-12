@@ -498,9 +498,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
     /// The environment an unknown's scope reads.
     fn home(&self, unknown: Unknown) -> Environment;
 
-    /// The type of an unknown.
-    fn unknown_type(&self, unknown: Unknown) -> Value<Unknown>;
-
     /// Whether the scope of `inner` is that of `outer` or goes on from it.
     fn within(&self, outer: Unknown, inner: Unknown) -> bool;
 
@@ -733,6 +730,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut typed = walked?;
         typed.made.apart = Some(apart);
         Ok(typed)
+    }
+
+    /// The rule of a type that stands as the type expected: a term typed
+    /// whose type is a sort is a type a rule may ask a part at.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, and the unknown its type waits on.
+    pub fn as_expected(
+        &mut self,
+        type_: &Typed<R::Unknown>,
+    ) -> Result<Expected<R::Unknown>, Refusal<R::Unknown>> {
+        self.is_sort(type_.type_())?;
+        Ok(Expected(self.value(type_)?))
     }
 
     /// The rule of a term found where a type is asked: the two fit, and

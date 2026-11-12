@@ -77,6 +77,7 @@ use luminus_terms::{
 
 use crate::check::Check;
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::typed::{Expected, Over, Typed};
 use crate::typing::Telescope;
 use crate::value::{Arguments, Environment, Global, LiteralNode, RigidNode, RowNode, Value};
 
@@ -1007,25 +1008,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// and what the parts refuse.
     pub fn cast<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        from: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
-        to: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
-        proof: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-        value: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<(), E>,
-    ) -> Result<Value<R::Unknown>, E> {
+        node: Over<'s, R>,
+        from: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        to: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        value: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
         let types = (|| {
-            let (from, sort) = from(self)?;
-            self.is_sort(sort)?;
-            let (to, sort) = to(self)?;
-            self.is_sort(sort)?;
-            let proved = proof(self)?;
-            self.proves_equal(proved, from, to)?;
-            Ok::<_, E>((from, to))
+            let from = from(self)?;
+            self.take(&from).map_err(Refusal::from)?;
+            self.is_sort(from.type_())?;
+            let to = to(self)?;
+            self.take(&to).map_err(Refusal::from)?;
+            self.is_sort(to.type_())?;
+            let proof = proof(self)?;
+            self.take(&proof).map_err(Refusal::from)?;
+            let sides = (
+                self.value(&from).map_err(Refusal::from)?,
+                self.value(&to).map_err(Refusal::from)?,
+            );
+            self.proves_equal(proof.type_(), sides.0, sides.1)?;
+            Ok::<_, E>((from, to, proof, sides))
         })();
         self.leave();
-        let (from, to) = types?;
-        value(self, from)?;
-        Ok(to)
+        let (from, to, proof, (from_type, to_type)) = types?;
+        let asked = self.expected(from_type);
+        let value = value(self, asked)?;
+        self.part_at::<E>(&value, asked)?;
+        let parts = [&from, &to, &proof, &value].map(|part| self.here(part));
+        Ok(self.typed(node, to_type, |builder| {
+            builder.cast(parts[0], parts[1], parts[2], parts[3])
+        }))
     }
 
     /// Refuses unless a type is an `Equal` of two given sides, in either
@@ -1090,40 +1104,52 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the parts refuse.
     pub fn ap<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        family: impl FnOnce(&mut Self) -> Result<(Value<R::Unknown>, Value<R::Unknown>), E>,
-        left: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-        right: impl FnOnce(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-        proof: impl FnOnce(&mut Self) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
+        node: Over<'s, R>,
+        family: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        left: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        right: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
         let proved = (|| {
-            let (family, type_) = family(self)?;
-            let mut telescope = self.telescope(type_)?;
+            let family = family(self)?;
+            self.take(&family).map_err(Refusal::from)?;
+            let applied = self.value(&family).map_err(Refusal::from)?;
+            let mut telescope = self.telescope(family.type_())?;
             if telescope.count() != 1 {
                 return Err(Refusal::from(Wrong::ArgumentCount).into());
             }
             let binder = self.parameter(&telescope).map_err(Refusal::from)?;
-            let left = left(self, binder)?;
-            let right = right(self, binder)?;
-            self.give(&mut telescope, left).map_err(Refusal::from)?;
+            let asked = self.expected(binder);
+            let left = left(self, asked)?;
+            let one = self.part_at::<E>(&left, asked)?;
+            let right = right(self, asked)?;
+            let other = self.part_at::<E>(&right, asked)?;
+            self.give(&mut telescope, one).map_err(Refusal::from)?;
             let sort = self.result(&telescope).map_err(Refusal::from)?;
             self.is_sort(sort)?;
-            let proved = proof(self)?;
-            self.proves_equal(proved, left, right)?;
-            let Some(equality) = self.equality(proved).map_err(Refusal::from)? else {
+            let proof = proof(self)?;
+            self.take(&proof).map_err(Refusal::from)?;
+            self.proves_equal(proof.type_(), one, other)?;
+            let Some(equality) = self.equality(proof.type_()).map_err(Refusal::from)? else {
                 return Err(Refusal::from(Wrong::Mismatch).into());
             };
             let at = |check: &mut Self, value| {
                 let given = check.values(&[value]);
-                check.state.applied(&check.run, family, given)
+                check.state.applied(&check.run, applied, given)
             };
-            let (one, other) = (
-                at(self, left).map_err(Refusal::from)?,
-                at(self, right).map_err(Refusal::from)?,
+            let (at_one, at_other) = (
+                at(self, one).map_err(Refusal::from)?,
+                at(self, other).map_err(Refusal::from)?,
             );
-            Ok::<_, E>(self.equal_at(equality.former, sort, one, other))
+            let type_ = self.equal_at(equality.former, sort, at_one, at_other);
+            Ok::<_, E>((family, left, right, proof, type_))
         })();
         self.leave();
-        proved
+        let (family, left, right, proof, type_) = proved?;
+        let parts = [&family, &left, &right, &proof].map(|part| self.here(part));
+        Ok(self.typed(node, type_, |builder| {
+            builder.ap(parts[0], parts[1], parts[2], parts[3])
+        }))
     }
 }

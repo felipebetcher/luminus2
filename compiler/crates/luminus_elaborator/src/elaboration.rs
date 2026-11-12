@@ -877,6 +877,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check.stated_value(value, type_, naming)
     }
 
+    fn unknown_type(&self, unknown: Unknown) -> Option<Value<Unknown>> {
+        self.unknowns.get(unknown.index()).map(|entry| entry.type_)
+    }
+
     fn site_made(&mut self, site: Site) {
         self.site_places.push((site, self.place(self.standing_at)));
     }
@@ -1105,10 +1109,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
 impl<'s> Writes<'s> for Elaboration<'s> {
     fn home(&self, unknown: Unknown) -> Environment {
         self.unknowns[unknown.index()].home
-    }
-
-    fn unknown_type(&self, unknown: Unknown) -> Value<Unknown> {
-        self.unknowns[unknown.index()].type_
     }
 
     fn within(&self, outer: Unknown, inner: Unknown) -> bool {

@@ -166,13 +166,12 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             }
             if position < left.len() {
                 let type_ = check.parameter(&forming.telescope)?;
-                let term = write_back(check, type_)?;
                 let name = signs[upto].name.clone();
                 let name = name.map(|name| check.run_mut().writer.name(&name));
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
-                    type_: door(check, (term, Value::sort(None))),
+                    type_: check.written_typed(type_)?,
                 });
             }
             // The value: the former at what was written and at the
@@ -191,7 +190,7 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             Ok(BinderPart {
                 name,
                 mark: None,
-                type_: door(check, (applied, Value::sort(None))),
+                type_: check.infer(applied, inside)?,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),

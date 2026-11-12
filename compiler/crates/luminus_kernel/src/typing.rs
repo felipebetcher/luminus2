@@ -2624,31 +2624,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let type_ = match self.run.root().form(term) {
-            Form::Projection { .. } => return self.infer_projection(term, environment),
+        let node = Self::read_node(term, environment);
+        match self.run.root().form(term) {
+            Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
-            Form::Variable(index) => return self.infer_variable(term, index, environment),
-            Form::Mention(target, _) => {
-                return self.mention(Self::read_node(term, environment), target);
+            Form::Variable(index) => self.infer_variable(term, index, environment),
+            Form::Mention(target, _) => self.mention(node, target),
+            Form::Sort(class, _) => self.sort(node, class),
+            // A finished term holds no unknown; one of the block in work
+            // has the type whoever runs the rules gave it.
+            Form::Unknown { unknown, .. } => {
+                let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+                Ok(self.found(term, environment, type_))
             }
-            Form::Sort(class, _) => return self.sort(Self::read_node(term, environment), class),
-            // A finished term holds no unknown.
-            Form::Unknown { .. } => Err(Wrong::Malformed.into()),
             Form::Function { .. } => Err(Wrong::FunctionUnexpected.into()),
             Form::Tuple { .. } => Err(Wrong::TupleUnexpected.into()),
-            Form::TupleType { .. } => return self.infer_tuple_type(term, environment),
+            Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
-                return self.infer_literal(term, environment);
+                self.infer_literal(term, environment)
             }
-            Form::Sequence { .. } => return self.infer_sequence(term, environment),
-            Form::FunctionType { .. } => {
-                return self.infer_function_type(term, environment, false);
-            }
-            Form::Application { .. } => return self.infer_application(term, environment),
-            Form::Match { .. } => return self.infer_match(term, environment),
-        }?;
-        Ok(self.found(term, environment, type_))
+            Form::Sequence { .. } => self.infer_sequence(term, environment),
+            Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
+            Form::Application { .. } => self.infer_application(term, environment),
+            Form::Match { .. } => self.infer_match(term, environment),
+        }
     }
 
     /// The type of a number or of a list of a finished term: the type it
@@ -2901,8 +2901,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        let root = self.state.root;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Cast {
             from,
             to,
@@ -2912,23 +2911,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let part = |check: &mut Self, term| {
-            let type_ = check.infer(term, environment)?.type_();
-            let value = check.state.argument(&check.run, root, term, environment)?;
-            Ok::<_, Refusal<R::Unknown>>((value, type_))
-        };
         self.cast(
-            |check| part(check, from),
-            |check| part(check, to),
-            |check| check.infer(proof, environment).map(|typed| typed.type_()),
-            |check, expected| check.check(value, environment, expected).map(|_| ()),
+            Self::read_node(term, environment),
+            |check| check.infer(from, environment),
+            |check| check.infer(to, environment),
+            |check| check.infer(proof, environment),
+            |check, asked| check.check(value, environment, asked.type_()),
         )
     }
 
     /// The type of an `ap` of a finished term, apart as `infer_cast` is.
     #[inline(never)]
-    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<'s, Value<R::Unknown>, R> {
-        let root = self.state.root;
+    fn infer_ap(&mut self, term: Term, environment: Environment) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Ap {
             family,
             left,
@@ -2938,26 +2932,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
-        let argument = |check: &mut Self, term, expected| {
-            check.check(term, environment, expected)?;
-            Ok::<_, Refusal<R::Unknown>>(check.state.argument(
-                &check.run,
-                root,
-                term,
-                environment,
-            )?)
-        };
         self.ap(
-            |check| {
-                let type_ = check.infer(family, environment)?.type_();
-                let value = check
-                    .state
-                    .argument(&check.run, root, family, environment)?;
-                Ok::<_, Refusal<R::Unknown>>((value, type_))
-            },
-            |check, expected| argument(check, left, expected),
-            |check, expected| argument(check, right, expected),
-            |check| check.infer(proof, environment).map(|typed| typed.type_()),
+            Self::read_node(term, environment),
+            |check| check.infer(family, environment),
+            |check, asked| check.check(left, environment, asked.type_()),
+            |check, asked| check.check(right, environment, asked.type_()),
+            |check| check.infer(proof, environment),
         )
     }
 

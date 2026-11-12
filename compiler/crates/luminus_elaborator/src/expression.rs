@@ -66,9 +66,7 @@ use luminus_kernel::{
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
-use luminus_terms::{
-    Binder, Class, Default, Form, Kind, Kinded, Member, Read, Target, Term, Unknown,
-};
+use luminus_terms::{Class, Form, Kind, Kinded, Member, Read, Target, Term, Unknown};
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
@@ -450,9 +448,10 @@ fn check_inferred(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> E
     } else if crate::unify::differs(check, found, expected, at_node(node))? {
         // Two types that differ: one former at arguments proved equal
         // is a cast, and any other pair the mismatch.
-        return match cast_where_equal(check, node, term, found, expected)? {
-            Some(cast) => Ok(cast),
-            None => {
+        let typed = door(check, (term, found));
+        return match cast_where_equal(check, node, typed, expected)? {
+            Ok(cast) => Ok(cast.term()),
+            Err(_) => {
                 fits(check, found, expected, at_node(node))?;
                 Ok(term)
             }
@@ -1512,8 +1511,7 @@ impl<'a> SourceBinders<'a> {
                     ));
                 };
                 let type_value = check.local_type(local);
-                let type_term = write_back(check, type_value)?;
-                let type_ = door(check, (type_term, Value::sort(None)));
+                let type_ = check.written_typed(type_value)?;
                 stand_at(check, at_token(given));
                 Ok(BinderPart { name, mark, type_ })
             }
@@ -1774,7 +1772,7 @@ pub(crate) fn tuple_of<'s>(
     uses: bool,
 ) -> Elab<(Term, Value<Unknown>)> {
     type Field<'s> = TupleField<'s>;
-    let environment = check.run().writer.environment_now();
+    let _environment = check.run().writer.environment_now();
     // A local that several fields hold, and that the type of a field
     // after the first of them names, is named by the first: after the
     // last, a field states that each other one equals the first.
@@ -1808,15 +1806,15 @@ pub(crate) fn tuple_of<'s>(
             continue;
         }
         let (of, value) = (fields[position].type_, fields[position].value);
-        let (stated, proof) = reflexivity(check, node, of, value)?;
-        let proved = check.argument(proof, environment)?;
         for (added, other) in others.iter().enumerate() {
             let after = last + 1 + added;
+            let (stated, proof) = reflexivity(check, node, of, value)?;
+            let proved = check.value(&proof)?;
             fields.insert(
                 after,
                 TupleField {
                     name: "",
-                    part: Some(FieldPart::Place(proof)),
+                    part: Some(FieldPart::Walked(proof)),
                     type_: stated,
                     value: proved,
                     held: None,
@@ -1857,7 +1855,8 @@ pub(crate) fn tuple_of<'s>(
                 )
                 .map_err(escaped)?,
             };
-            let typed = door(check, (type_term, Value::sort(None)));
+            let environment = check.run().writer.environment_now();
+            let typed = check.infer(type_term, environment)?;
             let type_value = check.value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,
@@ -1954,7 +1953,7 @@ fn reflexivity(
     node: Node,
     of: Value<Unknown>,
     value: Value<Unknown>,
-) -> Elab<(Value<Unknown>, Term)> {
+) -> Elab<(Value<Unknown>, Typed<Unknown>)> {
     let stated = equal_in_file(check, node, [of, value, value])?;
     let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(stated)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -1972,20 +1971,19 @@ fn reflexivity(
     let count = check
         .fields_at(stated, 0)?
         .map_or(0, |telescope| telescope.given() as usize);
-    let mut given = Vec::with_capacity(count);
-    for position in 0..count {
-        let parameter = check.argument_at(arguments, position)?;
-        given.push(write_back(check, parameter)?);
-    }
     let target = match mentioned.block {
         None => Target::Own(constructor),
         Some(block) => check.run_mut().import(block, constructor),
     };
-    let head = check.mention(Fresh::NEW, target)?.term();
-    let proof = match given.is_empty() {
-        true => head,
-        false => check.run_mut().writer.raw().application(head, &given),
-    };
+    let head = check.mention(Fresh::NEW, target)?;
+    if count == 0 {
+        return Ok((stated, head));
+    }
+    let subject = check.subject();
+    let proof = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
+        let given = check.argument_at(arguments, parameter.position)?;
+        Ok::<_, Stop>(check.written_back(given, parameter.expected)?)
+    })?;
     Ok((stated, proof))
 }
 
@@ -2080,8 +2078,7 @@ impl<'s> Writing<'s> {
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
         let binding = check.bind_type(Fresh::NEW, mark, |check, _| {
-            let sort = check.expecting(Value::sort(None));
-            Ok::<_, Stop>(Some(check.written_back(type_, sort)?))
+            Ok::<_, Stop>(Some(check.written_typed(type_)?))
         })?;
         if let Some(local) = local {
             check.mention_local(local);
@@ -2874,18 +2871,19 @@ fn transport<'s>(
     }
     check.subject_is_proof(subject, scrutinee_type);
     let variable = Value::Local(variable);
-    let (cast, _) = cast_over(
+    let cast = cast_over(
         check,
         of,
         (other, variable),
         (expected, variable),
-        (scrutinee_term, scrutinee_type),
+        scrutinee_value,
         |check, expected| {
+            let expected = expected.type_();
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
             let run = check.run();
-            let (depth, _environment) = (run.scope.len(), run.writer.environment_now());
+            let depth = run.scope.len();
             let named = run
                 .scope
                 .iter()
@@ -2893,7 +2891,7 @@ fn transport<'s>(
                 .find(|entry| entry.local == variable)
                 .and_then(|entry| Some((entry.name?, run.binders[entry.binder as usize].mark)));
             let Some((name, mark)) = named else {
-                return Ok(check_against(check, *body, expected)?.term());
+                return check_against(check, *body, expected);
             };
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
@@ -2904,11 +2902,11 @@ fn transport<'s>(
             let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            let walked = walked?;
-            Ok(writing.finish(check, depth, walked)?.term())
+            writing.finish(check, depth, walked?)
         },
     )?;
-    Ok(Some(cast))
+    let _ = scrutinee_term;
+    Ok(Some(cast.term()))
 }
 
 /// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
@@ -2923,80 +2921,107 @@ fn cast_over<'s>(
     of: Value<Unknown>,
     (from_side, to_side): (Value<Unknown>, Value<Unknown>),
     (whole, leaf): (Value<Unknown>, Value<Unknown>),
-    (proof_term, proof_type): (Term, Value<Unknown>),
-    value: impl FnOnce(&mut Ck<'s>, Value<Unknown>) -> Elab<Term>,
-) -> Elab<(Term, Value<Unknown>)> {
-    let environment = check.run().writer.environment_now();
-    let of_term = write_back(check, of)?;
-    let (from_term, to_term) = (write_back(check, from_side)?, write_back(check, to_side)?);
-    let bound = check.run_mut().writer.raw().bind();
-    let level = check.run().writer.depth() - 1;
-    let over = match luminus_kernel::quote_abstracting(check, whole, leaf, level) {
-        Ok(over) => over,
-        Err(escape) => {
-            check.run_mut().writer.raw().abandon(level);
-            return Err(escaped(escape));
-        }
+    proof: Value<Unknown>,
+    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    // The family stands where nothing is counted, three times: made once,
+    // in the type the cast is from, and used again in the two others.
+    let family: std::cell::RefCell<Option<Typed<Unknown>>> = std::cell::RefCell::default();
+    let again = |check: &mut Ck<'s>| -> Elab<Typed<Unknown>> {
+        let family = family.borrow();
+        let family = family.as_ref().ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok(check.again(family)?)
     };
-    let binder = Binder {
-        type_: of_term,
-        name: None,
-        mark: None,
-        default: Default::Written,
+    let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
+        let subject = check.subject();
+        Ok::<_, Stop>(
+            check.call(Fresh::NEW, function, &subject, 1, |check, parameter| {
+                Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
+            })?,
+        )
     };
-    let run = check.run_mut();
-    let family = run
-        .writer
-        .raw()
-        .function(Kind::Erased, &[(bound, binder)], over);
-    // A function has its type found nowhere: the family is bound with
-    // the type it has, a function of the variable to a sort.
-    let bound = run.writer.raw().bind();
-    let any_sort = sort(check, None)?.term();
-    let run = check.run_mut();
-    let family_type = run
-        .writer
-        .raw()
-        .function_type(Kind::Erased, &[(bound, binder)], any_sort);
-    let family_type = check.evaluate(family_type, environment)?;
-    let family = door(check, (family, family_type));
-    // The family stands where nothing is counted, in the cast: its walk
-    // is kept apart, and the rule of the cast places nothing of it.
-    let family = check
-        .walked_apart(|check| with_its_type(check, family))?
-        .term();
-    let run = check.run_mut();
-    let from = run.writer.raw().application(family, &[from_term]);
-    let to = run.writer.raw().application(family, &[to_term]);
-    let proof = run.writer.raw().ap(family, from_term, to_term, proof_term);
-    let (from_value, to_value) = (
-        check.evaluate(from, environment)?,
-        check.evaluate(to, environment)?,
-    );
-    let proved = check.ap(
+    Ok(check.cast(
+        Fresh::NEW,
         |check| {
-            let type_ = check.infer(family, environment)?.type_();
-            Ok::<_, Stop>((check.argument(family, environment)?, type_))
+            let made = family_of(check, of, whole, leaf)?;
+            *family.borrow_mut() = Some(made);
+            let function = again(check)?;
+            applied(check, function, from_side)
         },
-        |_, _| Ok(from_side),
-        |_, _| Ok(to_side),
-        |_| Ok(proof_type),
-    )?;
-    let mut cast = None;
-    check.cast(
-        |_| Ok::<_, Stop>((from_value, Value::sort(None))),
-        |_| Ok((to_value, Value::sort(None))),
-        |_| Ok(proved),
-        |check, expected| {
-            cast = Some(value(check, expected)?);
-            Ok(())
+        |check| {
+            let function = again(check)?;
+            applied(check, function, to_side)
         },
-    )?;
-    let Some(cast) = cast else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    let cast = check.run_mut().writer.raw().cast(from, to, proof, cast);
-    Ok((cast, to_value))
+        |check| {
+            Ok(check.ap(
+                Fresh::NEW,
+                |check| again(check),
+                |check, asked| Ok::<_, Stop>(check.written_back(from_side, asked)?),
+                |check, asked| Ok(check.written_back(to_side, asked)?),
+                |check| proved(check, proof),
+            )?)
+        },
+        value,
+    )?)
+}
+
+/// The family a cast is along: a function of a value of `of` to the
+/// type `whole` with `leaf` written as that value, typed by the rules of
+/// a function type and of a function, and bound with its type.
+fn family_of(
+    check: &mut Ck<'_>,
+    of: Value<Unknown>,
+    whole: Value<Unknown>,
+    leaf: Value<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let depth = check.run().scope.len();
+    let family_type = check.function_type(
+        Fresh::NEW,
+        1,
+        Some(Kind::Erased),
+        false,
+        |check, _, _| {
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                type_: check.written_typed(of)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, local| check.run_mut().enter(None, local),
+        |check, _| sort(check, None),
+    );
+    check.run_mut().leave(depth);
+    let (family_type, _) = family_type?;
+    let asked = check.as_expected(&family_type)?;
+    let family = check.function(
+        Fresh::NEW,
+        asked,
+        Some(Kind::Erased),
+        1,
+        |_, _, _, _| Ok::<_, Stop>(Binds::Stated { name: None }),
+        |check, _, local, mark| check.run_mut().enter_marked(None, local, mark),
+        |check, inside, result| {
+            let level = check.run().writer.depth() - 1;
+            let over =
+                luminus_kernel::quote_abstracting(check, whole, leaf, level).map_err(escaped)?;
+            let typed = check.infer(over, inside)?;
+            Ok(check.checked(typed, result)?)
+        },
+    );
+    check.run_mut().leave(depth);
+    with_its_type(check, family?)
+}
+
+/// A proof in scope, by the rule of a variable where it is one, and
+/// written back and typed by the rules otherwise.
+fn proved(check: &mut Ck<'_>, proof: Value<Unknown>) -> Elab<Typed<Unknown>> {
+    match check.force(proof)? {
+        Value::Local(local) if check.run().locals.contains_key(&local) => {
+            Ok(check.variable(Fresh::NEW, local)?)
+        }
+        _ => Ok(check.written_typed(proof)?),
+    }
 }
 
 /// A proof in scope that two values are equal, in either order: the
@@ -3111,19 +3136,22 @@ fn argument_on(check: &mut Ck<'_>, type_: Value<Unknown>, path: &[u32]) -> Elab<
 fn cast_where_equal(
     check: &mut Ck<'_>,
     node: Node,
-    term: Term,
-    found: Value<Unknown>,
+    typed: Typed<Unknown>,
     expected: Value<Unknown>,
-) -> Elab<Option<Term>> {
+) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    let found = typed.type_();
     if check.holds_unknown(found)? || check.holds_unknown(expected)? {
-        return Ok(None);
+        return Ok(Err(typed));
     }
     let mut pairs = Vec::new();
     if !differing(check, found, expected, &mut Vec::new(), &mut pairs)? {
-        return Ok(None);
+        return Ok(Err(typed));
     }
-    let (mut term, mut current) = (term, found);
-    for (path, [proof, proof_type, of]) in pairs {
+    // Each cast is planned before any is written: a pair that cannot be
+    // cast leaves the term as it was.
+    let mut casts = Vec::with_capacity(pairs.len());
+    let mut current = found;
+    for (path, [proof, _, of]) in pairs {
         let from_side = argument_on(check, current, &path)?;
         let to_side = argument_on(check, expected, &path)?;
         // An earlier cast took every place its argument stood at.
@@ -3142,27 +3170,23 @@ fn cast_where_equal(
         } else if waits(check, to_side)? {
             (next, to_side)
         } else {
-            return Ok(None);
+            return Ok(Err(typed));
         };
-        let proof_term = write_back(check, proof)?;
-        let (value, has) = (term, current);
-        let (cast, to) = cast_over(
-            check,
-            of,
-            (from_side, to_side),
-            family,
-            (proof_term, proof_type),
-            |check, from| {
-                fits(check, has, from, at_node(node))?;
-                Ok(value)
-            },
-        )?;
-        (term, current) = (cast, to);
+        casts.push((of, (from_side, to_side), family, proof, current));
+        current = next;
     }
     if !check.converts_as_it_stands(current, expected)? {
-        return Ok(None);
+        return Ok(Err(typed));
     }
-    Ok(Some(term))
+    let mut typed = typed;
+    for (of, sides, family, proof, has) in casts {
+        let value = typed;
+        typed = cast_over(check, of, sides, family, proof, |check, from| {
+            fits(check, has, from.type_(), at_node(node))?;
+            Ok(check.checked(value, from)?)
+        })?;
+    }
+    Ok(Ok(typed))
 }
 
 /// The rule of a `match` over the branches of the source. The motive is

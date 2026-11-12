@@ -88,6 +88,25 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
+    /// A value that is a type, written back and typed by the rules over
+    /// the term written: what a node needs where a value is all a driver
+    /// has, as the type of a binder a result names by its parameter. The
+    /// term is the value written, by quote; its type is what the rules
+    /// find of that term, so no type is told. O(the term written).
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses, and what the rules refuse of
+    /// the term written.
+    pub fn written_typed(
+        &mut self,
+        value: Value<Unknown>,
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let term = self.stated_value(value, Value::sort(None), &[])?;
+        let environment = self.run.writing().environment_now();
+        self.infer(term, environment)
+    }
+
     /// The type of a sequence, which the other branches of a statement
     /// that takes a value apart give: the type expected of it, or, where
     /// none is, an unknown type it then has. The rule of a hole, for the

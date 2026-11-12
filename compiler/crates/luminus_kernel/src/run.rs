@@ -69,6 +69,12 @@ pub trait Run<'s>: Sized {
         Err(Wrong::Malformed.into())
     }
 
+    /// The type of an unknown, for the kernel's driver run over a term of
+    /// the block in work: none for a run that has no unknown.
+    fn unknown_type(&self, _unknown: Self::Unknown) -> Option<Value<Self::Unknown>> {
+        None
+    }
+
     /// Told of a site the writer made for a sort or a mention, where it
     /// stands in the source.
     fn site_made(&mut self, _site: Site) {}
