@@ -347,9 +347,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.state.block_of(global).is_some() || self.run.whole(global.member) {
             return;
         }
+        // A `type` declared ahead, before its statement, is no
+        // definition: the block holds it as the former it becomes.
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::Definition { .. } | Declaration::Declared { .. })
+        ) || matches!(
+            self.run.root().declaration(global.member),
+            Some(Declaration::Former { .. })
         ) {
             return;
         }

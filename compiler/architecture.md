@@ -417,10 +417,10 @@ for the kind in the term. The first is found when the unknown it waits
 on is solved, and what read the kind meanwhile waited as on any
 unknown; a function written against such a type is walked as one that
 runs, and the replay of the count reads the kind. The second kinds are
-found together when the block ends, from the least up, so they are the
-least that agree with the classes; a rule that had to branch on one
-before then leaned on the least, and the block is written again only
-where a kind leaned on rose. Freezing writes each kind found in its
+found together when the `type` has its last constructor, from the least
+up, so they are the least that agree with the classes; a rule that
+branches on one before then waits on its unknown, as on any, and
+finding the kinds wakes it. A block is written once. Freezing writes each kind found in its
 term, so a frozen block states every kind and the kernel reads it as
 stated.
 

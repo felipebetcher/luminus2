@@ -121,11 +121,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   work that lacks constructors (`Run::former_whole`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
   (`settle_owed`), and a kind that reads it stands at the least one
-  until then, when all such kinds are found together, in place
-  (`kind_of`, `kinds_owed`). A rule that branched on such a kind
-  leaned on it, and only a kind leaned on that rose writes the block
-  again. The kernel's own run has every constructor from the start,
-  and reads the kind a term holds as stated.
+  until the type has its last constructor, when all such kinds are
+  found together, in place (`kind_of`, `kinds_owed`). A rule that
+  branches on such a kind waits on it meanwhile (`kind_read`). The
+  kernel's own run has every constructor from the start, but for a
+  `type` declared ahead, which is its type alone before its statement
+  as where the block was written (`Admission::declared`), and reads
+  the kind a term holds as stated.
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the
@@ -149,7 +151,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   binding marked provisional, and `Run::leans`. A run that writes the
   block sets the value of such a binding aside until the block ends
   (`Check::decide_late`, `settle_late`): its value is an unknown, so no
-  rule opens it meanwhile.
+  rule opens it meanwhile. What a verdict leans on is a `Leaned`: such a
+  member, or a statement reserved in front whose part is not walked yet,
+  on which a function whose body holds the statement leans too
+  (`Ran::Leans`); `Run::decided` answers each once it is decided.
 - `constant.rs` is what the checker computes (`language/values.md`,
   Constants and keys). A binder and a statement of a sequence hold
   whether their type is written `constant T`. The argument of a key at

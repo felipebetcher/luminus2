@@ -303,17 +303,6 @@ built yet, and what is open.
   class is not decidable; a finite rule that accepts the chains programs
   write was not looked for. A mention at types of one known class adds
   nothing (`luminus_kernel`, `class.rs`).
-- A block is written again where a rule branched on the kind of a
-  function type that read a `type` of the block which lacked
-  constructors, and the kind rose once they were all there: a call
-  through such a function type, or a function written against it, in a
-  cycle with a `type` declared ahead. The rule leans on the least kind
-  (`luminus_kernel`, `count.rs`, `kind_read`); waiting in its place
-  asks a walk kept across statements, which is the statement reserved
-  in front (phase 16). No program of `tests/` has it: the one cycle of
-  that shape tried is refused by the kernel as `Undeclared` (LUS7001),
-  a defect of its own, a `type` declared ahead with two functions the
-  type mentions back through one of them.
 - The count of uses of a body that is of the block of a `type` and is
   written before the type's constructors reads the class the
   constructors so far give. A body the type does not mention back is a

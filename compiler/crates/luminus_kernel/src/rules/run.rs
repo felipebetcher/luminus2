@@ -136,13 +136,6 @@ pub trait Run<'s>: Sized {
         true
     }
 
-    /// The kind proposed for the function type written at a place, where
-    /// the block is written again because a rule leaned on a kind that
-    /// rose (`count.rs`, `kind_of`).
-    fn kind_proposed(&self, _place: Self::Place) -> Option<luminus_terms::Kind> {
-        None
-    }
-
     /// A new unknown to stand for the kind of a function type that is
     /// not found yet; none for who has no unknown, to whom every class
     /// is known where a function type is written.
@@ -184,7 +177,7 @@ pub trait Run<'s>: Sized {
     /// solved.
     fn kind_waits(
         &mut self,
-        _question: KindQuestion<Self::Unknown, Self::Place>,
+        _question: KindQuestion<Self::Unknown>,
         _on: Self::Unknown,
     ) {
     }
@@ -365,16 +358,15 @@ impl<U> Conversion<U> {
 /// The question of the kind of a function type that states none
 /// (`count.rs`, `kind_of`), kept while the classes it reads wait: the
 /// unknown that stands for the kind, the mark and the type of each
-/// binder, the result, and where the type stands.
+/// binder, and the result.
 #[derive(Clone, Debug)]
-pub struct KindQuestion<U, P> {
+pub struct KindQuestion<U> {
     pub(crate) unknown: U,
     pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value<U>)>,
     pub(crate) result: Value<U>,
-    pub(crate) place: P,
 }
 
-impl<U: Copy, P> KindQuestion<U, P> {
+impl<U: Copy> KindQuestion<U> {
     /// The unknown that stands for the kind asked.
     pub fn unknown(&self) -> U {
         self.unknown

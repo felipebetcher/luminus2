@@ -1343,12 +1343,12 @@ const KINDS: &str = "external Resource: linear Type;
 external Word: free Type;
 ";
 
-/// The kind of a function type that reads a `type` of its own block is
-/// found when the block ends, in place: the block is written once,
-/// though the kind rose from erased to one that runs when the later
-/// constructor made the type used once.
+/// The kind of a function type that reads the `type` it is written in is
+/// found in place when the type has its last constructor: it rose from
+/// erased to one that runs when the later constructor made the type
+/// used once.
 #[test]
-fn a_kind_that_rises_writes_its_block_once() {
+fn a_kind_that_rises_is_found_in_place() {
     let mut text = String::from(KINDS);
     text.push_str(
         "Holder = type {
@@ -1359,7 +1359,6 @@ fn a_kind_that_rises_writes_its_block_once() {
     );
     let all = elaborated(&text);
     let holder = all.last().unwrap();
-    assert_eq!(holder.written, 1);
     let block = holder.block.as_ref().unwrap();
     let kinds: Vec<Kind> = block
         .members()

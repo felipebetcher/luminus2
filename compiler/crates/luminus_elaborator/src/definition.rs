@@ -65,70 +65,8 @@ pub fn elaborate<'s>(
     limits: Limits,
     kernel: &mut Kernel,
 ) -> (Elaborated, Region<Unknown>) {
-    let mut proposal = Proposal::default();
-    let mut region = region;
-    let mut written = 0;
-    loop {
-        written += 1;
-        let again;
-        (again, region) = match elaborate_once(
-            statements,
-            source,
-            names,
-            program,
-            region,
-            limits,
-            proposal.clone(),
-            kernel,
-        ) {
-            (Ok(mut elaborated), region) => {
-                elaborated.written = written;
-                return (elaborated, region);
-            }
-            (Err(again), region) => (again, region),
-        };
-        match again {
-            // A rule branched on the kind of a function type while a
-            // type of the block lacked constructors, and the kind is
-            // another now: the block is written again with the kinds
-            // found. A kind only goes from erased to one that runs, so
-            // this ends.
-            Again::Kinds(kinds) => proposal.kinds.extend(kinds),
-        }
-    }
-}
-
-/// What a block is written under where it is written again.
-#[derive(Clone, Default)]
-struct Proposal {
-    kinds: std::collections::HashMap<Place, Kind, luminus_structures::WordBuildHasher>,
-}
-
-/// Why a block is written again.
-enum Again {
-    Kinds(Vec<(Place, Kind)>),
-}
-
-/// Elaborates a block once: under what each member is stated to be, or
-/// with the members not decided read as no actions. The error is the
-/// answer to write the block again under (`actions.rs`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "what `elaborate` is given, and what the block is written under"
-)]
-fn elaborate_once<'s>(
-    statements: &[Statement<'s>],
-    source: &BlockSource,
-    names: &'s Names,
-    program: &'s Program,
-    region: Region<Unknown>,
-    limits: Limits,
-    proposal: Proposal,
-    kernel: &mut Kernel,
-) -> (Result<Elaborated, Again>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
-    check.run_mut().kinds = proposal.kinds;
     let mut exports = Vec::new();
     let mut whole = true;
     for &index in &source.statements {
@@ -213,19 +151,6 @@ fn elaborate_once<'s>(
         }
     }
     whole &= undefined(&mut check);
-    // Every `type` of the block has its constructors: what was found
-    // while one lacked them is asked again.
-    match check.kinds_owed() {
-        Ok(kinds) if kinds.is_empty() => {}
-        Ok(kinds) => {
-            let kinds = kinds
-                .into_iter()
-                .filter_map(|(place, kind)| Some((place?, kind)))
-                .collect();
-            return (Err(Again::Kinds(kinds)), check.finish().1);
-        }
-        Err(_) => whole = false,
-    }
     for (former, index, name) in std::mem::take(&mut check.run_mut().formers_owed) {
         let run = check.run_mut();
         run.statement = statements[index as usize];
@@ -382,9 +307,8 @@ fn elaborate_once<'s>(
         reads,
         names_read,
         rules,
-        written: 1,
     };
-    (Ok(elaborated), region)
+    (elaborated, region)
 }
 
 /// What is said of a lemma that states a rule of computation and is
@@ -1342,6 +1266,12 @@ fn type_over(
         constructors.push(written);
     }
     check.run_mut().forming = None;
+    // The type has its last constructor: the kinds that read it while it
+    // lacked some are found, which wakes what waited on them.
+    check
+        .kinds_owed()
+        .map_err(|refusal| blame(check, refusal.into(), at_token(name)))?;
+    crate::unify::drain(check)?;
     if !former_stands(check, former, at_token(name))? {
         let run = check.run_mut();
         run.formers_owed

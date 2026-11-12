@@ -163,10 +163,6 @@ pub struct Elaborated {
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<Arc<Rule>>,
-    /// How many times the block was written: once, and once more for
-    /// each answer of its own that a rule leaned on and that proved
-    /// another (`definition.rs`, `Again`).
-    pub written: u32,
 }
 
 pub(crate) struct Named {

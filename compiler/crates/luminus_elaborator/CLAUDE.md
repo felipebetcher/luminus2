@@ -77,11 +77,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `front`: a part that gives a new value, written as a statement in
   front of the statement in work, and the sequences such a statement can
   be added to: a block, the body of a function, a branch.
-- `definition` writes a block again under what the block found in one
-  case and no other: a rule that branched on the kind of a function
-  type before a `type` of the block had its constructors, where the
-  kind is another with them. A kind only rises, so this ends. A kind nothing branched on is found in place when the block
-  ends, and `Elaborated::written` counts the writes.
+- `definition` writes a block once. The kinds of the function types
+  that read a `type` while it lacks constructors are found when it has
+  its last one, in place, and what branched on one waited for it.
 - `actions`: which definitions of a block are actions, found in one walk
   of the reasons the rules logged; each binding of a call that leaned on
   a member not decided, whose value waited as an unknown

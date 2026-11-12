@@ -76,3 +76,21 @@ never_found = function (word: Word) -> Word {
     open: function (w: Word) -> _ = _; //~ ERROR LUS2002
     word
 };
+
+// A rule that compares the kind of a function type in a field while the
+// type lacks a constructor waits for the kind: here the later constructor
+// puts the type in the program, so `run` runs, as `Image` asks.
+Image = type (T: Type, f: function (word: Word) -> T) { Shown };
+Pictured = type {
+    First(run: function (word: Word) -> Self, image: Image(Self, run)),
+    Second(word: Word),
+};
+
+// The same through a definition of the block, declared ahead.
+Shown = type (T: Type, t: T) { Shown };
+Held: Type;
+Pictures = function (f: function (word: Word) -> Held, w: Word) -> Type { Shown(Held, f(w)) };
+Held = type {
+    First(run: function (word: Word) -> Self, word: Word, pictured: Pictures(run, word)),
+    Second(word: Word),
+};

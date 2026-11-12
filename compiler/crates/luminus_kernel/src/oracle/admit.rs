@@ -533,11 +533,20 @@ impl<'s> Run<'s> for Admission<'s> {
 
     fn declared(&self, member: Member) -> Option<Declaration> {
         let written = self.block.written(member)?;
-        if member.index() < self.declared && written.declared <= self.position {
-            self.block.declaration(member)
-        } else {
-            None
+        if member.index() >= self.declared || written.declared > self.position {
+            return None;
         }
+        let declaration = self.block.declaration(member)?;
+        // A `type` declared ahead has no constructor before its
+        // statement, as where the block was written: nothing is known yet
+        // of its class there. A definition declared ahead is told apart
+        // by whether its cycle is whole (`whole`).
+        Some(match declaration {
+            Declaration::Former { type_, .. } if written.defined > self.position => {
+                Declaration::Declared { type_ }
+            }
+            declaration => declaration,
+        })
     }
 
     fn whole(&self, member: Member) -> bool {

@@ -274,7 +274,7 @@ pub(crate) enum Waits<'s> {
     Walk(Box<Walk<'s>>),
     /// The kind of a function type, asked again once a class it reads
     /// is known.
-    Kind(KindQuestion<Unknown, Option<Place>>),
+    Kind(KindQuestion<Unknown>),
     /// Nothing: it was answered, or taken up.
     Done,
 }
@@ -445,10 +445,6 @@ pub(crate) struct Elaboration<'s> {
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `hypothesis`).
     pub(crate) hypotheses: crate::unify::Hypotheses,
-    /// The kind of each function type that was found, when the block was
-    /// written before, to have another kind once the types of the block
-    /// had their constructors (`luminus_kernel`, `count.rs`, `kind_of`).
-    pub(crate) kinds: HashMap<Place, Kind, WordBuildHasher>,
     /// The unknowns that stand for a kind which is the least so far: it
     /// reads a `type` of the block that lacks constructors, and is
     /// final when the block ends.
@@ -557,7 +553,6 @@ impl<'s> Elaboration<'s> {
             name_places: None,
             selves: Vec::new(),
             hypotheses: crate::unify::Hypotheses::default(),
-            kinds: HashMap::default(),
             kinds_least: std::collections::HashSet::default(),
             forming: None,
             formers_owed: Vec::new(),
@@ -1063,10 +1058,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.forming != Some(member)
     }
 
-    fn kind_proposed(&self, place: Option<Place>) -> Option<Kind> {
-        self.kinds.get(&place?).copied()
-    }
-
     fn comparison_stuck(
         check: &mut Ck<'s>,
         found: Value<Unknown>,
@@ -1127,7 +1118,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         }
     }
 
-    fn kind_waits(&mut self, question: KindQuestion<Unknown, Option<Place>>, on: Unknown) {
+    fn kind_waits(&mut self, question: KindQuestion<Unknown>, on: Unknown) {
         let place = self.unknowns[question.unknown().index()].place;
         self.waiting.push(Waiting {
             what: Waits::Kind(question),

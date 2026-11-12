@@ -690,9 +690,8 @@ pub(crate) struct Count<U, P> {
     /// The function types whose kind was found while a `type` they read
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
-    owed_kinds: Vec<OwedKind<U, P>>,
+    owed_kinds: Vec<OwedKind<U>>,
     /// The kinds a rule branched on that were the least so far.
-    kinds_leaned: Vec<U>,
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
     owed: Vec<(Obligation<U>, P)>,
@@ -702,11 +701,10 @@ pub(crate) struct Count<U, P> {
 /// was not whole: the mark and the type of each binder, the result, the
 /// kind it was written with and where it stands.
 #[derive(Clone, Debug)]
-pub(crate) struct OwedKind<U, P> {
-    question: KindQuestion<U, P>,
-    /// The kind the rules read while the block was written.
-    written: Kind,
-    /// The kind found so far, once the block is whole.
+pub(crate) struct OwedKind<U> {
+    question: KindQuestion<U>,
+    /// The kind found so far: the least, and then what each turn of
+    /// `kinds_owed` raised it to.
     now: Kind,
 }
 
@@ -732,7 +730,6 @@ impl<U, P: Default> Count<U, P> {
             reasons: Vec::new(),
             declaring: false,
             owed_kinds: Vec::new(),
-            kinds_leaned: Vec::new(),
             owed: Vec::new(),
         }
     }
@@ -2133,10 +2130,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// - It reads a `type` of the block that lacks constructors: the
     ///   class of such a type is the least its fields allow, and a
     ///   function type in a field may give the type its class and take
-    ///   its kind from it. The kind stands at the least one, erased
-    ///   unless one is proposed, until the block ends, when all such
-    ///   kinds are found together (`kinds_owed`). A rule that branches
-    ///   on it meanwhile leans on the least one, and says so.
+    ///   its kind from it. The kind stands at the least one until the
+    ///   type has its last constructor, when all such kinds are found
+    ///   together (`kinds_owed`), and is not final until then: a rule
+    ///   that branches on it waits on its unknown, as on any (`kind_read`),
+    ///   and finding it wakes the rule.
     pub(crate) fn kind_of(
         &mut self,
         binders: Vec<(Option<Class>, Value<R::Unknown>)>,
@@ -2153,7 +2151,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             unknown,
             binders,
             result,
-            place: self.count.place,
         };
         self.kind_kept(question, found, unwhole)?;
         Ok(Kinded::Waits(unknown))
@@ -2175,7 +2172,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     fn kind_kept(
         &mut self,
-        question: KindQuestion<R::Unknown, R::Place>,
+        question: KindQuestion<R::Unknown>,
         found: Rule<'s, Kind, R>,
         unwhole: bool,
     ) -> Rule<'s, (), R> {
@@ -2183,12 +2180,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Stuck(on)) => self.run.kind_waits(question, on),
             Err(wrong) => return Err(wrong),
             Ok(kind) if unwhole => {
-                let written = self.run.kind_proposed(question.place).unwrap_or(kind);
-                self.run.kind_stands(question.unknown, written, false);
+                self.run.kind_stands(question.unknown, kind, false);
                 self.count.owed_kinds.push(OwedKind {
                     question,
-                    written,
-                    now: written,
+                    now: kind,
                 });
             }
             Ok(kind) => self.run.kind_stands(question.unknown, kind, true),
@@ -2201,22 +2196,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What `kind_found` refuses.
-    pub fn kind_asked(&mut self, question: KindQuestion<R::Unknown, R::Place>) -> Rule<'s, (), R> {
+    pub fn kind_asked(&mut self, question: KindQuestion<R::Unknown>) -> Rule<'s, (), R> {
         let (found, unwhole) = self.kind_judged(&question.binders, question.result);
         self.kind_kept(question, found, unwhole)
     }
 
     /// The kind of a function or of a function type for a rule that
-    /// branches on it: the rule waits where the kind does, and leans
-    /// where the kind is the least so far.
+    /// branches on it: the rule waits where the kind does, and where it
+    /// is the least so far, which is no answer yet.
     pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
         match self.state.kind(&self.run, closure)? {
             Kinding::Is(kind) => Ok(kind),
-            Kinding::Least(kind, unknown) => {
-                self.kind_leaned(unknown);
-                Ok(kind)
-            }
-            Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+            Kinding::Least(_, unknown) | Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
         }
     }
 
@@ -2241,11 +2232,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         match self.run.kind_found(unknown) {
             Some((kind, true)) => Ok(kind),
-            Some((kind, false)) => {
-                self.kind_leaned(unknown);
-                Ok(kind)
-            }
-            None => Err(Refusal::Stuck(unknown)),
+            Some((_, false)) | None => Err(Refusal::Stuck(unknown)),
         }
     }
 
@@ -2299,24 +2286,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Notes that a rule branched on a kind that is the least so far:
-    /// the block is written again if the kind rises.
-    pub(crate) fn kind_leaned(&mut self, unknown: R::Unknown) {
-        self.count.kinds_leaned.push(unknown);
-    }
-
-    /// Finds, now that every `type` of the block has its constructors,
-    /// the kinds that read one that lacked them: all together, since
-    /// one may read another, from the kind each stood at and up until
-    /// none rises, which is the least kinds that agree with the
-    /// classes. Answers those a rule leaned on that rose, each with
-    /// where it stands and its kind: the block is written again under
-    /// them. O(the kinds squared) at worst, each a read of its binders.
+    /// Finds, now that the `type` that lacked constructors has them all,
+    /// the kinds that read it: all together, since one may read
+    /// another, from the least each stood at and up until none rises,
+    /// which is the least kinds that agree with the classes. Each is
+    /// then final, which wakes what waited on it. O(the kinds squared)
+    /// at worst, each a read of its binders.
     ///
     /// # Errors
     ///
     /// What `kind_found` refuses.
-    pub fn kinds_owed(&mut self) -> Rule<'s, Vec<(R::Place, Kind)>, R> {
+    pub fn kinds_owed(&mut self) -> Rule<'s, (), R> {
         let mut owed = std::mem::take(&mut self.count.owed_kinds);
         // What the turns read of classes tells nothing to what is read
         // around them.
@@ -2339,16 +2319,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(())
         });
         turns.value()?;
-        let leaned = std::mem::take(&mut self.count.kinds_leaned);
-        let mut changed = Vec::new();
         for kind in owed {
-            let unknown = kind.question.unknown;
-            self.run.kind_stands(unknown, kind.now, true);
-            if kind.now != kind.written && leaned.contains(&unknown) {
-                changed.push((kind.question.place, kind.now));
-            }
+            self.run.kind_stands(kind.question.unknown, kind.now, true);
         }
-        Ok(changed)
+        Ok(())
     }
 
     /// Asks, now that the block is whole, what the rules owed of a class
