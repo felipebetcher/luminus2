@@ -890,13 +890,11 @@ What phase 12c leaves to those after it:
     deeper than 64 sites refused as malformed, a fixed depth that refuses
     a valid program (phase 12a's follow-up).
 
-12c. Done in part: the sites beside the structure, a block typed twice
-    with the kernel deriving its facts about levels, nested function
-    types and two waiting spines in their depth. Its second part, one
-    more session, builds what "What phase 12c leaves" designs: the
-    space of a check (what a run of the machine allocated, collected by
-    its exact roots) and the kind derived where it is read, with its
-    readers. The structure block 2 left to rethink. Not a pass of tuning: for
+12c. Done, in two sessions: the sites beside the structure, a block
+    typed twice with the kernel deriving its facts about levels, nested
+    function types and two waiting spines in their depth, the space of
+    a check following what is reachable, and a kind that waits where it
+    is not found yet. The structure block 2 left to rethink. Not a pass of tuning: for
     each point, the question is which architecture and which algorithm
     are plainly the right ones for that subproblem, and the code is
     changed to them. Where most of something repeats, it is to be stored
