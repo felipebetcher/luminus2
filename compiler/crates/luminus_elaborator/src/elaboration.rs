@@ -324,6 +324,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) ends: Vec<crate::loops::Ends<'s>>,
     /// The loops in work, innermost last.
     pub(crate) loops: Vec<crate::loops::InWork<'s>>,
+    /// The body of the function in work, while it is walked.
+    pub(crate) body: Option<Node>,
     /// What each member of the block is stated to be, where the block is
     /// elaborated again with its answer known (`actions.rs`).
     pub(crate) proposal: Option<Vec<bool>>,
@@ -425,6 +427,7 @@ impl<'s> Elaboration<'s> {
             writes: None,
             ends: Vec::new(),
             loops: Vec::new(),
+            body: None,
             proposal: None,
             hypotheses: crate::unify::Hypotheses::default(),
             kinds: HashMap::default(),
@@ -482,6 +485,7 @@ impl<'s> Elaboration<'s> {
         self.writes = None;
         self.ends.clear();
         self.loops.clear();
+        self.body = None;
         self.defining = None;
         self.block_types.clear();
     }

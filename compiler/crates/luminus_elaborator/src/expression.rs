@@ -2961,7 +2961,11 @@ pub(crate) fn function<'s>(
             run.enter_marked(name, local, mark);
             stand_at(check, at_node(binders[position].node()));
         },
-        |check, _, result| front::body(check, result, |check| check_against(check, body, result)),
+        |check, _, result| {
+            front::body(check, result, |check| {
+                crate::loops::body(check, body, result)
+            })
+        },
     );
     check.run_mut().leave(depth);
     if declare_none {
@@ -3071,7 +3075,7 @@ fn lambda<'s>(
                     front::put(check, writing);
                     bound?;
                 }
-                check_against(check, body, result)
+                crate::loops::body(check, body, result)
             })
         },
     );

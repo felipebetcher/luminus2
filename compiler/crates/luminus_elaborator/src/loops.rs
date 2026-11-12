@@ -534,7 +534,7 @@ fn join_in<'s>(
         },
         // The body is checked against the result of the part in work, so
         // that its ends are told by that type.
-        |check, _, _| front::body(check, result, |check| check_against(check, body, result)),
+        |check, _, _| front::body(check, result, |check| self::body(check, body, result)),
     );
     check.run_mut().leave(inside);
     let in_work = check.run_mut().loops.pop();
@@ -714,8 +714,6 @@ fn opened<'s>(
             Message::new("this writes a local, and nothing runs here"),
         ));
     };
-    let subject = check.subject();
-    let result = check.variable(Fresh::NEW, local)?;
     let Some(mut writing) = front::take(check) else {
         return Err(check.run_mut().error(
             Code::CallIsNoTerm,
@@ -732,9 +730,13 @@ fn opened<'s>(
         .map(|name| name.map(|name| check.run_mut().writer.name(name)))
         .collect();
     let mut bindings = Vec::with_capacity(names.len());
+    // The name is opened where the statement in front stands, its use
+    // and all.
     let statement = writing.statement;
     let outcome = check.in_front(statement, |check| {
-        check.open_statement(
+        let subject = check.subject();
+        let result = check.variable(Fresh::NEW, local)?;
+        Ok::<_, Stop>(check.open_statement(
             &mut writing.sequence,
             result,
             &subject,
@@ -743,7 +745,7 @@ fn opened<'s>(
                 bindings.push(binding);
                 interned[field]
             },
-        )
+        )?)
     });
     let value = bindings.get(written.len()).copied();
     for (binding, name) in bindings.iter().zip(&names) {
@@ -759,6 +761,20 @@ fn opened<'s>(
     Ok(check.variable(Fresh::NEW, value)?)
 }
 
+/// The body of a function against its result: nothing of the function
+/// follows it, so it gives no names it writes, which are the function's
+/// binders or its own.
+pub(crate) fn body<'s>(
+    check: &mut Ck<'s>,
+    body: Node,
+    result: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let outer = check.run_mut().body.replace(body);
+    let walked = check_against(check, body, result);
+    check.run_mut().body = outer;
+    walked
+}
+
 /// A block or a `match` that writes locals bound outside it, where its
 /// value is no end of a part in work: it gives its writes beside its
 /// value, opened in front of the statement in work.
@@ -768,7 +784,7 @@ pub(crate) fn writing_part<'s>(
     expected: Option<Expected<Unknown>>,
     walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Option<Typed<Unknown>>> {
-    if ends_of(check, expected).is_some() {
+    if ends_of(check, expected).is_some() || check.run().body == Some(node) {
         return Ok(None);
     }
     let mut written = Vec::new();
