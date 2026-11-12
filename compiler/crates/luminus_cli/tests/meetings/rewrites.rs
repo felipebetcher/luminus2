@@ -79,6 +79,12 @@ pub enum Rewrite {
     NumeralAsSuccessors,
     /// Successors of zero of type `Natural` are written as a number.
     SuccessorsAsNumeral,
+    /// The value of a top-level definition of a type the file declares
+    /// in the program is written `constant`: the top level computes the
+    /// value of a definition whatever is written, and a value there is
+    /// closed, so `constant` changes nothing (`language/values.md`, One
+    /// modality).
+    AsConstant,
 }
 
 /// What the rewrites that match on a value declare, at the top of the
@@ -92,7 +98,7 @@ const PROOF: (&str, &str) = (
 );
 
 impl Rewrite {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -111,6 +117,7 @@ impl Rewrite {
         Self::AnotherModule,
         Self::NumeralAsSuccessors,
         Self::SuccessorsAsNumeral,
+        Self::AsConstant,
     ];
 
     /// The name a run is given it by.
@@ -134,6 +141,7 @@ impl Rewrite {
             Self::AnotherModule => "another-module",
             Self::NumeralAsSuccessors => "numeral-as-successors",
             Self::SuccessorsAsNumeral => "successors-as-numeral",
+            Self::AsConstant => "as-constant",
         }
     }
 
@@ -507,6 +515,14 @@ pub fn sites(
             pieces.push(Piece::Source(place.value.clone()));
             pieces.push(text(" }"));
             Some(place.site(pieces))
+        }),
+        Rewrite::AsConstant => each(&|place| {
+            // Before a type `constant` is the type of the values the
+            // checker computes, which stands only at the head of a
+            // binder: the value is of a type the file declares in the
+            // program, and so no type.
+            (place.top && place.held).then_some(())?;
+            Some(place.around(&["constant ", ""], true))
         }),
         Rewrite::BoundLocal => each(&|place| {
             place.typed(&[Some("{ meeting: "), None, Some(" = "), Some("; meeting }")])

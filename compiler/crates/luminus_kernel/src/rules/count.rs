@@ -1394,15 +1394,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
     ) -> Result<Typed<R::Unknown>, E> {
-        let entry = self.enter_constant(Value::sort(None), Computes::Always);
-        let walked = walk(self);
-        if let Ok(typed) = &walked
-            && let Ok(value) = self.value(typed)
-        {
-            self.constant_ends(entry, value, typed.type_());
-        }
-        self.leave();
-        walked
+        // Walked apart: its events, the standing among them, stand where
+        // the statement that binds it takes it.
+        self.walked_apart(|check| {
+            let entry = check.enter_constant(Value::sort(None), Computes::Always);
+            let walked = walk(check);
+            if let Ok(typed) = &walked
+                && let Ok(value) = check.value(typed)
+            {
+                check.constant_ends(entry, value, typed.type_());
+            }
+            check.leave();
+            walked
+        })
     }
 
     /// What the part of a constant standing computes to, and its type

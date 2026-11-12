@@ -149,6 +149,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
+    /// An unknown with no solution that a value holds, at any depth, as
+    /// written; none where it holds none.
+    pub(crate) fn unknown_held(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<R::Unknown>, Wrong> {
+        let mut sought = |_: Met<R::Unknown>| false;
+        let mut walk = Walk::new(&mut sought);
+        Ok(match self.mentions(&mut walk, value, false)? {
+            Mentions::Waits(unknown) => Some(unknown),
+            _ => None,
+        })
+    }
+
     /// Every member a value mentions, as written, once for each place.
     pub(crate) fn mentioned_globals(
         &mut self,

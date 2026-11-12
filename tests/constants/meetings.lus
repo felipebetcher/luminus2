@@ -1,0 +1,44 @@
+// A key where it meets the other features: a key of an integer type, a
+// key held `ghost`, a function that calls itself with its key, a `Type`
+// binder beside a key, a declared function with a key, a key beside a
+// value used once, and a key in the index of a type.
+
+Flag = free type { Yes, No };
+Layout = free type { Scalar, Field(layout: Self, rest: Self) };
+
+// A key of an integer type, given a number.
+scale = function (n: constant u8, x: u8, fits: Fits(.Product, x, n)) -> u8 { x * n };
+twice = function (x: u8, fits: Fits(.Product, x, 2)) -> u8 { scale(2, x, fits) };
+
+// A key held `ghost` changes nothing; a binder held `ghost` beside one.
+held = function (flag: ghost constant Flag, proof: ghost Equal(flag, .Yes), x: Flag) -> Flag { x };
+
+// A function that calls itself gives its key on.
+walk = function (flag: constant Flag, layout: Layout) -> Flag {
+    match layout {
+        .Scalar { flag }
+        .Field(inner, rest) { self(flag, inner) }
+    }
+};
+
+// A `Type` binder is chosen with the keys.
+wrap = function (T: free Type, flag: constant Flag, x: T) -> T { x };
+wrapped = function (x: Flag) -> Flag { wrap(Flag, .No, x) };
+
+// A declared function with a key.
+external tick: function (flag: constant Flag, x: Flag) -> Flag;
+ticks = function (x: Flag) -> Flag { tick(.Yes, x) };
+
+// A key beside a value used once.
+Token = linear type { (flag: Flag) };
+spend = function (flag: constant Flag, token: Token) -> Flag {
+    .(flag = inside) = token;
+    match flag {
+        .Yes { inside }
+        .No { flag }
+    }
+};
+
+// A key in the index of a type.
+Tagged = free type (flag: Flag) { Of(x: Flag): Self(x) };
+tag = function (flag: constant Flag) -> Tagged(flag) { .Of(flag) };

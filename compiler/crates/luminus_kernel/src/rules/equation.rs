@@ -128,13 +128,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let word_type = self.parameter(&telescope)?;
-        let numeric = self.numeric(word_type);
-        let Ok(Numeric::Fixed {
-            signed: Some(signed),
-            bits: Some(bits),
-        }) = numeric
-        else {
-            return Ok(None);
+        let (signed, bits) = match self.numeric(word_type) {
+            Ok(Numeric::Fixed {
+                signed: Some(signed),
+                bits: Some(bits),
+            }) => (signed, bits),
+            // A sign or a width not known yet: a comparison that asked
+            // waits on it.
+            Err(crate::rules::run::Refusal::Stuck(unknown)) => {
+                self.rule_waits.get_or_insert(unknown);
+                return Ok(None);
+            }
+            Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+            Ok(_) => return Ok(None),
         };
         let variable = self.bind(&mut telescope)?;
         let equation = self.parameter(&telescope)?;
@@ -150,6 +156,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let Some((negative, magnitude)) = self.closed_integer(number)? else {
+            // A number that waits on an unknown may be closed once it is
+            // solved: a comparison that asked waits on it.
+            if let Some(unknown) = self.unknown_held(number)? {
+                self.rule_waits.get_or_insert(unknown);
+            }
             return Ok(None);
         };
         if !fits(signed, bits, negative, &magnitude) {
