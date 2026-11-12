@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor,
+    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor, Target,
 };
 
 use crate::rules::check::Check;
@@ -577,6 +577,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Self::inside(telescope),
             )?),
         })
+    }
+
+    /// The type a member is declared at, read before the member is
+    /// mentioned: at no site, and with nothing counted, for whoever
+    /// weighs how to write a mention.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared` where the member has no type yet.
+    pub fn declared_type_of(&mut self, target: Target) -> Result<Value<R::Unknown>, Wrong> {
+        let root = self.state.root;
+        let global = self.state.resolve(&self.run, root, target);
+        self.state.declared_type(&self.run, global, root, None)
     }
 
     /// What each binder of a telescope, given or not, writes beside its
@@ -1151,7 +1164,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
+    pub(crate) fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
         self.state.region.closures[telescope.closure().0]
     }
 

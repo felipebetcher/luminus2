@@ -1,0 +1,35 @@
+// Traits where they meet the other features.
+
+// A recursion that leaves its instance out at each call: the table fills
+// it at the call of the body as at any other.
+steps = function (n: Natural, order: constant Order(Natural) = _) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { .Successor(self(m)) }
+    }
+};
+
+// A hypothesis of an order, read where the claim is the order of the
+// number.
+held = function (a: Natural, never: Empty, less: Less(a, a)) -> a < a { absurd() };
+
+// An indexed type whose constructor states an order of its index.
+Below = type (n: Natural) {
+    Witness(m: Natural, less: Less(m, n)): Self(n),
+};
+witnessed = function (n: Natural, below: Below(n)) -> Natural {
+    match below {
+        .Witness(m, less) { m }
+    }
+};
+
+// The least of two words given to an action, and kept beside a value used
+// once.
+external print: function (word: u64);
+show = function (a: u64, b: u64) {
+    print(minimum(a, b));
+};
+Ticket = linear type { Ticket };
+kept = function (ticket: Ticket, a: u8, b: u8) -> (ticket: Ticket, low: u8) {
+    (ticket = ticket, low = minimum(a, b))
+};

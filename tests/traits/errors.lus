@@ -1,0 +1,20 @@
+// What the table of instances does not fill.
+
+// A trait a program declares is never filled by the table.
+Shown = type (T: Type) {
+    public (show: function (item: T) -> Natural),
+};
+display = function (T: Type = _, shown: constant Shown(T) = _, item: T) -> Natural { shown.show(item) };
+shows = function (n: Natural) -> Natural {
+    display(n) //~ ERROR LUS2002
+};
+
+// An order at a type the table gives none, with no instance given.
+compared = function (a: Sign, b: Sign) -> proposition Type {
+    Less(a, b) //~ ERROR LUS2002
+};
+
+// `minimum` at the `Natural`: the table gives it no `DecidableOrder`.
+smallest = function (a: Natural, b: Natural) -> Natural {
+    minimum(a, b) //~ ERROR LUS2002
+};

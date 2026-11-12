@@ -1005,27 +1005,14 @@ impl<'s> Run<'s> for Elaboration<'s> {
         // `natural` or `integer` of the library: of the file where it is
         // the one that declares them, of the modules always in scope
         // otherwise, whatever they export.
-        let name = if signed { "integer" } else { "natural" };
-        let names: &'s Names = self.names;
-        let own = names
-            .header
-            .knows
-            .then(|| names.entries.get(name).map(|named| &named.stands))
-            .flatten();
-        let stands = match own {
-            Some(stands) => Some(stands),
-            None => names
-                .header
-                .bare
-                .iter()
-                .filter(|module| module.knows())
-                .find_map(|module| self.known_field(module, name)),
+        let name = if signed {
+            crate::library::Name::IntegerOf
+        } else {
+            crate::library::Name::NaturalOf
         };
-        let Stands::Member(block, member) = stands? else {
-            return None;
-        };
+        let (block, member) = self.library_member(name, None)?;
         // It is the member stated to read the number of this type.
-        let stated = match block.known(*member)? {
+        let stated = match block.known(member)? {
             luminus_terms::Known::Computed(luminus_terms::Computed::NaturalOf {
                 fixed, ..
             }) if !signed => fixed,
@@ -1041,11 +1028,11 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if !Arc::ptr_eq(of, fixed) || stated != former {
             return None;
         }
-        let key = (Arc::as_ptr(block) as usize, *member);
+        let key = (Arc::as_ptr(block) as usize, member);
         if let Some(mention) = self.rule_mentions.get(&key) {
             return Some(*mention);
         }
-        let target = self.import(block, *member);
+        let target = self.import(block, member);
         let (mention, site) = self.writer.state_read(target, block.has_levels());
         if let Some(site) = site {
             self.site_made(site);

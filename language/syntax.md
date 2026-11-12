@@ -404,9 +404,12 @@ does ([Termination](#termination)). The same holds for constructor fields,
 tuple fields, lambda binders and the invariants of a loop.
 
 `= _` on a binder of a function whose result is no type, where no later binder
-and no result mentions the binder and its type is no `Unit`, proposition,
-token, fact or key and no trait the table fills, is a warning (LUS2053): no
-call can find it. The fix takes `= _` off.
+and no result mentions the binder, the binder is no key, and its type is no
+`Unit`, proposition, token or fact, no trait the table fills, and no call or
+field of a variable, is a warning (LUS2053): no call can find it. A type whose
+head is a variable is what each call makes it: `owes: Owes(a, b) = _` in a
+trait is `Unit` at one instance and a fact at another. The fix takes `= _`
+off.
 
 **Keys.** A key, `name: constant T`, is written at a call as any binder is, and
 what is found or written for it is closed

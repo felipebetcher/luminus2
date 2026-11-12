@@ -334,6 +334,12 @@ pub(crate) enum Obligation<U> {
         type_: Value<U>,
         given: bool,
     },
+    /// What a binder the type of the callee calls through is given holds
+    /// no action (`language/values.md`, Keys): asked where the argument
+    /// is known, an instance the end of its statement fills among them.
+    CalledThrough {
+        value: Value<U>,
+    },
     /// The same of a field of a constructor that writes a default, where
     /// the type the constructor gives is not `ghost`: the constructor of
     /// a `ghost` type is an erased callee, any binder of which may write
@@ -1790,6 +1796,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
                 == crate::rules::class::Answer::No)
                 .then_some(FaultKind::ClassDoesNotBelong),
+            Obligation::CalledThrough { value } => {
+                let forced = self.state.force(&self.run, value)?;
+                if let Some(unknown) = self.state.flexible(forced) {
+                    return Err(Refusal::Stuck(unknown));
+                }
+                // A member not decided yet is decided in the kernel's
+                // run, which states every one: it answers there.
+                match self.known(value, &mut Vec::new())? {
+                    crate::rules::action::Verdict::Term
+                    | crate::rules::action::Verdict::Undecided => None,
+                    crate::rules::action::Verdict::NoTerm => Some(FaultKind::CalledThroughNotKnown),
+                }
+            }
         })
     }
 

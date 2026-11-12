@@ -1140,6 +1140,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !check.holds_code(type_)? {
                     return Ok(());
                 }
+                // An argument not known yet, as an instance the end of
+                // its statement fills, is asked where it is known.
+                if called.contains(&(position as u32)) {
+                    let forced = check.state.force(&check.run, value)?;
+                    if check.state.flexible(forced).is_some() {
+                        check.oblige(Obligation::CalledThrough { value })?;
+                        return Ok(());
+                    }
+                }
                 let before = given.len();
                 let known = check.known(value, &mut given)?;
                 if called.contains(&(position as u32)) {

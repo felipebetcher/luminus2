@@ -1722,7 +1722,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    fn mention<R: Run<'s, Unknown = U>>(
+    pub(crate) fn mention<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
         at: Instance,

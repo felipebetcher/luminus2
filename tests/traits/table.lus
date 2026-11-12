@@ -1,0 +1,47 @@
+// The table of instances: a binder of a trait of the prelude, left out
+// at a number of the table, is filled with the instance the table gives
+// there, after unification and before a default.
+
+// An order read through an instance, written once for every type.
+smaller = function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type {
+    order.Less(a, b)
+};
+
+// At the `Natural`, the instance is `order_of_natural`, whose `Less` is
+// the order of the numbers.
+naturals = function (a: Natural, b: Natural, below: smaller(a, b)) -> a < b { below };
+
+// At an integer type, it is `order_of_fixed_integer` at the sign and the
+// width of the type, which are keys.
+words = function (a: u64, b: u64, below: smaller(a, b)) -> a < b { below };
+signed = function (a: i32, b: i32, below: a < b) -> smaller(a, b) { below };
+
+// The number is found after the call: the binder waits for the end of
+// its statement.
+later = function (a: Natural) -> proposition Type {
+    claim = smaller(b = a, a = .Zero);
+    claim
+};
+
+// An instance that runs, filled at a call that is compiled: a value form,
+// which the checker computes.
+least = function (T: free Type = _, decidable: constant DecidableOrder(T) = _, a: T, b: T) -> T {
+    match decidable.decide(a, b) {
+        .Less { a }
+        .Equal { a }
+        .Greater { b }
+    }
+};
+lower = function (x: u16, y: u16) -> u16 { least(x, y) };
+
+// An instance the call gives by name is the one that runs.
+external unit_comparison: ghost function (a: Unit, b: Unit) -> Comparison(Empty, a == b, Empty);
+order_of_unit: Order(Unit) = .(
+    function (a, b) { Empty },
+    function (a, less) { less },
+    function (a, b, c, ab, bc) { ab },
+    unit_comparison,
+    function (a, b, no_less) { function (empty) { empty } },
+    function (a, b, at_most) { function (less) { less } },
+);
+units = function (a: Unit, below: smaller(a, a, order = order_of_unit)) -> Empty { below };

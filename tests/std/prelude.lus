@@ -550,3 +550,109 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
         .Successor(count1) { .Prepend(item, self(count1, item)) }
     }
 };
+
+// Which of three claims holds, with its proof: the answer of an order.
+public Comparison = free type (Smaller: ghost Type, Same: ghost Type, Larger: ghost Type) {
+    public Less(proof: Smaller = _),
+    public Equal(proof: Same),
+    public Greater(proof: Larger = _),
+};
+
+public Order = ghost type (T: Type) {
+    public (
+        Less: function (a: T, b: T) -> proposition Type,
+        LessOrEqual: function (a: T, b: T) -> proposition Type = function (a, b) { Not(Less(b, a)) },
+        irreflexive: function (a: T, less: Less(a, a)) -> Empty,
+        transitive: function (a: T, b: T, c: T, ab: Less(a, b), bc: Less(b, c)) -> Less(a, c),
+        trichotomy: ghost function (a: T, b: T) -> Comparison(Less(a, b), a == b, Less(b, a)),
+        to_less_or_equal: function (a: T, b: T, no_less: Not(Less(b, a))) -> LessOrEqual(a, b),
+        from_less_or_equal: function (a: T, b: T, at_most: LessOrEqual(a, b)) -> Not(Less(b, a)),
+    ),
+};
+
+public DecidableOrder = free type (T: free Type) {
+    public (
+        order: Order(T),
+        decide: function (a: T, b: T) -> Comparison(order.Less(a, b), a == b, order.Less(b, a)),
+    ),
+};
+
+public DecidableEquality = free type (T: free Type) {
+    public (decide: function (a: T, b: T) -> Decision(a == b)),
+};
+
+public Addition = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        sum: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+public Subtraction = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        difference: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+public Multiplication = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        product: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
+// The laws of the orders of the numbers, which the library proves or
+// leaves to holes that arithmetic decides (phase 17): stated here.
+external natural_less_is_irreflexive: function (a: Natural, less: NaturalLess(a, a)) -> Empty;
+external natural_less_is_transitive: function (
+    a: Natural,
+    b: Natural,
+    c: Natural,
+    ab: NaturalLess(a, b),
+    bc: NaturalLess(b, c),
+) -> NaturalLess(a, c);
+external decide_order_of_natural: ghost function (a: Natural, b: Natural)
+    -> Comparison(NaturalLess(a, b), a == b, NaturalLess(b, a));
+external natural_not_below_gives_at_most: function (a: Natural, b: Natural, no_less: Not(NaturalLess(b, a)))
+    -> NaturalLessOrEqual(a, b);
+external natural_at_most_gives_not_below: function (a: Natural, b: Natural, at_most: NaturalLessOrEqual(a, b))
+    -> Not(NaturalLess(b, a));
+
+public order_of_natural: Order(Natural) = .(
+    NaturalLess,
+    natural_less_is_irreflexive,
+    natural_less_is_transitive,
+    decide_order_of_natural,
+    natural_not_below_gives_at_most,
+    natural_at_most_gives_not_below,
+    LessOrEqual = NaturalLessOrEqual,
+);
+
+public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { natural_sum(a, b) });
+public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { natural_product(a, b) });
+
+// One function for each operation, which reads an instance of its trait.
+// Where the table fills the instance, the name is the operator written out,
+// and it stands unapplied: `Sorted(Less, items)`.
+public Less = function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type { order.Less(a, b) };
+public LessOrEqual = function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type {
+    order.LessOrEqual(a, b)
+};
+
+// The least and the greatest of two values of an order that runs, written
+// once for every type that has one.
+public minimum = function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T {
+    match decidable_order.decide(a, b) {
+        .Less { a }
+        .Equal { a }
+        .Greater { b }
+    }
+};
+public maximum = function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T {
+    match decidable_order.decide(a, b) {
+        .Less { b }
+        .Equal { b }
+        .Greater { a }
+    }
+};

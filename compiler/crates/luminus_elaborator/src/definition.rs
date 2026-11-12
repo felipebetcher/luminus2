@@ -45,6 +45,7 @@ use crate::elaboration::{
 use crate::expression::{
     as_written, binders_to, check_against, class_of, function, infer, not_read, own,
 };
+use crate::library::Name;
 use crate::names::{
     At, Constructor, Elaborated, Export, Found, Gives, Names, NotChecked, Place, Program, ReadOf,
     Stands,
@@ -846,63 +847,53 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
     let Some(member) = member.filter(|_| check.run().names.header.knows) else {
         return;
     };
+    let Some(name) = Name::of_spelling(name) else {
+        return;
+    };
     // A name the member names beside itself: of the file, or of a
     // module of the library always in scope, whatever it exports.
-    let mut companion = |name: &'static str| {
+    let mut companion = |name: Name| {
         let run = check.run_mut();
-        let names = run.names;
-        let stands = match names.entries.get(name) {
-            Some(named) => Some(&named.stands),
-            None => names
-                .header
-                .bare
-                .iter()
-                .filter(|module| module.knows())
-                .find_map(|module| run.known_field(module, name)),
-        };
-        let Stands::Member(block, member) = stands? else {
-            return None;
-        };
-        Some(run.import(block, *member))
+        let (block, member) = run.library_member(name, None)?;
+        Some(run.import(block, member))
     };
     let mut computed = |computed: &dyn Fn(luminus_terms::Target) -> Computed| {
-        companion("Natural").map(|natural| Known::Computed(computed(natural)))
+        companion(Name::Natural).map(|natural| Known::Computed(computed(natural)))
     };
     let known = match name {
-        "Unit" => Some(Known::Unit),
-        "Empty" => Some(Known::Empty),
-        "Equivalent" => Some(Known::Equivalent),
-        "Objective" => Some(Known::Objective),
-        "Natural" => Some(Known::Natural),
-        "List" => Some(Known::List),
-        "Sign" => Some(Known::Sign),
-        "Width" => Some(Known::Width),
-        "natural_sum" => computed(&|natural| Computed::Sum { natural }),
-        "truncated_difference" => computed(&|natural| Computed::TruncatedDifference { natural }),
-        "half" => computed(&|natural| Computed::Half { natural }),
-        "quotient_count" => computed(&|natural| Computed::QuotientCount { natural }),
-        "remainder_count" => computed(&|natural| Computed::RemainderCount { natural }),
-        _ => None,
-    };
-    let known = known.or_else(|| match name {
-        "Equal" => companion("Unit")
-            .zip(companion("Empty"))
+        Name::Unit => Some(Known::Unit),
+        Name::Empty => Some(Known::Empty),
+        Name::Equivalent => Some(Known::Equivalent),
+        Name::Objective => Some(Known::Objective),
+        Name::Natural => Some(Known::Natural),
+        Name::List => Some(Known::List),
+        Name::Sign => Some(Known::Sign),
+        Name::Width => Some(Known::Width),
+        Name::NaturalSum => computed(&|natural| Computed::Sum { natural }),
+        Name::TruncatedDifference => computed(&|natural| Computed::TruncatedDifference { natural }),
+        Name::Half => computed(&|natural| Computed::Half { natural }),
+        Name::QuotientCount => computed(&|natural| Computed::QuotientCount { natural }),
+        Name::RemainderCount => computed(&|natural| Computed::RemainderCount { natural }),
+        Name::Equal => companion(Name::Unit)
+            .zip(companion(Name::Empty))
             .map(|(unit, empty)| Known::Equal { unit, empty }),
-        "Quotient" => companion("Equivalent").map(|equivalent| Known::Quotient { equivalent }),
-        "Computes" => companion("Equal").map(|equal| Known::Computes { equal }),
-        "Integer" => companion("Natural").map(|natural| Known::Integer { natural }),
-        "FixedInteger" => companion("Sign")
-            .zip(companion("Width"))
+        Name::Quotient => {
+            companion(Name::Equivalent).map(|equivalent| Known::Quotient { equivalent })
+        }
+        Name::Computes => companion(Name::Equal).map(|equal| Known::Computes { equal }),
+        Name::Integer => companion(Name::Natural).map(|natural| Known::Integer { natural }),
+        Name::FixedInteger => companion(Name::Sign)
+            .zip(companion(Name::Width))
             .map(|(sign, width)| Known::FixedInteger { sign, width }),
-        "natural_product" => companion("Natural")
-            .zip(companion("natural_sum"))
+        Name::NaturalProduct => companion(Name::Natural)
+            .zip(companion(Name::NaturalSum))
             .map(|(natural, sum)| Known::Computed(Computed::Product { natural, sum })),
-        "power_of_two" => companion("Natural")
-            .zip(companion("natural_sum"))
+        Name::PowerOfTwo => companion(Name::Natural)
+            .zip(companion(Name::NaturalSum))
             .map(|(natural, sum)| Known::Computed(Computed::PowerOfTwo { natural, sum })),
-        "NaturalLessOrEqual" => companion("Natural")
-            .zip(companion("Unit"))
-            .zip(companion("Empty"))
+        Name::NaturalLessOrEqual => companion(Name::Natural)
+            .zip(companion(Name::Unit))
+            .zip(companion(Name::Empty))
             .map(|((natural, unit), empty)| {
                 Known::Computed(Computed::LessOrEqual {
                     natural,
@@ -910,21 +901,90 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
                     empty,
                 })
             }),
-        "signed_difference" => {
-            companion("Natural")
-                .zip(companion("Integer"))
+        Name::SignedDifference => {
+            companion(Name::Natural)
+                .zip(companion(Name::Integer))
                 .map(|(natural, integer)| {
                     Known::Computed(Computed::SignedDifference { natural, integer })
                 })
         }
-        "natural" => companion("Natural")
-            .zip(companion("FixedInteger"))
+        Name::NaturalOf => companion(Name::Natural)
+            .zip(companion(Name::FixedInteger))
             .map(|(natural, fixed)| Known::Computed(Computed::NaturalOf { natural, fixed })),
-        "integer" => companion("Integer")
-            .zip(companion("FixedInteger"))
+        Name::IntegerOf => companion(Name::Integer)
+            .zip(companion(Name::FixedInteger))
             .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),
-        _ => None,
-    });
+        // Names the compiler reads, that no rule of the kernel knows.
+        Name::Not
+        | Name::Replicate
+        | Name::NaturalDifference
+        | Name::NaturalQuotient
+        | Name::NaturalRemainder
+        | Name::NaturalLess
+        | Name::IntegerSum
+        | Name::IntegerDifference
+        | Name::IntegerProduct
+        | Name::IntegerQuotient
+        | Name::IntegerRemainder
+        | Name::IntegerLess
+        | Name::IntegerLessOrEqual
+        | Name::FixedIntegerSum
+        | Name::FixedIntegerDifference
+        | Name::FixedIntegerProduct
+        | Name::FixedIntegerQuotient
+        | Name::FixedIntegerRemainder
+        | Name::FixedIntegerMinimum
+        | Name::FixedIntegerMaximum
+        | Name::FixedIntegerLess
+        | Name::FixedIntegerLessOrEqual
+        | Name::DecideNaturalLess
+        | Name::DecideNaturalLessOrEqual
+        | Name::DecideNaturalEqual
+        | Name::DecideIntegerLess
+        | Name::DecideIntegerLessOrEqual
+        | Name::DecideIntegerEqual
+        | Name::DecideFixedIntegerLess
+        | Name::DecideFixedIntegerLessOrEqual
+        | Name::DecideFixedIntegerEqual
+        | Name::DecideFixedIntegerNotEqual
+        | Name::Order
+        | Name::DecidableOrder
+        | Name::DecidableEquality
+        | Name::Addition
+        | Name::Subtraction
+        | Name::Multiplication
+        | Name::Division
+        | Name::Remainder
+        | Name::OrderOfNatural
+        | Name::OrderOfInteger
+        | Name::AdditionOfNatural
+        | Name::SubtractionOfNatural
+        | Name::MultiplicationOfNatural
+        | Name::DivisionOfNatural
+        | Name::RemainderOfNatural
+        | Name::AdditionOfInteger
+        | Name::SubtractionOfInteger
+        | Name::MultiplicationOfInteger
+        | Name::DivisionOfInteger
+        | Name::RemainderOfInteger
+        | Name::OrderOfFixedInteger
+        | Name::DecidableOrderOfFixedInteger
+        | Name::DecidableEqualityOfFixedInteger
+        | Name::AdditionOfFixedInteger
+        | Name::SubtractionOfFixedInteger
+        | Name::MultiplicationOfFixedInteger
+        | Name::DivisionOfFixedInteger
+        | Name::RemainderOfFixedInteger
+        | Name::Less
+        | Name::LessOrEqual
+        | Name::Minimum
+        | Name::Maximum
+        | Name::SumOf
+        | Name::DifferenceOf
+        | Name::ProductOf
+        | Name::QuotientOf
+        | Name::RemainderOf => None,
+    };
     if known.is_none() {
         return;
     }

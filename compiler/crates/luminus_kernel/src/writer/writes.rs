@@ -287,6 +287,38 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.hole(any)
     }
 
+    /// A member of another block at values, as a proposer offers it for
+    /// the solution of an unknown: the table of instances offers an
+    /// instance so. Its levels are read at a site of its own where its
+    /// block has levels, as at a mention. O(the values).
+    ///
+    /// # Errors
+    ///
+    /// What reading the member refuses.
+    pub fn member_at(
+        &mut self,
+        target: Import,
+        values: &[Value<Unknown>],
+    ) -> Result<Value<Unknown>, Wrong> {
+        let site = match target {
+            Import::Own(_) => None,
+            Import::Imported(import) => {
+                let (block, _) = self.run.imported(import);
+                match block.has_levels() {
+                    true => Some(self.new_site()?),
+                    false => None,
+                }
+            }
+        };
+        let root = self.state.root;
+        let member = self.state.mention(&self.run, root, target, site)?;
+        if values.is_empty() {
+            return Ok(member);
+        }
+        let arguments = self.values(values);
+        self.state.applied(&self.run, member, arguments)
+    }
+
     /// Fills an unknown that stood for a part whose walk waited: the
     /// part, walked in the unknown's scope, is its solution. The type of
     /// the part is the driver's to compare with the unknown's.

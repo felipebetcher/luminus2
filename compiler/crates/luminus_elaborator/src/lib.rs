@@ -8,6 +8,7 @@ mod definition;
 mod elaboration;
 mod expression;
 mod front;
+mod library;
 mod literals;
 mod names;
 mod operators;

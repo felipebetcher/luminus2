@@ -1,0 +1,193 @@
+//! The names of the library that the compiler knows, and the one lookup
+//! of each.
+//!
+//! The compiler reads some members of the library by their name: the
+//! names the rules know (`definition.rs`, `state_known`), what an
+//! operator, a literal or a trait of the table stands for
+//! (`operators.rs`, `literals.rs`), and what the checker writes itself,
+//! as `Equal`. Each is a variant of `Name`, and its spelling is written
+//! once, in the table below: a member of the library renamed is one line
+//! here, and every reader finds it or none does.
+//!
+//! A name is looked up in the file itself where the file is one of the
+//! library that knows (its `Header`), and in the modules of the library
+//! always in scope otherwise, whatever they export (`stands`).
+//!
+//! Time: O(1) for a lookup, one probe of the names of a file or of a
+//! module for each module of the library in scope.
+
+use std::sync::Arc;
+
+use luminus_terms::{Block, Member};
+
+use crate::elaboration::Elaboration;
+use crate::names::Stands;
+
+macro_rules! names {
+    ($($variant:ident = $spelling:literal,)*) => {
+        /// A name of the library the compiler knows.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+        pub(crate) enum Name {
+            $($variant,)*
+        }
+
+        impl Name {
+            /// How the library writes it.
+            pub(crate) fn spelling(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $spelling,)*
+                }
+            }
+
+            /// The name a spelling is, where the compiler knows one.
+            pub(crate) fn of_spelling(text: &str) -> Option<Self> {
+                match text {
+                    $($spelling => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+names! {
+    // The names the rules know (`luminus_kernel`, `known.rs`).
+    Unit = "Unit",
+    Empty = "Empty",
+    Equal = "Equal",
+    Equivalent = "Equivalent",
+    Quotient = "Quotient",
+    Objective = "Objective",
+    Computes = "Computes",
+    Natural = "Natural",
+    Integer = "Integer",
+    List = "List",
+    Sign = "Sign",
+    Width = "Width",
+    FixedInteger = "FixedInteger",
+    NaturalSum = "natural_sum",
+    TruncatedDifference = "truncated_difference",
+    Half = "half",
+    QuotientCount = "quotient_count",
+    RemainderCount = "remainder_count",
+    NaturalProduct = "natural_product",
+    PowerOfTwo = "power_of_two",
+    NaturalLessOrEqual = "NaturalLessOrEqual",
+    SignedDifference = "signed_difference",
+    NaturalOf = "natural",
+    IntegerOf = "integer",
+    // What the checker writes for a form of the language.
+    Not = "Not",
+    Replicate = "replicate",
+    // The operations at each number (`operators.rs`).
+    NaturalDifference = "natural_difference",
+    NaturalQuotient = "natural_quotient",
+    NaturalRemainder = "natural_remainder",
+    NaturalLess = "NaturalLess",
+    IntegerSum = "integer_sum",
+    IntegerDifference = "integer_difference",
+    IntegerProduct = "integer_product",
+    IntegerQuotient = "integer_quotient",
+    IntegerRemainder = "integer_remainder",
+    IntegerLess = "IntegerLess",
+    IntegerLessOrEqual = "IntegerLessOrEqual",
+    FixedIntegerSum = "fixed_integer_sum",
+    FixedIntegerDifference = "fixed_integer_difference",
+    FixedIntegerProduct = "fixed_integer_product",
+    FixedIntegerQuotient = "fixed_integer_quotient",
+    FixedIntegerRemainder = "fixed_integer_remainder",
+    FixedIntegerMinimum = "fixed_integer_minimum",
+    FixedIntegerMaximum = "fixed_integer_maximum",
+    FixedIntegerLess = "FixedIntegerLess",
+    FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual",
+    // The decisions of the comparisons.
+    DecideNaturalLess = "decide_natural_less",
+    DecideNaturalLessOrEqual = "decide_natural_less_or_equal",
+    DecideNaturalEqual = "decide_natural_equal",
+    DecideIntegerLess = "decide_integer_less",
+    DecideIntegerLessOrEqual = "decide_integer_less_or_equal",
+    DecideIntegerEqual = "decide_integer_equal",
+    DecideFixedIntegerLess = "decide_fixed_integer_less",
+    DecideFixedIntegerLessOrEqual = "decide_fixed_integer_less_or_equal",
+    DecideFixedIntegerEqual = "decide_fixed_integer_equal",
+    DecideFixedIntegerNotEqual = "decide_fixed_integer_not_equal",
+    // The traits of the table of instances (`language/tokens.md`).
+    Order = "Order",
+    DecidableOrder = "DecidableOrder",
+    DecidableEquality = "DecidableEquality",
+    Addition = "Addition",
+    Subtraction = "Subtraction",
+    Multiplication = "Multiplication",
+    Division = "Division",
+    Remainder = "Remainder",
+    // The instances the table gives.
+    OrderOfNatural = "order_of_natural",
+    OrderOfInteger = "order_of_integer",
+    AdditionOfNatural = "addition_of_natural",
+    SubtractionOfNatural = "subtraction_of_natural",
+    MultiplicationOfNatural = "multiplication_of_natural",
+    DivisionOfNatural = "division_of_natural",
+    RemainderOfNatural = "remainder_of_natural",
+    AdditionOfInteger = "addition_of_integer",
+    SubtractionOfInteger = "subtraction_of_integer",
+    MultiplicationOfInteger = "multiplication_of_integer",
+    DivisionOfInteger = "division_of_integer",
+    RemainderOfInteger = "remainder_of_integer",
+    OrderOfFixedInteger = "order_of_fixed_integer",
+    DecidableOrderOfFixedInteger = "decidable_order_of_fixed_integer",
+    DecidableEqualityOfFixedInteger = "decidable_equality_of_fixed_integer",
+    AdditionOfFixedInteger = "addition_of_fixed_integer",
+    SubtractionOfFixedInteger = "subtraction_of_fixed_integer",
+    MultiplicationOfFixedInteger = "multiplication_of_fixed_integer",
+    DivisionOfFixedInteger = "division_of_fixed_integer",
+    RemainderOfFixedInteger = "remainder_of_fixed_integer",
+    // The function of each operation, which reads an instance of its
+    // trait.
+    Less = "Less",
+    LessOrEqual = "LessOrEqual",
+    Minimum = "minimum",
+    Maximum = "maximum",
+    SumOf = "sum",
+    DifferenceOf = "difference",
+    ProductOf = "product",
+    QuotientOf = "quotient",
+    RemainderOf = "remainder",
+}
+
+impl<'s> Elaboration<'s> {
+    /// What a name of the library stands for where the walk stands: the
+    /// declaration of an earlier statement of the file, where the file
+    /// is one of the library that knows, and the member of a module of
+    /// the library always in scope otherwise, whatever it exports. None
+    /// where the run has no such name. `before` keeps, of the file, the
+    /// statements before that one.
+    pub(crate) fn library_name(&mut self, name: Name, before: Option<u32>) -> Option<&'s Stands> {
+        let names = self.names;
+        let spelling = name.spelling();
+        if names.header.knows
+            && let Some(named) = names.entries.get(spelling)
+            && before.is_none_or(|before| named.statement < before)
+        {
+            return Some(&named.stands);
+        }
+        names
+            .header
+            .bare
+            .iter()
+            .filter(|module| module.knows())
+            .find_map(|module| self.known_field(module, spelling))
+    }
+
+    /// The block and the member a name of the library is, where it is
+    /// one.
+    pub(crate) fn library_member(
+        &mut self,
+        name: Name,
+        before: Option<u32>,
+    ) -> Option<(&'s Arc<Block>, Member)> {
+        match self.library_name(name, before)? {
+            Stands::Member(block, member) => Some((block, *member)),
+            _ => None,
+        }
+    }
+}

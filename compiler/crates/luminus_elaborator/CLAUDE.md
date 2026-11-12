@@ -51,10 +51,17 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   ends it is of the `Natural`, or of the `Integer` below zero, where
   nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
   `replicate`.
-- `operators`: the one table from an operator and what its operands are
-  to a name of the library, found whatever the library exports, and the
-  call written as any call. A comparison is its proposition where a sort
-  is expected and the call that decides it elsewhere; the operands of a
+- `library`: the names of the library the compiler knows, each a
+  variant of `Name` with its spelling written once, and the one lookup
+  of each: the names the rules know, what an operator, a literal or a
+  trait stands for, and what the checker writes itself.
+- `operators`: the one table from an operation and the number its
+  operands are to a name of the library, and the table of instances: the
+  instance of a trait of the prelude at a number, which the end of a
+  statement gives a binder of that trait left out. A call of the
+  function of an operation on its operands alone is the operation, read
+  as its operator is. The call is written as any call. A comparison is
+  its proposition where a sort is expected and the call that decides it elsewhere; the operands of a
   proposition over numbers meet in the `Natural` or in the `Integer`; a
   word where a number is expected is read by `natural` or `integer`; an
   operator of the machine is bound in front of its statement, and a
@@ -135,9 +142,11 @@ a call through such a type waits as a step of the walk.
 
 The end of a statement fills what the statement left open, in stages
 that each have one place in `unify.rs`: the value of a type that has
-one, the search for a token, the decisions of proofs with the instances
-and the hypotheses in scope, and the default. The second has no filler
-yet, and of the third the hypothesis in scope is built:
+one, the search for a token, the table of instances, the decisions of
+proofs with the hypotheses in scope, and the default. The second has no
+filler yet; the table is asked again when the definition ends, where
+the number it reads was open; and of the decisions the hypothesis in
+scope is built:
 an unknown whose type is a proposition, or a fact of a declared former,
 takes the innermost variable in scope, or field at any depth of a record
 or of a tuple in scope, whose type converts with it. The hypotheses of
@@ -214,14 +223,16 @@ as a binder of a lambda, a mark before the type of a declaration, a
 some-type whose former leaves out a parameter with a default, a number
 at the `Natural`, the `Integer` and an integer type, a list, `[e; n]`
 at a `List`, every operator at the numbers and at the integer
-types, a key `name: constant T` on a binder of a definition or of a
+types, the table of instances and the functions of operations of the
+prelude at those numbers, a name of a member standing unapplied where a
+function is expected, a key `name: constant T` on a binder of a definition or of a
 declared function, `constant` at the head of the type of a statement,
 `name = constant e`, and `constant e` elsewhere, which is bound in
 front of its statement as a constant where code runs and changes
 nothing where nothing runs or at the top level.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
-binder that a decision or an instance fills; the value unification
+binder that a decision fills; the value unification
 would give, in the message of LUS2021; a write; a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a row
@@ -234,11 +245,13 @@ which wait for `loop`; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`
-deciding two numbers, which goes through `decide_not`; `minimum` and
-`maximum`; what an operator owes, which only a hypothesis in scope or
-a type of one value fills until a hole is decided; a function the
+deciding two numbers, which goes through `decide_not`; the rows of the
+table of instances at a `Part` and at the floats; what an operator
+owes, which only a hypothesis in scope or a type of one value fills
+until a hole is decided; a function the
 checker runs, `-> constant U`, which waits for the checker's memory
-(phase 22); a key an instance fills (phase 15). A term in a message is not
+(phase 22); a name of a binder standing unapplied, which is checked
+as it stands. A term in a message is not
 written: a mismatch says no more than its code and its place, and a
 definition is not yet printed behind its module.
 
@@ -254,7 +267,9 @@ lists, the functions computed on closed numbers and the arithmetic of
 conversion, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients and equal types, of `tests/constants/` for
-keys, constants and what the checker computes, and of
+keys, constants and what the checker computes, of `tests/traits/` for
+the table of instances, the functions of operations and a name standing
+unapplied, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
 unfolds inside its block, and of `tests/modules/` for paths, visibility,
 the prelude, roots, cycles of modules and rules across modules, each a

@@ -35,6 +35,7 @@ use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
     Operand, call_written, check_against, construct_numbered, known_name, not_read,
 };
+use crate::library::Name;
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
 
@@ -43,28 +44,34 @@ use crate::walk::{Step, postpone};
 pub(crate) fn library(
     check: &mut Ck<'_>,
     node: Node,
-    name: &'static str,
+    name: Name,
     form: &'static str,
 ) -> Elab<Typed<Unknown>> {
     match known_name(check, name)? {
         Some(found) => Ok(found),
-        None => Err(check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new(
-                "{form} stands for `{name}` of the library, which this run does not have: give the root `std` with its prelude and its fixed integers",
-            )
-            .with("form", Named::Text(form.to_owned()))
-            .with("name", Named::Text(name.to_owned())),
-        )),
+        None => Err(missing(check, node, name, form)),
     }
+}
+
+/// What is said where a form stands for a name of the library that the
+/// run does not have (LUS1004).
+pub(crate) fn missing(check: &mut Ck<'_>, node: Node, name: Name, form: &'static str) -> Stop {
+    check.run_mut().error(
+        Code::UnknownName,
+        at_node(node),
+        Message::new(
+            "{form} stands for `{name}` of the library, which this run does not have: give the root `std` with its prelude and its fixed integers",
+        )
+        .with("form", Named::Text(form.to_owned()))
+        .with("name", Named::Text(name.spelling().to_owned())),
+    )
 }
 
 /// A type of the library as a value.
 fn library_type(
     check: &mut Ck<'_>,
     node: Node,
-    name: &'static str,
+    name: Name,
     form: &'static str,
 ) -> Elab<Value<Unknown>> {
     let typed = library(check, node, name, form)?;
@@ -126,7 +133,11 @@ pub(crate) fn number(
                 Message::new("nothing gives the sign and the width of the type of this number"),
             ));
         }
-        let name = if negative { "Integer" } else { "Natural" };
+        let name = if negative {
+            Name::Integer
+        } else {
+            Name::Natural
+        };
         let default = library_type(check, node, name, "a number that nothing gives a type")?;
         fits(check, default, expected.type_(), at_node(node))?;
     }
@@ -175,7 +186,7 @@ pub(crate) fn repeated(
     item: Node,
     count: Node,
 ) -> Elab<Typed<Unknown>> {
-    let function = library(check, node, "replicate", "a value repeated, `[e; n]`,")?;
+    let function = library(check, node, Name::Replicate, "a value repeated, `[e; n]`,")?;
     call_written(
         check,
         node,

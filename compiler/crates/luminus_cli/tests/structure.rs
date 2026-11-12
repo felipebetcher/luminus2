@@ -67,6 +67,20 @@ type Decider = (
 
 const DECIDERS: &[Decider] = &[
     (
+        ".known_field(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/library.rs method library_name",
+                "the one lookup of a name of the library the compiler knows: each is a variant of `Name`",
+            ),
+            (
+                "luminus_elaborator/src/elaboration.rs method known_field",
+                "the lookup in a module, which keeps the name read",
+            ),
+        ],
+    ),
+    (
         "Declaration::Constructor",
         "luminus_kernel/",
         &[

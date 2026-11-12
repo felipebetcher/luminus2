@@ -80,7 +80,7 @@ use luminus_terms::{Class, Declaration, Kind};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, RigidNode, Value};
+use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, Head, RigidNode, Value};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -871,8 +871,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// no later binder and no result mentions the binder, so no
     /// unification fixes it, and no stage answers for its type, which
     /// has no one value, is no proposition and no fact, and is no token.
-    /// A stage a later phase builds adds its types here. A binder whose
-    /// type waits on an unknown is none of them. O(the binders squared
+    /// A key is given at each call that is compiled, a type whose head is
+    /// a variable is what each call makes it, and `proposed` says which
+    /// types a stage of whoever proposes the block answers for: the table
+    /// of instances. A binder whose type waits on an unknown is none of
+    /// them. O(the binders squared
     /// in the worst case, each a read of a type).
     ///
     /// # Errors
@@ -881,9 +884,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn defaults_no_call_finds(
         &mut self,
         function_type: Value<R::Unknown>,
+        proposed: &mut dyn FnMut(&mut Self, Value<R::Unknown>) -> bool,
     ) -> Rule<'s, Vec<usize>, R> {
         let mut telescope = self.telescope(function_type)?;
         let signs = self.signature(&telescope)?;
+        let closure = self.closure_of(&telescope);
         let given = telescope.given() as usize;
         let mut binders = Vec::new();
         while telescope.given() < telescope.count() {
@@ -904,7 +909,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // A binder that runs takes no default, and a token is found
             // by the search: only a binder held erased is asked.
-            let answered = !matches!(self.one_value(type_), Ok(None))
+            // A type whose head is a variable is what the value of that
+            // variable makes it, at each call: an `Owes` of a trait is
+            // `Unit` at one instance and a fact at another.
+            let open = match self.weak_head(type_)? {
+                Value::Local(_) => true,
+                Value::Neutral(neutral) => {
+                    matches!(self.state.region.neutrals[neutral.0].head, Head::Local(_))
+                }
+                _ => false,
+            };
+            // A key is given at each call that is compiled.
+            let key = self
+                .state
+                .binder(&self.run, closure, given + position)?
+                .constant;
+            let answered = open
+                || key
+                || proposed(self, type_)
+                || !matches!(self.one_value(type_), Ok(None))
                 || !matches!(self.found_in_scope(type_), Ok(false))
                 || !matches!(self.held(sign.mark, type_, Held::Linear), Ok(Held::Ghost));
             let Value::Local(local) = variable else {

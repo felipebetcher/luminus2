@@ -307,8 +307,9 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// 1. the value of its type, where the type has one;
 /// 2. the search, for a token: not built, so a token left out is refused
 ///    here;
-/// 3. the decisions of proofs, the table of instances and a hypothesis in
-///    scope: not built, so such an unknown stays open;
+/// 3. the table of instances, for a binder of a trait of the table at a
+///    number of it, then a hypothesis in scope; the decisions of proofs
+///    are not built, so such an unknown stays open;
 /// 4. its default.
 ///
 /// Then a walk the statement left waiting that can choose for itself
@@ -368,8 +369,10 @@ impl Since {
 }
 
 /// Fills one unknown that is still open, where a stage answers for it.
-/// `at_last` says the definition ends: only the type is asked again, since
-/// the other stages answered at the end of its statement.
+/// `at_last` says the definition ends: only the type and the table of
+/// instances are asked again, since the other stages answered at the end
+/// of its statement, and a number the table reads may have been open
+/// then.
 fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let entry = &check.run().unknowns[index];
     if entry.dead
@@ -405,6 +408,16 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         Ok(None) | Err(Refusal::Stuck(_)) => {}
         Err(Refusal::Wrong(wrong)) => return Err(blame(check, wrong.into(), at)),
+    }
+    // The table of instances, at the end of the statement and, where the
+    // number was still open then, at the end of the definition.
+    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) {
+        let from = stand_under(check, refined);
+        let filled = crate::operators::from_table(check, unknown, type_);
+        stand_under(check, from);
+        if filled.map_err(|stop| blame(check, stop, at))? {
+            return drain(check);
+        }
     }
     if at_last {
         return Ok(());

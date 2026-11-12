@@ -84,6 +84,24 @@ pub(crate) fn bare<'s>(run: &mut Elaboration<'s>, written: &'s str) -> Option<&'
     None
 }
 
+/// The member of another block a name stands for, read with nothing
+/// written: none for a binder, a member of the block in work, a module
+/// and a name nothing binds.
+pub(crate) fn member_named<'s>(
+    run: &mut Elaboration<'s>,
+    written: &'s str,
+) -> Option<(&'s Arc<Block>, Member)> {
+    let stands = match resolve(run, written, false) {
+        Resolved::Stands(stands) => stands,
+        Resolved::Root | Resolved::Outside => bare(run, written)?,
+        Resolved::Local(_) | Resolved::Own(_) => return None,
+    };
+    match stands {
+        Stands::Member(block, member) => Some((block, *member)),
+        Stands::Module(_) | Stands::Failed => None,
+    }
+}
+
 /// A mention of a member of another block, with its type.
 pub(crate) fn member<'s>(
     check: &mut Ck<'s>,

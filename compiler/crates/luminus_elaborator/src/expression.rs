@@ -71,6 +71,7 @@ use luminus_terms::{Class, Kind, Kinded, Member, Read, Target, Unknown};
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
+use crate::library::Name;
 use crate::names::At;
 use crate::names::{Constructor, Stands};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
@@ -212,7 +213,13 @@ pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> 
 fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     match statement.expression(node) {
-        Expression::Operand { primary, postfixes } => operand(check, node, primary, postfixes),
+        Expression::Operand { primary, postfixes } => operand(
+            check,
+            node,
+            primary,
+            postfixes,
+            crate::operators::Read::Value,
+        ),
         Expression::Name(name) => mention(check, name),
         Expression::Sort => sort(check, None),
         Expression::Marked {
@@ -346,6 +353,11 @@ fn check_form<'s>(
         let step = Step::Check { node, expected };
         return postpone(check, step, Some(expected), on, at_node(node));
     }
+    if let Some(member) = named_member(check, node)?
+        && let Some(typed) = unapplied(check, node, member, expected)?
+    {
+        return Ok(typed);
+    }
     match statement.expression(node) {
         Expression::Lambda { parameters, body } if lifts(check) => {
             lifted_lambda(check, node, parameters, body, expected)
@@ -407,6 +419,146 @@ fn check_form<'s>(
         } => computed(check, node, operand, Some(expected)),
         _ => check_inferred(check, node, expected),
     }
+}
+
+/// The member a name or a path stands for, read with nothing written;
+/// none for a binder, a member of the block in work and any other form.
+fn named_member<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+) -> Elab<Option<(&'s std::sync::Arc<luminus_terms::Block>, Member)>> {
+    let statement = check.run().statement;
+    let (head, postfixes) = match statement.expression(node) {
+        Expression::Name(head) => (head, None),
+        Expression::Operand { primary, postfixes } => match statement.expression(primary) {
+            Expression::Name(head) => (head, Some(postfixes)),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(postfixes) = postfixes else {
+        let run = check.run_mut();
+        let written = run.statement.token_text(head);
+        return Ok(crate::resolve::member_named(run, written));
+    };
+    let mut fields = Vec::new();
+    for postfix in postfixes {
+        match statement.postfix(postfix) {
+            Postfix::Field(name) => fields.push(name),
+            _ => return Ok(None),
+        }
+    }
+    Ok(match crate::resolve::path(check, head, &fields)? {
+        Some((Stands::Member(block, member), taken)) if taken == fields.len() => {
+            Some((block, *member))
+        }
+        _ => None,
+    })
+}
+
+/// A name of a function standing unapplied where a function is expected
+/// (`language/values.md`, A name standing unapplied): the lambda over
+/// the binders of the type expected that calls it with each, by
+/// position, its binders that write a default found as at any call. The
+/// function of an operation of the prelude whose operands are of a
+/// number of the table is the definition the table gives there
+/// (`Accessible(Less, m)` with `m: Natural` is
+/// `Accessible(NaturalLess, m)`), and waits where the type of its first
+/// operand does. None where the name is checked as any other: its type
+/// writes no default, or no function is expected.
+///
+/// Time: O(the binders of the type expected), beside the call.
+fn unapplied<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
+    expected: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let wanted = expected.type_();
+    if check.waits_on(wanted)?.is_some()
+        || !matches!(check.weak_head(wanted)?, Value::FunctionType(_))
+    {
+        return Ok(None);
+    }
+    let telescope = check.telescope(wanted)?;
+    let mut signs = check.signature(&telescope)?;
+    signs.drain(..telescope.given() as usize);
+    // The function the name stands for at the type of the operands.
+    let mut callee = (block, member);
+    let mut redirected = false;
+    if let Some(operation) = crate::operators::Operation::of_member(check, block, member)
+        && !signs.is_empty()
+    {
+        let first = check.parameter(&telescope)?;
+        if let Some(on) = check.waits_on(first)? {
+            let step = Step::Check { node, expected };
+            return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
+        }
+        if let Some(name) = crate::operators::at_number(check, operation, first)? {
+            let library = check.run_mut().library_member(name, None);
+            callee = library.ok_or_else(|| {
+                crate::literals::missing(check, node, name, "the function of an operation")
+            })?;
+            redirected = true;
+        }
+    }
+    let (block, member) = callee;
+    // A function whose type fits the type expected as it stands is the
+    // name itself; any other is called by the lambda.
+    let target = check.run_mut().import(block, member);
+    let declared = check.declared_type_of(target)?;
+    if !matches!(check.weak_head(declared)?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    let trial = crate::elaboration::attempt(check);
+    let fits = check.fits(declared, wanted);
+    crate::elaboration::give_up(check, trial);
+    // A function of another kind than the one expected is no function
+    // of the type expected, called or not.
+    let own = check.telescope(declared)?;
+    let kinds = (check.telescope_kind(&own), check.telescope_kind(&telescope));
+    let same_kind = matches!(kinds, (Ok(one), Ok(other)) if one == other);
+    if !matches!(fits, Err(Refusal::Wrong(_))) || !same_kind {
+        if !redirected {
+            return Ok(None);
+        }
+        let function = crate::resolve::member(check, block, member)?;
+        stand_at(check, at_node(node));
+        return checked(check, node, function, expected).map(Some);
+    }
+    // The lambda over the binders of the type expected, which calls the
+    // function: it states no kind, and takes that of the type expected.
+    let locals: std::cell::RefCell<Vec<Value<Unknown>>> = std::cell::RefCell::default();
+    let depth = check.run().scope.len();
+    let lambda = check.function(
+        Fresh::NEW,
+        expected,
+        None,
+        signs.len(),
+        |_, _, _, _| Ok::<_, Stop>(Binds::Stated { name: None }),
+        |check, _, local, mark| {
+            locals.borrow_mut().push(local);
+            check.run_mut().enter_marked(None, local, mark);
+            stand_at(check, at_node(node));
+        },
+        |check, _, result| {
+            front::body(check, result, |check| {
+                let function = crate::resolve::member(check, block, member)?;
+                let mut operands = Vec::new();
+                for local in locals.take() {
+                    let Value::Local(local) = local else {
+                        return Err(luminus_kernel::Wrong::Malformed.into());
+                    };
+                    let typed = check.variable(Fresh::NEW, local)?;
+                    operands.push((None, Operand::Walked { node, typed }));
+                }
+                let called = call_written(check, node, function, operands)?;
+                checked(check, node, called, result)
+            })
+        },
+    );
+    check.run_mut().leave(depth);
+    lambda.map(Some)
 }
 
 /// `constant e`: the checker computes `e`. Where code runs it is bound in
@@ -695,17 +847,13 @@ fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<Typed<Unknown>> {
 /// writes itself: the declaration of the file where the file is the
 /// prelude, and the prelude's whatever the file binds the name to
 /// otherwise. None where the run has no such name.
-pub(crate) fn known_name(
-    check: &mut Ck<'_>,
-    written: &'static str,
-) -> Elab<Option<Typed<Unknown>>> {
+pub(crate) fn known_name(check: &mut Ck<'_>, name: Name) -> Elab<Option<Typed<Unknown>>> {
     let run = check.run_mut();
-    let names = run.names;
-    if names.header.knows {
+    if run.names.header.knows {
         let now = run.statement_index;
         if let Some(found) = run
             .own
-            .get(written)
+            .get(name.spelling())
             .copied()
             .filter(|own| own.statement < now)
         {
@@ -714,25 +862,12 @@ pub(crate) fn known_name(
                 None => Ok(None),
             };
         }
-        if let Some(Stands::Member(block, member)) = names
-            .entries
-            .get(written)
-            .filter(|named| named.statement < now)
-            .map(|named| &named.stands)
-        {
-            return crate::resolve::member(check, block, *member).map(Some);
-        }
     }
-    // The modules of the library always in scope, whatever they export.
-    for module in &names.header.bare {
-        if !module.knows() {
-            continue;
-        }
-        if let Some(Stands::Member(block, member)) = check.run_mut().known_field(module, written) {
-            return crate::resolve::member(check, block, *member).map(Some);
-        }
+    let now = check.run().statement_index;
+    match check.run_mut().library_member(name, Some(now)) {
+        Some((block, member)) => crate::resolve::member(check, block, member).map(Some),
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
@@ -742,6 +877,7 @@ fn operand<'s>(
     node: Node,
     primary: Node,
     postfixes: Children<'s>,
+    read: crate::operators::Read,
 ) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     if let Expression::Constructor { .. } = statement.expression(primary) {
@@ -780,9 +916,37 @@ fn operand<'s>(
     // outermost is announced first, so that each holds those inside it.
     let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
     let mut postfixes = postfixes.into_iter().peekable();
-    let mut typed = match reached {
-        Some((block, member)) => crate::resolve::member(check, block, member)?,
-        None => infer(check, primary)?,
+    // A call of the function of an operation on its operands alone is
+    // the operation (`operators.rs`, `operation_called`).
+    let callee = match (reached, statement.expression(primary)) {
+        (Some(reached), _) => Some(reached),
+        (None, Expression::Name(name)) => {
+            let run = check.run_mut();
+            let written = run.statement.token_text(name);
+            crate::resolve::member_named(run, written)
+        }
+        _ => None,
+    };
+    // A tuple pattern names the whole of what the call gives only where
+    // nothing follows it.
+    let read = match subjects.len() {
+        1 => read,
+        _ => crate::operators::Read::Value,
+    };
+    let operation = match (callee, postfixes.peek()) {
+        (Some((block, member)), Some(Postfix::Call(entries))) => {
+            crate::operators::operation_called(check, node, block, member, *entries, read)?
+        }
+        _ => None,
+    };
+    let mut typed = match (operation, reached) {
+        (Some(typed), _) => {
+            postfixes.next();
+            subjects.pop();
+            typed
+        }
+        (None, Some((block, member))) => crate::resolve::member(check, block, member)?,
+        (None, None) => infer(check, primary)?,
     };
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
@@ -1977,7 +2141,7 @@ pub(crate) fn equal_in_file(
     node: Node,
     sides: [Value<Unknown>; 3],
 ) -> Elab<Value<Unknown>> {
-    let equal = match known_name(check, "Equal")? {
+    let equal = match known_name(check, Name::Equal)? {
         Some(former) => {
             let former = check.value(&former)?;
             check.equal(former, sides)?
@@ -2333,7 +2497,7 @@ fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
 pub(crate) fn unit_typed(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
-    match known_name(check, "Unit")? {
+    match known_name(check, Name::Unit)? {
         Some(unit) => Ok(unit),
         None => Err(check.run_mut().error(
             Code::UnknownName,
@@ -2399,6 +2563,11 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                                 crate::operators::Read::Whole,
                             )
                             .map_err(|stop| blame(check, stop, at_node(value)))?
+                        }
+                        // And so on the function of an operation.
+                        (Pattern::Tuple { .. }, Expression::Operand { primary, postfixes }) => {
+                            let whole = crate::operators::Read::Whole;
+                            operand(check, value, primary, postfixes, whole)?
                         }
                         _ => infer(check, value)?,
                     };
@@ -2796,7 +2965,9 @@ fn lambda<'s>(
 /// Warns of each binder of a function type that writes `= _` and that
 /// no call can find (LUS2053), with the fix that takes `= _` off.
 fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
-    let Ok(positions) = check.defaults_no_call_finds(type_) else {
+    // A binder of a trait the table of instances fills is found there.
+    let mut table = |check: &mut Ck<'_>, type_| crate::operators::of_the_table(check, type_);
+    let Ok(positions) = check.defaults_no_call_finds(type_, &mut table) else {
         return;
     };
     let statement = check.run().statement;

@@ -1,0 +1,25 @@
+// The function of an operation of the prelude, called on its operands
+// alone, is the operation: at a number of the table, the definition the
+// instance there holds.
+
+// `Less(a, b)` is `a < b`, at the `Natural` and at an integer type.
+naturals = function (a: Natural, b: Natural, below: Less(a, b)) -> a < b { below };
+words = function (a: u8, b: u8, at_most: LessOrEqual(a, b)) -> a <= b { at_most };
+
+// `minimum` at an integer type is the instruction, whose equation a
+// tuple pattern names.
+least = function (x: u32, y: u32) -> u32 {
+    (minimum = low, same = e) = minimum(a = x, b = y);
+    low
+};
+most = function (x: i64, y: i64) -> i64 { maximum(x, y) };
+
+// Standing unapplied, the name is the definition the table gives at the
+// type of its operands, which may be found after it.
+accessible = function (m: Natural) -> ghost Type { Accessible(Less, m) };
+named = function (m: Natural, all: Accessible(Less, m)) -> Accessible(T = Natural, Less, m) { all };
+
+// At a type the table gives no instance, the function reads the one its
+// call is given.
+external order_of_sign: Order(Sign);
+signs = function (a: Sign, b: Sign) -> proposition Type { Less(a, b, order = order_of_sign) };

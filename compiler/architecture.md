@@ -345,8 +345,35 @@ is of the `Natural`, or of the `Integer` below zero, where nothing
 runs, and LUS2002 where code runs. An operator is a name of the
 library, by one table (`luminus_elaborator`, `operators.rs`): the name
 is looked up in the modules of the library always in scope, whatever
-they export, and the call is written as any call. The rows of that
-table an instance answers are where traits enter.
+they export, and the call is written as any call.
+
+## Traits and instances
+
+A trait is a `type` of the library, and an instance a value of it,
+given as a key; there is no search and no coherence to check, since two
+instances at one type are two values and the call says which. The
+compiler fills a binder of a trait of the prelude where the number its
+type is at is one of a fixed table (`language/tokens.md`, The table),
+and nothing else: a trait a program declares is never filled. The
+table is the elaborator's (`luminus_elaborator`, `operators.rs`): a
+trait and the head of a number give an instance, a member of the
+library applied to the keys of the type of the number, and an
+operation and the head of a number give the definition that instance
+holds there. The operators are rows of the same table, and so is a call
+of the function of an operation on its operands alone, `Less(a, b)`
+being `a < b`. An instance is given at the end of the statement of the
+binder, after unification and before a default, and at the end of the
+definition where the number was open then; the block states it as the
+argument of the key, and the kernel checks it as it checks any key: of
+its type, closed, computed. So the kernel holds no table and searches
+nothing, and two fillings at one type are one term, which phase 27
+compiles once. What a key's argument is asked, that it holds no action
+where the callee's type calls through it, is asked at the replay of the
+count where the argument was filled later (`count.rs`, `CalledThrough`).
+
+Every name of the library the compiler reads is a variant of one enum
+with its spelling written once (`luminus_elaborator`, `library.rs`),
+and is looked up in one place, which `structure.rs` guards.
 
 ## Classes and the count of uses
 

@@ -1,17 +1,44 @@
-//! Operators (`language/values.md`, Operators): each is sugar for a
-//! name of the library, and this module is the one place that says
-//! which.
+//! Operators and the table of instances (`language/values.md`,
+//! Operators; `language/tokens.md`, Traits and instances): each operator
+//! is sugar for a name of the library, and so is each operation of a
+//! trait of the prelude at a number. This module is the one place that
+//! says which.
 //!
-//! **The table.** `named` is every row: an operator and what its
-//! operands are give a name of `std.prelude` or of
-//! `std.fixed_integers`. The name is looked up among the modules of the
-//! library always in scope, whatever they export, and is LUS1004,
-//! naming the operator, where the run has none. The call is then
-//! written as any call (`expression.rs`, `call_written`): what the
-//! function owes is a binder the call leaves out, which the end of the
-//! statement fills. When traits exist, the rows of `Relation` whose
-//! answer the table of instances gives, an order at a type with an
-//! `Order`, are asked of that table here; nothing else changes.
+//! **The tables.** An operator is an `Operation`, and so is the function
+//! of the prelude that reads an instance of its trait (`Less`,
+//! `minimum`, `sum`, …). `row` gives the definition an operation is at a
+//! `Domain`, a number of the table: what the instance the table gives
+//! there holds. `instance` gives that instance, a member of the library
+//! applied to the keys of the type of the number. `decision` gives the
+//! function that decides a comparison where it is no proposition. Each
+//! is matched on the domain with no catch-all, so a number added to the
+//! language is one row in each. A name is a variant of `Name`
+//! (`library.rs`), looked up among the modules of the library always in
+//! scope, whatever they export, and LUS1004, naming the form, where the
+//! run has none. The call is then written as any call (`expression.rs`,
+//! `call_written`): what the function owes is a binder the call leaves
+//! out, which the end of the statement fills.
+//!
+//! **A function of an operation.** A call of `Less`, `minimum` or another
+//! function of an operation whose entries are its two operands alone is
+//! read as its operator is, and is the row at the number of its operands
+//! (`operation_called`): `Less(i, count)` is `i < count`, and
+//! `minimum(a, b)` at an integer type is the instruction, with its
+//! equation. At a type the table gives no instance, it is the call of the
+//! function, its instance given or filled at the end of its statement.
+//! Standing unapplied, the name is the row too (`expression.rs`,
+//! `unapplied`).
+//!
+//! **The stage of instances.** At the end of a statement, an unknown for
+//! a binder whose type is a trait of the table at a number of it is
+//! solved with the instance (`from_table`, from `unify.rs`), and again at
+//! the end of the definition where the number was open then. The table
+//! is a function of the trait and of the head of the number, so two
+//! fillings at one type give one term, and one copy of what reads it.
+//! There is no search and no coherence to check: two instances at one
+//! type are two values, and the call says which. The kernel is shown the
+//! instance as the argument it is, and checks it as any argument; a
+//! trait a program declares is never filled.
 //!
 //! **What an operator is.** An operator of arithmetic is the function
 //! of the `Natural` or of the `Integer` where that type is expected, or
@@ -34,11 +61,14 @@
 //! it, it is LUS2016. A tuple pattern on the operator names
 //! both fields.
 //!
-//! Not read yet: the operators on floats and on addresses, an order at
-//! a `Part`, and `!=` deciding two numbers, which goes through
-//! `decide_not`.
+//! Not read yet: the operators on floats and on addresses, the rows and
+//! the instances at a `Part` and at the floats, whose domains come with
+//! `memory.lus` and `floats.lus`, and `!=` deciding two numbers, which
+//! goes through `decide_not`.
 //!
-//! Time: O(1) beside the walk of the operands and the rule of the call.
+//! Time: O(1) beside the walk of the operands and the rule of the call;
+//! a row and an instance are each one match and one lookup of a name,
+//! whatever the program holds.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Expected, Numeric, Shape, Standing, Typed, Value};
@@ -50,15 +80,30 @@ use crate::expression::{
     Operand, call_written, check_against, checked, construct_numbered, field_written, not_read,
     walked,
 };
+use crate::library::Name;
 use crate::literals::library;
 
-/// What the operands of an operator are.
+/// What the operands of an operation are: a number of the table. A
+/// number added to the language is one more variant, and each table
+/// below says what it gives there, matched with no catch-all.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Domain {
+pub(crate) enum Domain {
     Natural,
     Integer,
     /// Two integers of one fixed type.
     Machine,
+}
+
+impl Domain {
+    /// The domain of a number, where its type is one of the table.
+    pub(crate) fn of(numeric: Numeric) -> Option<Self> {
+        match numeric {
+            Numeric::Natural => Some(Self::Natural),
+            Numeric::Integer => Some(Self::Integer),
+            Numeric::Fixed { .. } => Some(Self::Machine),
+            Numeric::Other => None,
+        }
+    }
 }
 
 /// How an operation is read where nothing is expected of it.
@@ -82,54 +127,312 @@ enum Relation {
     NotEqual,
 }
 
-/// The name of the library an operator of arithmetic stands for.
-fn named(operator: TokenKind, domain: Domain) -> Option<&'static str> {
-    Some(match (domain, operator) {
-        (Domain::Natural, TokenKind::Plus) => "natural_sum",
-        (Domain::Natural, TokenKind::Minus) => "natural_difference",
-        (Domain::Natural, TokenKind::Star) => "natural_product",
-        (Domain::Natural, TokenKind::Slash) => "natural_quotient",
-        (Domain::Natural, TokenKind::Percent) => "natural_remainder",
-        (Domain::Integer, TokenKind::Plus) => "integer_sum",
-        (Domain::Integer, TokenKind::Minus) => "integer_difference",
-        (Domain::Integer, TokenKind::Star) => "integer_product",
-        (Domain::Integer, TokenKind::Slash) => "integer_quotient",
-        (Domain::Integer, TokenKind::Percent) => "integer_remainder",
-        (Domain::Machine, TokenKind::Plus) => "fixed_integer_sum",
-        (Domain::Machine, TokenKind::Minus) => "fixed_integer_difference",
-        (Domain::Machine, TokenKind::Star) => "fixed_integer_product",
-        (Domain::Machine, TokenKind::Slash) => "fixed_integer_quotient",
-        (Domain::Machine, TokenKind::Percent) => "fixed_integer_remainder",
-        _ => return None,
-    })
+/// An operation of a trait of the prelude: what an operator stands for,
+/// and what the function of the prelude that reads an instance of the
+/// trait is at a number of the table (`language/tokens.md`, A function
+/// of a trait).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Operation {
+    Sum,
+    Difference,
+    Product,
+    Quotient,
+    Remainder,
+    Less,
+    LessOrEqual,
+    Minimum,
+    Maximum,
+}
+
+/// The function of the prelude that is each operation over any
+/// instance of its trait. One list, read both ways.
+const FUNCTIONS: [(Operation, Name); 9] = [
+    (Operation::Sum, Name::SumOf),
+    (Operation::Difference, Name::DifferenceOf),
+    (Operation::Product, Name::ProductOf),
+    (Operation::Quotient, Name::QuotientOf),
+    (Operation::Remainder, Name::RemainderOf),
+    (Operation::Less, Name::Less),
+    (Operation::LessOrEqual, Name::LessOrEqual),
+    (Operation::Minimum, Name::Minimum),
+    (Operation::Maximum, Name::Maximum),
+];
+
+impl Operation {
+    /// The operation an operator of arithmetic stands for.
+    fn of_arithmetic(operator: TokenKind) -> Option<Self> {
+        Some(match operator {
+            TokenKind::Plus => Self::Sum,
+            TokenKind::Minus => Self::Difference,
+            TokenKind::Star => Self::Product,
+            TokenKind::Slash => Self::Quotient,
+            TokenKind::Percent => Self::Remainder,
+            _ => return None,
+        })
+    }
+
+    /// Whether it is a comparison, whose value is a proposition.
+    fn relation(self) -> Option<Relation> {
+        match self {
+            Self::Less => Some(Relation::Less),
+            Self::LessOrEqual => Some(Relation::LessOrEqual),
+            Self::Sum
+            | Self::Difference
+            | Self::Product
+            | Self::Quotient
+            | Self::Remainder
+            | Self::Minimum
+            | Self::Maximum => None,
+        }
+    }
+
+    /// The operation a member of the library is the function of, where
+    /// it is one: the member `name` stands for in this file.
+    pub(crate) fn of_member(
+        check: &mut Ck<'_>,
+        block: &std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+    ) -> Option<Self> {
+        FUNCTIONS.iter().find_map(|(operation, name)| {
+            let (found, its) = check.run_mut().library_member(*name, None)?;
+            (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*operation)
+        })
+    }
+}
+
+/// The definition an operation is at a number: what the instance of its
+/// trait that the table gives holds there (`language/tokens.md`, The
+/// table). None where the table gives that number no such instance.
+fn row(operation: Operation, domain: Domain) -> Option<Name> {
+    match domain {
+        Domain::Natural => match operation {
+            Operation::Sum => Some(Name::NaturalSum),
+            Operation::Difference => Some(Name::NaturalDifference),
+            Operation::Product => Some(Name::NaturalProduct),
+            Operation::Quotient => Some(Name::NaturalQuotient),
+            Operation::Remainder => Some(Name::NaturalRemainder),
+            Operation::Less => Some(Name::NaturalLess),
+            Operation::LessOrEqual => Some(Name::NaturalLessOrEqual),
+            Operation::Minimum | Operation::Maximum => None,
+        },
+        Domain::Integer => match operation {
+            Operation::Sum => Some(Name::IntegerSum),
+            Operation::Difference => Some(Name::IntegerDifference),
+            Operation::Product => Some(Name::IntegerProduct),
+            Operation::Quotient => Some(Name::IntegerQuotient),
+            Operation::Remainder => Some(Name::IntegerRemainder),
+            Operation::Less => Some(Name::IntegerLess),
+            Operation::LessOrEqual => Some(Name::IntegerLessOrEqual),
+            Operation::Minimum | Operation::Maximum => None,
+        },
+        Domain::Machine => Some(match operation {
+            Operation::Sum => Name::FixedIntegerSum,
+            Operation::Difference => Name::FixedIntegerDifference,
+            Operation::Product => Name::FixedIntegerProduct,
+            Operation::Quotient => Name::FixedIntegerQuotient,
+            Operation::Remainder => Name::FixedIntegerRemainder,
+            Operation::Less => Name::FixedIntegerLess,
+            Operation::LessOrEqual => Name::FixedIntegerLessOrEqual,
+            Operation::Minimum => Name::FixedIntegerMinimum,
+            Operation::Maximum => Name::FixedIntegerMaximum,
+        }),
+    }
+}
+
+/// The definition an operation is where its operands are of a type,
+/// where the table gives that type the operation; none for any other
+/// type.
+pub(crate) fn at_number(
+    check: &mut Ck<'_>,
+    operation: Operation,
+    operand: Value<Unknown>,
+) -> Elab<Option<Name>> {
+    Ok(Domain::of(check.numeric(operand)?).and_then(|domain| row(operation, domain)))
+}
+
+/// A trait of the table of instances (`language/tokens.md`, The table).
+/// A trait a program declares is none of these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trait {
+    Order,
+    DecidableOrder,
+    DecidableEquality,
+    Addition,
+    Subtraction,
+    Multiplication,
+    Division,
+    Remainder,
+}
+
+/// The type of the library each trait is. One list, read both ways.
+const TRAITS: [(Trait, Name); 8] = [
+    (Trait::Order, Name::Order),
+    (Trait::DecidableOrder, Name::DecidableOrder),
+    (Trait::DecidableEquality, Name::DecidableEquality),
+    (Trait::Addition, Name::Addition),
+    (Trait::Subtraction, Name::Subtraction),
+    (Trait::Multiplication, Name::Multiplication),
+    (Trait::Division, Name::Division),
+    (Trait::Remainder, Name::Remainder),
+];
+
+impl Trait {
+    /// The trait a former of the library is, where it is one.
+    pub(crate) fn of_former(
+        check: &mut Ck<'_>,
+        block: &std::sync::Arc<luminus_terms::Block>,
+        member: luminus_terms::Member,
+    ) -> Option<Self> {
+        TRAITS.iter().find_map(|(trait_, name)| {
+            let (found, its) = check.run_mut().library_member(*name, None)?;
+            (std::sync::Arc::ptr_eq(found, block) && its == member).then_some(*trait_)
+        })
+    }
+}
+
+/// The instance the table gives a trait at a number, a member of the
+/// library: a value at the `Natural` and the `Integer`, and a function
+/// of the keys of the type at the integer types, which the table applies
+/// to them. None where it gives none.
+pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Name> {
+    match domain {
+        Domain::Natural => match trait_ {
+            Trait::Order => Some(Name::OrderOfNatural),
+            Trait::Addition => Some(Name::AdditionOfNatural),
+            Trait::Subtraction => Some(Name::SubtractionOfNatural),
+            Trait::Multiplication => Some(Name::MultiplicationOfNatural),
+            Trait::Division => Some(Name::DivisionOfNatural),
+            Trait::Remainder => Some(Name::RemainderOfNatural),
+            Trait::DecidableOrder | Trait::DecidableEquality => None,
+        },
+        Domain::Integer => match trait_ {
+            Trait::Order => Some(Name::OrderOfInteger),
+            Trait::Addition => Some(Name::AdditionOfInteger),
+            Trait::Subtraction => Some(Name::SubtractionOfInteger),
+            Trait::Multiplication => Some(Name::MultiplicationOfInteger),
+            Trait::Division => Some(Name::DivisionOfInteger),
+            Trait::Remainder => Some(Name::RemainderOfInteger),
+            Trait::DecidableOrder | Trait::DecidableEquality => None,
+        },
+        Domain::Machine => Some(match trait_ {
+            Trait::Order => Name::OrderOfFixedInteger,
+            Trait::DecidableOrder => Name::DecidableOrderOfFixedInteger,
+            Trait::DecidableEquality => Name::DecidableEqualityOfFixedInteger,
+            Trait::Addition => Name::AdditionOfFixedInteger,
+            Trait::Subtraction => Name::SubtractionOfFixedInteger,
+            Trait::Multiplication => Name::MultiplicationOfFixedInteger,
+            Trait::Division => Name::DivisionOfFixedInteger,
+            Trait::Remainder => Name::RemainderOfFixedInteger,
+        }),
+    }
+}
+
+/// Whether a type is a trait of the table, which the table fills at a
+/// number of it: a binder of it that writes `= _` is found there.
+pub(crate) fn of_the_table(check: &mut Ck<'_>, type_: Value<Unknown>) -> bool {
+    let Ok(weak) = check.weak_head(type_) else {
+        return false;
+    };
+    match check.shape(weak) {
+        Ok((Shape::Rigid(mentioned, Some(_)), _)) => mentioned
+            .block
+            .is_some_and(|block| Trait::of_former(check, block, mentioned.member).is_some()),
+        _ => false,
+    }
+}
+
+/// The stage of the table of instances (`language/tokens.md`, The
+/// table): an unknown whose type is a trait of the table at a number the
+/// table gives it at is solved with that instance, applied to the
+/// arguments of the type of the number, the keys of an integer type.
+/// False where its type is no such trait, or its number is still open.
+/// The instance is a term of the block like any argument, which the
+/// kernel types and asks to be closed where it is a key; nothing of the
+/// table is the kernel's.
+///
+/// Time: O(1): a former, one row of each table, and the arguments of the
+/// number.
+pub(crate) fn from_table(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    type_: Value<Unknown>,
+) -> Elab<bool> {
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(false);
+    };
+    let Some(block) = mentioned.block else {
+        return Ok(false);
+    };
+    let Some(trait_) = Trait::of_former(check, block, mentioned.member) else {
+        return Ok(false);
+    };
+    if arguments.count() != 1 {
+        return Ok(false);
+    }
+    let number = check.argument_at(arguments, 0)?;
+    let numeric = match check.numeric(number) {
+        Ok(numeric) => numeric,
+        Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
+    };
+    let Some(name) = Domain::of(numeric).and_then(|domain| instance(trait_, domain)) else {
+        return Ok(false);
+    };
+    let Some((block, member)) = check.run_mut().library_member(name, None) else {
+        return Ok(false);
+    };
+    // The arguments of the type of the number: the keys of an integer
+    // type, none of the `Natural` and the `Integer`.
+    let weak = check.weak_head(number)?;
+    let keys = match check.shape(weak)? {
+        (Shape::Rigid(_, Some(arguments)), _) => (0..arguments.count())
+            .map(|position| check.argument_at(arguments, position))
+            .collect::<Result<Vec<_>, _>>()?,
+        _ => Vec::new(),
+    };
+    let target = check.run_mut().import(block, member);
+    let offered = check.member_at(target, &keys)?;
+    Ok(check.solve_to(unknown, offered, None)?.is_ok())
+}
+
+/// The function that decides a comparison of two numbers where it is no
+/// proposition.
+fn decision(relation: Relation, domain: Domain) -> Option<Name> {
+    match domain {
+        Domain::Natural => match relation {
+            Relation::Less => Some(Name::DecideNaturalLess),
+            Relation::LessOrEqual => Some(Name::DecideNaturalLessOrEqual),
+            Relation::Equal => Some(Name::DecideNaturalEqual),
+            // `!=` deciding two numbers goes through `decide_not`.
+            Relation::NotEqual => None,
+        },
+        Domain::Integer => match relation {
+            Relation::Less => Some(Name::DecideIntegerLess),
+            Relation::LessOrEqual => Some(Name::DecideIntegerLessOrEqual),
+            Relation::Equal => Some(Name::DecideIntegerEqual),
+            Relation::NotEqual => None,
+        },
+        Domain::Machine => Some(match relation {
+            Relation::Less => Name::DecideFixedIntegerLess,
+            Relation::LessOrEqual => Name::DecideFixedIntegerLessOrEqual,
+            Relation::Equal => Name::DecideFixedIntegerEqual,
+            Relation::NotEqual => Name::DecideFixedIntegerNotEqual,
+        }),
+    }
 }
 
 /// The name of the library a comparison stands for: the proposition
 /// where a sort is expected, and the function that decides it anywhere
-/// else. `Equal` is the equality of any type.
-fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<&'static str> {
-    Some(match (proposition, domain, relation) {
-        (true, _, Relation::Equal | Relation::NotEqual) => "Equal",
-        (true, Some(Domain::Natural), Relation::Less) => "NaturalLess",
-        (true, Some(Domain::Natural), Relation::LessOrEqual) => "NaturalLessOrEqual",
-        (true, Some(Domain::Integer), Relation::Less) => "IntegerLess",
-        (true, Some(Domain::Integer), Relation::LessOrEqual) => "IntegerLessOrEqual",
-        (true, Some(Domain::Machine), Relation::Less) => "FixedIntegerLess",
-        (true, Some(Domain::Machine), Relation::LessOrEqual) => "FixedIntegerLessOrEqual",
-        (false, Some(Domain::Natural), Relation::Less) => "decide_natural_less",
-        (false, Some(Domain::Natural), Relation::LessOrEqual) => "decide_natural_less_or_equal",
-        (false, Some(Domain::Natural), Relation::Equal) => "decide_natural_equal",
-        (false, Some(Domain::Integer), Relation::Less) => "decide_integer_less",
-        (false, Some(Domain::Integer), Relation::LessOrEqual) => "decide_integer_less_or_equal",
-        (false, Some(Domain::Integer), Relation::Equal) => "decide_integer_equal",
-        (false, Some(Domain::Machine), Relation::Less) => "decide_fixed_integer_less",
-        (false, Some(Domain::Machine), Relation::LessOrEqual) => {
-            "decide_fixed_integer_less_or_equal"
-        }
-        (false, Some(Domain::Machine), Relation::Equal) => "decide_fixed_integer_equal",
-        (false, Some(Domain::Machine), Relation::NotEqual) => "decide_fixed_integer_not_equal",
-        _ => return None,
-    })
+/// else. `Equal` is the equality of any type; an order is the operation
+/// of the table at that number.
+fn related(relation: Relation, domain: Option<Domain>, proposition: bool) -> Option<Name> {
+    match (proposition, relation) {
+        (true, Relation::Equal | Relation::NotEqual) => Some(Name::Equal),
+        (true, Relation::Less) => row(Operation::Less, domain?),
+        (true, Relation::LessOrEqual) => row(Operation::LessOrEqual, domain?),
+        (false, relation) => decision(relation, domain?),
+    }
 }
 
 /// How an operator is said in an error.
@@ -144,6 +447,28 @@ fn form(operator: TokenKind) -> &'static str {
         TokenKind::LessEqual | TokenKind::GreaterEqual => "the comparison `<=`",
         TokenKind::EqualEqual => "the comparison `==`",
         _ => "the comparison `!=`",
+    }
+}
+
+/// How an operation is written in the source: by its operator, or by the
+/// function of the prelude that reads an instance of its trait, a
+/// member of the library.
+#[derive(Clone, Copy)]
+pub(crate) enum Spelling<'s> {
+    Operator(TokenKind),
+    Function(
+        &'s std::sync::Arc<luminus_terms::Block>,
+        luminus_terms::Member,
+    ),
+}
+
+impl Spelling<'_> {
+    /// How it is said in an error.
+    fn form(self) -> &'static str {
+        match self {
+            Self::Operator(operator) => form(operator),
+            Self::Function(..) => "the function of an operation",
+        }
     }
 }
 
@@ -218,29 +543,34 @@ pub(crate) fn operation<'s>(
         let operator = operator.unwrap_or(TokenKind::Plus);
         let right = Operand::Node(right);
         let last = operands.peek().is_none();
+        let spelling = Spelling::Operator(operator);
         // An operation that is the left operand of the next is a part of
         // it: its events stand where that call takes it.
-        let typed = match operator {
-            TokenKind::Plus
-            | TokenKind::Minus
-            | TokenKind::Star
-            | TokenKind::Slash
-            | TokenKind::Percent
-                if !last =>
-            {
-                check.walked_apart(|check| {
-                    arithmetic(check, node, operator, left, right, expected, false)
-                })?
-            }
-            TokenKind::Plus
-            | TokenKind::Minus
-            | TokenKind::Star
-            | TokenKind::Slash
-            | TokenKind::Percent => {
+        let typed = match Operation::of_arithmetic(operator) {
+            Some(operation) if !last => check.walked_apart(|check| {
+                arithmetic(
+                    check,
+                    node,
+                    operation,
+                    spelling,
+                    [left, right],
+                    expected,
+                    false,
+                )
+            })?,
+            Some(operation) => {
                 let whole = read == Read::Whole;
-                arithmetic(check, node, operator, left, right, expected, whole)?
+                arithmetic(
+                    check,
+                    node,
+                    operation,
+                    spelling,
+                    [left, right],
+                    expected,
+                    whole,
+                )?
             }
-            _ if !last => {
+            None => {
                 let proposition = read == Read::Type
                     || match expected {
                         Some(expected) => {
@@ -249,20 +579,22 @@ pub(crate) fn operation<'s>(
                         }
                         None => false,
                     };
-                check.walked_apart(|check| {
-                    comparison(check, node, operator, left, right, proposition)
-                })?
-            }
-            _ => {
-                let proposition = read == Read::Type
-                    || match expected {
-                        Some(expected) => {
-                            let weak = check.weak_head(expected)?;
-                            matches!(check.shape(weak)?.0, Shape::Sort(..))
-                        }
-                        None => false,
-                    };
-                comparison(check, node, operator, left, right, proposition)?
+                let (relation, left, right) = match operator {
+                    TokenKind::Less => (Relation::Less, left, right),
+                    TokenKind::LessEqual => (Relation::LessOrEqual, left, right),
+                    TokenKind::Greater => (Relation::Less, right, left),
+                    TokenKind::GreaterEqual => (Relation::LessOrEqual, right, left),
+                    TokenKind::EqualEqual => (Relation::Equal, left, right),
+                    _ => (Relation::NotEqual, left, right),
+                };
+                let compared = |check: &mut Ck<'s>| {
+                    comparison(check, node, relation, spelling, left, right, proposition)
+                };
+                if last {
+                    compared(check)?
+                } else {
+                    check.walked_apart(compared)?
+                }
             }
         };
         left = Operand::Walked { node, typed };
@@ -276,13 +608,13 @@ pub(crate) fn operation<'s>(
     }
 }
 
-/// An operator of arithmetic on two operands.
-fn arithmetic(
-    check: &mut Ck<'_>,
+/// An operator of arithmetic on two operands, the left first.
+fn arithmetic<'s>(
+    check: &mut Ck<'s>,
     node: Node,
-    operator: TokenKind,
-    left: Operand,
-    right: Operand,
+    operation: Operation,
+    spelling: Spelling<'s>,
+    [left, right]: [Operand; 2],
     expected: Option<Value<Unknown>>,
     whole: bool,
 ) -> Elab<Typed<Unknown>> {
@@ -295,34 +627,35 @@ fn arithmetic(
     {
         let weak = check.weak_head(expected)?;
         tuple_expected = matches!(check.shape(weak)?.0, Shape::TupleType);
-        domain = match check.numeric(expected)? {
-            Numeric::Natural => Some(Domain::Natural),
-            Numeric::Integer => Some(Domain::Integer),
-            Numeric::Fixed { .. } => Some(Domain::Machine),
-            Numeric::Other => None,
-        };
+        domain = Domain::of(check.numeric(expected)?);
     }
     let (mut left, mut right) = (left, right);
     if domain.is_none() {
         // Else the operand that has a type of its own, read first.
         left = typed(check, left)?;
         right = typed(check, right)?;
+        let mut other = false;
         for operand in [&left, &right] {
-            domain = match numeric_of(check, operand)? {
-                Some(Numeric::Natural) => Some(Domain::Natural),
-                Some(Numeric::Integer) => Some(Domain::Integer),
-                Some(Numeric::Fixed { .. }) => Some(Domain::Machine),
-                Some(Numeric::Other) => {
-                    return Err(check.run_mut().error(
-                        Code::TypeMismatch,
-                        at_node(node),
-                        Message::new("{operator} takes two numbers: no other type can use it")
-                            .with("operator", Named::Text(form(operator).to_owned())),
-                    ));
+            match numeric_of(check, operand)? {
+                Some(numeric) => {
+                    domain = Domain::of(numeric);
+                    other = domain.is_none();
+                    break;
                 }
                 None => continue,
-            };
-            break;
+            }
+        }
+        if other {
+            if let Spelling::Function(block, member) = spelling {
+                // The function over any instance of its trait.
+                return function_called(check, node, block, member, left, right);
+            }
+            return Err(check.run_mut().error(
+                Code::TypeMismatch,
+                at_node(node),
+                Message::new("{operator} takes two numbers: no other type can use it")
+                    .with("operator", Named::Text(spelling.form().to_owned())),
+            ));
         }
     }
     let domain = match domain {
@@ -346,13 +679,20 @@ fn arithmetic(
                 Message::new(
                     "nothing gives the type of the operands of {operator}: no integer type is the default",
                 )
-                .with("operator", Named::Text(form(operator).to_owned())),
+                .with("operator", Named::Text(spelling.form().to_owned())),
             ));
         }
     };
-    let name =
-        named(operator, domain).ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
-    let function = library(check, node, name, form(operator))?;
+    let name = match (row(operation, domain), spelling) {
+        (Some(name), _) => name,
+        // The table gives the number no instance of the trait: the
+        // function over the instance its call is given.
+        (None, Spelling::Function(block, member)) => {
+            return function_called(check, node, block, member, left, right);
+        }
+        (None, Spelling::Operator(_)) => return Err(luminus_kernel::Wrong::Malformed.into()),
+    };
+    let function = library(check, node, name, spelling.form())?;
     let typed = call_written(
         check,
         node,
@@ -430,7 +770,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
     match sum {
         Sum::Leaf(leaf) => {
             let node = leaf.node();
-            met(check, node, TokenKind::Plus, leaf, meet, of)
+            met(check, node, form(TokenKind::Plus), leaf, meet, of)
         }
         Sum::Chain(node, parts) => {
             let mut parts = parts.into_iter();
@@ -441,8 +781,19 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
             for (operator, right) in parts {
                 let right = check.nested(|check| folded(check, right, meet, of))?;
                 let operator = operator.unwrap_or(TokenKind::Plus);
+                let operation = Operation::of_arithmetic(operator)
+                    .ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
+                let spelling = Spelling::Operator(operator);
                 let typed = check.walked_apart(|check| {
-                    arithmetic(check, node, operator, left, right, Some(of.type_()), false)
+                    arithmetic(
+                        check,
+                        node,
+                        operation,
+                        spelling,
+                        [left, right],
+                        Some(of.type_()),
+                        false,
+                    )
                 })?;
                 left = Operand::Walked { node, typed };
             }
@@ -458,15 +809,15 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
 fn met(
     check: &mut Ck<'_>,
     node: Node,
-    operator: TokenKind,
+    form: &'static str,
     operand: Operand,
     meet: Domain,
     of: Expected<Unknown>,
 ) -> Elab<Operand> {
     let kind = numeric_of(check, &operand)?;
     let reading = match meet {
-        Domain::Natural => "natural",
-        _ => "integer",
+        Domain::Natural => Name::NaturalOf,
+        Domain::Integer | Domain::Machine => Name::IntegerOf,
     };
     Ok(match (operand, kind) {
         (operand, Some(Numeric::Fixed { signed, .. })) => {
@@ -478,7 +829,7 @@ fn met(
                     Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
                 ));
             }
-            let function = library(check, node, reading, form(operator))?;
+            let function = library(check, node, reading, form)?;
             let typed = call_written(check, node, function, vec![(Some("x"), operand)])?;
             Operand::Walked { node, typed }
         }
@@ -498,22 +849,15 @@ fn met(
 
 /// A comparison of two operands: its proposition where a sort is
 /// expected, and the call that decides it anywhere else.
-fn comparison(
-    check: &mut Ck<'_>,
+fn comparison<'s>(
+    check: &mut Ck<'s>,
     node: Node,
-    operator: TokenKind,
+    relation: Relation,
+    spelling: Spelling<'s>,
     left: Operand,
     right: Operand,
     proposition: bool,
 ) -> Elab<Typed<Unknown>> {
-    let (relation, left, right) = match operator {
-        TokenKind::Less => (Relation::Less, left, right),
-        TokenKind::LessEqual => (Relation::LessOrEqual, left, right),
-        TokenKind::Greater => (Relation::Less, right, left),
-        TokenKind::GreaterEqual => (Relation::LessOrEqual, right, left),
-        TokenKind::EqualEqual => (Relation::Equal, left, right),
-        _ => (Relation::NotEqual, left, right),
-    };
     // What each operand is, before either is walked against a type. In
     // a proposition an operator of arithmetic is a number, whatever its
     // leaves are: they are walked, and the operator is written once the
@@ -593,6 +937,12 @@ fn comparison(
         None
     };
     let Some(name) = related(relation, domain, proposition) else {
+        if let Spelling::Function(block, member) = spelling {
+            // The table gives the operands no order: the function over
+            // the instance its call is given.
+            let [left, right] = operands;
+            return function_called(check, node, block, member, left, right);
+        }
         return Err(if untyped {
             check.run_mut().error(
                 Code::CannotInfer,
@@ -600,14 +950,14 @@ fn comparison(
                 Message::new(
                     "{operator} says nothing of its operands, and neither has a type of its own",
                 )
-                .with("operator", Named::Text(form(operator).to_owned())),
+                .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else if proposition || domain.is_none() {
             check.run_mut().error(
                 Code::TypeMismatch,
                 at_node(node),
                 Message::new("{operator} is of a type that has no order")
-                    .with("operator", Named::Text(form(operator).to_owned())),
+                    .with("operator", Named::Text(spelling.form().to_owned())),
             )
         } else {
             not_read(check, node, "`!=` deciding two numbers")
@@ -616,37 +966,37 @@ fn comparison(
     // The operands of a proposition over numbers meet in one of them.
     if let Some(meet @ (Domain::Natural | Domain::Integer)) = domain {
         let written = match meet {
-            Domain::Natural => "Natural",
-            _ => "Integer",
+            Domain::Natural => Name::Natural,
+            Domain::Integer | Domain::Machine => Name::Integer,
         };
-        let of = library(check, node, written, form(operator))?;
+        let of = library(check, node, written, spelling.form())?;
         let of = check.as_expected(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
                 Some(sum) => folded(check, sum, meet, of)?,
                 None => {
                     let operand = taken(&mut operands[position]);
-                    met(check, node, operator, operand, meet, of)?
+                    met(check, node, spelling.form(), operand, meet, of)?
                 }
             };
         }
     }
     let [left, right] = operands;
-    let function = library(check, node, name, form(operator))?;
+    let function = library(check, node, name, spelling.form())?;
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
-    let given = if name == "Equal" {
+    let given = if name == Name::Equal {
         vec![(Some("left"), left), (Some("right"), right)]
     } else {
         vec![(Some("a"), left), (Some("b"), right)]
     };
-    if relation != Relation::NotEqual || name != "Equal" {
+    if relation != Relation::NotEqual || name != Name::Equal {
         return call_written(check, node, function, given);
     }
     // The `Equal` is a part of the `Not`: its events stand there.
     let typed = check.walked_apart(|check| call_written(check, node, function, given))?;
     // `a != b` is `Not(Equal(a, b))`.
-    let function = library(check, node, "Not", form(operator))?;
+    let function = library(check, node, Name::Not, spelling.form())?;
     let equal = Operand::Walked { node, typed };
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
@@ -682,8 +1032,8 @@ pub(crate) fn read_as_number(
                 Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
             ));
         }
-        Numeric::Natural => "natural",
-        Numeric::Integer => "integer",
+        Numeric::Natural => Name::NaturalOf,
+        Numeric::Integer => Name::IntegerOf,
         _ => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";
@@ -691,4 +1041,76 @@ pub(crate) fn read_as_number(
     let word = Operand::Walked { node, typed };
     let read = call_written(check, node, function, vec![(Some("x"), word)])?;
     checked(check, node, read, expected).map(Ok)
+}
+
+/// The function of an operation called on its two operands where the
+/// table gives their type no instance of its trait: a call as any
+/// other, its instance binder left out, given by its default or filled
+/// at the end of the statement (`unify.rs`, the stage of instances).
+fn function_called<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    block: &'s std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+    left: Operand,
+    right: Operand,
+) -> Elab<Typed<Unknown>> {
+    let function = crate::resolve::member(check, block, member)?;
+    call_written(
+        check,
+        node,
+        function,
+        vec![(Some("a"), left), (Some("b"), right)],
+    )
+}
+
+/// A call of the function of an operation of the prelude, `Less(i,
+/// count)` or `minimum(a = x, b = y)`, whose entries are its two
+/// operands alone, by position or by the names `a` and `b`: it is the
+/// operation, read as its operator is, and so the definition the table
+/// gives at the number of its operands (`language/tokens.md`, A function
+/// of a trait). None where the call gives anything else, an instance by
+/// name among it: it is then a call as any other.
+pub(crate) fn operation_called<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    block: &'s std::sync::Arc<luminus_terms::Block>,
+    member: luminus_terms::Member,
+    entries: luminus_syntax::Children<'s>,
+    read: Read,
+) -> Elab<Option<Typed<Unknown>>> {
+    let statement = check.run().statement;
+    let entries: Vec<Node> = entries.collect();
+    let [first, second] = entries[..] else {
+        return Ok(None);
+    };
+    let mut operands = [None, None];
+    for (position, entry) in [first, second].into_iter().enumerate() {
+        let form = statement.entry(entry);
+        let place = match form.name.map(|name| statement.token_text(name)) {
+            None => position,
+            Some("a") => 0,
+            Some("b") => 1,
+            Some(_) => return Ok(None),
+        };
+        if operands[place].replace(form.value).is_some() {
+            return Ok(None);
+        }
+    }
+    let [Some(left), Some(right)] = operands else {
+        return Ok(None);
+    };
+    let Some(operation) = Operation::of_member(check, block, member) else {
+        return Ok(None);
+    };
+    let spelling = Spelling::Function(block, member);
+    let (left, right) = (Operand::Node(left), Operand::Node(right));
+    let typed = match operation.relation() {
+        Some(relation) => comparison(check, node, relation, spelling, left, right, true)?,
+        None => {
+            let whole = read == Read::Whole;
+            arithmetic(check, node, operation, spelling, [left, right], None, whole)?
+        }
+    };
+    Ok(Some(typed))
 }
