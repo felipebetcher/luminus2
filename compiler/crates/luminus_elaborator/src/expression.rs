@@ -2270,6 +2270,9 @@ pub(crate) struct Writing<'s> {
     /// statement of the sequence: the sequence then holds a new value,
     /// and gives one to whatever it stands in.
     pub(crate) holds_new_value: bool,
+    /// Where the statement in work began: what is bound in front of it
+    /// stands there (`Check::in_front`).
+    pub(crate) statement: luminus_kernel::StatementDepth,
 }
 
 impl<'s> Writing<'s> {
@@ -2284,6 +2287,7 @@ impl<'s> Writing<'s> {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
             holds_new_value: false,
+            statement: check.statement_depth(),
         }
     }
 
@@ -2486,6 +2490,10 @@ fn block_in<'s>(
     check.run_mut().fronts.push(Front::Writing(writing));
     let mut walked = Ok(());
     for item in items {
+        let begun = check.statement_depth();
+        if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
+            writing.statement = begun;
+        }
         let since = Since::begin(check);
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))

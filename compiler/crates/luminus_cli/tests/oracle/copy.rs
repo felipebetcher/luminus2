@@ -235,6 +235,11 @@ pub struct Copy<'b> {
     /// The kind of each function whose body is walked, the innermost
     /// last.
     kinds: Vec<Kind>,
+    /// How many of `kinds` are the functions of join points, which are
+    /// code of the function around them and close over nothing.
+    join_bodies: usize,
+    /// Whether the next function copied is that of a join point.
+    join_next: bool,
     /// The type written for each member declared ahead, which its
     /// declaration writes again.
     ahead: HashMap<Member, Term>,
@@ -301,6 +306,8 @@ impl<'b> Copy<'b> {
             names: HashMap::new(),
             scope: Vec::new(),
             kinds: Vec::new(),
+            join_bodies: 0,
+            join_next: false,
             ahead: HashMap::new(),
             next: 0,
             member: None,
@@ -596,7 +603,7 @@ impl<'b> Copy<'b> {
             held,
             value,
             origin: None,
-            lambdas: self.kinds.len(),
+            lambdas: self.kinds.len() - self.join_bodies,
         });
         variable
     }
@@ -660,7 +667,7 @@ impl<'b> Copy<'b> {
                 in_field: self.in_constructor.filter(|_| self.in_binder > 0),
                 binder_type,
                 runs,
-                lambdas: self.kinds.len(),
+                lambdas: self.kinds.len() - self.join_bodies,
                 held,
                 variable,
             };
@@ -772,8 +779,11 @@ impl<'b> Copy<'b> {
                     let type_ = self.other(Other::PoisonType);
                     written.push((self.builder.bind(), plain(type_)));
                 }
+                let join = std::mem::take(&mut self.join_next);
                 self.kinds.push(kind);
+                self.join_bodies += usize::from(join);
                 let body = self.term(body);
+                self.join_bodies -= usize::from(join);
                 self.kinds.pop();
                 self.close(binders.len());
                 self.builder.function(kind, &written, body)
@@ -869,6 +879,7 @@ impl<'b> Copy<'b> {
                             let type_ = self.typed(|copy| copy.term(type_));
                             let variable = self.bind();
                             names.push((variable, self.name(name)));
+                            self.join_next = true;
                             let value = self.term(value);
                             bound.push(Bound::Join {
                                 type_,

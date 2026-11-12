@@ -215,7 +215,7 @@ const DECIDERS: &[Decider] = &[
                 "a walk of the syntax that looks through every prefix and reads none",
             ),
             (
-                "luminus_elaborator/src/blocks.rs free walk",
+                "luminus_elaborator/src/blocks.rs free walk_with",
                 "the walk of what a statement mentions, which reads no mark",
             ),
         ],

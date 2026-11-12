@@ -54,8 +54,6 @@ pub(crate) struct Ends<'s> {
     /// carried, before and after the value.
     written: Vec<&'s str>,
     carried: Vec<&'s str>,
-    /// The type of its value.
-    value: Expected<Unknown>,
 }
 
 /// A loop in work.
@@ -180,25 +178,23 @@ pub(crate) fn end<'s>(
             return check_against(check, value, expected);
         }
     }
-    let asked = check.run().ends[ends].value;
-    let typed = crate::expression::block_value(check, node, value, Some(asked))?;
-    exit(check, node, ends, typed, expected)
+    exit(check, node, ends, value, expected)
 }
 
 /// The tuple a part's end gives: the current value of each name written,
-/// the value, then each name carried.
+/// the value, written where the rule asks it as a block ends in `value`,
+/// then each name carried.
 fn exit<'s>(
     check: &mut Ck<'s>,
     node: Node,
     ends: usize,
-    value: Typed<Unknown>,
+    value: Option<Node>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let (written, carried) = {
         let ends = &check.run().ends[ends];
         (ends.written.clone(), ends.carried.clone())
     };
-    let mut value = Some(value);
     stand_at(check, at_node(node));
     check.tuple(
         Fresh::NEW,
@@ -209,7 +205,8 @@ fn exit<'s>(
             let part = if position < written.len() {
                 current(check, written[position])?
             } else if position == written.len() {
-                value.take().ok_or(luminus_kernel::Wrong::Malformed)?
+                let asked = parameter.expected;
+                return crate::expression::block_value(check, node, value, Some(asked));
             } else {
                 current(check, carried[position - written.len() - 1])?
             };
@@ -316,9 +313,7 @@ fn jumped<'s>(
                 ));
             }
         };
-        let asked = check.run().ends[ends].value;
-        let typed = crate::expression::block_value(check, node, value, Some(asked))?;
-        return exit(check, node, ends, typed, expected);
+        return exit(check, node, ends, value, expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
     Ok(check.checked(typed, expected)?)
@@ -406,7 +401,6 @@ pub(crate) fn loop_<'s>(
                 result,
                 written: written.clone(),
                 carried: carried.clone(),
-                value,
             });
             (run.ends.len() - 1, true)
         }
@@ -456,16 +450,19 @@ fn join_point<'s>(
             Message::new("a loop runs, and nothing runs here"),
         ));
     };
-    let outcome = join_in(
-        check,
-        &mut writing,
-        node,
-        (name, ends),
-        (written, carried),
-        invariants,
-        unbounded,
-        body,
-    );
+    let statement = writing.statement;
+    let outcome = check.in_front(statement, |check| {
+        join_in(
+            check,
+            &mut writing,
+            node,
+            (name, ends),
+            (written, carried),
+            invariants,
+            unbounded,
+            body,
+        )
+    });
     front::put(check, writing);
     outcome
 }
@@ -708,7 +705,17 @@ fn opened<'s>(
     carried: &[&'s str],
 ) -> Elab<Typed<Unknown>> {
     let began = subject.began();
-    let result = front::named(check, node, &began, result)?;
+    // The tuple is a name in front, and the statement opens the name:
+    // its fields are those of the name's slot, held as the tuple is.
+    let Some(local) = front::bound_local(check, node, &began, result)? else {
+        return Err(check.run_mut().error(
+            Code::CallIsNoTerm,
+            at_node(node),
+            Message::new("this writes a local, and nothing runs here"),
+        ));
+    };
+    let subject = check.subject();
+    let result = check.variable(Fresh::NEW, local)?;
     let Some(mut writing) = front::take(check) else {
         return Err(check.run_mut().error(
             Code::CallIsNoTerm,
@@ -725,16 +732,19 @@ fn opened<'s>(
         .map(|name| name.map(|name| check.run_mut().writer.name(name)))
         .collect();
     let mut bindings = Vec::with_capacity(names.len());
-    let outcome = check.open_statement(
-        &mut writing.sequence,
-        result,
-        subject,
-        names.len(),
-        |_, field, binding| {
-            bindings.push(binding);
-            interned[field]
-        },
-    );
+    let statement = writing.statement;
+    let outcome = check.in_front(statement, |check| {
+        check.open_statement(
+            &mut writing.sequence,
+            result,
+            &subject,
+            names.len(),
+            |_, field, binding| {
+                bindings.push(binding);
+                interned[field]
+            },
+        )
+    });
     let value = bindings.get(written.len()).copied();
     for (binding, name) in bindings.iter().zip(&names) {
         writing.entered(check, *name, *binding);
@@ -763,7 +773,9 @@ pub(crate) fn writing_part<'s>(
     }
     let mut written = Vec::new();
     for name in written_by(check, node) {
-        if let Some(_) = local_of(check, name) { written.push(name) }
+        if local_of(check, name).is_some() {
+            written.push(name)
+        }
     }
     if written.is_empty() {
         return Ok(None);
@@ -782,7 +794,6 @@ pub(crate) fn writing_part<'s>(
         result: asked,
         written: written.clone(),
         carried: Vec::new(),
-        value,
     });
     let walked = walk(check, asked);
     check.run_mut().ends.pop();

@@ -1,11 +1,11 @@
 // Loops in code that runs, over a type of the program.
 
-Count = type {
+Count = free type {
     None,
     More(less: Self),
 };
 
-Flag = type { Yes, No };
+Flag = free type { Yes, No };
 
 // The value of a loop, given by `break`.
 last_more = function (start: Count) -> Count {

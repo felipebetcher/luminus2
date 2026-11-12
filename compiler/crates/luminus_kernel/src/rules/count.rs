@@ -213,6 +213,11 @@ pub enum StuckAt<U> {
 #[must_use]
 pub struct Subject(Option<u32>, Raised);
 
+/// Where a statement of the sequence in work began: the event that marks
+/// it in the log, where something is counted (`Check::statement_depth`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct StatementDepth(Option<u32>);
+
 impl Subject {
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {
@@ -457,6 +462,16 @@ enum Event<U, P> {
         local: Local<U>,
         place: P,
     },
+    /// A statement of a sequence begins here: the replay keeps how many
+    /// positions stand here.
+    Begins,
+    /// The events up to the next `EndFront` are a statement bound in
+    /// front of the statement in work, which began at the event `began`:
+    /// they stand where it began.
+    Front {
+        began: u32,
+    },
+    EndFront,
     /// A mention of an erased function.
     ErasedMention {
         place: P,
@@ -574,6 +589,7 @@ pub(crate) struct Count<U, P> {
     pub(crate) acted: u32,
     /// How many tracked functions stand around what is typed now.
     pub(crate) tracked: u32,
+
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
     built_at: Option<usize>,
@@ -776,6 +792,12 @@ struct Replay<U, P> {
     of_local: HashMap<Local<U>, u32, WordBuildHasher>,
     nodes: Vec<Node<P>>,
     positions: Vec<Entered<U>>,
+    /// For each statement bound in front being replayed, the positions
+    /// it stands outside of, given back at its end.
+    fronts: Vec<Vec<Entered<U>>>,
+    /// How many positions stood where each statement began, by the event
+    /// that marks it.
+    begun: std::collections::HashMap<u32, u32, WordBuildHasher>,
     /// How many open parts were met: uses of a local that is not closed
     /// and calls that are no term. A part is closed where none was met
     /// while it was walked.
@@ -820,6 +842,8 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             of_local: HashMap::default(),
             nodes: Vec::new(),
             positions: Vec::new(),
+            fronts: Vec::new(),
+            begun: std::collections::HashMap::default(),
             opens: 0,
             closed_parts: HashMap::default(),
             opens_at: vec![0; events],
@@ -1550,6 +1574,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place,
             });
         }
+    }
+
+    /// Marks where a statement of the sequence in work begins, for the
+    /// statements a driver binds in front of it (`in_front`): the replay
+    /// keeps how many positions stand there. O(1).
+    pub fn statement_depth(&mut self) -> StatementDepth {
+        if self.count.erased > 0 {
+            return StatementDepth(None);
+        }
+        self.count.events.push(Event::Begins);
+        StatementDepth(Some(self.count.events.len() as u32 - 1))
+    }
+
+    /// Writes a statement bound in front of the statement in work, which
+    /// began at `depth`: its events stand where the statement in work
+    /// began, outside every position entered since, as the kernel walks
+    /// it among the statements of its sequence (`Event::Front`). So the
+    /// log of a sequence is one whichever run wrote it.
+    pub fn in_front<T>(&mut self, depth: StatementDepth, write: impl FnOnce(&mut Self) -> T) -> T {
+        let began = depth.0.filter(|_| self.count.erased == 0);
+        if let Some(began) = began {
+            self.count.events.push(Event::Front { began });
+        }
+        let written = write(self);
+        if began.is_some() {
+            self.count.events.push(Event::EndFront);
+        }
+        written
     }
 
     /// The rule of a variable: it has the type of its binder, and it is
@@ -2464,6 +2516,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             Event::Member(member) => replay.members.push(member),
+            Event::Begins => {
+                replay
+                    .begun
+                    .insert(index as u32, replay.positions.len() as u32);
+            }
+            Event::Front { began } => {
+                let depth = replay.begun.get(&began).copied().ok_or(Wrong::Malformed)?;
+                let depth = (depth as usize).min(replay.positions.len());
+                let inside = replay.positions.split_off(depth);
+                replay.fronts.push(inside);
+            }
+            Event::EndFront => {
+                let inside = replay.fronts.pop().ok_or(Wrong::Malformed)?;
+                replay.positions.extend(inside);
+            }
             Event::EndMember => {
                 replay.members.pop();
             }

@@ -34,7 +34,7 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Began, Expected, Fresh, Standing, Typed, Value, Verdict};
+use luminus_kernel::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
 
@@ -46,8 +46,8 @@ pub(crate) enum Front<'s> {
     /// A sequence being written.
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
-    /// yet, and the type expected of it.
-    Body(Expected<Unknown>),
+    /// yet, the type expected of it, and where it began.
+    Body(Expected<Unknown>, StatementDepth),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -64,7 +64,9 @@ pub(crate) fn body<'s>(
 ) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     let depth = run.scope.len();
-    run.fronts.push(Front::Body(expected));
+    let begun = check.statement_depth();
+    let run = check.run_mut();
+    run.fronts.push(Front::Body(expected, begun));
     let walked = walk(check);
     let front = check.run_mut().fronts.pop();
     let typed = walked?;
@@ -89,7 +91,11 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     let front = check.run_mut().fronts.last_mut()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
-        Front::Body(expected) => Some(Writing::new(check, 1, Some(expected))),
+        Front::Body(expected, begun) => {
+            let mut writing = Writing::new(check, 1, Some(expected));
+            writing.statement = begun;
+            Some(writing)
+        }
         Front::Closed => None,
     }
 }
@@ -161,6 +167,40 @@ pub(crate) fn named(
     Ok(check.variable(Fresh::NEW, local)?)
 }
 
+/// Binds a part in front of the statement in work whatever its verdict,
+/// as a new value where it gives one, and answers its name: a part the
+/// statement then opens by its name. None where no sequence stands to
+/// take the statement.
+pub(crate) fn bound_local(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &Began,
+    typed: Typed<Unknown>,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let mark = began.raised();
+    let verdict = match check.verdict_since(mark) {
+        _ if matches!(check.standing(), Standing::Erased) => Verdict::Term,
+        verdict => verdict,
+    };
+    let members = check.undecided_since(mark).to_vec();
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    let bound = bind(
+        check,
+        &mut writing,
+        (node, began),
+        typed,
+        (verdict, false),
+        &members,
+    );
+    put(check, writing);
+    let local = bound?;
+    check.bound_since(mark);
+    stand_at(check, at_node(node));
+    Ok(Some(local))
+}
+
 /// Binds a part in front of the statement in work whatever it gives,
 /// and answers its name: an operator of the machine is bound so, and its
 /// equation is then a field of a name in scope
@@ -228,14 +268,16 @@ fn bind<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let binding = check.bind_in_front(
-        &mut writing.sequence,
-        (typed, began),
-        verdict,
-        members,
-        Some(&text),
-        constant,
-    )?;
+    let binding = check.in_front(writing.statement, |check| {
+        check.bind_in_front(
+            &mut writing.sequence,
+            (typed, began),
+            verdict,
+            members,
+            Some(&text),
+            constant,
+        )
+    })?;
     check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));

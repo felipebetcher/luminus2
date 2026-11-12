@@ -1,0 +1,55 @@
+// What a loop and a write refuse.
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+
+top: Count = .None;
+
+// A top-level definition is never written.
+writes_top = function () -> Count {
+    mutable top = .None; //~ ERROR LUS2040
+    top
+};
+
+// A write gives a value of the type of the local it hides.
+wrong_type = function (n: Count) -> Count {
+    m = n;
+    mutable m = .Yes; //~ ERROR LUS2024
+    m
+};
+
+// No written variable goes down: it cannot be shown to end.
+never_down = function (n: Count) -> Count {
+    m = n;
+    loop again { //~ ERROR LUS5005
+        match m {
+            .None { m }
+            .More(less) { again() }
+        }
+    }
+};
+
+// A call of a loop that is no jump.
+not_last = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        match m {
+            .None { m }
+            .More(less) {
+                mutable m = less;
+                kept = again(); //~ ERROR LUS5002
+                kept
+            }
+        }
+    }
+};
+
+// An invariant runs nothing.
+runs = function (n: Count) -> Count {
+    m = n;
+    loop again (copy: Count = .None) { //~ ERROR LUS2022
+        m
+    }
+};
