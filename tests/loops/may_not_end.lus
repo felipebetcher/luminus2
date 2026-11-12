@@ -1,0 +1,33 @@
+// What may not end: an `unbounded` loop, and a definition that holds one
+// or mentions such a definition. It runs, and nothing erased reaches it.
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+
+// An `unbounded` loop owes no measure, and its definition may not end.
+wait = function (start: Count) -> Count {
+    n = start;
+    loop spin unbounded {
+        spin()
+    }
+};
+
+// A definition that mentions it may not end either, and runs.
+waits_too = function (start: Count) -> Count {
+    wait(start)
+};
+
+// Where nothing runs, it is refused.
+erased = ghost function (start: Count) -> Count {
+    wait(start) //~ ERROR LUS5003
+};
+
+// An `unbounded` loop where nothing runs is refused where it stands.
+erased_loop = ghost function (start: Count) -> Count {
+    n = start;
+    loop spin unbounded { //~ ERROR LUS5003
+        spin()
+    }
+};

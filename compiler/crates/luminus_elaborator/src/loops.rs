@@ -560,6 +560,8 @@ fn join_in<'s>(
             }
         }
     };
+    // What the statement says of how the loop ends stands at the loop.
+    stand_at(check, at_node(node));
     check.join_ends(&mut writing.sequence, binding, function, order.as_deref())?;
     Ok(in_work)
 }

@@ -169,6 +169,10 @@ pub enum FaultKind {
     /// The name of a join point stands where code runs as no function
     /// of a call: it is no value (`language/values.md`, `loop`).
     JoinNotCalled,
+    /// What may not end, an `unbounded` loop or a mention of a
+    /// definition that may not end, stands where nothing runs or in a
+    /// tracked function (`language/syntax.md`, Termination).
+    MayNotEndErased,
 }
 
 impl FaultKind {
@@ -465,6 +469,10 @@ enum Event<U, P> {
     /// A statement of a sequence begins here: the replay keeps how many
     /// positions stand here.
     Begins,
+    /// What may not end stands here.
+    MayNotEnd {
+        place: P,
+    },
     /// The events up to the next `EndFront` are a statement bound in
     /// front of the statement in work, which began at the event `began`:
     /// they stand where it began.
@@ -1576,6 +1584,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// What may not end stands here: refused where nothing runs, or in a
+    /// tracked function, which the replay says where it is not known
+    /// now.
+    pub(crate) fn may_not_end_here(&mut self) {
+        let place = self.count.place;
+        if self.count.erased > 0 || self.count.tracked > 0 {
+            self.fault(FaultKind::MayNotEndErased, None, None);
+        } else {
+            self.log(Event::MayNotEnd { place });
+        }
+    }
+
     /// Marks where a statement of the sequence in work begins, for the
     /// statements a driver binds in front of it (`in_front`): the replay
     /// keeps how many positions stand there. O(1).
@@ -2516,6 +2536,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             Event::Member(member) => replay.members.push(member),
+            Event::MayNotEnd { place } => {
+                if replay.erased() || replay.tracked() {
+                    self.count.place = place;
+                    self.fault(FaultKind::MayNotEndErased, None, None);
+                }
+            }
             Event::Begins => {
                 replay
                     .begun

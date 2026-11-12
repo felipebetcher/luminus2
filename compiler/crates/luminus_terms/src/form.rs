@@ -260,6 +260,12 @@ pub struct Termination {
     /// only at a later position.
     pub closed: u32,
     pub order: Box<[Measure]>,
+    /// Whether it may not end (`language/syntax.md`, Termination): it
+    /// holds an `unbounded` loop or mentions what may not end. Such a
+    /// definition never unfolds. Stated of one that ends, it only keeps
+    /// it from unfolding; the kernel checks that one stated to end
+    /// does.
+    pub may_not_end: bool,
 }
 
 /// Where a member was written, on the clock of its block: the position

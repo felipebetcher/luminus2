@@ -899,7 +899,8 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
                     match statement {
-                        SequenceStatement::Bind { type_, value, .. } => {
+                        SequenceStatement::Bind { type_, value, .. }
+                        | SequenceStatement::Join { type_, value, .. } => {
                             work.extend([type_, value]);
                         }
                         SequenceStatement::Open { value, .. } => work.push(value),

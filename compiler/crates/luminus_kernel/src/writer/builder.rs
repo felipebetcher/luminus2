@@ -206,8 +206,8 @@ impl Writer {
         self.builder.state_known(member, known);
     }
 
-    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])]) {
-        self.builder.close_cycle(cycle);
+    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])], may_not_end: bool) {
+        self.builder.close_cycle(cycle, may_not_end);
     }
 
     /// Declares a member ahead of its body, of a type a rule typed.

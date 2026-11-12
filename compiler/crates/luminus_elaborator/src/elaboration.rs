@@ -1306,6 +1306,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::Undeclared
             | Wrong::NotAdmitted
             | Wrong::Recursion
+            | Wrong::MayNotEnd
             | Wrong::Position
             | Wrong::FormerType
             | Wrong::ConstructorResult => (

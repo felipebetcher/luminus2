@@ -118,6 +118,9 @@ pub(crate) struct Recursion<U, P> {
     calls: Vec<MentionCall<U>>,
     /// The mention typed last, which the call typed next may be of.
     callee: Option<usize>,
+    /// Each definition whose body holds what may not end
+    /// (`language/syntax.md`, Termination), once for each such part.
+    not_ending: Vec<Member>,
 }
 
 impl<U, P> Recursion<U, P> {
@@ -128,6 +131,7 @@ impl<U, P> Recursion<U, P> {
             mentions: Vec::new(),
             calls: Vec::new(),
             callee: None,
+            not_ending: Vec::new(),
         }
     }
 
@@ -250,6 +254,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last(), local) {
             self.recursion.parameters[caller.parameters].push(local);
         }
+    }
+
+    /// Says that what may not end stands here, in the body in work: its
+    /// definition may not end, and it is refused where nothing runs.
+    pub(crate) fn may_not_end(&mut self) {
+        if let Some((member, _)) = self.member_in_work() {
+            self.recursion.not_ending.push(member);
+        }
+        self.may_not_end_here();
+    }
+
+    /// The definitions whose bodies held what may not end since they were
+    /// last taken.
+    pub fn take_not_ending(&mut self) -> Vec<Member> {
+        std::mem::take(&mut self.recursion.not_ending)
+    }
+
+    /// Whether a definition is stated to be one that may not end.
+    pub(crate) fn stated_not_ending(&self, global: Global) -> bool {
+        let termination = match self.state.block_of(global) {
+            None => self.run.root().termination(global.member),
+            Some(block) => block.termination(global.member),
+        };
+        termination.is_some_and(|termination| termination.may_not_end)
     }
 
     /// The innermost body in work of a definition.

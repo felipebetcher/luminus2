@@ -62,6 +62,9 @@ pub(crate) struct Cycles {
     mentions: HashMap<Member, Vec<Mention>, WordBuildHasher>,
     /// The members with no body yet that an open definition mentions.
     awaited: HashSet<Member, WordBuildHasher>,
+    /// The definitions whose bodies hold what may not end
+    /// (`language/syntax.md`, Termination).
+    pub(crate) not_ending: HashSet<Member, WordBuildHasher>,
 }
 
 impl Cycles {
@@ -223,7 +226,12 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 .zip(&lists)
                 .map(|(member, list)| (*member, &list[..]))
                 .collect();
-            run.writer.close_cycle(&cycle);
+            // A cycle may not end where one of its members holds what
+            // may not end: each mentions the others.
+            let may_not_end = members
+                .iter()
+                .any(|member| run.cycles.not_ending.contains(member));
+            run.writer.close_cycle(&cycle, may_not_end);
             closed_one = true;
             for member in members {
                 if run.cycles.whole.len() <= member.index() {

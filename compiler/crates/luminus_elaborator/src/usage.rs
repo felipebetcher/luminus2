@@ -29,6 +29,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         | FaultKind::TokenWhereValueRuns => Code::UsageDoesNotMatchClass,
         FaultKind::Captured | FaultKind::JoinCaptured => Code::CaptureOfRuntimeVariable,
         FaultKind::JoinNotCalled => Code::LoopCallNotInTailPosition,
+        FaultKind::MayNotEndErased => Code::MayNotEndInErasedPosition,
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
@@ -72,6 +73,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::JoinCaptured => {
             "`{name}` is used once, and is used here from around a function that calls itself: take it as a binder"
+        }
+        FaultKind::MayNotEndErased => {
+            "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function"
         }
         FaultKind::JoinNotCalled => {
             "the name of a loop is no value: it stands only as a call, `name()`, or as `name.break(...)`"

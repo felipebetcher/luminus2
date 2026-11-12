@@ -1008,6 +1008,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         }
         self.mention_in_cycle(global);
+        // A mention of what may not end is enough.
+        if self.stated_not_ending(global) {
+            self.may_not_end();
+        }
         Ok(type_)
     }
 

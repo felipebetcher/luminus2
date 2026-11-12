@@ -164,6 +164,14 @@ pub enum Operator {
     /// A definition whose cycle goes down by a list is stated to go down
     /// by none: a list is stated only where its cycle calls itself.
     Order,
+    /// A join point that goes down by a list, or is `unbounded`, is
+    /// stated to go down by none: it calls itself, as `unbounded` says of
+    /// a loop that does, so no call of it goes down by an empty list.
+    JoinOrder,
+    /// A definition that may not end is stated to end: it holds an
+    /// `unbounded` loop or mentions one stated not to end, so a reason
+    /// stands against what is stated.
+    Ends,
     /// A member whose type gives a `Natural` is stated to give a proof.
     GivesProof,
     /// A `type` stated `Unit` is stated `Empty`, and the other way; one
@@ -441,7 +449,16 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     SequenceStatement::Bind { .. } => {
                         term(found, Operator::BindType, at, Edit::BindType { statement });
                     }
-                    SequenceStatement::Join { .. } => {}
+                    SequenceStatement::Join { ends, .. } => {
+                        if ends != luminus_terms::Ends::Order(&[]) {
+                            term(
+                                found,
+                                Operator::JoinOrder,
+                                at,
+                                Edit::JoinOrder { statement },
+                            );
+                        }
+                    }
                 }
             }
             if takes && !seen.in_type {
@@ -895,6 +912,12 @@ fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
                     Operator::Order,
                     Change::Order(member, Box::default()),
                 );
+            }
+            if block
+                .termination(member)
+                .is_some_and(|termination| termination.may_not_end)
+            {
+                push(found, Operator::Ends, Change::Ends(member));
             }
             if !block.gives_proof(member) && gives_natural(block, type_) {
                 push(found, Operator::GivesProof, Change::GivesProof(member));

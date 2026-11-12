@@ -342,7 +342,7 @@ impl TermBuilder {
     /// # Panics
     ///
     /// When a member is not a definition with its body.
-    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])]) {
+    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])], may_not_end: bool) {
         self.clock += 1;
         for &(member, order) in cycle {
             let entry = self.store.members[member.index()].as_mut();
@@ -354,6 +354,7 @@ impl TermBuilder {
             entry.termination = Some(Termination {
                 closed: self.clock,
                 order: order.into(),
+                may_not_end,
             });
         }
     }

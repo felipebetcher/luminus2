@@ -91,6 +91,9 @@ pub enum Edit {
     OpenToTake { statement: usize },
     /// A statement that binds a name states the type `Poison` for it.
     BindType { statement: usize },
+    /// A statement that binds a join point states it goes down by no
+    /// list.
+    JoinOrder { statement: usize },
     /// A number or a list stated at the type `Poison`.
     NumberType,
     /// A number of 97 bits.
@@ -114,6 +117,8 @@ pub enum Change {
     Acts(Member, luminus_terms::Acts),
     /// A definition stated to end by another list.
     Order(Member, Box<[Measure]>),
+    /// A definition stated to end, where its block states it may not.
+    Ends(Member),
     /// A member stated to give a proof.
     GivesProof(Member),
     /// A member stated to be another name the rules know.
@@ -377,7 +382,12 @@ impl<'b> Copy<'b> {
                         .iter()
                         .map(|(member, order)| (*member, &order[..]))
                         .collect();
-                    self.builder.close_cycle(&cycle);
+                    let may_not_end = cycle.iter().any(|(member, _)| {
+                        from.termination(*member)
+                            .is_some_and(|termination| termination.may_not_end)
+                            && self.change != Change::Ends(*member)
+                    });
+                    self.builder.close_cycle(&cycle, may_not_end);
                 }
             }
         }
@@ -881,13 +891,21 @@ impl<'b> Copy<'b> {
                             names.push((variable, self.name(name)));
                             self.join_next = true;
                             let value = self.term(value);
+                            let order = match ends {
+                                _ if edit
+                                    == Some(Edit::JoinOrder {
+                                        statement: position,
+                                    }) =>
+                                {
+                                    Some(Vec::new())
+                                }
+                                luminus_terms::Ends::Order(order) => Some(order.to_vec()),
+                                luminus_terms::Ends::Unbounded => None,
+                            };
                             bound.push(Bound::Join {
                                 type_,
                                 value,
-                                order: match ends {
-                                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
-                                    luminus_terms::Ends::Unbounded => None,
-                                },
+                                order,
                             });
                         }
                         SequenceStatement::Open {

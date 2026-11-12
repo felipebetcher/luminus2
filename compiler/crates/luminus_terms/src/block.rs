@@ -283,6 +283,7 @@ impl TermBuilder {
                     Some(Termination {
                         closed: clock,
                         order: Box::default(),
+                        may_not_end: false,
                     })
                 }
                 (None, _) => None,

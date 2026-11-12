@@ -155,6 +155,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         let calls = self.join_body_calls(true)?;
         taken?;
+        // A loop that may not end makes the definition around it one.
+        if order.is_none() {
+            self.may_not_end();
+        }
         if let Some(order) = order {
             let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
             if calls

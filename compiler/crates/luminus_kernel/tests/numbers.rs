@@ -245,7 +245,7 @@ fn stated(
     let mut builder = writer.builder;
     let function = builder.function(Kind::Erased, &binders, written);
     builder.define(itself, type_, function);
-    builder.close_cycle(&[(itself, &[Measure::Parameter(0)])]);
+    builder.close_cycle(&[(itself, &[Measure::Parameter(0)])], false);
     let known = known(&mut builder);
     builder.state_known(itself, Some(Known::Computed(known)));
     admit(kernel, builder).map(|block| Named(block, itself))

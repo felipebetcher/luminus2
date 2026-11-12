@@ -135,7 +135,7 @@ fn addition_by(naturals: &Naturals, order: &[Measure]) -> (Block, Member) {
         chosen,
     );
     builder.define(add, type_, body);
-    builder.close_cycle(&[(add, order)]);
+    builder.close_cycle(&[(add, order)], false);
     (frozen(builder), add)
 }
 
@@ -329,7 +329,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     );
     let body = builder.function(Kind::Erased, &binders, chosen);
     builder.define(or, or_type, body);
-    builder.close_cycle(&[(or, &[])]);
+    builder.close_cycle(&[(or, &[])], false);
 
     // Sized(2) = .Make(or(Natural, .Some(Natural, 2), 0))
     let natural = naturals.type_(&mut builder);
@@ -1021,7 +1021,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
             builder.define(member, type_, body);
         }
         let by_fuel = [Measure::Parameter(1)];
-        builder.close_cycle(&[(ping, &by_fuel), (pong, &by_fuel)]);
+        builder.close_cycle(&[(ping, &by_fuel), (pong, &by_fuel)], false);
         builder.set_acts(ping, ping_stated);
         builder.set_acts(pong, pong_stated);
         (builder, pong)

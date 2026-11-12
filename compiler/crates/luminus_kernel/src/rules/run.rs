@@ -374,6 +374,9 @@ pub enum Wrong {
     /// block states, or a member of the cycle is mentioned and not
     /// called (`termination.rs`).
     Recursion,
+    /// A definition the block states ends holds an `unbounded` loop, or
+    /// mentions one it states may not end (`termination.rs`).
+    MayNotEnd,
     /// What a block states of where its members were written does not
     /// hold together: a body written after its cycle was closed.
     Position,

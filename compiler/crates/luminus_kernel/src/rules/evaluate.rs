@@ -2223,6 +2223,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => {
                 Control::Kept(neutral)
             }
+            // Nor does a definition that may not end.
+            (None, Head::Definition { global, .. }) if self.not_ending(run, global) => {
+                Control::Kept(neutral)
+            }
             // Nor does a lemma: what uses it depends on its type alone.
             (None, Head::Definition { global, .. }) if self.gives_proof(run, global) => {
                 Control::Kept(neutral)
@@ -2371,6 +2375,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             _ => None,
         })
+    }
+
+    /// Whether a definition is stated to be one that may not end.
+    fn not_ending<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+        let termination = match self.block_of(global) {
+            None => run.root().termination(global.member),
+            Some(block) => block.termination(global.member),
+        };
+        termination.is_some_and(|termination| termination.may_not_end)
     }
 
     /// The type, the function and how it ends of the join point a
