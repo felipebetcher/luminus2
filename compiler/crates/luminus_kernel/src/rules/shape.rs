@@ -741,24 +741,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         values: &[Value<R::Unknown>],
     ) -> Result<BranchBody<R::Unknown>, Wrong> {
         let node = self.match_of(closure);
+        let stated = self.state.branch(&self.run, node, arm)?.hypotheses.len();
         let body = self.state.branch_body(&self.run, node, arm, values)?;
-        let hypotheses = self.after(body.environment, values.len())?;
+        let hypotheses = self.after(body.environment, values.len(), stated)?;
         Ok((Body(body), hypotheses))
     }
 
-    /// The values an environment shows of its frame after the first
-    /// `fields`: the hypotheses of a branch.
+    /// The hypotheses of a branch: the values of the frame of its body
+    /// after its `fields`, as many as its form states. The form says how
+    /// many: a branch that binds no name is read in the environment
+    /// around it, whose frame is not the branch's.
     fn after(
         &self,
         environment: Environment,
         fields: usize,
+        hypotheses: usize,
     ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
-        let Some(frame) = environment.frame else {
+        if hypotheses == 0 {
             return Ok(Vec::new());
-        };
+        }
+        let frame = environment.frame.ok_or(Wrong::Malformed)?;
         let start = self.state.region.frames[frame.0].start;
-        (fields as u32..environment.visible)
-            .map(|at| self.state.region.value(start + at).ok_or(Wrong::Malformed))
+        (fields..fields + hypotheses)
+            .map(|at| self.state.region.value(start + at as u32).ok_or(Wrong::Malformed))
             .collect()
     }
 
@@ -812,7 +817,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let environment =
             self.state
                 .under_names(&self.run, sequence.instance, arms.inside, given.start, form)?;
-        let hypotheses = self.after(environment, values.len())?;
+        let hypotheses = self.after(environment, values.len(), form.hypotheses.len())?;
         let body = Body(ClosureNode {
             instance: sequence.instance,
             term: form.body,

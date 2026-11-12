@@ -1,9 +1,8 @@
 // A function that calls itself with an argument whose call leaves two
-// binders out, in a branch of a `match`: the first branch is written
-// with a hypothesis the kernel does not find (LUS7001, FieldCount), as
-// `representation_without_array_is_filled` of the library is. With the
-// two binders written the definition stands. `tests/meetings/waits.txt`
-// names who owes it.
+// binders out, in a branch of a `match`: the binders are solved with the
+// calls of `has` that unification met, as written, and a stuck `match`
+// written back binds the hypotheses its branch states, none here. With
+// the two binders written by hand the definition stands the same.
 
 Flag = free type { Yes, No };
 Layout = free type { Scalar, Field(layout: Self, rest: Self) };
@@ -37,7 +36,7 @@ written = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     }
 };
 
-left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural { //~ ERROR LUS7001
+left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
     match layout {
         .Scalar { 0 }
         .Field(inner, rest) { self(inner, both_no(none).left) }

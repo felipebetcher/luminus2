@@ -486,7 +486,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
 
     /// The branch a `match` takes for the constructor of a number: its
     /// own, or the default one.
-    fn branch<'a, R: Run<'s, Unknown = U>>(
+    pub(crate) fn branch<'a, R: Run<'s, Unknown = U>>(
         &self,
         run: &'a R,
         closure: ClosureNode,
