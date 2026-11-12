@@ -345,8 +345,7 @@ built yet, and what is open.
     the elaborator logged otherwise than the kernel (a fault of the
     count, `9f1bd65`); a type written back with a kind its rule would
     not find (`Kind`, `448d52a`);
-  - open, owed to phases 14 and 16 (`tests/meetings/waits.txt`, and
-    `phases.md`): a lambda whose walk waited, given to a call as the
+  - fixed in phase 16, which emptied `tests/meetings/waits.txt`: a lambda whose walk waited, given to a call as the
     value of a statement (`Mismatch`); a call of a member not decided
     yet, named in front inside a tuple (`NewValueInsideExpression`,
     shown by every pair of rewrites only); a hypothesis the kernel does
