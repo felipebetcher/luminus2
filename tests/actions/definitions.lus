@@ -126,3 +126,27 @@ calm = function (n: Natural, word: Word) -> Word {
         }
     }
 };
+
+// A type that reads the value of such a binding is not computed, and is
+// refused as the call written in place is: the call is of a member whose
+// cycle reaches the body in work, so it does not unfold there.
+Chosen = function (n: Natural) -> Type {
+    match n { .Zero { Natural } .Successor(m) { Word } }
+};
+Seen = ghost type (f: function (n: Natural) -> Natural) { Shown };
+chooses: function (n: Natural) -> Natural;
+chooses_in_place: function (n: Natural) -> Natural;
+zero = function (n: Natural) -> Natural {
+    seen: ghost Seen(chooses) = .Shown;
+    seen_in_place: ghost Seen(chooses_in_place) = .Shown;
+    .Zero
+};
+chooses = function (n: Natural) -> Natural {
+    bound = zero(n);
+    kept: Chosen(bound) = .Successor(.Zero); //~ ERROR LUS2025
+    n
+};
+chooses_in_place = function (n: Natural) -> Natural {
+    kept: Chosen(zero(n)) = .Successor(.Zero); //~ ERROR LUS2024
+    n
+};

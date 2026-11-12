@@ -680,6 +680,14 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             Ok(Conversion::Stuck(on)) => {
                 give_up(check, trial);
                 // A value the end of the block decides is compared then.
+                // Only a comparison waits for it: a step of the walk that
+                // reads it is forced below. The call it stands for is of
+                // a member of this block, whose cycle reaches the body in
+                // work, so it does not unfold in this statement
+                // (`language/syntax.md`, When a definition unfolds), and
+                // the step would not go on with the call in its place
+                // either; two such calls are one where a comparison
+                // meets them, which is why a comparison is kept.
                 let run = check.run_mut();
                 if run.late.iter().any(|late| late.unknown() == on) {
                     let refined = run.waiting[kept].refined;
