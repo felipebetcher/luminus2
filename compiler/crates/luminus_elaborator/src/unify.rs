@@ -189,7 +189,9 @@ fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
     ) {
         return term;
     }
-    let type_ = check.run().unknowns[unknown.index()].type_;
+    let Some(type_) = check.run().unknowns[unknown.index()].type_ else {
+        return term;
+    };
     let trial = attempt(check);
     let Ok(type_term) = quote(check, type_, Target::ScopeOf(unknown)) else {
         give_up(check, trial);
@@ -408,7 +410,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     }
     let (unknown, type_, at, role, refined) = (
         entry.unknown,
-        entry.type_,
+        entry.type_.ok_or(luminus_kernel::Wrong::Malformed)?,
         entry.place.at,
         entry.role.clone(),
         entry.refined,
@@ -644,7 +646,9 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
         if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
             continue;
         }
-        let (unknown, type_) = (entry.unknown, entry.type_);
+        let (unknown, Some(type_)) = (entry.unknown, entry.type_) else {
+            continue;
+        };
         if matches!(entry.role, Role::Binder { .. } | Role::Hole { .. })
             && hypothesis(check, unknown, type_)?
         {

@@ -237,10 +237,8 @@ impl<U: Copy> Sequence<U> {
         &mut self.written
     }
 
-    /// A statement a driver wrote itself, while the forms are written by
-    /// their rules one at a time. It goes with the last of them.
-    #[doc(hidden)]
-    pub fn push_written(&mut self, statement: luminus_terms::Bound) {
+    /// A statement a rule wrote, in the order of the sequence.
+    pub(crate) fn push_written(&mut self, statement: luminus_terms::Bound) {
         if self.writes {
             self.written.statements.push(statement);
         }
@@ -717,6 +715,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     pub(crate) fn inside(telescope: &Telescope) -> Environment {
         Environment::of(telescope.outside, telescope.frame, telescope.given)
+    }
+
+    /// The type of the next binder, under the values given so far, as
+    /// the type its argument is asked at.
+    ///
+    /// # Errors
+    ///
+    /// `ArgumentCount` where every binder has a value.
+    pub fn parameter_expected(
+        &mut self,
+        telescope: &Telescope,
+    ) -> Result<Expected<R::Unknown>, Wrong> {
+        Ok(Expected::of(self.parameter(telescope)?))
     }
 
     /// The type of the next binder, under the values given so far.
@@ -1876,8 +1887,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Opens, in the writer, the binder of the next name of a sequence a
     /// rule writes, and stands the writer inside it.
-    #[doc(hidden)]
-    pub fn named_in(&mut self, sequence: &mut Sequence<R::Unknown>, name: Option<Name>) {
+    pub(crate) fn named_in(&mut self, sequence: &mut Sequence<R::Unknown>, name: Option<Name>) {
         let Some(node) = <R::Writing as Writing>::fresh() else {
             return;
         };

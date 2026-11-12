@@ -16,12 +16,12 @@ use std::cell::RefCell;
 
 use luminus_kernel::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
-use luminus_terms::{Class, Term, Unknown};
+use luminus_terms::{Class, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
 use crate::elaboration::Role;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{check_against, checked, infer, parts, unknown_at, write_back};
+use crate::expression::{check_against, checked, infer, unknown_at};
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.
@@ -40,12 +40,22 @@ pub(crate) fn fields(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
+    /// The former, until the field that applies it.
+    head: Option<Typed<Unknown>>,
     /// The binders of the former, those before `next` given.
     telescope: luminus_kernel::Telescope,
     next: usize,
-    /// The argument for each binder given: a term and the depth it was
-    /// written at, or the level of the field that stands for it.
-    arguments: Vec<Result<(Term, u32), u32>>,
+    /// The argument for each binder given: the part walked for it, or
+    /// the field that stands for it.
+    arguments: Vec<Argument>,
+}
+
+/// An argument of the former of a some-type.
+enum Argument {
+    /// A parameter written, a default, or a `_`.
+    Walked(Typed<Unknown>),
+    /// A parameter left out: the field that stands for it.
+    Field(luminus_kernel::Local<Unknown>),
 }
 
 /// The some-type an expression is, where it stands as a type: the former
@@ -84,10 +94,10 @@ pub(crate) fn formed<'s>(
             return Ok(None);
         }
     }
-    let head_depth = check.run().writer.depth();
-    let (head, head_type) = parts(&infer(check, primary)?);
-    let environment = check.run().writer.environment_now();
-    let value = check.evaluate(head, environment)?;
+    let subject = check.subject();
+    let head = infer(check, primary)?;
+    let head_type = head.type_();
+    let value = check.value(&head)?;
     let weak = check.weak_head(value)?;
     if !matches!(check.shape(weak)?, (Shape::Rigid(_, None), _)) || !check.has_constructors(weak)? {
         return Ok(None);
@@ -136,6 +146,7 @@ pub(crate) fn formed<'s>(
 
     let depth = check.run().scope.len();
     let forming = RefCell::new(Forming {
+        head: Some(head),
         telescope,
         next: 0,
         arguments: Vec::new(),
@@ -144,32 +155,28 @@ pub(crate) fn formed<'s>(
     let type_ = check.tuple_type(
         Fresh::NEW,
         count,
-        |check, position, inside| {
+        |check, position, _| {
             let mut forming = forming.borrow_mut();
             // The parameters written before this field are walked where
             // they stand, under the fields before it.
             let upto = left.get(position).copied().unwrap_or(signs.len());
             while forming.next < upto {
-                let expected = check.parameter(&forming.telescope)?;
-                let made = check.run().writer.depth();
-                let term = match filled[forming.next] {
-                    Some(entry) => check_against(check, entry, check.expecting(expected))?.term(),
+                let expected = check.parameter_expected(&forming.telescope)?;
+                let typed = match filled[forming.next] {
+                    Some(entry) => check_against(check, entry, expected)?,
                     // A parameter left out that has a default takes it,
                     // read at the parameters before it; one that writes
                     // `= _` is found as a binder left out is.
                     None => match check.binder_shape(&forming.telescope)?.default {
-                        luminus_kernel::DefaultShape::Given(default) => write_back(check, default)?,
-                        _ => {
-                            let asked = check.expecting(expected);
-                            unknown_at(check, asked, at_node(node), Role::Made)?
-                                .1
-                                .term()
+                        luminus_kernel::DefaultShape::Given(default) => {
+                            check.written_back(default, expected)?
                         }
+                        _ => unknown_at(check, expected, at_node(node), Role::Made)?.1,
                     },
                 };
-                let value = check.argument(term, inside)?;
+                let value = check.value(&typed)?;
                 check.give(&mut forming.telescope, value)?;
-                forming.arguments.push(Ok((term, made)));
+                forming.arguments.push(Argument::Walked(typed));
                 forming.next += 1;
             }
             if position < left.len() {
@@ -183,33 +190,38 @@ pub(crate) fn formed<'s>(
                 });
             }
             // The value: the former at what was written and at the
-            // fields.
-            let run = check.run_mut();
-            let mut terms = Vec::with_capacity(forming.arguments.len());
-            for argument in &forming.arguments {
-                terms.push(match *argument {
-                    Ok((term, made)) => run.raised(term, made),
-                    Err(level) => run.writer.raw().at(level),
-                });
-            }
-            let head = run.raised(head, head_depth);
-            let applied = run.writer.raw().application(head, &terms);
+            // fields, by the rule of a call.
+            let head = forming
+                .head
+                .take()
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
+            let count = signs.len();
+            let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
+                let typed = match arguments.next() {
+                    Some(Argument::Walked(typed)) => typed,
+                    Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
+                    None => return Err(luminus_kernel::Wrong::ArgumentCount.into()),
+                };
+                checked(check, node, typed, parameter.expected)
+            })?;
             let name = Some(check.run_mut().writer.name("self"));
             Ok(BinderPart {
                 name,
                 mark: None,
-                type_: check.infer(applied, inside)?,
+                type_: applied,
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
             let mut forming = forming.borrow_mut();
             let mark = (position < left.len()).then_some(Class::Ghost);
-            let run = check.run_mut();
-            let level = run.scope.len() as u32;
-            run.enter_marked(None, local, mark);
-            if position < left.len() && check.give(&mut forming.telescope, local).is_ok() {
-                forming.arguments.push(Err(level));
+            check.run_mut().enter_marked(None, local, mark);
+            if let Value::Local(field) = local
+                && position < left.len()
+                && check.give(&mut forming.telescope, local).is_ok()
+            {
+                forming.arguments.push(Argument::Field(field));
                 forming.next += 1;
             }
         },

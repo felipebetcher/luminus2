@@ -222,6 +222,27 @@ fn every_constant_is_said_a_bound_or_not() {
     );
 }
 
+/// The elaborator writes no term but through a rule of the kernel, and
+/// tells no rule a type that no rule answered: it names no builder of
+/// terms, and no sort it makes up as the type of a part.
+#[test]
+fn the_elaborator_writes_through_the_rules_alone() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with("luminus_elaborator/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        for named in ["TermBuilder", "Value::sort("] {
+            if text.contains(named) {
+                found.push(format!("{name} {named}"));
+            }
+        }
+    }
+    assert!(found.is_empty(), "the elaborator names: {found:?}");
+}
+
 /// The `.rs` files under the `src` of every crate, in order.
 fn sources() -> Vec<PathBuf> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -1159,7 +1159,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The rule of a variable: it has the type of its binder, and it is
     /// used where it stands.
-    pub fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
+    pub(crate) fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
         let place = self.count.place;
         self.log(Event::Use { local, place });
         self.state.region.locals[local.0].type_

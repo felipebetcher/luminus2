@@ -66,7 +66,7 @@ use luminus_kernel::{
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
-use luminus_terms::{Class, Form, Kind, Kinded, Member, Read, Target, Term, Unknown};
+use luminus_terms::{Class, Form, Kind, Kinded, Member, Read, Target, Unknown};
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
@@ -99,13 +99,6 @@ pub(crate) fn class_of(mark: Mark) -> Class {
         Mark::Tracked => Class::Tracked,
         Mark::Proposition => Class::Proposition,
     }
-}
-
-/// Writes a type as a term of the scope as it is now: where it holds an
-/// unknown that is not written yet, an unknown stands for it, solved to
-/// it once it can be written (`luminus_kernel`, `stated_value`).
-pub(crate) fn write_back(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Term> {
-    Ok(check.stated_value(value, Value::sort(None), &[])?)
 }
 
 fn escaped(escape: Escape) -> Stop {
@@ -153,12 +146,6 @@ pub(crate) fn stand_at(check: &mut Ck<'_>, at: crate::names::At) {
     run.standing_at = at;
     let place = run.place(at);
     check.at(Some(place));
-}
-
-/// The term and the type of a typed term, for a form not yet written by
-/// its rule.
-pub(crate) fn parts(typed: &Typed<Unknown>) -> (Term, Value<Unknown>) {
-    (typed.term(), typed.type_())
 }
 
 /// An expression, typed.
@@ -1823,7 +1810,7 @@ pub(crate) fn tuple_of<'s>(
         fields.len(),
         |check, position, _| {
             let (name, type_) = (fields[position].name, fields[position].type_);
-            let type_term = match equal_to[position] {
+            let typed = match equal_to[position] {
                 // The other field equals the first, at the type of the
                 // first.
                 Some((first, other)) => {
@@ -1833,19 +1820,16 @@ pub(crate) fn tuple_of<'s>(
                         binders.borrow()[first],
                     ];
                     let stated = equal_in_file(check, node, sides)?;
-                    write_back(check, stated)?
+                    check.written_typed(stated)?
                 }
-                None => quote_naming(
-                    check,
-                    type_,
-                    QuoteTarget::Here,
-                    &naming.borrow(),
-                    &mut named,
-                )
-                .map_err(escaped)?,
+                None => {
+                    let naming = naming.borrow();
+                    let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
+                        .map_err(escaped)?;
+                    let environment = check.run().writer.environment_now();
+                    check.infer(term, environment)?
+                }
             };
-            let environment = check.run().writer.environment_now();
-            let typed = check.infer(type_term, environment)?;
             let type_value = check.value(&typed)?;
             types.push(type_value);
             // A field whose value is a local held `ghost` is marked so,

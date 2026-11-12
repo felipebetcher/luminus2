@@ -148,7 +148,9 @@ pub(crate) enum Role {
 pub(crate) struct UnknownEntry {
     pub(crate) unknown: Unknown,
     pub(crate) role: Role,
-    pub(crate) type_: Value<Unknown>,
+    /// Its type; none for the kind of a function type, which is no
+    /// value.
+    pub(crate) type_: Option<Value<Unknown>>,
     /// The environment of the scope it was made in.
     pub(crate) home: Environment,
     pub(crate) made: u64,
@@ -591,7 +593,7 @@ impl<'s> Elaboration<'s> {
         self.unknowns.push(UnknownEntry {
             unknown,
             role,
-            type_,
+            type_: Some(type_),
             home: self.writer.environment_now(),
             made,
             top: self.scope.last().map(|entry| entry.binder),
@@ -600,20 +602,6 @@ impl<'s> Elaboration<'s> {
             dead: false,
             refined: self.refined,
         });
-    }
-
-    /// A term written under `depth` binders, as it stands under those
-    /// open now: itself where none was opened since or it sees none, and
-    /// otherwise an unknown of that depth solved to it, which freezing
-    /// raises by the binders opened between (`luminus_terms`, `block.rs`).
-    /// A name bound in front of a statement opens a binder under terms of
-    /// the statement that are written already. O(1).
-    pub(crate) fn raised(&mut self, term: Term, depth: u32) -> Term {
-        let (term, made) = self.writer.raise(term, depth);
-        if let Some(unknown) = made {
-            self.made(unknown, Value::sort(None));
-        }
-        term
     }
 
     /// Whether a binder is in the scope of an unknown.
@@ -863,7 +851,9 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn unknown_type(&self, unknown: Unknown) -> Option<Value<Unknown>> {
-        self.unknowns.get(unknown.index()).map(|entry| entry.type_)
+        self.unknowns
+            .get(unknown.index())
+            .and_then(|entry| entry.type_)
     }
 
     fn site_made(&mut self, site: Site) {
@@ -875,7 +865,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Made,
-            type_,
+            type_: Some(type_),
             home: self.writer.environment_now(),
             made,
             top: self.here(),
@@ -923,7 +913,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Kind,
-            type_: Value::sort(None),
+            type_: None,
             home: self.writer.environment_now(),
             made,
             top: self.here(),
@@ -1110,7 +1100,7 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Made,
-            type_,
+            type_: Some(type_),
             home,
             made,
             top,

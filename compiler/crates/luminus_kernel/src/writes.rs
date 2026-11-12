@@ -29,25 +29,6 @@ impl Statements {
     pub fn is_empty(&self) -> bool {
         self.statements.is_empty()
     }
-
-    /// A statement a driver wrote itself, while the forms are written by
-    /// their rules one at a time. It goes with the last of them.
-    #[doc(hidden)]
-    pub fn push_written(&mut self, statement: Bound) {
-        self.statements.push(statement);
-    }
-
-    /// A name a driver bound itself, the same way.
-    #[doc(hidden)]
-    pub fn push_name(&mut self, variable: Variable, name: Option<Name>) {
-        self.names.push((variable, name));
-    }
-
-    #[doc(hidden)]
-    #[must_use]
-    pub fn parts(&self) -> (&[Bound], &[(Variable, Option<Name>)]) {
-        (&self.statements, &self.names)
-    }
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {

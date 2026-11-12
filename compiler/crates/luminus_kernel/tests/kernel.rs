@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use luminus_kernel::{
-    Check, Conversion, Environment, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Refused,
-    Region, Run, Shown, Value, Writer, Wrong,
+    Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks, Refusal,
+    Refused, Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_terms::{
     Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read, Target, Term,
@@ -581,6 +581,36 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
     assert_eq!(check.convert(sum, zero), Ok(Conversion::Different));
     assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));
+}
+
+#[test]
+fn a_part_stands_twice_only_where_nothing_is_counted() {
+    let trial = Trial {
+        writer: Writer::default(),
+        blocks: &[],
+        terms: HashMap::new(),
+    };
+    let mut check = Check::new(trial, Region::new(), Limits::default());
+
+    // Walked where its uses count, a part stands once.
+    let counted = check.sort(Fresh::NEW, None).unwrap();
+    assert!(matches!(check.again(&counted), Err(Wrong::Misplaced)));
+
+    // Walked apart, its events stand where it is taken, once.
+    let apart = check
+        .walked_apart(|check| check.sort(Fresh::NEW, None))
+        .unwrap();
+    assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
+
+    // Walked where nothing is counted, it has no events, and stands again.
+    let erased = check
+        .declared_type(|check| {
+            let typed = check.sort(Fresh::NEW, None)?;
+            let sort = typed.type_();
+            Ok::<_, Refusal<Unknown>>((typed, sort))
+        })
+        .unwrap();
+    assert!(check.again(&erased).is_ok());
 }
 
 #[test]

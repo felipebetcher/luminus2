@@ -329,12 +329,6 @@ impl Writer {
         self.builder.unsolve(unknown);
     }
 
-    /// The builder, while the elaborator still writes terms itself.
-    #[doc(hidden)]
-    pub fn raw(&mut self) -> &mut TermBuilder {
-        &mut self.builder
-    }
-
     /// A new unknown that stands for the kind of a function type not
     /// found yet: no term, a number the kind is found for.
     pub fn kind_unknown(&mut self) -> Unknown {
@@ -923,13 +917,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: typed.type_,
             made: typed.made,
         })
-    }
-
-    /// A type a driver says a rule asks for, where no rule gave it yet:
-    /// the door the forms not yet written by their rules go through.
-    #[doc(hidden)]
-    pub fn expecting(&self, type_: Value<R::Unknown>) -> Expected<R::Unknown> {
-        Expected(type_)
     }
 
     /// A part a rule took, handed back to a part of the rule that makes
