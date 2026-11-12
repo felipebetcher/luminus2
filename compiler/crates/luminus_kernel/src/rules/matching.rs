@@ -364,6 +364,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut written = Vec::new();
         let mut otherwise = None;
         self.branches_begin();
+        // What the branches hold that may not end is the value's.
+        let held_before = self.recursion.branch_held.len();
         let mut fitting = 0;
         let numbers: Vec<u32> = if default {
             own.to_vec()
@@ -448,12 +450,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None
         };
         let type_ = motive(self, scrutinee)?;
-        Ok(self.typed(node, type_, |builder| match motive_branch {
+        let held = self.recursion.branch_held.split_off(held_before);
+        let mut typed = self.typed(node, type_, |builder| match motive_branch {
             Some(motive) => {
                 builder.match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
             }
             None => scrutinee_term,
-        }))
+        });
+        typed.holding = crate::rules::holds::Holding::joined(held);
+        Ok(typed)
     }
 
     /// Offers a branch to its driver: a rule that writes opens a binder
@@ -470,8 +475,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let opened = self.open_branch(node, offer.fields, offer.hypotheses)?;
         let expected = offer.expected;
         self.run.writing().stand_in(node, offer.inside);
-        let answered = branch(self, offer).and_then(|answered| {
+        let answered = branch(self, offer).and_then(|mut answered| {
+            let held = answered.body.holding.take();
             self.part_at::<E>(&answered.body, expected)?;
+            self.recursion.branch_held.extend(held.map(|held| *held));
             Ok(answered)
         });
         self.run.writing().stand_in(node, environment);

@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Measure,
-    Member, Name, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable, Written,
+    Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Member,
+    Name, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable, Written,
 };
 
 use crate::rules::typed::{Typed, Writing, sealed};
@@ -217,8 +217,8 @@ impl Writer {
         self.builder.state_known(member, known);
     }
 
-    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])], may_not_end: bool) {
-        self.builder.close_cycle(cycle, may_not_end);
+    pub fn close_cycle(&mut self, cycle: &[luminus_terms::Ending<'_>]) {
+        self.builder.close_cycle(cycle);
     }
 
     /// Declares a member ahead of its body, of a type a rule typed.

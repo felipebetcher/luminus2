@@ -259,7 +259,7 @@ pub(crate) enum Waits<'s> {
         expected: Value<Unknown>,
     },
     /// A part of the source whose walk goes on once a type is known.
-    Walk(Walk<'s>),
+    Walk(Box<Walk<'s>>),
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion<Unknown, Option<Place>>),

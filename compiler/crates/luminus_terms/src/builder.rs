@@ -23,8 +23,8 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Kinded,
-    Known, Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
+    Kinded, Known, Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -355,9 +355,10 @@ impl TermBuilder {
     /// # Panics
     ///
     /// When a member is not a definition with its body.
-    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])], may_not_end: bool) {
+    pub fn close_cycle(&mut self, cycle: &[Ending<'_>]) {
         self.clock += 1;
-        for &(member, order) in cycle {
+        for (member, order, holds) in cycle {
+            let (member, order) = (*member, *order);
             let entry = self.store.members[member.index()].as_mut();
             let entry = entry.expect("a definition is declared before its cycle is closed");
             assert!(
@@ -367,7 +368,7 @@ impl TermBuilder {
             entry.termination = Some(Termination {
                 closed: self.clock,
                 order: order.into(),
-                may_not_end,
+                holds: holds.clone(),
             });
         }
     }

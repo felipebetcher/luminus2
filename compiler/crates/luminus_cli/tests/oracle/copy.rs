@@ -120,8 +120,9 @@ pub enum Change {
     Acts(Member, luminus_terms::Acts),
     /// A definition stated to end by another list.
     Order(Member, Box<[Measure]>),
-    /// A definition stated to end, where its block states it may not.
-    Ends(Member),
+    /// A definition stated not to hold what may not end at one of the
+    /// places its block states, counted from the first.
+    Ends(Member, usize),
     /// A member stated to give a proof.
     GivesProof(Member),
     /// A member stated to be another name the rules know.
@@ -381,16 +382,23 @@ impl<'b> Copy<'b> {
                             (*member, order)
                         })
                         .collect();
-                    let cycle: Vec<(Member, &[Measure])> = orders
-                        .iter()
-                        .map(|(member, order)| (*member, &order[..]))
-                        .collect();
-                    let may_not_end = cycle.iter().any(|(member, _)| {
-                        from.termination(*member)
-                            .is_some_and(|termination| termination.may_not_end)
-                            && self.change != Change::Ends(*member)
-                    });
-                    self.builder.close_cycle(&cycle, may_not_end);
+                    let mut cycle: Vec<luminus_terms::Ending<'_>> =
+                        Vec::with_capacity(orders.len());
+                    for (member, order) in &orders {
+                        let mut holds = from.termination(*member).unwrap().holds.to_vec();
+                        if let Change::Ends(changed, place) = self.change
+                            && changed == *member
+                        {
+                            holds.remove(place);
+                        }
+                        for place in &mut holds {
+                            if let Some((target, _)) = &mut place.through {
+                                *target = self.target(*target);
+                            }
+                        }
+                        cycle.push((*member, &order[..], holds.into_boxed_slice()));
+                    }
+                    self.builder.close_cycle(&cycle);
                 }
             }
         }

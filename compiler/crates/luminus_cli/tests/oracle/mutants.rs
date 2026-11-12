@@ -174,9 +174,9 @@ pub enum Operator {
     /// each round of the program passes on, so the checker cannot fix
     /// it, and a constant there is on a path it does not decide.
     JoinKey,
-    /// A definition that may not end is stated to end: it holds an
-    /// `unbounded` loop or mentions one stated not to end, so a reason
-    /// stands against what is stated.
+    /// A place a definition holds what may not end at is stated not to
+    /// hold it: the places stated are the least that cover what its body
+    /// holds, each covering a place the body logs that no other covers.
     Ends,
     /// A member whose type gives a `Natural` is stated to give a proof.
     GivesProof,
@@ -939,11 +939,11 @@ fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
                     Change::Order(member, Box::default()),
                 );
             }
-            if block
+            let holds = block
                 .termination(member)
-                .is_some_and(|termination| termination.may_not_end)
-            {
-                push(found, Operator::Ends, Change::Ends(member));
+                .map_or(0, |termination| termination.holds.len());
+            for place in 0..holds {
+                push(found, Operator::Ends, Change::Ends(member, place));
             }
             if !block.gives_proof(member) && gives_natural(block, type_) {
                 push(found, Operator::GivesProof, Change::GivesProof(member));

@@ -88,6 +88,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            holding: None,
             stays: std::marker::PhantomData,
         }
     }
@@ -418,12 +419,13 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence<Unknown>,
-        (part, began): (Typed<Unknown>, &crate::rules::count::Began),
+        (mut part, began): (Typed<Unknown>, &crate::rules::count::Began),
         verdict: Verdict,
         members: &[Member],
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
+        let holding = self.holds_bound(&mut part);
         self.take(&part)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
@@ -437,6 +439,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             verdict,
             members,
         )?;
+        self.local_holds(binding, holding);
         let at = sequence.next_at();
         let stated = self.statement_written(at, stated, Value::sort(None))?;
         let value = self.statement_part(at, 0, &part)?;

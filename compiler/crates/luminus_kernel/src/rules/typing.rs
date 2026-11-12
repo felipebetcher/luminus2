@@ -319,6 +319,15 @@ pub struct Fields {
     pub of_tuple: bool,
 }
 
+/// What a call that builds a value builds it with: a constructor, whose
+/// arguments after the parameters of its type are its fields, or a
+/// former; a tuple is built as a constructor of no parameter.
+#[derive(Clone, Copy)]
+pub(crate) enum Builds {
+    Constructor { parameters: u32 },
+    Former,
+}
+
 /// The fields of a record type: a tuple type, or a `type` of one
 /// constructor at its parameters.
 #[derive(Clone, Copy, Debug)]
@@ -612,7 +621,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The fields of a type that must be a record.
-    fn record_or_refuse(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Record, R> {
+    pub(crate) fn record_or_refuse(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Record, R> {
         match self.record(type_)? {
             Some(record) => Ok(record),
             None => {
@@ -992,7 +1001,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         };
         let type_ = self.mention_type(target, site)?;
-        Ok(self.typed(node, type_, |builder| builder.mention(target, site)))
+        // What may not end the member holds stands where the mention is
+        // taken (`holds.rs`).
+        let root = self.state.root;
+        let global = self.state.resolve(&self.run, root, target);
+        let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
+        let mut typed = self.typed(node, type_, |builder| builder.mention(target, site));
+        typed.holding = self.mention_holds(target, global, function);
+        Ok(typed)
     }
 
     /// The type of a mention of a member at a site of the block in work.
@@ -1038,10 +1054,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         }
         self.mention_in_cycle(global);
-        // A mention of what may not end is enough.
-        if self.stated_not_ending(global) {
-            self.may_not_end();
-        }
         Ok(type_)
     }
 
@@ -1075,20 +1087,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
-        self.take(&function).map_err(refusal)?;
+        let holding = self.take_passing(&function).map_err(refusal)?;
         let function_type = function.type_();
         let called = self.value(&function).map_err(refusal)?;
         let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
-        let (result, arguments) = if builds {
-            self.call_that_builds(telescope, argument)?
-        } else {
-            self.call_of_function(called, function_type, telescope, in_cycle, argument)?
+        let (result, mut arguments) = match builds {
+            Some(builds) => self.call_that_builds(telescope, builds, argument)?,
+            None => self.call_of_function(called, function_type, telescope, in_cycle, argument)?,
         };
         let function = self.here(&function);
+        let holding = match builds {
+            Some(Builds::Constructor { parameters }) => Self::built_holds(
+                arguments
+                    .iter_mut()
+                    .zip(0u32..)
+                    .filter(|(_, position)| *position >= parameters)
+                    .map(|(part, position)| (position - parameters, part.holding.take())),
+            ),
+            _ => self.call_holds(holding).map_err(refusal)?,
+        };
         let arguments: Vec<Term> = arguments.iter().map(|part| self.here(part)).collect();
-        Ok(self.typed(node, result, |builder| {
+        let mut typed = self.typed(node, result, |builder| {
             builder.application(function, &arguments)
-        }))
+        });
+        typed.holding = holding;
+        Ok(typed)
     }
 
     /// What is called, before its arguments: the binders of its type,
@@ -1100,7 +1123,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
         subject: &Subject,
         count: usize,
-    ) -> Rule<'s, (Telescope, Option<usize>, bool), R> {
+    ) -> Rule<'s, (Telescope, Option<usize>, Option<Builds>), R> {
         let in_cycle = self.callee_in_cycle(function)?;
         let telescope = self.telescope(function_type)?;
         self.names_its_value(subject)?;
@@ -1117,13 +1140,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn call_that_builds<E: From<Refusal<R::Unknown>>>(
         &mut self,
         mut telescope: Telescope,
+        builds: Builds,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>
         + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
         let parts = self.fill(
             &mut telescope,
-            erased,
+            (erased, Some(builds)),
             Given::Built,
             &mut argument,
             &mut |_, _, _, _, _| Ok(()),
@@ -1164,7 +1188,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut given = Vec::new();
         let parts = self.fill(
             &mut telescope,
-            erased,
+            (erased, None),
             Given::Binder,
             &mut argument,
             &mut |check, position, mark, type_, value| {
@@ -1230,15 +1254,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether what is applied is a constructor or a former: its
     /// application is no call.
-    fn builds_a_value(&mut self, function: Value<R::Unknown>) -> Result<bool, Wrong> {
+    /// What a callee builds a value with, where it does.
+    fn builds_a_value(&mut self, function: Value<R::Unknown>) -> Result<Option<Builds>, Wrong> {
         let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let global = self.state.region.rigids[rigid.0].global;
-        Ok(matches!(
-            self.state.declaration(&self.run, global, Part::Kind),
-            Some(Declaration::Constructor { .. } | Declaration::Former { .. })
-        ))
+        Ok(
+            match self.state.declaration(&self.run, global, Part::Kind) {
+                Some(Declaration::Constructor { former, .. }) => {
+                    let former = Global {
+                        source: global.source,
+                        member: former,
+                    };
+                    let parameters = self.state.parameters(&self.run, former)?;
+                    Some(Builds::Constructor { parameters })
+                }
+                Some(Declaration::Former { .. }) => Some(Builds::Former),
+                _ => None,
+            },
+        )
     }
 
     /// Gives each binder of a telescope that has no value the one
@@ -1250,7 +1285,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn fill<E: From<Refusal<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
-        erased: bool,
+        (erased, builds): (bool, Option<Builds>),
         to: Given,
         argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
         given: &mut impl FnMut(
@@ -1268,8 +1303,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .argument_begins(telescope, position, erased, to)
                 .map_err(refusal)?;
             let (mark, expected) = (parameter.mark, parameter.expected);
-            let part = argument(self, parameter)?;
+            let mut part = argument(self, parameter)?;
+            // What a field holds that may not end is the value's, under
+            // the field; an argument of a former stands (`holds.rs`).
+            let holding = match builds {
+                Some(_) => part.holding.take(),
+                None => None,
+            };
             let value = self.value_at(&part, expected)?;
+            if let Some(Builds::Constructor { .. }) = builds {
+                part.holding = holding;
+            }
             if let Some(entry) = computed {
                 self.constant_ends(entry, value, expected.type_());
             }
@@ -1411,15 +1455,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if (telescope.count - skipped) as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
-        let parts = self.fill(
+        let mut parts = self.fill(
             &mut telescope,
-            false,
+            (false, Some(Builds::Constructor { parameters: 0 })),
             Given::Field,
             &mut field,
             &mut |_, _, _, _, _| Ok(()),
         )?;
+        let holding = Self::built_holds(
+            parts
+                .iter_mut()
+                .zip(0u32..)
+                .map(|(part, field)| (field, part.holding.take())),
+        );
         let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
-        Ok(self.typed(node, expected.type_(), |builder| builder.tuple(&fields)))
+        let mut typed = self.typed(node, expected.type_(), |builder| builder.tuple(&fields));
+        typed.holding = holding;
+        Ok(typed)
     }
 
     /// What a type is to a number written at it
@@ -1681,7 +1733,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         subject: &Subject,
         field: u32,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        self.take(&value)?;
+        let holding = self.take_passing(&value)?;
         let value_type = value.type_();
         let whole = self.value(&value)?;
         let (mark, type_) = self.field_type(value_type, whole, field)?;
@@ -1700,7 +1752,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         );
         let part = self.here(&value);
-        Ok(self.typed(node, type_, |builder| builder.projection(part, field)))
+        let holding = self.field_holds(holding, field)?;
+        let mut typed = self.typed(node, type_, |builder| builder.projection(part, field));
+        typed.holding = holding;
+        Ok(typed)
     }
 
     /// The mark and the type of a field of a value of a record type,
@@ -1973,9 +2028,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         sequence: &mut Sequence<R::Unknown>,
         binding: Binding<R::Unknown>,
-        value: Typed<R::Unknown>,
+        mut value: Typed<R::Unknown>,
         name: Option<Name>,
     ) -> Rule<'s, Value<R::Unknown>, R> {
+        let holding = self.holds_bound(&mut value);
         let type_ = match binding.declared {
             Some(declared) => declared,
             None => value.type_(),
@@ -2010,6 +2066,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             verdict,
             &members,
         )?;
+        self.local_holds(named, holding);
         if <R::Writing as Writing>::WRITES && sequence.writes {
             let at = sequence.next_at();
             let stated = match &binding.written {
@@ -2222,8 +2279,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         mut sequence: Sequence<R::Unknown>,
-        result: Typed<R::Unknown>,
+        mut result: Typed<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
+        // What the result holds that may not end is the sequence's.
+        let holding = result.holding.take();
         // The result is compared under what the statements learned, which
         // ends whatever the answer.
         let type_ = match sequence.expected {
@@ -2253,12 +2312,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let result = self.here(&result);
         let Statements { statements, names } = sequence.written;
-        Ok(
-            self.typed(node, type_, |builder| match statements.is_empty() {
-                true => result,
-                false => builder.sequence(&statements, &names, result),
-            }),
-        )
+        let mut typed = self.typed(node, type_, |builder| match statements.is_empty() {
+            true => result,
+            false => builder.sequence(&statements, &names, result),
+        });
+        typed.holding = holding;
+        Ok(typed)
     }
 
     /// What a sequence that opened a proof with a field of data owes,
@@ -2844,7 +2903,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             self.run.writing().stand_in(node, inside(count));
             let result = self.result(&telescope).map_err(refusal)?;
+            let mark = self.positions_entered();
             self.enter_result(result);
+            // The result of the function that is the value of a
+            // definition holds what its value holds.
+            if whole_value {
+                self.hold_here(mark);
+            }
             let asked = self.expected(result);
             let walked = body(self, inside(count), asked).and_then(|body| {
                 self.part_at::<E>(&body, asked)?;
@@ -2897,7 +2962,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(self.found(term, environment, type_));
         }
         let typed = self.nested(|check| check.infer_form(term, environment))?;
-        self.state.region.types.insert(key, typed.type_());
+        // A part that holds what may not end says so where it is taken,
+        // which a type found elsewhere would not.
+        if typed.holding.is_none() {
+            self.state.region.types.insert(key, typed.type_());
+        }
         Ok(typed)
     }
 
@@ -3125,7 +3194,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let type_ = self.mention_local(local);
         let level = level.unwrap_or_default();
-        Ok(self.typed(node, type_, |builder| builder.at(level)))
+        let mut typed = self.typed(node, type_, |builder| builder.at(level));
+        typed.holding = self.local_holding(local);
+        Ok(typed)
     }
 
     /// The type of a sequence of a finished term where none is expected.
@@ -3697,11 +3768,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => {}
         }
-        let found = self.infer(term, environment)?;
+        let mut found = self.infer(term, environment)?;
         self.has_type(found.type_(), expected, |check| {
             check.evaluate(term, environment).map_err(Refusal::Wrong)
         })?;
-        Ok(self.found(term, environment, expected))
+        // The part is the one found, at the type expected: what it holds
+        // that may not end stays its own.
+        let mut typed = self.found(term, environment, expected);
+        typed.holding = found.holding.take();
+        Ok(typed)
     }
 
     /// A function of a finished term against the type expected of it,

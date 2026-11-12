@@ -901,17 +901,14 @@ impl Kernel {
                     member: Some(member),
                     reason,
                 })?;
-            // One stated to end holds nothing that may not end.
+            // What its body holds that may not end is stated.
             let not_ending = check.take_not_ending();
-            let stated = block
-                .termination(member)
-                .is_some_and(|termination| termination.may_not_end);
-            if !stated && not_ending.contains(&member) {
-                return Err(Refused {
+            check
+                .stated_holds(member, &not_ending)
+                .map_err(|reason| Refused {
                     member: Some(member),
-                    reason: Wrong::MayNotEnd,
-                });
-            }
+                    reason,
+                })?;
             // What is stated of the member is what its body shows.
             let reasons: Vec<Reason> = check
                 .take_reasons()

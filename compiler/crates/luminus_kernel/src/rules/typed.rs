@@ -43,6 +43,7 @@ use luminus_terms::{Form, Name, Never, Read, Site, Term, TermBuilder, Unknown, V
 
 use crate::rules::check::Check;
 use crate::rules::count::{Apart, Position};
+use crate::rules::holds::Holding;
 use crate::rules::run::Refusal;
 use crate::rules::run::{Run, Wrong};
 use crate::rules::value::{Environment, Value};
@@ -250,6 +251,10 @@ pub struct Typed<U> {
     /// region it was found at (`Check::value`). It is derived from the
     /// term and the environment, so it can only save work.
     pub(crate) value: std::cell::Cell<Option<(Value<U>, u64)>>,
+    /// What may not end its value holds, where it is a definition that
+    /// holds some, or a call or a field of one: whoever takes it says
+    /// where it stands (`holds.rs`).
+    pub(crate) holding: Option<Box<Holding>>,
     /// A part stays where it was made: it is not `Send`, and a closure a
     /// rule calls to get a part is, so no such closure can hold a part
     /// walked before the rule entered the position the closure walks in.
@@ -324,6 +329,7 @@ impl<U: Copy> Typed<U> {
             type_: self.type_,
             made: self.made,
             value: self.value.get(),
+            holding: self.holding,
         }
     }
 }
@@ -339,6 +345,7 @@ pub struct Walked<U> {
     type_: Value<U>,
     made: Made,
     value: Option<(Value<U>, u64)>,
+    holding: Option<Box<Holding>>,
 }
 
 impl<U: Copy> Walked<U> {
@@ -361,6 +368,7 @@ impl<U: Copy> Walked<U> {
             type_: self.type_,
             made: self.made,
             value: std::cell::Cell::new(self.value),
+            holding: self.holding,
             stays: std::marker::PhantomData,
         }
     }
@@ -476,6 +484,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            holding: None,
             stays: std::marker::PhantomData,
         }
     }
@@ -487,6 +496,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Misplaced` where it was walked in another position.
     pub(crate) fn take(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        self.take_place(part)?;
+        // What may not end it holds stands where it is taken.
+        self.part_holds_taken(part)
+    }
+
+    /// A part a rule takes to read a field of it or to call it, which
+    /// gives what it holds that may not end to what the rule makes
+    /// (`holds.rs`).
+    pub(crate) fn take_passing(
+        &mut self,
+        part: &Typed<R::Unknown>,
+    ) -> Result<Option<Box<Holding>>, Wrong> {
+        self.take_place(part)?;
+        Ok(part.holding.clone())
+    }
+
+    fn take_place(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
         // A run that reads walks each part where its term stands.
         if !<R::Writing as Writing>::WRITES {
             return Ok(());
@@ -577,6 +603,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 ..typed.made
             },
             value: typed.value.get(),
+            holding: typed.holding,
         })
     }
 
@@ -629,6 +656,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: expected.0,
             made: found.made,
             value: found.value,
+            holding: found.holding,
             stays: std::marker::PhantomData,
         }))
     }
@@ -648,6 +676,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: typed.type_,
             made: typed.made,
             value: std::cell::Cell::new(typed.value.get()),
+            holding: typed.holding.clone(),
             stays: std::marker::PhantomData,
         })
     }
@@ -667,6 +696,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: kept.type_,
             made: kept.made,
             value: std::cell::Cell::new(kept.value),
+            holding: kept.holding.clone(),
             stays: std::marker::PhantomData,
         })
     }
@@ -692,6 +722,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            holding: None,
             stays: std::marker::PhantomData,
         }
     }

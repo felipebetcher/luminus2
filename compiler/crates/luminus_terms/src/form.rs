@@ -260,12 +260,36 @@ pub struct Termination {
     /// only at a later position.
     pub closed: u32,
     pub order: Box<[Measure]>,
-    /// Whether it may not end (`language/syntax.md`, Termination): it
-    /// holds an `unbounded` loop or mentions what may not end. Such a
-    /// definition never unfolds. Stated of one that ends, it only keeps
-    /// it from unfolding; the kernel checks that one stated to end
-    /// does.
-    pub may_not_end: bool,
+    /// Where its value, or the result of the function it is, holds what
+    /// may not end (`language/syntax.md`, Termination, In a record). It
+    /// may not end itself where they reach its whole value: such a
+    /// definition never unfolds. Stated of one that ends, they only keep
+    /// it from unfolding and refuse more of what reads it; the kernel
+    /// checks that what its body holds is stated.
+    pub holds: Box<[Holds]>,
+}
+
+/// A definition of a cycle that closes, the list it goes down by, and the
+/// places it holds what may not end (`TermBuilder::close_cycle`).
+pub type Ending<'a> = (Member, &'a [Measure], Box<[Holds]>);
+
+/// A place a definition's value holds what may not end: at the field
+/// path `at`, the whole subtree below it, or what another definition
+/// holds below a path of its own. So the paths a definition holds are a
+/// regular set, written as a grammar whose words are fields: a
+/// recursion that nests a record in a field of itself holds `a.a.b` as
+/// `at = [a]` through itself, with no bound on the depth.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Holds {
+    /// The fields, each counted from the first field of its constructor
+    /// or tuple.
+    pub at: Box<[u32]>,
+    /// None: everything below `at`. Some: what that definition's value,
+    /// or its function's result, holds below that path. A path that is
+    /// not empty names a definition whose cycle was whole before this
+    /// one's, so reading the grammar never makes a path longer around a
+    /// cycle.
+    pub through: Option<(Target, Box<[u32]>)>,
 }
 
 /// Where a member was written, on the clock of its block: the position

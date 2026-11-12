@@ -15,6 +15,7 @@ pub use rules::count::{
     StatementDepth, StuckAt, Subject,
 };
 pub use rules::evaluate::Arm;
+pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
 pub use rules::level::{Found, Level};
 pub use rules::matching::{

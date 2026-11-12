@@ -362,6 +362,9 @@ pub(crate) struct LocalNode<U> {
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
     pub(crate) refined: bool,
+    /// What may not end its value holds, in the table of the region:
+    /// it stands where the local is taken (`holds.rs`).
+    pub(crate) holding: Option<u32>,
 }
 
 /// Where a local comes from, which says how it is held, for the verdict
@@ -614,6 +617,9 @@ pub struct Region<U> {
     /// The words of the magnitudes too long for their node.
     pub(crate) words: Vec<u32>,
     pub(crate) locals: Table<LocalNode<U>>,
+    /// What the values of bindings hold that may not end, by
+    /// `LocalNode::holding`.
+    pub(crate) holdings: Vec<crate::rules::holds::Holding>,
     pub(crate) neutrals: Table<NeutralNode<U>>,
     pub(crate) suspensions: Table<SuspensionNode<U>>,
     pub(crate) flexibles: Table<FlexibleNode<U>>,
@@ -743,6 +749,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             literals: Table::new(),
             words: Vec::new(),
             locals: Table::new(),
+            holdings: Vec::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
             flexibles: Table::new(),
@@ -790,6 +797,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
+        self.holdings.clear();
         self.release(&[0; 26]);
         self.settled = 0;
         self.maxes.clear();
@@ -1162,6 +1170,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             provisional: None,
             relied: false,
             refined: false,
+            holding: None,
         })))
     }
 

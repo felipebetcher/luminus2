@@ -31,3 +31,108 @@ erased_loop = ghost function (start: Count) -> Count {
         spin()
     }
 };
+
+// In a record: a name held in a field runs nothing, so a record that
+// holds what may not end ends itself. Where code has to end it stands
+// as an argument of a type former and as the base of a field that
+// ends; a field that may not end, or the record anywhere else, is a
+// mention.
+Ops = type { (forge: function (start: Count) -> Count, size: Count) };
+make = function (start: Count) -> Ops { Ops.(forge = wait, size = start) };
+sized = ghost function (start: Count) -> Count { make(start).size };
+forged = ghost function (start: Count) -> Count {
+    make(start).forge(start) //~ ERROR LUS5003
+};
+whole = ghost function (start: Count) -> Ops {
+    make(start) //~ ERROR LUS5003
+};
+
+// The record unfolds where a type reads a field that ends, and what
+// may not end in it is never opened.
+Is = type (count: Count) { Shown };
+computed: Is(make(.More(.None)).size) = Is(.More(.None)).Shown;
+
+// Where code runs, a call through such a field is a call of what may
+// not end.
+called = function (start: Count) -> Count { make(start).forge(start) };
+not_erased = ghost function (start: Count) -> Count {
+    called(start) //~ ERROR LUS5003
+};
+
+// At any depth.
+Outer = type { (inner: Ops, count: Count) };
+nest = function (start: Count) -> Outer { Outer.(inner = make(start), count = start) };
+deep = ghost function (start: Count) -> Count { nest(start).inner.size };
+deeper = ghost function (start: Count) -> Count {
+    nest(start).inner.forge(start) //~ ERROR LUS5003
+};
+
+// A record nested in a field of itself, as deep as a count: what it
+// holds is `below` repeated, then `forge`, at any depth, and a field
+// that ends stands at every depth.
+Layer = type (Below: Type) { (below: Below, forge: function (start: Count) -> Count, size: Count) };
+Nest = function (count: Count) -> Type {
+    match count {
+        .None { Count }
+        .More(less) { Layer(self(less)) }
+    }
+};
+nested = function (count: Count) -> Nest(count) {
+    match count {
+        .None { .None }
+        .More(less) { Layer(Nest(less)).(below = self(less), forge = wait, size = less) }
+    }
+};
+inside = ghost function (start: Count) -> Count {
+    nested(.More(.More(start))).below.size
+};
+inside_forge = ghost function (start: Count) -> Count {
+    nested(.More(.More(start))).below.forge(start) //~ ERROR LUS5003
+};
+
+// A field of a function type that runs and takes or gives a value used
+// once is never called where code has to end: what it holds counts for
+// nothing there, and reading the field itself is still a mention.
+Resource = linear type { Made };
+consume = function (resource: Resource) -> Resource {
+    wait(.None);
+    resource
+};
+Acting = type { (act: function (resource: Resource) -> Resource, size: Count) };
+acting = function (start: Count) -> Acting { Acting.(act = consume, size = start) };
+kept = ghost function (start: Count) -> Acting { acting(start) };
+set_aside = ghost function (act: function (resource: Resource) -> Resource) -> Count { .None };
+acted = ghost function (start: Count) -> Count {
+    set_aside(acting(start).act) //~ ERROR LUS5003
+};
+
+// In a cycle, what a member holds is known when the cycle closes, and a
+// mention where code has to end is refused then.
+second: function (start: Count) -> Ops;
+first = function (start: Count) -> Ops {
+    match start {
+        .None { Ops.(forge = wait, size = start) }
+        .More(less) { second(less) }
+    }
+};
+kept_aside = ghost function (forge: function (start: Count) -> Count) -> Count { .None };
+early = ghost function (start: Count) -> Count {
+    kept_aside(second(start).forge) //~ ERROR LUS5003
+};
+second = function (start: Count) -> Ops { first(start) };
+late_size = ghost function (start: Count) -> Count { second(start).size };
+
+// What may not end is followed through the values that hold it: a record
+// bound to a name first, and a field read of that name.
+bound = function (start: Count) -> Ops {
+    ops = Ops.(forge = wait, size = start);
+    ops
+};
+bound_size = ghost function (start: Count) -> Count {
+    ops = bound(start);
+    ops.size
+};
+bound_forge = ghost function (start: Count) -> Count {
+    ops = bound(start);
+    kept_aside(ops.forge) //~ ERROR LUS5003
+};

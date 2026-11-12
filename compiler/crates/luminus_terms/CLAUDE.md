@@ -41,9 +41,12 @@ only way to make one, and the block a finished one is frozen into.
   whoever writes the block says so (`set_acts`), and the kernel checks it.
 - A definition states how it ends (`Termination`): the position at which
   its cycle of calls was whole and the list its calls go down by.
-  Whoever writes the block says so (`close_cycle`), with whether the
-  cycle may not end, and the kernel checks it. A builder has a clock, which advances at each declaration,
-  each body and each cycle closed; a member holds where its type and its
+  Whoever writes the block says so (`close_cycle`), with where each
+  definition holds what may not end (`Holds`, a place of fields, alone
+  or through another definition), and the kernel checks it. Freezing
+  copies the members those places name as it copies a mention. A
+  builder has a clock, which advances at each declaration, each body
+  and each cycle closed; a member holds where its type and its
   body were written (`Written`). A definition nobody closed is closed
   alone when the block is frozen.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,

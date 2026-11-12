@@ -156,7 +156,14 @@ fn elaborate_once<'s>(
             // What the body runs is known with its replay.
             let reasons = check.take_reasons();
             let not_ending = check.take_not_ending();
-            check.run_mut().cycles.not_ending.extend(not_ending);
+            let asked = check.take_asked();
+            let cycles = &mut check.run_mut().cycles;
+            for (member, place) in not_ending {
+                cycles.not_ending.entry(member).or_default().push(place);
+            }
+            for ask in asked {
+                cycles.asked.entry(ask.member).or_default().push(ask);
+            }
             let mentions = match check.take_mentions() {
                 Ok(mentions) => mentions,
                 Err(wrong) => {
@@ -197,6 +204,7 @@ fn elaborate_once<'s>(
             check.discard_count();
             check.take_reasons();
             check.take_not_ending();
+            check.take_asked();
             // What the mentions said is dropped with the statement.
             let _ = check.take_mentions();
             // What the statement lifted stays as members nothing

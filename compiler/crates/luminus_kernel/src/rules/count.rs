@@ -657,6 +657,10 @@ pub(crate) struct Count<U, P> {
     /// walked: how many positions stand around it, and how many erased
     /// ones.
     definition: Option<(usize, u32)>,
+    /// The results of functions that are the value of a definition, by
+    /// the serial of their flow: they hold what is written in them
+    /// (`holds.rs`).
+    held: std::collections::HashSet<u32>,
     /// How many calls that are no term were typed and are not bound.
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
@@ -717,6 +721,7 @@ impl<U, P: Default> Count<U, P> {
             fronts: Vec::new(),
             serials: 0,
             definition: None,
+            held: std::collections::HashSet::new(),
             new_values: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
@@ -1297,6 +1302,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// in work. O(1).
     pub(crate) fn at_value_of_definition(&self) -> bool {
         self.count.definition == Some((self.count.flows.len(), self.count.erased))
+    }
+
+    /// Whether what is taken now is held by the definition in work
+    /// (`holds.rs`): its value, or the result of the function that is
+    /// its value, and what a branch or the end of a sequence there
+    /// gives, which enter no position of their own. O(1).
+    pub(crate) fn held_here(&self) -> bool {
+        if self.count.erased > 0 || self.count.tracked > 0 {
+            return false;
+        }
+        self.at_value_of_definition()
+            || self
+                .count
+                .flows
+                .last()
+                .is_some_and(|(_, serial)| self.count.held.contains(serial))
+    }
+
+    /// Marks the positions entered so far, for `hold_here`. O(1).
+    pub(crate) fn positions_entered(&self) -> u32 {
+        self.count.serials
+    }
+
+    /// Says that the position entered since `mark`, the result of the
+    /// function that is the value of the definition, holds what is
+    /// written in it; nothing where none was entered, as for an erased
+    /// one. O(1).
+    pub(crate) fn hold_here(&mut self, mark: u32) {
+        if self.count.erased == 0
+            && let Some(&(_, serial)) = self.count.flows.last()
+            && serial > mark
+        {
+            self.count.held.insert(serial);
+        }
     }
 
     /// Nothing runs at the top level: a call that is no term in the value
@@ -2340,6 +2379,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.events.clear();
         self.count.faults.clear();
         self.count.flows.clear();
+        self.count.held.clear();
         self.count.whole_around.clear();
         self.count.erased = 0;
         self.count.new_values = 0;

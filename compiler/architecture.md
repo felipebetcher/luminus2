@@ -537,13 +537,18 @@ body does not lean on whether its own cycle ends, and the kernel and the
 elaborator compare the same. The kernel takes the types of a block and
 then its bodies, so it keeps no answer from one position to another.
 
-A definition states too whether it may not end: it holds an `unbounded`
-loop or mentions a definition that may not end. Such a definition never
-unfolds, and stands nowhere nothing runs (LUS5003). The kernel checks
-only that one stated to end holds no such part: stating it of one that
-ends only keeps it from unfolding. The elaborator sets it on a whole
-cycle when one of its members holds such a part, since each mentions
-the others.
+A definition states too where its value, or its function's result,
+holds what may not end (`language/syntax.md`, In a record): places of
+fields, each everything below it or what another definition holds
+below a path, a grammar of paths with no bound on their depth
+(`luminus_kernel`, `holds.rs`). A definition whose whole value holds
+some may not end: it never unfolds, and stands nowhere nothing runs
+(LUS5003). A part carries what it holds through calls, fields,
+constructors, branches and bindings to whoever takes it. The kernel
+checks that each place the body logs is stated: stating more only
+refuses more. The elaborator states what each body logged, and what a
+body held of a member of its own cycle when the cycle closes, as a
+least fixed point.
 
 The elaborator closes a cycle when the statement that gives its last body
 stands: the strongly connected parts of the definitions still open, each

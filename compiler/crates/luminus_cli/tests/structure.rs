@@ -136,6 +136,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_kernel/src/rules/positive.rs method occurs",
                 "positivity reads the constructors of a former",
             ),
+            (
+                "luminus_kernel/src/rules/holds.rs method fields_never_called",
+                "a field of a record read as its constructor declares it, not as a value",
+            ),
         ],
     ),
     (

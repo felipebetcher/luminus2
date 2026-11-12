@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use luminus_structures::WordBuildHasher;
 
 use crate::form::{
-    Declaration, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
+    Declaration, Holds, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
 };
 use crate::levels::Levels;
 use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
@@ -277,13 +277,13 @@ impl TermBuilder {
                 ),
             };
             let termination = match (&entry.termination, declaration) {
-                (Some(termination), _) => Some(termination.clone()),
+                (Some(termination), _) => Some(freezer.termination(termination)),
                 (None, Declaration::Definition { .. }) => {
                     clock += 1;
                     Some(Termination {
                         closed: clock,
                         order: Box::default(),
-                        may_not_end: false,
+                        holds: Box::default(),
                     })
                 }
                 (None, _) => None,
@@ -972,6 +972,29 @@ impl Freezer<'_> {
             }
         }
         self.sites[word as usize - 1]
+    }
+
+    /// How a definition ends, with the members its places name copied.
+    fn termination(&mut self, termination: &Termination) -> Termination {
+        let holds = termination
+            .holds
+            .iter()
+            .map(|place| Holds {
+                at: place.at.clone(),
+                through: place.through.as_ref().map(|(target, from)| {
+                    let target = match *target {
+                        Target::Imported(import) => Target::Imported(self.import(import.index())),
+                        own @ Target::Own(_) => own,
+                    };
+                    (target, from.clone())
+                }),
+            })
+            .collect();
+        Termination {
+            closed: termination.closed,
+            order: termination.order.clone(),
+            holds,
+        }
     }
 
     /// A known name with the members it names copied.

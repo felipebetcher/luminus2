@@ -209,13 +209,22 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   for until the mentions are taken. Before a `match` is written its
   driver may ask which constructors fit under the refinement of a path
   (`Check::probe`), which logs and writes nothing.
-- What may not end: a definition states it with its list
-  (`Termination::may_not_end`). The rule of a mention of one, and an
-  `unbounded` join point, say so of the definition in work and are
-  refused where nothing runs or in a tracked function
-  (`MayNotEndErased`, LUS5003); admission refuses a definition stated
-  to end that holds one (`MayNotEnd`). Such a definition never
-  unfolds.
+- `holds.rs` is what may not end, followed through a record: a
+  definition states with its list where its value, or its function's
+  result, holds what may not end (`Termination::holds`), a grammar of
+  field paths read by `State::below`. A mention of a definition that
+  holds some gives a part that carries it (`Typed::holding`); a call,
+  a field, a constructor, a tuple, the branches of a `match`, the end
+  of a sequence and a binding pass it on, and whoever takes the part
+  says where it stood: the value of the definition logs the places, an
+  argument of a former stands, and anywhere else it is a mention, which
+  an `unbounded` join point is too: the definition may not end there,
+  and where code has to end it is LUS5003 (`MayNotEndErased`).
+  Admission checks each place logged is covered by one stated
+  (`stated_holds`, `MayNotEnd`). A definition whose whole value holds
+  what may not end never unfolds. A run that writes a block asks what a
+  member of the cycle in work holds when the cycle closes
+  (`HoldsQuestion`).
 - A driver that binds a statement in front of the statement in work
   marks where that statement began (`Check::statement_depth`) and
   writes the one in front inside `Check::in_front`: the replay stands

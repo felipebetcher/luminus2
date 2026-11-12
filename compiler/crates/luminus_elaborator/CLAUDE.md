@@ -90,7 +90,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `termination`: which cycles of calls of the block are whole, closed
   when the statement that gives their last body stands, and the list
   each definition goes down by, found by strongly connected parts and
-  one column at a time; LUS5001 where there is none.
+  one column at a time; LUS5001 where there is none. Where each holds
+  what may not end is what its body logged, and what it held of a
+  member of its own cycle is answered when the cycle closes, as a least
+  fixed point, with LUS5003 where code had to end (`holds_of_part`).
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.

@@ -121,9 +121,15 @@ pub(crate) struct Recursion<U, P> {
     calls: Vec<MentionCall<U>>,
     /// The mention typed last, which the call typed next may be of.
     callee: Option<usize>,
-    /// Each definition whose body holds what may not end
-    /// (`language/syntax.md`, Termination), once for each such part.
-    not_ending: Vec<Member>,
+    /// Each place a body holds what may not end, with its definition
+    /// (`holds.rs`), once for each such part.
+    pub(crate) not_ending: Vec<(Member, luminus_terms::Holds)>,
+    /// What a body held of a definition whose places were not stated
+    /// yet, for the run that writes the block to answer (`holds.rs`).
+    pub(crate) asked: Vec<crate::rules::holds::HoldsQuestion<P>>,
+    /// What the branches of the `match`es in work hold that may not end,
+    /// innermost last: the value of a `match` holds what each holds.
+    pub(crate) branch_held: Vec<crate::rules::holds::Holding>,
     /// Each label whose entry is walked, with the arguments of each
     /// call of it there.
     labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
@@ -145,6 +151,8 @@ impl<U, P> Recursion<U, P> {
             calls: Vec::new(),
             callee: None,
             not_ending: Vec::new(),
+            asked: Vec::new(),
+            branch_held: Vec::new(),
             labels: Vec::new(),
             stands_for: Vec::new(),
             joins_walked: Vec::new(),
@@ -287,32 +295,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Says that what may not end stands here, in the body in work: its
-    /// definition may not end, and it is refused where nothing runs.
+    /// Says that what may not end stands here, in the body in work, and
+    /// holds no field of a value: its definition may not end, and it is
+    /// refused where nothing runs.
     pub(crate) fn may_not_end(&mut self) {
         if let Some((member, _)) = self.member_in_work() {
-            self.recursion.not_ending.push(member);
+            self.recursion.not_ending.push((
+                member,
+                luminus_terms::Holds {
+                    at: Box::default(),
+                    through: None,
+                },
+            ));
         }
         self.may_not_end_here();
     }
 
-    /// The definitions whose bodies held what may not end since they were
-    /// last taken.
-    pub fn take_not_ending(&mut self) -> Vec<Member> {
+    /// The places the bodies held what may not end, each with its
+    /// definition, since they were last taken.
+    pub fn take_not_ending(&mut self) -> Vec<(Member, luminus_terms::Holds)> {
         std::mem::take(&mut self.recursion.not_ending)
     }
 
-    /// Whether a definition is stated to be one that may not end.
-    pub(crate) fn stated_not_ending(&self, global: Global) -> bool {
-        let termination = match self.state.block_of(global) {
-            None => self.run.root().termination(global.member),
-            Some(block) => block.termination(global.member),
-        };
-        termination.is_some_and(|termination| termination.may_not_end)
+    /// What the bodies held of definitions whose places were not stated
+    /// yet, since they were last taken.
+    pub fn take_asked(&mut self) -> Vec<crate::rules::holds::HoldsQuestion<R::Place>> {
+        std::mem::take(&mut self.recursion.asked)
     }
 
     /// The innermost body in work of a definition.
-    fn member_in_work(&self) -> Option<(Member, usize)> {
+    pub(crate) fn member_in_work(&self) -> Option<(Member, usize)> {
         self.recursion
             .callers
             .iter()

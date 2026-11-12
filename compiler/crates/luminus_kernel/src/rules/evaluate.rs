@@ -814,6 +814,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         target: Target,
     ) -> Global {
         let source = self.region.instances[instance.0].source;
+        self.resolve_in(run, source, target)
+    }
+
+    /// The member a target of a block names, the block read as its
+    /// source. O(1) once resolved.
+    pub(crate) fn resolve_in<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        source: Source,
+        target: Target,
+    ) -> Global {
         let import = match target {
             Target::Own(member) => return Global { source, member },
             Target::Imported(import) => import,
@@ -2463,15 +2474,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             _ => None,
         })
-    }
-
-    /// Whether a definition is stated to be one that may not end.
-    fn not_ending<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
-        let termination = match self.block_of(global) {
-            None => run.root().termination(global.member),
-            Some(block) => block.termination(global.member),
-        };
-        termination.is_some_and(|termination| termination.may_not_end)
     }
 
     /// The type, the function and how it ends of the join point a

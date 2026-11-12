@@ -163,7 +163,7 @@ pub(crate) fn postpone<'s>(
     };
     let refined = run.refined;
     run.waiting.push(Waiting {
-        what: Waits::Walk(walk),
+        what: Waits::Walk(Box::new(walk)),
         place,
         refined,
         next: None,
@@ -186,6 +186,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let Waits::Walk(walk) = std::mem::replace(&mut waiting.what, Waits::Done) else {
         return Ok(());
     };
+    let walk = *walk;
     let at = waiting.place.at;
     let refined = waiting.refined;
 

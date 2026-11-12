@@ -40,9 +40,9 @@
 use std::collections::{HashMap, HashSet};
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
-use luminus_kernel::{CycleMention, Passed};
+use luminus_kernel::{Below, Candidates, CycleMention, HeldWhere, HoldsQuestion, Passed};
 use luminus_structures::{WordBuildHasher, strongly_connected};
-use luminus_terms::{Declaration, Measure, Member, Read};
+use luminus_terms::{Declaration, Holds, Measure, Member, Read, Target};
 
 use crate::elaboration::Ck;
 use crate::names::Place;
@@ -62,9 +62,12 @@ pub(crate) struct Cycles {
     mentions: HashMap<Member, Vec<Mention>, WordBuildHasher>,
     /// The members with no body yet that an open definition mentions.
     awaited: HashSet<Member, WordBuildHasher>,
-    /// The definitions whose bodies hold what may not end
-    /// (`language/syntax.md`, Termination).
-    pub(crate) not_ending: HashSet<Member, WordBuildHasher>,
+    /// Where the bodies of the open definitions hold what may not end
+    /// (`language/syntax.md`, Termination, In a record), by definition.
+    pub(crate) not_ending: HashMap<Member, Vec<Holds>, WordBuildHasher>,
+    /// What those bodies held of definitions whose places were not
+    /// stated yet, by the definition that held it.
+    pub(crate) asked: HashMap<Member, Vec<HoldsQuestion<Option<Place>>>, WordBuildHasher>,
 }
 
 impl Cycles {
@@ -169,6 +172,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
 /// says which call is not seen to go down, and leaves the definitions
 /// assumed at their types, so that nothing unfolds what may not end.
 fn close_part(check: &mut Ck<'_>, members: &[Member]) {
+    let (holds, ends) = holds_of_part(check, members);
     let run = check.run_mut();
     let index: HashMap<Member, usize, WordBuildHasher> = members
         .iter()
@@ -221,17 +225,22 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
     let mut closed_one = false;
     match lists {
         Some(lists) => {
-            let cycle: Vec<(Member, &[Measure])> = members
+            let cycle: Vec<luminus_terms::Ending<'_>> = members
                 .iter()
                 .zip(&lists)
-                .map(|(member, list)| (*member, &list[..]))
+                .zip(holds)
+                .map(|((member, list), holds)| (*member, &list[..], holds))
                 .collect();
-            // A cycle may not end where one of its members holds what
-            // may not end: each mentions the others.
-            let may_not_end = members
-                .iter()
-                .any(|member| run.cycles.not_ending.contains(member));
-            run.writer.close_cycle(&cycle, may_not_end);
+            run.writer.close_cycle(&cycle);
+            for place in ends {
+                run.diagnostics.push(Diagnostic::new(
+                    Code::MayNotEndInErasedPosition,
+                    place,
+                    Message::new(
+                        "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function",
+                    ),
+                ));
+            }
             closed_one = true;
             for member in members {
                 if run.cycles.whole.len() <= member.index() {
@@ -438,4 +447,105 @@ fn fits_a_column(
         }
     }
     false
+}
+
+/// Where each member of a part that closes holds what may not end, and
+/// the places where code has to end that held what one of them holds.
+/// What a body held of a member of the part is a place through it where
+/// it is the whole value of that member, and otherwise asks what the
+/// part holds: so the places grow, from what the bodies logged, until
+/// they stand (a least fixed point, each place added once). A member of
+/// another part that never closed holds nothing. O(rounds × asked ×
+/// the places read).
+fn holds_of_part(check: &mut Ck<'_>, members: &[Member]) -> (Vec<Box<[Holds]>>, Vec<Place>) {
+    let run = check.run_mut();
+    let mut candidates = Candidates::default();
+    let mut asked = Vec::new();
+    for member in members {
+        let held = run.cycles.not_ending.remove(member).unwrap_or_default();
+        candidates.insert(*member, held);
+        asked.extend(run.cycles.asked.remove(member).unwrap_or_default());
+    }
+    loop {
+        let mut grew = false;
+        for ask in &asked {
+            let place = match &ask.at {
+                HeldWhere::Ends | HeldWhere::Called { ends: true } => continue,
+                HeldWhere::Called { ends: false } => {
+                    if check.holds_below(ask.of, &ask.path, &candidates) != Below::Whole {
+                        continue;
+                    }
+                    Holds {
+                        at: Box::default(),
+                        through: None,
+                    }
+                }
+                HeldWhere::Held(at)
+                    if ask.applied && ask.path.is_empty() && members.contains(&ask.of) =>
+                {
+                    if check.holds_below(ask.of, &[], &candidates) == Below::Nothing {
+                        continue;
+                    }
+                    Holds {
+                        at: at.clone().into_boxed_slice(),
+                        through: Some((Target::Own(ask.of), Box::default())),
+                    }
+                }
+                at => {
+                    if check.holds_below(ask.of, &ask.path, &candidates) == Below::Nothing {
+                        continue;
+                    }
+                    Holds {
+                        at: match at {
+                            HeldWhere::Held(at) => at.clone().into_boxed_slice(),
+                            _ => Box::default(),
+                        },
+                        through: None,
+                    }
+                }
+            };
+            let held = candidates.entry(ask.member).or_default();
+            if !held.contains(&place) {
+                held.push(place);
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    let ends = asked
+        .iter()
+        .filter(|ask| match ask.at {
+            HeldWhere::Ends => check.holds_below(ask.of, &ask.path, &candidates) != Below::Nothing,
+            HeldWhere::Called { ends: true } => {
+                check.holds_below(ask.of, &ask.path, &candidates) == Below::Whole
+            }
+            _ => false,
+        })
+        .filter_map(|ask| ask.place)
+        .collect();
+    let holds = members
+        .iter()
+        .map(|member| minimal(candidates.remove(member).unwrap_or_default()))
+        .collect();
+    (holds, ends)
+}
+
+/// The places with none that another covers: a place below one that
+/// holds everything there adds nothing.
+fn minimal(mut places: Vec<Holds>) -> Box<[Holds]> {
+    places.sort_by_key(|place| place.at.len());
+    let mut kept: Vec<Holds> = Vec::with_capacity(places.len());
+    for place in places {
+        let covered = kept.iter().any(|other| {
+            place.at.starts_with(&other.at)
+                && (other.through.is_none()
+                    || (other.at == place.at && other.through == place.through))
+        });
+        if !covered {
+            kept.push(place);
+        }
+    }
+    kept.into_boxed_slice()
 }
