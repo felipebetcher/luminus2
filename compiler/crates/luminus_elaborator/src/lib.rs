@@ -11,7 +11,6 @@ mod front;
 mod literals;
 mod names;
 mod operators;
-mod quote;
 mod resolve;
 mod rows;
 mod some;

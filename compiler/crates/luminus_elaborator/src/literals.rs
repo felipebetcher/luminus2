@@ -33,8 +33,8 @@ use luminus_terms::{Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, known_name, not_read, unknown,
-    write_back,
+    Operand, call_written, check_against, construct_numbered, door, known_name, not_read, parts,
+    unknown, write_back,
 };
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
@@ -107,7 +107,8 @@ pub(crate) fn number(
     if let Some(on) = waits {
         if !forced {
             let step = Step::Check { node, expected };
-            return postpone(check, step, Some(expected), on, at_node(node));
+            let typed = postpone(check, step, Some(expected), on, at_node(node))?;
+            return Ok(parts(&typed));
         }
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
@@ -150,7 +151,10 @@ pub(crate) fn number(
                 node,
                 expected,
                 u32::from(negative),
-                |check, type_| number_at(check, type_, false, &field),
+                |check, type_| {
+                    let term = number_at(check, type_, false, &field)?;
+                    Ok(door(check, (term, type_)))
+                },
             )?
         }
         Numeric::Fixed { .. } => {
@@ -183,7 +187,7 @@ fn number_at(
         _ => type_,
     };
     let stated = write_back(check, stated)?;
-    Ok(check.run_mut().builder.number(stated, negative, words))
+    Ok(check.run_mut().writer.raw().number(stated, negative, words))
 }
 
 /// A list against the type expected of it: one node, its values walked
@@ -197,18 +201,18 @@ pub(crate) fn list<'s>(
     let weak = check.weak_head(expected)?;
     let stated = write_back(check, weak)?;
     let written = check.run().written_terms.len();
-    let depth = check.run().builder.depth();
+    let depth = check.run().writer.depth();
     check.list(expected, items.len(), |check, position, type_| {
         let raised = check.raised();
-        let term = check_against(check, items[position], type_)?;
-        let term = crate::front::named(check, items[position], raised, term, type_)?;
-        check.run_mut().push_term(term);
+        let typed = check_against(check, items[position], type_)?;
+        let typed = crate::front::named(check, items[position], raised, typed)?;
+        check.run_mut().push_term(typed.term());
         Ok::<_, Stop>(())
     })?;
     let run = check.run_mut();
     let terms = run.take_terms(written);
     let stated = run.raised(stated, depth);
-    Ok(run.builder.list(stated, &terms))
+    Ok(run.writer.raw().list(stated, &terms))
 }
 
 /// `[e; n]`: `replicate(n, e)` of the library.
@@ -218,15 +222,16 @@ pub(crate) fn repeated(
     item: Node,
     count: Node,
 ) -> Elab<(Term, Value<Unknown>)> {
-    let (function, type_) = library(check, node, "replicate", "a value repeated, `[e; n]`,")?;
-    call_written(
+    let function = library(check, node, "replicate", "a value repeated, `[e; n]`,")?;
+    let function = door(check, function);
+    let typed = call_written(
         check,
         node,
         function,
-        type_,
-        &[
+        vec![
             (Some("count"), Operand::Node(count)),
             (Some("item"), Operand::Node(item)),
         ],
-    )
+    )?;
+    Ok(parts(&typed))
 }

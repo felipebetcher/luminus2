@@ -60,6 +60,7 @@ use crate::facts::{Facts, Ranks};
 use crate::level::{Level, check_table};
 use crate::rules::{Rule, Rules, Symbol};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::typed::Reads;
 use crate::value::{Environment, Global, Instance, Region, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -89,7 +90,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => {
                 self.leave();
                 self.declared_type(|check| {
-                    let sort = check.infer(type_, Environment::EMPTY)?;
+                    let sort = check.infer(type_, Environment::EMPTY)?.type_();
                     Ok::<_, Refusal<R::Unknown>>(((), sort))
                 })?;
                 self.enter_erased();
@@ -260,7 +261,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             check.check(body, Environment::EMPTY, expected)
         });
         self.caller_ends();
-        checked
+        checked.map(|_| ())
     }
 
     /// Whether a definition of a type is an action by that type alone: it
@@ -416,6 +417,8 @@ pub(crate) struct Admission<'s> {
     ranks: Box<dyn Ranks>,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
+    /// It writes nothing.
+    reads: Reads,
 }
 
 /// What a block states it reads beside what its terms mention: the
@@ -478,6 +481,7 @@ impl<'s> Admission<'s> {
             levels,
             ranks,
             stated: None,
+            reads: Reads,
         }
     }
 
@@ -492,9 +496,14 @@ impl<'s> Run<'s> for Admission<'s> {
     type Unknown = Never;
     type Place = ();
     type Root = Block;
+    type Writing = Reads;
 
     fn root(&self) -> &Block {
         self.block
+    }
+
+    fn writing(&mut self) -> &mut Reads {
+        &mut self.reads
     }
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {

@@ -39,13 +39,12 @@ use std::sync::Arc;
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
     Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Reason, Refinement,
-    Refusal, Rule, Rules, Run, Symbol, Value, Wrong,
+    Refusal, Rule, Rules, Run, Symbol, Value, Writer, Writes, Writing, Wrong,
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
-    Binder, Block, Branch, Class, Import, Kind, Member, Read, Site, Target, Term, TermBuilder,
-    Unknown, Variable,
+    Binder, Block, Branch, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown, Variable,
 };
 
 use crate::front::Front;
@@ -176,7 +175,6 @@ pub(crate) struct Waiting<'s> {
     pub(crate) refined: Option<Refinement<Unknown>>,
     /// The next one waiting on the same unknown.
     pub(crate) next: Option<u32>,
-    pub(crate) done: bool,
 }
 
 pub(crate) enum Waits<'s> {
@@ -190,6 +188,8 @@ pub(crate) enum Waits<'s> {
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion<Unknown, Option<Place>>),
+    /// Nothing: it was answered, or taken up.
+    Done,
 }
 
 enum Undo {
@@ -226,7 +226,9 @@ pub(crate) struct Written {
 }
 
 pub(crate) struct Elaboration<'s> {
-    pub(crate) builder: TermBuilder,
+    /// The block written, and the environment of the scope the next
+    /// node stands in.
+    pub(crate) writer: Writer,
     /// How many times an unknown was solved or its solution taken back.
     solved: u64,
     pub(crate) statement: Statement<'s>,
@@ -261,7 +263,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) statements_open: Vec<u32>,
     pub(crate) statements_made: u32,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
-    pub(crate) environment: Environment,
+
     clock: u64,
 
     pub(crate) unknowns: Vec<UnknownEntry>,
@@ -378,7 +380,7 @@ impl<'s> Elaboration<'s> {
             aliases: 0,
             names_read: Vec::new(),
             names_seen: HashSet::new(),
-            builder: TermBuilder::new(),
+            writer: Writer::new(),
             solved: 0,
             statement,
             statement_index: 0,
@@ -397,7 +399,6 @@ impl<'s> Elaboration<'s> {
             statements_open: Vec::new(),
             statements_made: 0,
             locals: HashMap::default(),
-            environment: Environment::EMPTY,
             clock: 0,
             unknowns: Vec::new(),
             unsettled: Vec::new(),
@@ -447,7 +448,7 @@ impl<'s> Elaboration<'s> {
 
     /// A site for a sort or a mention written where the walk stands.
     pub(crate) fn site(&mut self) -> Site {
-        let site = self.builder.site();
+        let site = self.writer.raw().site();
         self.site_places.push((site, self.place(self.standing_at)));
         site
     }
@@ -465,11 +466,11 @@ impl<'s> Elaboration<'s> {
         self.statement_index = index;
         self.forming = None;
         // The binders a failed statement left open are given up.
-        drop(self.builder.detach(0));
+        drop(self.writer.raw().detach(0));
         self.leave(0);
         self.alias_versions.truncate(1);
         self.aliases = 0;
-        self.environment = Environment::EMPTY;
+        self.writer.stand_in(Environment::EMPTY);
         self.unsettled.clear();
         self.unsettled_walks.clear();
         self.statements_open.clear();
@@ -611,14 +612,21 @@ impl<'s> Elaboration<'s> {
         place: Place,
         role: Role,
     ) -> (Unknown, Term) {
+        let (unknown, term) = self.writer.raw().unknown();
+        self.noted(unknown, type_, place, role);
+        (unknown, term)
+    }
+
+    /// Notes an unknown the writer made in the scope now: it is to be
+    /// filled before its statement ends.
+    fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Role) {
         let made = self.tick();
-        let (unknown, term) = self.builder.unknown();
         self.unsettled.push(self.unknowns.len() as u32);
         self.unknowns.push(UnknownEntry {
             unknown,
             role,
             type_,
-            home: self.environment,
+            home: self.writer.environment_now(),
             made,
             top: self.scope.last().map(|entry| entry.binder),
             place,
@@ -626,38 +634,11 @@ impl<'s> Elaboration<'s> {
             dead: false,
             refined: self.refined,
         });
-        (unknown, term)
-    }
-
-    /// A new unknown of the scope of another, of a type.
-    pub(crate) fn unknown_beside(&mut self, other: Unknown, type_: Value<Unknown>) -> Unknown {
-        let entry = &self.unknowns[other.index()];
-        let (home, made, top, place) = (entry.home, entry.made, entry.top, entry.place);
-        let depth = self.builder.unknown_depth(other);
-        let detached = self.builder.detach(depth);
-        let (unknown, _) = self.builder.unknown();
-        self.builder.attach(detached);
-        self.unknowns.push(UnknownEntry {
-            unknown,
-            role: Role::Made,
-            type_,
-            home,
-            made,
-            top,
-            place,
-            waiting: None,
-            dead: false,
-            refined: self.refined,
-        });
-        if self.attempts > 0 {
-            self.trail.push(Undo::Made(unknown));
-        }
-        unknown
     }
 
     /// Keeps a term a rule in work wrote, for the rule's caller.
     pub(crate) fn push_term(&mut self, term: Term) {
-        self.written_terms.push((term, self.builder.depth()));
+        self.written_terms.push((term, self.writer.depth()));
     }
 
     /// The terms written since `from`, each as it stands under the
@@ -677,27 +658,11 @@ impl<'s> Elaboration<'s> {
     /// A name bound in front of a statement opens a binder under terms of
     /// the statement that are written already. O(1).
     pub(crate) fn raised(&mut self, term: Term, depth: u32) -> Term {
-        if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
-            return term;
+        let (term, made) = self.writer.raise(term, depth);
+        if let Some(unknown) = made {
+            self.made(unknown, Value::sort(None));
         }
-        let detached = self.builder.detach(depth);
-        let (unknown, _) = self.builder.unknown();
-        self.builder.attach(detached);
-        self.builder.solve(unknown, term);
-        let made = self.tick();
-        self.unknowns.push(UnknownEntry {
-            unknown,
-            role: Role::Made,
-            type_: Value::sort(None),
-            home: self.environment,
-            made,
-            top: self.here(),
-            place: self.place(self.standing_at),
-            waiting: None,
-            dead: false,
-            refined: self.refined,
-        });
-        self.builder.unknown_mention(unknown)
+        term
     }
 
     /// Whether a binder is in the scope of an unknown.
@@ -733,9 +698,8 @@ impl<'s> Elaboration<'s> {
             .is_none_or(|top| self.binders[top as usize].closed.is_none())
     }
 
-    /// Solves an unknown and wakes what waits on it.
-    pub(crate) fn solve(&mut self, unknown: Unknown, solution: Term) {
-        self.builder.solve(unknown, solution);
+    /// Wakes what waits on an unknown the writer solved.
+    fn woken(&mut self, unknown: Unknown) {
         self.solved += 1;
         let mut next = self.unknowns[unknown.index()].waiting.take();
         if self.attempts > 0 {
@@ -758,11 +722,12 @@ impl<'s> Elaboration<'s> {
         for undo in self.trail.drain(attempt.trail..).rev() {
             match undo {
                 Undo::Solved(unknown) => {
-                    self.builder.unsolve(unknown);
+                    self.writer.raw().unsolve(unknown);
                     self.solved += 1;
                 }
                 Undo::Kind(unknown, before) => {
-                    self.builder
+                    self.writer
+                        .raw()
                         .find_kind(unknown, before.map(|(kind, _)| kind));
                     match before {
                         Some((_, false)) => self.kinds_least.insert(unknown),
@@ -779,7 +744,7 @@ impl<'s> Elaboration<'s> {
 
     /// What a mention of a member of another block names.
     pub(crate) fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
-        let target = self.builder.import(block, member);
+        let target = self.writer.import(block, member);
         if let Target::Imported(import) = target
             && import.index() == self.imported.len()
         {
@@ -918,10 +883,41 @@ impl<'s> Run<'s> for Elaboration<'s> {
     type Unknown = Unknown;
     /// None before the first place is said.
     type Place = Option<Place>;
-    type Root = TermBuilder;
+    type Root = Writer;
+    type Writing = Writer;
 
-    fn root(&self) -> &TermBuilder {
-        &self.builder
+    fn root(&self) -> &Writer {
+        &self.writer
+    }
+
+    fn writing(&mut self) -> &mut Writer {
+        &mut self.writer
+    }
+
+    fn level_of(&self, local: Local<Unknown>, seen_from: Option<Unknown>) -> Option<u32> {
+        let binder = *self.locals.get(&local)?;
+        let record = self.binders[binder as usize];
+        let seen = match seen_from {
+            None => record.closed.is_none(),
+            Some(unknown) => self.sees(unknown, binder),
+        };
+        seen.then_some(record.level)
+    }
+
+    fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+        let made = self.tick();
+        self.unknowns.push(UnknownEntry {
+            unknown,
+            role: Role::Made,
+            type_,
+            home: self.writer.environment_now(),
+            made,
+            top: self.here(),
+            place: self.place(self.standing_at),
+            waiting: None,
+            dead: false,
+            refined: self.refined,
+        });
     }
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
@@ -929,7 +925,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.builder.solution(unknown)
+        self.writer.solution(unknown)
     }
 
     fn solved(&self) -> u64 {
@@ -957,12 +953,12 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let made = self.tick();
-        let unknown = self.builder.kind_unknown();
+        let unknown = self.writer.raw().kind_unknown();
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Kind,
             type_: Value::sort(None),
-            home: self.environment,
+            home: self.writer.environment_now(),
             made,
             top: self.here(),
             place: self.place(self.standing_at),
@@ -977,7 +973,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn kind_found(&self, unknown: Unknown) -> Option<(Kind, bool)> {
-        let kind = self.builder.kind_found(unknown)?;
+        let kind = self.writer.kind_found(unknown)?;
         Some((kind, !self.kinds_least.contains(&unknown)))
     }
 
@@ -986,7 +982,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if before == Some((kind, last)) {
             return;
         }
-        self.builder.find_kind(unknown, Some(kind));
+        self.writer.raw().find_kind(unknown, Some(kind));
         if last {
             self.kinds_least.remove(&unknown);
         } else {
@@ -1012,7 +1008,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
             place,
             refined: self.refined,
             next: None,
-            done: false,
         });
         self.wait(on, self.waiting.len() as u32 - 1);
     }
@@ -1045,8 +1040,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
         // reads the rules stated and no other.
         let target = self.import(lemma, member);
         let site = lemma.has_levels().then(|| self.site());
-        let mention = self.builder.mention(target, site);
-        self.builder.state_rule(mention);
+        let mention = self.writer.raw().mention(target, site);
+        self.writer.raw().state_rule(mention);
         self.rule_mentions.insert(key, mention);
         Some(mention)
     }
@@ -1097,8 +1092,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
         }
         let target = self.import(block, *member);
         let site = block.has_levels().then(|| self.site());
-        let mention = self.builder.mention(target, site);
-        self.builder.state_rule(mention);
+        let mention = self.writer.raw().mention(target, site);
+        self.writer.raw().state_rule(mention);
         self.rule_mentions.insert(key, mention);
         Some(mention)
     }
@@ -1125,6 +1120,72 @@ impl<'s> Run<'s> for Elaboration<'s> {
         other: Value<Unknown>,
     ) -> Result<Conversion<Unknown>, Wrong> {
         crate::unify::flexible(check, unknown, flexible, other)
+    }
+}
+
+impl<'s> Writes<'s> for Elaboration<'s> {
+    type Stop = Stop;
+
+    fn home(&self, unknown: Unknown) -> Environment {
+        self.unknowns[unknown.index()].home
+    }
+
+    fn unknown_type(&self, unknown: Unknown) -> Value<Unknown> {
+        self.unknowns[unknown.index()].type_
+    }
+
+    fn within(&self, outer: Unknown, inner: Unknown) -> bool {
+        Elaboration::within(self, outer, inner)
+    }
+
+    fn open(&self, unknown: Unknown) -> bool {
+        Elaboration::open(self, unknown)
+    }
+
+    fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>) {
+        let entry = &self.unknowns[other.index()];
+        let (home, made, top, place) = (entry.home, entry.made, entry.top, entry.place);
+        self.unknowns.push(UnknownEntry {
+            unknown,
+            role: Role::Made,
+            type_,
+            home,
+            made,
+            top,
+            place,
+            waiting: None,
+            dead: false,
+            refined: self.refined,
+        });
+        if self.attempts > 0 {
+            self.trail.push(Undo::Made(unknown));
+        }
+    }
+
+    fn now_solved(&mut self, unknown: Unknown) {
+        self.woken(unknown);
+    }
+
+    fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>) {
+        let place = self.place(self.standing_at);
+        self.noted(unknown, type_, place, Role::Made);
+    }
+
+    fn stands_for(
+        check: &mut Ck<'s>,
+        written: Value<Unknown>,
+        value: Value<Unknown>,
+    ) -> Result<(), Stop> {
+        let at = check.run().standing_at;
+        crate::unify::fits(check, written, value, at)
+    }
+
+    fn site(&mut self) -> Site {
+        Elaboration::site(self)
+    }
+
+    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
+        Elaboration::import(self, block, member)
     }
 }
 
@@ -1203,6 +1264,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 "the check passed its bound of stack or of steps",
             ),
             Wrong::Mismatch => (Code::TypeMismatch, ""),
+            Wrong::Misplaced => (
+                Code::CompilerFault,
+                "the checker gave a rule a part walked in another place",
+            ),
             Wrong::Level => (Code::UniverseCycle, ""),
             Wrong::NotAType => (Code::TypeMismatch, "a type is expected here"),
             Wrong::FunctionUnexpected => (

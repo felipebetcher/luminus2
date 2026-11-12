@@ -28,6 +28,10 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::Bound => (0, Mutant),
         Wrong::Malformed => (1, Mutant),
         Wrong::Undeclared => (2, Mutant),
+        Wrong::Misplaced => (
+            60,
+            Never("the kernel's driver takes each part where it walked it"),
+        ),
         Wrong::NotAdmitted => (3, Mutant),
         Wrong::Recursion => (4, Mutant),
         Wrong::Position => (
@@ -187,6 +191,7 @@ pub fn reasons() -> Vec<Wrong> {
         Wrong::Level,
     ];
     reasons.extend(faults.map(Wrong::Fault));
+    reasons.push(Wrong::Misplaced);
     reasons
 }
 

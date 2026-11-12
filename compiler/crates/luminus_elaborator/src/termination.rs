@@ -82,7 +82,7 @@ pub(crate) fn bodies_written(check: &mut Ck<'_>, bodies: &[Member], mentions: Ve
     for mention in mentions {
         if !bodies.contains(&mention.callee)
             && matches!(
-                run.builder.declaration(mention.callee),
+                run.writer.declaration(mention.callee),
                 Some(Declaration::Declared { .. })
             )
         {
@@ -131,7 +131,7 @@ fn close(check: &mut Ck<'_>, candidates: &[Member]) {
                 edges[at].push(to);
                 continue;
             }
-            held[at] |= match run.builder.declaration(mention.callee) {
+            held[at] |= match run.writer.declaration(mention.callee) {
                 Some(Declaration::Definition { .. }) => !run.cycles.whole(mention.callee),
                 Some(Declaration::Declared { .. }) => true,
                 _ => false,
@@ -223,7 +223,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
                 .zip(&lists)
                 .map(|(member, list)| (*member, &list[..]))
                 .collect();
-            run.builder.close_cycle(&cycle);
+            run.writer.close_cycle(&cycle);
             closed_one = true;
             for member in members {
                 if run.cycles.whole.len() <= member.index() {
@@ -234,7 +234,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                run.builder.assume(member);
+                run.writer.raw().assume(member);
             }
         }
     }

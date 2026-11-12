@@ -193,6 +193,15 @@ pub struct Raised {
     undecided: u32,
 }
 
+/// Where a part is walked: where nothing is counted, or in the counted
+/// position of that serial. A rule takes a part only in the position it
+/// entered for it (`typed.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Position {
+    Erased,
+    Counted(u32),
+}
+
 /// A part a driver walks later than where it stands: where its events
 /// go in the log, and where it stood. A driver that reads a source asks
 /// for one where a part waits on an unknown, and walks the part inside
@@ -203,6 +212,9 @@ pub struct Later<U, P> {
     /// The event that stands for the part; none where it is erased.
     splice: Option<u32>,
     erased: u32,
+    /// The serial of the position it stood in, so that a part kept with
+    /// it is taken where it was walked.
+    serial: u32,
     standing: Standing<U>,
     place: P,
 }
@@ -438,8 +450,11 @@ pub(crate) struct Count<U, P> {
     pub(crate) place: P,
     faults: Vec<Fault<U, P>>,
     /// The positions entered that are not known to be erased, innermost
-    /// last: where a `_` written now would stand.
-    flows: Vec<Standing<U>>,
+    /// last: where a `_` written now would stand, and the serial of each,
+    /// which the stamp of a typed term reads (`Position`).
+    flows: Vec<(Standing<U>, u32)>,
+    /// How many positions were entered: the serial of the next.
+    serials: u32,
     /// How many calls that are no term were typed and are not bound.
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
@@ -493,6 +508,7 @@ impl<U, P: Default> Count<U, P> {
             place: P::default(),
             faults: Vec::new(),
             flows: Vec::new(),
+            serials: 0,
             new_values: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
@@ -945,7 +961,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(Held::Ghost) if erases => {}
                 Ok(_) | Err(Refusal::Stuck(_)) => {
                     self.count.events.push(Event::EnterHeld { type_, mark, to });
-                    self.count.flows.push(Standing::Held { type_, mark });
+                    self.flow(Standing::Held { type_, mark });
                     return Ok(());
                 }
                 Err(Refusal::Wrong(wrong)) => return Err(wrong),
@@ -959,7 +975,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
         if self.count.erased == 0 {
             self.count.events.push(Event::EnterResult { type_ });
-            self.count.flows.push(Standing::Result { type_ });
+            self.flow(Standing::Result { type_ });
         } else {
             self.count.erased += 1;
         }
@@ -974,8 +990,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count
             .flows
             .last()
-            .copied()
-            .unwrap_or(Standing::Untyped)
+            .map_or(Standing::Untyped, |(standing, _)| *standing)
+    }
+
+    /// Enters a position that is not known to be erased.
+    fn flow(&mut self, standing: Standing<R::Unknown>) {
+        self.count.serials += 1;
+        let serial = self.count.serials;
+        self.count.flows.push((standing, serial));
+    }
+
+    /// The position what is walked now stands in, for the stamp of a
+    /// typed term. O(1).
+    pub(crate) fn position(&self) -> Position {
+        if self.count.erased > 0 {
+            return Position::Erased;
+        }
+        Position::Counted(self.count.flows.last().map_or(0, |(_, serial)| *serial))
     }
 
     /// Enters the value of a name whose type is found from the value,
@@ -983,7 +1014,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn enter_untyped(&mut self) -> bool {
         let counted = self.count.erased == 0;
         if counted {
-            self.count.flows.push(Standing::Untyped);
+            self.flow(Standing::Untyped);
         }
         counted
     }
@@ -1003,6 +1034,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Later {
             splice,
             erased: self.count.erased,
+            serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
             standing: self.standing(),
             place: self.count.place,
         }
@@ -1019,7 +1051,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         walk: impl FnOnce(&mut Self) -> T,
     ) -> (T, Verdict) {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
-        let flows = std::mem::replace(&mut self.count.flows, vec![later.standing]);
+        let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
         let place = std::mem::replace(&mut self.count.place, later.place);
         let around = self.raised();
         let head = self.count.events.len();

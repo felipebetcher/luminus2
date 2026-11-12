@@ -497,7 +497,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A new variable of a type.
-    pub fn variable(&mut self, type_: Value<R::Unknown>) -> Value<R::Unknown> {
+    pub(crate) fn new_variable(&mut self, type_: Value<R::Unknown>) -> Value<R::Unknown> {
         self.state.region.local(type_)
     }
 

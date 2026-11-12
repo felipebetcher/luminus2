@@ -34,12 +34,12 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Raised, Standing, Value, Verdict};
+use luminus_kernel::{Fresh, Raised, Standing, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
-use luminus_terms::{Bound, Term, Unknown};
+use luminus_terms::{Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{Writing, stand_at, write_back};
+use crate::expression::{Writing, stand_at};
 
 /// Where a part that gives a new value is bound.
 pub(crate) enum Front<'s> {
@@ -62,7 +62,7 @@ pub(crate) fn body<'s>(
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<Term>,
 ) -> Elab<Term> {
     let run = check.run_mut();
-    let (depth, environment) = (run.scope.len(), run.environment);
+    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
     run.fronts.push(Front::Body);
     let term = walk(check)?;
     Ok(match check.run_mut().fronts.pop() {
@@ -104,12 +104,11 @@ pub(crate) fn named(
     check: &mut Ck<'_>,
     node: Node,
     mark: Raised,
-    term: Term,
-    type_: Value<Unknown>,
-) -> Elab<Term> {
+    typed: Typed<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
-        return Ok(term);
+        return Ok(typed);
     }
     let members = check.undecided_since(mark).to_vec();
     let top_level = check.run().fronts.is_empty();
@@ -122,7 +121,7 @@ pub(crate) fn named(
             run.leans
                 .extend(members.into_iter().map(|member| (member, place)));
             check.bound_since(mark);
-            return Ok(term);
+            return Ok(typed);
         }
         return Err(if top_level {
             check.run_mut().error(
@@ -142,13 +141,12 @@ pub(crate) fn named(
             )
         });
     };
-    let bound = bind(check, &mut writing, node, term, type_, verdict, &members);
+    let bound = bind(check, &mut writing, node, typed, verdict, &members);
     put(check, writing);
-    let (level, local) = bound?;
+    let local = bound?;
     check.bound_since(mark);
     stand_at(check, at_node(node));
-    check.mention_local(local);
-    Ok(check.run_mut().builder.at(level))
+    Ok(check.variable(Fresh::NEW, local)?)
 }
 
 /// Binds a part in front of the statement in work whatever it gives,
@@ -159,43 +157,39 @@ pub(crate) fn named(
 pub(crate) fn bound(
     check: &mut Ck<'_>,
     node: Node,
-    term: Term,
-    type_: Value<Unknown>,
-) -> Elab<Option<Term>> {
+    typed: Typed<Unknown>,
+) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
     let Some(mut writing) = take(check) else {
-        return Ok(None);
+        return Ok(Err(typed));
     };
-    let bound = bind(check, &mut writing, node, term, type_, Verdict::Term, &[]);
+    let bound = bind(check, &mut writing, node, typed, Verdict::Term, &[]);
     put(check, writing);
-    let (level, local) = bound?;
+    let local = bound?;
     stand_at(check, at_node(node));
-    check.mention_local(local);
-    Ok(Some(check.run_mut().builder.at(level)))
+    Ok(Ok(check.variable(Fresh::NEW, local)?))
 }
 
-/// Adds the statement that binds a part to a sequence. The answer is the
-/// level of the name and its local.
+/// Adds the statement that binds a part to a sequence, by its rule. The
+/// answer is the local of the name.
 fn bind<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
     node: Node,
-    term: Term,
-    type_: Value<Unknown>,
+    typed: Typed<Unknown>,
     verdict: Verdict,
     members: &[luminus_terms::Member],
-) -> Elab<(u32, luminus_kernel::Local<Unknown>)> {
+) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
-    let type_term = write_back(check, type_)?;
-    let environment = check.run().environment;
-    let value = check.argument(term, environment)?;
-    let binding = check.bind_in_front(&mut writing.sequence, type_, value, verdict, members)?;
-    writing.statements.push(Bound::Bind {
-        type_: type_term,
-        mark: None,
-        value: term,
-    });
     let text = as_written(check.run().statement, node);
-    let level = writing.unnamed(check, &text, binding);
+    let binding = check.bind_in_front(
+        &mut writing.sequence,
+        &mut writing.written,
+        typed,
+        verdict,
+        members,
+        &text,
+    )?;
+    check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
@@ -203,7 +197,7 @@ fn bind<'s>(
         check.run_mut().provisional.push(local);
     }
     writing.holds_new_value |= verdict == Verdict::NoTerm;
-    Ok((level, local))
+    Ok(local)
 }
 
 /// A part of the source as its name is written: its tokens with one space

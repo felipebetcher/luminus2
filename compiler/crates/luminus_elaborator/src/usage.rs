@@ -140,8 +140,10 @@ fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
         let name = names.get((given + field) as usize).cloned().flatten();
         text.push('.');
         text.push_str(name.as_deref().unwrap_or("_"));
-        let subject = check.subject();
-        let Ok((field_type, field_value)) = check.projection(type_, value, &subject, field) else {
+        let Ok((_, field_type)) = check.field_type(type_, value, field) else {
+            break;
+        };
+        let Ok(field_value) = check.field_of(value, field) else {
             break;
         };
         (type_, value) = (field_type, field_value);

@@ -96,7 +96,7 @@ pub(crate) fn member<'s>(
     // A mention of a block with no level reads none, and writes no
     // site.
     let site = block.has_levels().then(|| run.site());
-    let term = run.builder.mention(target, site);
+    let term = run.writer.raw().mention(target, site);
     Ok((term, check.mention_type(target, site)?))
 }
 

@@ -14,13 +14,13 @@
 
 use std::cell::RefCell;
 
-use luminus_kernel::{Asked, Shape, Value};
+use luminus_kernel::{Asked, Fresh, Shape, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Binder, Class, Default, Term, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{check_against, infer, unknown, write_back};
+use crate::expression::{check_against, door, infer, parts, unknown, write_back};
 use crate::unify::fits;
 
 /// How many fields a type has where it is a some-type: a tuple type
@@ -84,9 +84,9 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             return Ok(None);
         }
     }
-    let head_depth = check.run().builder.depth();
-    let (head, head_type) = infer(check, primary)?;
-    let environment = check.run().environment;
+    let head_depth = check.run().writer.depth();
+    let (head, head_type) = parts(&infer(check, primary)?);
+    let environment = check.run().writer.environment_now();
     let value = check.evaluate(head, environment)?;
     let weak = check.weak_head(value)?;
     if !matches!(check.shape(weak)?, (Shape::Rigid(_, None), _)) || !check.has_constructors(weak)? {
@@ -147,16 +147,16 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
         environment,
         count,
         |check, position, inside| {
-            check.run_mut().environment = inside;
+            check.run_mut().writer.stand_in(inside);
             let mut forming = forming.borrow_mut();
             // The parameters written before this field are walked where
             // they stand, under the fields before it.
             let upto = left.get(position).copied().unwrap_or(signs.len());
             while forming.next < upto {
                 let expected = check.parameter(&forming.telescope)?;
-                let made = check.run().builder.depth();
+                let made = check.run().writer.depth();
                 let term = match filled[forming.next] {
-                    Some(entry) => check_against(check, entry, expected)?,
+                    Some(entry) => check_against(check, entry, expected)?.term(),
                     // A parameter left out that has a default takes it,
                     // read at the parameters before it; one that writes
                     // `= _` is found as a binder left out is.
@@ -184,11 +184,11 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             for argument in &forming.arguments {
                 terms.push(match *argument {
                     Ok((term, made)) => run.raised(term, made),
-                    Err(level) => run.builder.at(level),
+                    Err(level) => run.writer.raw().at(level),
                 });
             }
             let head = run.raised(head, head_depth);
-            let applied = run.builder.application(head, &terms);
+            let applied = run.writer.raw().application(head, &terms);
             let value = check.evaluate(applied, inside)?;
             forming.field = Some((applied, Some("self".to_owned()), None));
             Ok((None, (Value::sort(None), value)))
@@ -200,8 +200,8 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
                 return;
             };
             let run = check.run_mut();
-            let variable = run.builder.bind();
-            let name = name.map(|name| run.builder.name(&name));
+            let variable = run.writer.raw().bind();
+            let name = name.map(|name| run.writer.name(&name));
             run.written_binders.push((
                 variable,
                 Binder {
@@ -221,10 +221,10 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
     );
     let run = check.run_mut();
     run.leave(depth);
-    run.environment = environment;
+    run.writer.stand_in(environment);
     let binders = run.written_binders.split_off(written);
     let type_ = type_?;
-    Ok(Some((run.builder.tuple_type(&binders), type_)))
+    Ok(Some((run.writer.raw().tuple_type(&binders), type_)))
 }
 
 /// A value of the full type, packed where a some-type is expected: the
@@ -260,19 +260,15 @@ pub(crate) fn through<'s>(
     count: usize,
     mut value: impl FnMut(&mut Ck<'s>, Value<Unknown>) -> Elab<Term>,
 ) -> Elab<Term> {
-    let written = check.run().written_terms.len();
-    check.tuple(expected, count, |check, parameter| {
+    let asked = check.expecting(expected);
+    let typed = check.tuple(Fresh::NEW, asked, count, |check, parameter| {
+        let type_ = parameter.expected.type_();
         let term = if parameter.position + 1 < count {
-            unknown(check, parameter.type_, node)?.0
+            unknown(check, type_, node)?.0
         } else {
-            value(check, parameter.type_)?
+            value(check, type_)?
         };
-        let run = check.run_mut();
-        run.push_term(term);
-        let environment = run.environment;
-        Ok::<_, Stop>(check.argument(term, environment)?)
+        Ok::<_, Stop>(door(check, (term, type_)))
     })?;
-    let run = check.run_mut();
-    let terms = run.take_terms(written);
-    Ok(run.builder.tuple(&terms))
+    Ok(typed.term())
 }

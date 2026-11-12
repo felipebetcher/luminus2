@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Asked, DefaultShape, Held, Parameter, Refusal, Sign, Standing, Value};
+use luminus_kernel::{Asked, DefaultShape, Held, Parameter, Refusal, Sign, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use luminus_terms::{Class, Term, Unknown};
 
@@ -169,21 +169,23 @@ pub(crate) fn argument(
     entry: Option<Node>,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Value<Unknown>> {
-    let term = match entry {
+) -> Elab<Typed<Unknown>> {
+    match entry {
         Some(entry) => {
             let raised = check.raised();
-            let term = check_against(check, entry, parameter.type_)?;
+            let typed = check_against(check, entry, parameter.expected.type_())?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
-            crate::front::named(check, entry, raised, term, parameter.type_)?
+            crate::front::named(check, entry, raised, typed)
         }
-        None => left_out(check, call, parameter, sign)?,
-    };
-    let run = check.run_mut();
-    run.push_term(term);
-    let environment = run.environment;
-    Ok(check.argument(term, environment)?)
+        None => {
+            let term = left_out(check, call, parameter, sign)?;
+            Ok(crate::expression::door(
+                check,
+                (term, parameter.expected.type_()),
+            ))
+        }
+    }
 }
 
 /// What stands for a binder a call leaves out: an unknown of its type,
@@ -198,7 +200,7 @@ fn left_out(
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
-        check.held(parameter.mark, parameter.type_, Held::Linear)
+        check.held(parameter.mark, parameter.expected.type_(), Held::Linear)
     };
     let name = sign.name.clone();
     let default = match parameter.default {
@@ -225,13 +227,14 @@ fn left_out(
         Err(Refusal::Stuck(_)) => Role::Binder {
             name,
             default,
-            owed: (sign.asked == Asked::Written).then_some((parameter.mark, parameter.type_)),
+            owed: (sign.asked == Asked::Written)
+                .then_some((parameter.mark, parameter.expected.type_())),
         },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
     let run = check.run_mut();
     let place = run.place(at_node(call));
-    Ok(run.unknown(parameter.type_, place, role).1)
+    Ok(run.unknown(parameter.expected.type_(), place, role).1)
 }
 
 /// A `_` in the place of an expression: an unknown, where it stands in an
@@ -253,7 +256,7 @@ pub(crate) fn hole(
         .find(|(hole, _, _)| *hole == node)
         .copied();
     if let Some((_, level, local)) = of_signature {
-        let term = run.builder.at(level);
+        let term = run.writer.raw().at(level);
         let type_ = check.mention_local(local);
         if let Some(expected) = expected {
             fits(check, type_, expected, at_node(node))?;
@@ -288,7 +291,7 @@ pub(crate) fn hole(
     };
     let run = check.run_mut();
     let place = run.place(at_node(node));
-    let environment = run.environment;
+    let environment = run.writer.environment_now();
     let type_ = match expected {
         Some(expected) => expected,
         None => {

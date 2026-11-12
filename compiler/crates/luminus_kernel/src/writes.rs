@@ -1,0 +1,146 @@
+//! The rules only a run that writes its block runs: a value written back
+//! where a node states it, a hole, and a part bound in front of the
+//! statement in work. `Kernel::admit`'s run does not write, so it reaches
+//! none of these, by type (`Writes`).
+//!
+//! Time: each is O(1) beside the quote of the value it writes back.
+
+use luminus_terms::{Bound, Member, Name, Term, Unknown, Variable};
+
+use crate::action::Verdict;
+use crate::check::Check;
+use crate::quote::{Escape, Target, quote};
+use crate::run::Wrong;
+use crate::typed::{Expected, Typed, Writes};
+use crate::typing::Sequence;
+use crate::value::Value;
+
+/// The statements of a sequence being written, with the binder of each
+/// name they bind. Only the rules of a statement add to it.
+#[derive(Default, Debug)]
+pub struct Statements {
+    pub(crate) statements: Vec<Bound>,
+    pub(crate) names: Vec<(Variable, Option<Name>)>,
+}
+
+impl Statements {
+    /// Whether no statement was written.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.statements.is_empty()
+    }
+
+    /// A statement a driver wrote itself, while the forms are written by
+    /// their rules one at a time. It goes with the last of them.
+    #[doc(hidden)]
+    pub fn push_written(&mut self, statement: Bound) {
+        self.statements.push(statement);
+    }
+
+    /// A name a driver bound itself, the same way.
+    #[doc(hidden)]
+    pub fn push_name(&mut self, variable: Variable, name: Option<Name>) {
+        self.names.push((variable, name));
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn parts(&self) -> (&[Bound], &[(Variable, Option<Name>)]) {
+        (&self.statements, &self.names)
+    }
+}
+
+impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A new unknown of a type in the scope now, as a term and its value;
+    /// whoever runs the rules says what fills it.
+    pub(crate) fn unknown_here(&mut self, type_: Value<Unknown>) -> Result<(Unknown, Term), Wrong> {
+        let (unknown, term) = self.run.writing().builder.unknown();
+        self.run.made_here(unknown, type_);
+        Ok((unknown, term))
+    }
+
+    /// A value a node states, written back in the scope now: the type of
+    /// a statement, a motive, the type of a hypothesis. Where the value
+    /// holds an unknown that is not written yet, an unknown stands for
+    /// it, and is solved to the value once it can be written.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub(crate) fn stated_value(
+        &mut self,
+        value: Value<Unknown>,
+        type_: Value<Unknown>,
+    ) -> Result<Term, R::Stop> {
+        match quote(self, value, Target::Here) {
+            Ok(term) => Ok(term),
+            Err(Escape::Waits(_)) => {
+                let (_, term) = self.unknown_here(type_)?;
+                let environment = self.run.writing().environment_now();
+                let written = self.evaluate(term, environment)?;
+                R::stands_for(self, written, value)?;
+                Ok(term)
+            }
+            Err(Escape::Wrong(wrong)) => Err(wrong.into()),
+            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::Malformed.into()),
+        }
+    }
+
+    /// A value written back as the part a rule asked for at a type: a
+    /// parameter a constructor takes from the type expected, a side of a
+    /// cast. The term is the value written, by quote; that the value has
+    /// the type is what the kernel's walk of the block checks. This is
+    /// the one door of the typed terms.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn written_back(
+        &mut self,
+        value: Value<Unknown>,
+        expected: Expected<Unknown>,
+    ) -> Result<Typed<Unknown>, R::Stop> {
+        let term = self.stated_value(value, expected.type_())?;
+        let environment = self.run.writing().environment_now();
+        Ok(self.assumed(term, expected.type_(), environment))
+    }
+
+    /// The rule of a part bound in front of the statement in work: a
+    /// statement of the sequence that binds a name, unnamed in the
+    /// source, to the part, of the type the rule found for it, which the
+    /// statement states. The answer is the binding; the name's binder is
+    /// open in the writer, and the scope stands inside it.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Malformed` where the sequence has no name left, and
+    /// what writing the type back refuses.
+    #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
+    pub fn bind_in_front(
+        &mut self,
+        sequence: &mut Sequence,
+        statements: &mut Statements,
+        part: Typed<Unknown>,
+        verdict: Verdict,
+        members: &[Member],
+        name: &str,
+    ) -> Result<Value<Unknown>, R::Stop> {
+        self.take(&part)?;
+        let type_ = part.type_();
+        let stated = self.stated_value(type_, Value::sort(None))?;
+        let value = self.value(&part)?;
+        let binding = self.name_value(sequence, None, type_, value, verdict, members)?;
+        let value = self.here(&part);
+        statements.statements.push(Bound::Bind {
+            type_: stated,
+            mark: None,
+            value,
+        });
+        let writer = self.run.writing();
+        let variable = writer.builder.bind();
+        let name = writer.builder.name(name);
+        statements.names.push((variable, Some(name)));
+        writer.stand_in(sequence.inside());
+        Ok(binding)
+    }
+}

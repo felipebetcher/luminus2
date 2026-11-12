@@ -136,9 +136,9 @@ pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
     for member in members {
         if let (Some(rank), Some(Declaration::Definition { .. })) = (
             NonZeroU32::new(rank[member.index()]),
-            run.builder.declaration(member),
+            run.writer.declaration(member),
         ) {
-            run.builder.set_acts(member, Acts::Yes { rank });
+            run.writer.set_acts(member, Acts::Yes { rank });
         }
     }
     Answer::Stands

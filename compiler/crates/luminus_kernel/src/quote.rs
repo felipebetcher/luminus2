@@ -26,18 +26,21 @@
 //! Time: O(the size of the value as a tree), and for each variable and
 //! each unknown O(1). Space: the term. Nothing costs in the scope.
 
-use luminus_kernel::{
-    Arguments, Arm, Body, BodyShape, DefaultShape, EliminationShape, Environment, HeadShape,
-    Instance, LiteralShape, Local, Mentioned, Neutral, Refusal, SequenceReader, Shape,
-    StatementShape, Value, Wrong,
-};
-use luminus_terms::{Binder, Bound, Default, Site, Target as Mention, Term, Unknown};
+use luminus_terms::{Binder, Bound, Default, Site, Target as Mention, Term, TermBuilder, Unknown};
 
-use crate::elaboration::Ck;
+use crate::check::Check;
+use crate::evaluate::Arm;
+use crate::run::{Refusal, Wrong};
+use crate::shape::{
+    Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
+    SequenceReader, Shape, StatementShape,
+};
+use crate::typed::Writes;
+use crate::value::{Arguments, Environment, Instance, Local, Neutral, Value};
 
 /// Where the term of a quote stands.
 #[derive(Clone, Copy)]
-pub(crate) enum Target {
+pub enum Target {
     /// In the scope as it is now.
     Here,
     /// In the scope of an unknown, as its solution.
@@ -46,7 +49,7 @@ pub(crate) enum Target {
 
 /// Why a value is not written in a scope.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Escape {
+pub enum Escape {
     /// It mentions a variable that is not in the scope.
     OutOfScope,
     /// It mentions the unknown it would solve.
@@ -84,16 +87,16 @@ enum Binders {
 /// another environment than that of its scope: the inverse of the values
 /// that differ, each a variable met once (`unify.rs`).
 #[derive(Clone, Default)]
-pub(crate) struct Renaming {
+pub struct Renaming {
     /// Each variable of the environment read, with the level of the
     /// binder it stands for.
-    pub(crate) naming: Vec<(Local<Unknown>, u32)>,
+    pub naming: Vec<(Local<Unknown>, u32)>,
     /// The variables of the scope that those binders hold at home: the
     /// solution does not mention them, since it would read them as the
     /// others.
-    pub(crate) hidden: Vec<Local<Unknown>>,
+    pub hidden: Vec<Local<Unknown>>,
     /// The environment read; none for that of the scope.
-    pub(crate) read: Option<Environment>,
+    pub read: Option<Environment>,
 }
 
 struct Quote {
@@ -114,8 +117,8 @@ struct Quote {
 }
 
 /// Writes a value as a term of a scope.
-pub(crate) fn quote<'s>(
-    check: &mut Ck<'s>,
+pub fn quote<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
     value: Value<Unknown>,
     target: Target,
 ) -> Result<Term, Escape> {
@@ -126,8 +129,8 @@ pub(crate) fn quote<'s>(
 /// `naming` is written as the binder at the level beside it: a local that
 /// a field of a tuple type being written stands for. `named` is told each
 /// such local the term mentions.
-pub(crate) fn quote_naming<'s>(
-    check: &mut Ck<'s>,
+pub fn quote_naming<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
     value: Value<Unknown>,
     target: Target,
     naming: &[(Local<Unknown>, u32)],
@@ -149,8 +152,8 @@ pub(crate) fn quote_naming<'s>(
 
 /// Writes a value as the solution of an unknown that stood in another
 /// environment than that of its scope, by the renaming that inverts it.
-pub(crate) fn quote_renamed<'s>(
-    check: &mut Ck<'s>,
+pub fn quote_renamed<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
     value: Value<Unknown>,
     unknown: Unknown,
     renaming: Renaming,
@@ -175,8 +178,8 @@ pub(crate) fn quote_renamed<'s>(
 /// the type that waits. The comparison is untyped, so the
 /// caller gives a scrutinee whose type has more than one value: one that
 /// is a proof would convert with whatever it met.
-pub(crate) fn quote_abstracting<'s>(
-    check: &mut Ck<'s>,
+pub fn quote_abstracting<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
     type_: Value<Unknown>,
     scrutinee: Value<Unknown>,
     level: u32,
@@ -194,24 +197,32 @@ pub(crate) fn quote_abstracting<'s>(
 }
 
 impl Quote {
+    fn builder<'a, 's, R: Writes<'s>>(check: &'a mut Check<'s, R>) -> &'a mut TermBuilder {
+        &mut check.run.writing().builder
+    }
+
     /// Writes a value in the scope of the quote, and leaves the builder
     /// at the depth it stood at.
-    fn write<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
+    fn write<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        value: Value<Unknown>,
+    ) -> Result<Term, Escape> {
         match self.target {
             Target::Here => {
-                let depth = check.run().builder.depth();
+                let depth = Self::builder(check).depth();
                 let term = self.value(check, value);
                 if term.is_err() {
-                    check.run_mut().builder.abandon(depth);
+                    Self::builder(check).abandon(depth);
                 }
                 term
             }
             Target::ScopeOf(unknown) => {
-                let builder = &mut check.run_mut().builder;
+                let builder = Self::builder(check);
                 let depth = builder.unknown_depth(unknown);
                 let detached = builder.detach(depth);
                 let term = self.value(check, value);
-                let builder = &mut check.run_mut().builder;
+                let builder = Self::builder(check);
                 builder.abandon(depth);
                 builder.attach(detached);
                 term
@@ -219,7 +230,11 @@ impl Quote {
         }
     }
 
-    fn value<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
+    fn value<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        value: Value<Unknown>,
+    ) -> Result<Term, Escape> {
         if let Some((scrutinee, level)) = self.abstracted {
             let forced = check.force(value)?;
             // Conversion asks no type, and a proof converts with any
@@ -229,13 +244,17 @@ impl Quote {
                 && !check.single(forced)?
                 && check.converts_as_it_stands(forced, scrutinee)?
             {
-                return Ok(check.run_mut().builder.at(level));
+                return Ok(Self::builder(check).at(level));
             }
         }
         check.nested(|check| self.shape(check, value))
     }
 
-    fn shape<'s>(&mut self, check: &mut Ck<'s>, value: Value<Unknown>) -> Result<Term, Escape> {
+    fn shape<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        value: Value<Unknown>,
+    ) -> Result<Term, Escape> {
         let (shape, value) = check.shape(value)?;
         match shape {
             Shape::Sort(class, level) => {
@@ -247,33 +266,34 @@ impl Quote {
                 let written = check
                     .one_level(level)
                     .and_then(|level| check.level_sites(level));
-                let run = check.run_mut();
                 let site = match written.as_deref() {
-                    Some([first, rest @ ..]) => rest
-                        .iter()
-                        .fold(*first, |parent, inner| run.builder.path(parent, *inner)),
-                    _ => run.site(),
+                    Some([first, rest @ ..]) => {
+                        let builder = Self::builder(check);
+                        rest.iter()
+                            .fold(*first, |parent, inner| builder.path(parent, *inner))
+                    }
+                    _ => check.run.site(),
                 };
-                Ok(run.builder.sort(class, site))
+                Ok(Self::builder(check).sort(class, site))
             }
             Shape::FunctionType => self.binders(check, value, Binders::FunctionType),
             Shape::Function => self.binders(check, value, Binders::Function),
             Shape::TupleType => self.binders(check, value, Binders::TupleType),
             Shape::Tuple(fields) => {
                 let terms = self.arguments(check, fields)?;
-                Ok(check.run_mut().builder.tuple(&terms))
+                Ok(Self::builder(check).tuple(&terms))
             }
             // A number is one node whatever its size, and a list is
             // written in a loop over its values.
             Shape::Literal(literal) => match check.literal(literal) {
                 LiteralShape::Natural { of, words } => {
                     let type_ = self.value(check, of)?;
-                    Ok(check.run_mut().builder.number(type_, false, &words))
+                    Ok(Self::builder(check).number(type_, false, &words))
                 }
                 LiteralShape::Offset { of, by, rest } => {
                     let type_ = self.value(check, of)?;
                     let rest = self.value(check, rest)?;
-                    Ok(check.run_mut().builder.offset(type_, &by, rest))
+                    Ok(Self::builder(check).offset(type_, &by, rest))
                 }
                 LiteralShape::Word {
                     of,
@@ -281,12 +301,12 @@ impl Quote {
                     words,
                 } => {
                     let type_ = self.value(check, of)?;
-                    Ok(check.run_mut().builder.number(type_, negative, &words))
+                    Ok(Self::builder(check).number(type_, negative, &words))
                 }
                 LiteralShape::List { of, items } => {
                     let type_ = self.value(check, of)?;
                     let terms = self.arguments(check, items)?;
-                    Ok(check.run_mut().builder.list(type_, &terms))
+                    Ok(Self::builder(check).list(type_, &terms))
                 }
             },
             Shape::Rigid(mentioned, arguments) => {
@@ -308,10 +328,10 @@ impl Quote {
                 environment,
             } => self.unknown(check, unknown, environment),
             Shape::Neutral(neutral) => {
-                let (depth, bound) = (check.run().builder.depth(), self.bound.len());
+                let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
                 match self.neutral(check, neutral) {
                     Err(Escape::OutOfScope) => {
-                        check.run_mut().builder.abandon(depth);
+                        Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);
                         match check.unfold(neutral)? {
                             Some(opened) => self.value(check, opened),
@@ -324,9 +344,9 @@ impl Quote {
         }
     }
 
-    fn binders<'s>(
+    fn binders<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         value: Value<Unknown>,
         of: Binders,
     ) -> Result<Term, Escape> {
@@ -343,7 +363,7 @@ impl Quote {
                 DefaultShape::Given(default) => Default::Given(self.value(check, default)?),
             };
             let local = check.bind(&mut telescope)?;
-            let builder = &mut check.run_mut().builder;
+            let builder = Self::builder(check);
             let variable = builder.bind();
             if let Value::Local(local) = local {
                 self.bound.push((local, builder.depth() - 1));
@@ -373,7 +393,7 @@ impl Quote {
         self.bound.truncate(bound);
         // A kind that waits is written back as the unknown it waits as.
         let kind = check.kind_written(&telescope)?;
-        let builder = &mut check.run_mut().builder;
+        let builder = Self::builder(check);
         Ok(match (of, inside) {
             (Binders::FunctionType, Some(result)) => builder.function_type(kind, &binders, result),
             (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
@@ -383,7 +403,11 @@ impl Quote {
 
     /// A body: its value, or where it is a sequence its statements in a
     /// loop, each name a binder of the sequence written, then its result.
-    fn body<'s>(&mut self, check: &mut Ck<'s>, body: Body) -> Result<Term, Escape> {
+    fn body<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        body: Body,
+    ) -> Result<Term, Escape> {
         match check.read_body(body)? {
             BodyShape::Value(value) => self.value(check, value),
             BodyShape::Sequence(reader) => self.sequence(check, reader),
@@ -393,9 +417,12 @@ impl Quote {
     /// A new variable for a name of a branch, bound in the builder. The
     /// variables of a branch are read by no rule here, so their type is
     /// not asked: a sort stands for it.
-    fn variable(&mut self, check: &mut Ck<'_>) -> (Value<Unknown>, luminus_terms::Variable) {
-        let local = check.variable(Value::sort(None));
-        let builder = &mut check.run_mut().builder;
+    fn variable<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+    ) -> (Value<Unknown>, luminus_terms::Variable) {
+        let local = check.new_variable(Value::sort(None));
+        let builder = Self::builder(check);
         let variable = builder.bind();
         if let Value::Local(local) = local {
             self.bound.push((local, builder.depth() - 1));
@@ -405,20 +432,20 @@ impl Quote {
 
     /// The hypotheses of a branch, bound in the builder after its
     /// fields: the type of each, written under the names before it.
-    fn hypotheses(
+    fn hypotheses<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'_>,
+        check: &mut Check<'s, R>,
         hypotheses: &[Value<Unknown>],
         names: &mut Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
     ) -> Result<Vec<Term>, Escape> {
         let mut types = Vec::with_capacity(hypotheses.len());
         for hypothesis in hypotheses {
             let Value::Local(local) = *hypothesis else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
+                return Err(Wrong::Malformed.into());
             };
             let type_ = check.local_type(local);
             types.push(self.value(check, type_)?);
-            let builder = &mut check.run_mut().builder;
+            let builder = Self::builder(check);
             names.push((builder.bind(), None));
             self.bound.push((local, builder.depth() - 1));
         }
@@ -427,9 +454,9 @@ impl Quote {
 
     /// The statements of a sequence from where its reader stands, in a
     /// loop, then its result.
-    fn sequence<'s>(
+    fn sequence<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         mut reader: SequenceReader,
     ) -> Result<Term, Escape> {
         let bound = self.bound.len();
@@ -482,21 +509,21 @@ impl Quote {
                         let types = self.hypotheses(check, &stated, &mut bound)?;
                         let body = check.nested(|check| self.body(check, body))?;
                         self.bound.truncate(inside);
-                        let branch = check.run_mut().builder.branch_with(&bound, &types, body);
+                        let branch = Self::builder(check).branch_with(&bound, &types, body);
                         written.push((number, branch));
                     }
                     let default = match default {
                         true => {
                             let (body, _) = check.other_branch(&arms, Arm::Default, &[])?;
                             let body = check.nested(|check| self.body(check, body))?;
-                            Some(check.run_mut().builder.branch(&[], body))
+                            Some(Self::builder(check).branch(&[], body))
                         }
                         false => None,
                     };
                     // The type of a hypothesis stands under the fields:
                     // the names of this statement are bound here.
                     let fields = bindings.len() - hypotheses;
-                    let builder = &mut check.run_mut().builder;
+                    let builder = Self::builder(check);
                     for (name, binding) in taken_names.iter().zip(&bindings).take(fields) {
                         let variable = builder.bind();
                         if let Value::Local(local) = *binding {
@@ -522,7 +549,7 @@ impl Quote {
                 }
             };
             statements.push(written);
-            let builder = &mut check.run_mut().builder;
+            let builder = Self::builder(check);
             for (name, binding) in bindings {
                 let variable = builder.bind();
                 if let Value::Local(local) = binding {
@@ -541,14 +568,15 @@ impl Quote {
             return Ok(result);
         }
         Ok(check
-            .run_mut()
+            .run
+            .writing()
             .builder
             .sequence(&statements, &names, result))
     }
 
-    fn arguments<'s>(
+    fn arguments<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         arguments: Arguments,
     ) -> Result<Vec<Term>, Escape> {
         let mut terms = Vec::with_capacity(arguments.count());
@@ -559,35 +587,43 @@ impl Quote {
         Ok(terms)
     }
 
-    fn application<'s>(
+    fn application<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         head: Term,
         arguments: Arguments,
     ) -> Result<Term, Escape> {
         let terms = self.arguments(check, arguments)?;
-        Ok(check.run_mut().builder.application(head, &terms))
+        Ok(Self::builder(check).application(head, &terms))
     }
 
     /// The site of a mention read in a reading of a block: as written in
     /// the block in work, and under another block the path of the reading
     /// and the site.
-    fn site<'s>(check: &mut Ck<'s>, at: Instance, site: Option<Site>) -> Option<Site> {
+    fn site<'s, R: Writes<'s>>(
+        check: &mut Check<'s, R>,
+        at: Instance,
+        site: Option<Site>,
+    ) -> Option<Site> {
         if check.is_root(at) {
             return site;
         }
         let (parent, parent_site) = check.under_mention(at)?;
         // One level for each mention the reading stands under.
         let path = check
-            .nested(|check| Ok::<_, luminus_kernel::Wrong>(Self::site(check, parent, parent_site)))
+            .nested(|check| Ok::<_, Wrong>(Self::site(check, parent, parent_site)))
             .ok()??;
         Some(match site {
-            Some(site) => check.run_mut().builder.path(path, site),
+            Some(site) => Self::builder(check).path(path, site),
             None => path,
         })
     }
 
-    fn mention<'s>(&mut self, check: &mut Ck<'s>, mentioned: Mentioned<'s>) -> Term {
+    fn mention<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        mentioned: Mentioned<'s>,
+    ) -> Term {
         // A mention with no site stands at the levels of its reading
         // where it is of the block read, and reads no level otherwise.
         let own = mentioned
@@ -598,16 +634,18 @@ impl Quote {
         } else {
             None
         };
-        let run = check.run_mut();
         let target = match mentioned.block {
             None => Mention::Own(mentioned.member),
-            Some(block) => run.import(block, mentioned.member),
+            Some(block) => check.run.import(block, mentioned.member),
         };
-        run.builder.mention(target, site)
+        Self::builder(check).mention(target, site)
     }
 
-    fn local<'s>(&mut self, check: &mut Ck<'s>, local: Local<Unknown>) -> Result<Term, Escape> {
-        let run = check.run_mut();
+    fn local<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        local: Local<Unknown>,
+    ) -> Result<Term, Escape> {
         let level = match self.bound.iter().rposition(|(bound, _)| *bound == local) {
             Some(position) => {
                 if position < self.naming {
@@ -619,29 +657,27 @@ impl Quote {
                 if self.hidden.contains(&local) {
                     return Err(Escape::OutOfScope);
                 }
-                let binder = *run.locals.get(&local).ok_or(Escape::OutOfScope)?;
-                let record = run.binders[binder as usize];
-                let seen = match self.target {
-                    Target::Here => record.closed.is_none(),
-                    Target::ScopeOf(unknown) => run.sees(unknown, binder),
+                let seen_from = match self.target {
+                    Target::Here => None,
+                    Target::ScopeOf(unknown) => Some(unknown),
                 };
-                if !seen {
-                    return Err(Escape::OutOfScope);
-                }
-                record.level
+                check
+                    .run
+                    .level_of(local, seen_from)
+                    .ok_or(Escape::OutOfScope)?
             }
         };
-        Ok(run.builder.at(level))
+        Ok(Self::builder(check).at(level))
     }
 
-    fn unknown<'s>(
+    fn unknown<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         unknown: Unknown,
         environment: Environment,
     ) -> Result<Term, Escape> {
-        let run = check.run_mut();
-        if environment != run.unknowns[unknown.index()].home {
+        let run = &check.run;
+        if environment != run.home(unknown) {
             // Read where the solution is read, an unknown of the scope
             // the solution is written in is itself there.
             return match self.target {
@@ -651,7 +687,7 @@ impl Quote {
                         && run.within(unknown, solved)
                         && run.within(solved, unknown) =>
                 {
-                    Ok(run.builder.unknown_mention(unknown))
+                    Ok(Self::builder(check).unknown_mention(unknown))
                 }
                 _ => Err(Escape::Waits(unknown)),
             };
@@ -660,11 +696,11 @@ impl Quote {
             return Err(Escape::Waits(unknown));
         }
         match self.target {
-            Target::Here if run.open(unknown) => Ok(run.builder.unknown_mention(unknown)),
+            Target::Here if run.open(unknown) => Ok(Self::builder(check).unknown_mention(unknown)),
             Target::Here => Err(Escape::Waits(unknown)),
             Target::ScopeOf(solved) if solved == unknown => Err(Escape::Occurs),
             Target::ScopeOf(solved) if run.within(unknown, solved) => {
-                Ok(run.builder.unknown_mention(unknown))
+                Ok(Self::builder(check).unknown_mention(unknown))
             }
             Target::ScopeOf(solved) if run.within(solved, unknown) => {
                 self.restrict(check, unknown, solved)
@@ -675,27 +711,27 @@ impl Quote {
 
     /// Solves an unknown of a deeper scope to a new one of the scope the
     /// quote writes in, where its type stands there.
-    fn restrict<'s>(
+    fn restrict<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         unknown: Unknown,
         solved: Unknown,
     ) -> Result<Term, Escape> {
-        let type_ = check.run().unknowns[unknown.index()].type_;
+        let type_ = check.run.unknown_type(unknown);
         quote(check, type_, Target::ScopeOf(solved))?;
-        let run = check.run_mut();
-        let restricted = run.unknown_beside(solved, type_);
-        let depth = run.builder.unknown_depth(unknown);
-        let detached = run.builder.detach(depth);
-        let solution = run.builder.unknown_mention(restricted);
-        run.builder.attach(detached);
-        run.solve(unknown, solution);
-        Ok(run.builder.unknown_mention(restricted))
+        let restricted = check.unknown_beside(solved, type_);
+        let builder = Self::builder(check);
+        let depth = builder.unknown_depth(unknown);
+        let detached = builder.detach(depth);
+        let solution = builder.unknown_mention(restricted);
+        builder.attach(detached);
+        check.solve_unknown(unknown, solution);
+        Ok(Self::builder(check).unknown_mention(restricted))
     }
 
-    fn neutral<'s>(
+    fn neutral<'s, R: Writes<'s>>(
         &mut self,
-        check: &mut Ck<'s>,
+        check: &mut Check<'s, R>,
         neutral: Neutral<Unknown>,
     ) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
@@ -718,11 +754,12 @@ impl Quote {
                     // A cast a rule made on the way holds no proof: no
                     // term says it.
                     let proof = proof.ok_or(Escape::OutOfScope)?;
-                    let mut part =
-                        |check: &mut Ck<'s>, value| check.nested(|check| self.value(check, value));
+                    let mut part = |check: &mut Check<'s, R>, value| {
+                        check.nested(|check| self.value(check, value))
+                    };
                     let (from, to) = (part(check, from)?, part(check, to)?);
                     let (proof, value) = (part(check, proof)?, part(check, value)?);
-                    check.run_mut().builder.cast(from, to, proof, value)
+                    Self::builder(check).cast(from, to, proof, value)
                 }
                 HeadShape::Ap {
                     family,
@@ -730,11 +767,12 @@ impl Quote {
                     right,
                     proof,
                 } => {
-                    let mut part =
-                        |check: &mut Ck<'s>, value| check.nested(|check| self.value(check, value));
+                    let mut part = |check: &mut Check<'s, R>, value| {
+                        check.nested(|check| self.value(check, value))
+                    };
                     let (family, left) = (part(check, family)?, part(check, left)?);
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
-                    check.run_mut().builder.ap(family, left, right, proof)
+                    Self::builder(check).ap(family, left, right, proof)
                 }
             },
         };
@@ -742,7 +780,7 @@ impl Quote {
             None => Ok(inner),
             Some(EliminationShape::Apply(arguments)) => self.application(check, inner, arguments),
             Some(EliminationShape::Project(field)) => {
-                Ok(check.run_mut().builder.projection(inner, field))
+                Ok(Self::builder(check).projection(inner, field))
             }
             Some(EliminationShape::Match(closure)) => {
                 let bound = self.bound.len();
@@ -751,7 +789,8 @@ impl Quote {
                 let motive = self.body(check, motive)?;
                 self.bound.truncate(bound);
                 let motive = check
-                    .run_mut()
+                    .run
+                    .writing()
                     .builder
                     .branch(&[(bound_variable, None)], motive);
                 let (written, default) = check.branches(closure)?;
@@ -766,14 +805,14 @@ impl Quote {
                     let types = self.hypotheses(check, &stated, &mut names)?;
                     let body = self.body(check, body)?;
                     self.bound.truncate(bound);
-                    let branch = check.run_mut().builder.branch_with(&names, &types, body);
+                    let branch = Self::builder(check).branch_with(&names, &types, body);
                     branches.push((number, branch));
                 }
                 let default = match default {
                     true => {
                         let (body, _) = check.branch_body(closure, Arm::Default, &[])?;
                         let body = self.body(check, body)?;
-                        Some(check.run_mut().builder.branch(&[], body))
+                        Some(Self::builder(check).branch(&[], body))
                     }
                     false => None,
                 };
@@ -786,12 +825,13 @@ impl Quote {
                         self.bound.truncate(bound);
                         let names: Vec<_> =
                             variables.into_iter().map(|bound| (bound, None)).collect();
-                        Some(check.run_mut().builder.branch(&names, proof))
+                        Some(Self::builder(check).branch(&names, proof))
                     }
                     false => None,
                 };
                 Ok(check
-                    .run_mut()
+                    .run
+                    .writing()
                     .builder
                     .match_respecting(inner, motive, &branches, default, respects))
             }

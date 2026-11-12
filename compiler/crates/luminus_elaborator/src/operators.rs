@@ -40,13 +40,14 @@
 //! Time: O(1) beside the walk of the operands and the rule of the call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Numeric, Shape, Standing, Value};
+use luminus_kernel::{Numeric, Shape, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
 use luminus_terms::{Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, field_written, has, not_read, walked,
+    Operand, call_written, check_against, construct_numbered, door, field_written, has, not_read,
+    parts, walked,
 };
 use crate::literals::library;
 use crate::unify::fits;
@@ -188,13 +189,14 @@ fn typed(check: &mut Ck<'_>, operand: Operand) -> Elab<Operand> {
 /// What the type of a walked operand is to a number; none for an
 /// operand not walked, and for one whose type is not known yet.
 fn numeric_of(check: &mut Ck<'_>, operand: &Operand) -> Elab<Option<Numeric>> {
-    let Operand::Walked { type_, .. } = operand else {
+    let Operand::Walked { typed, .. } = operand else {
         return Ok(None);
     };
-    if check.waits_on(*type_)?.is_some() {
+    let type_ = typed.type_();
+    if check.waits_on(type_)?.is_some() {
         return Ok(None);
     }
-    Ok(Some(check.numeric(*type_)?))
+    Ok(Some(check.numeric(type_)?))
 }
 
 /// The operands of one level, read from the left, against the type
@@ -214,14 +216,41 @@ pub(crate) fn operation<'s>(
     while let Some((operator, right)) = operands.next() {
         let operator = operator.unwrap_or(TokenKind::Plus);
         let right = Operand::Node(right);
-        let (term, type_) = match operator {
+        let last = operands.peek().is_none();
+        // An operation that is the left operand of the next is a part of
+        // it: its events stand where that call takes it.
+        let typed = match operator {
+            TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Percent
+                if !last =>
+            {
+                check.walked_apart(|check| {
+                    arithmetic(check, node, operator, left, right, expected, false)
+                })?
+            }
             TokenKind::Plus
             | TokenKind::Minus
             | TokenKind::Star
             | TokenKind::Slash
             | TokenKind::Percent => {
-                let whole = read == Read::Whole && operands.peek().is_none();
+                let whole = read == Read::Whole;
                 arithmetic(check, node, operator, left, right, expected, whole)?
+            }
+            _ if !last => {
+                let proposition = read == Read::Type
+                    || match expected {
+                        Some(expected) => {
+                            let weak = check.weak_head(expected)?;
+                            matches!(check.shape(weak)?.0, Shape::Sort(..))
+                        }
+                        None => false,
+                    };
+                check.walked_apart(|check| {
+                    comparison(check, node, operator, left, right, proposition)
+                })?
             }
             _ => {
                 let proposition = read == Read::Type
@@ -235,17 +264,12 @@ pub(crate) fn operation<'s>(
                 comparison(check, node, operator, left, right, proposition)?
             }
         };
-        left = Operand::Walked {
-            node,
-            term,
-            type_,
-            depth: check.run().builder.depth(),
-            apart: None,
-        };
+        left = Operand::Walked { node, typed };
     }
-    let Operand::Walked { term, type_, .. } = left else {
+    let Operand::Walked { typed, .. } = left else {
         return Err(not_read(check, node, "an operation of one operand"));
     };
+    let (term, type_) = parts(&typed);
     if let Some(expected) = expected {
         has(check, node, term, type_, expected)?;
     }
@@ -261,7 +285,7 @@ fn arithmetic(
     right: Operand,
     expected: Option<Value<Unknown>>,
     whole: bool,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     // The type expected says which operation it is.
     let mut domain = None;
     let mut tuple_expected = whole;
@@ -327,34 +351,29 @@ fn arithmetic(
     };
     let name =
         named(operator, domain).ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
-    let (function, function_type) = library(check, node, name, form(operator))?;
-    let (term, type_) = call_written(
+    let function = library(check, node, name, form(operator))?;
+    let function = door(check, function);
+    let typed = call_written(
         check,
         node,
         function,
-        function_type,
-        &[(Some("a"), left), (Some("b"), right)],
+        vec![(Some("a"), left), (Some("b"), right)],
     )?;
     if domain != Domain::Machine || tuple_expected {
-        return Ok((term, type_));
+        return Ok(typed);
     }
-    machine_result(check, node, term, type_)
+    machine_result(check, node, typed)
 }
 
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
-fn machine_result(
-    check: &mut Ck<'_>,
-    node: Node,
-    term: Term,
-    type_: Value<Unknown>,
-) -> Elab<(Term, Value<Unknown>)> {
-    let term = if matches!(check.standing(), Standing::Erased) {
-        term
+fn machine_result(check: &mut Ck<'_>, node: Node, typed: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+    let typed = if matches!(check.standing(), Standing::Erased) {
+        typed
     } else {
-        match crate::front::bound(check, node, term, type_)? {
-            Some(name) => name,
-            None => {
+        match crate::front::bound(check, node, typed)? {
+            Ok(name) => name,
+            Err(_) => {
                 return Err(check.run_mut().error(
                     Code::OperatorCannotBeUsed,
                     at_node(node),
@@ -365,7 +384,7 @@ fn machine_result(
             }
         }
     };
-    field_written(check, term, type_, 0)
+    field_written(check, typed, 0)
 }
 
 /// An operator of arithmetic in a proposition, before it is written:
@@ -399,9 +418,7 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
 fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Value<Unknown>) -> Elab<Operand> {
     match sum {
         Sum::Leaf(leaf) => {
-            let node = match leaf {
-                Operand::Node(node) | Operand::Walked { node, .. } => node,
-            };
+            let node = leaf.node();
             met(check, node, TokenKind::Plus, leaf, meet, of)
         }
         Sum::Chain(node, parts) => {
@@ -413,15 +430,10 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Value<Unknown>) -> Ela
             for (operator, right) in parts {
                 let right = check.nested(|check| folded(check, right, meet, of))?;
                 let operator = operator.unwrap_or(TokenKind::Plus);
-                let (term, type_) =
-                    arithmetic(check, node, operator, left, right, Some(of), false)?;
-                left = Operand::Walked {
-                    node,
-                    term,
-                    type_,
-                    depth: check.run().builder.depth(),
-                    apart: None,
-                };
+                let typed = check.walked_apart(|check| {
+                    arithmetic(check, node, operator, left, right, Some(of), false)
+                })?;
+                left = Operand::Walked { node, typed };
             }
             Ok(left)
         }
@@ -455,44 +467,19 @@ fn met(
                     Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
                 ));
             }
-            let (function, function_type) = library(check, node, reading, form(operator))?;
-            let (term, type_) = call_written(
-                check,
-                node,
-                function,
-                function_type,
-                &[(Some("x"), operand)],
-            )?;
-            Operand::Walked {
-                node,
-                term,
-                type_,
-                depth: check.run().builder.depth(),
-                apart: None,
-            }
+            let function = library(check, node, reading, form(operator))?;
+            let function = door(check, function);
+            let typed = call_written(check, node, function, vec![(Some("x"), operand)])?;
+            Operand::Walked { node, typed }
         }
-        (Operand::Walked { term, depth, .. }, Some(Numeric::Natural))
-            if meet == Domain::Integer =>
-        {
-            let term = check.run_mut().raised(term, depth);
-            let term = construct_numbered(check, node, of, 0, |_, _| Ok(term))?;
-            Operand::Walked {
-                node,
-                term,
-                type_: of,
-                depth: check.run().builder.depth(),
-                apart: None,
-            }
+        (Operand::Walked { typed, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
+            let term = construct_numbered(check, node, of, 0, |_, _| Ok(typed))?;
+            let typed = door(check, (term, of));
+            Operand::Walked { node, typed }
         }
         (Operand::Node(part), _) => {
-            let term = check_against(check, part, of)?;
-            Operand::Walked {
-                node: part,
-                term,
-                type_: of,
-                depth: check.run().builder.depth(),
-                apart: None,
-            }
+            let typed = check_against(check, part, of)?;
+            Operand::Walked { node: part, typed }
         }
         (operand, _) => operand,
     })
@@ -507,7 +494,7 @@ fn comparison(
     left: Operand,
     right: Operand,
     proposition: bool,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let (relation, left, right) = match operator {
         TokenKind::Less => (Relation::Less, left, right),
         TokenKind::LessEqual => (Relation::LessOrEqual, left, right),
@@ -531,10 +518,12 @@ fn comparison(
     let mut sums = [None, None];
     let mut operands = [left, right];
     for position in 0..2 {
-        match (arithmetic[position], operands[position]) {
-            (true, Operand::Node(node)) => sums[position] = Some(leaves(check, node)?),
-            (_, operand) => operands[position] = typed(check, operand)?,
+        if let (true, Operand::Node(node)) = (arithmetic[position], &operands[position]) {
+            sums[position] = Some(leaves(check, *node)?);
+            continue;
         }
+        let operand = taken(&mut operands[position]);
+        operands[position] = typed(check, operand)?;
     }
     let kinds = [
         numeric_of(check, &operands[0])?,
@@ -624,33 +613,40 @@ fn comparison(
         for position in 0..2 {
             operands[position] = match sums[position].take() {
                 Some(sum) => folded(check, sum, meet, of)?,
-                None => met(check, node, operator, operands[position], meet, of)?,
+                None => {
+                    let operand = taken(&mut operands[position]);
+                    met(check, node, operator, operand, meet, of)?
+                }
             };
         }
     }
     let [left, right] = operands;
-    let (function, function_type) = library(check, node, name, form(operator))?;
+    let function = library(check, node, name, form(operator))?;
+    let function = door(check, function);
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
     let given = if name == "Equal" {
-        [(Some("left"), left), (Some("right"), right)]
+        vec![(Some("left"), left), (Some("right"), right)]
     } else {
-        [(Some("a"), left), (Some("b"), right)]
+        vec![(Some("a"), left), (Some("b"), right)]
     };
-    let (term, type_) = call_written(check, node, function, function_type, &given)?;
     if relation != Relation::NotEqual || name != "Equal" {
-        return Ok((term, type_));
+        return call_written(check, node, function, given);
     }
+    // The `Equal` is a part of the `Not`: its events stand there.
+    let typed = check.walked_apart(|check| call_written(check, node, function, given))?;
     // `a != b` is `Not(Equal(a, b))`.
-    let (function, function_type) = library(check, node, "Not", form(operator))?;
-    let equal = Operand::Walked {
-        node,
-        term,
-        type_,
-        depth: check.run().builder.depth(),
-        apart: None,
-    };
-    call_written(check, node, function, function_type, &[(Some("P"), equal)])
+    let function = library(check, node, "Not", form(operator))?;
+    let function = door(check, function);
+    let equal = Operand::Walked { node, typed };
+    call_written(check, node, function, vec![(Some("P"), equal)])
+}
+
+/// An operand taken out of its place, which holds its node until it is
+/// put back.
+fn taken(place: &mut Operand) -> Operand {
+    let node = place.node();
+    std::mem::replace(place, Operand::Node(node))
 }
 
 /// A word where a `Natural` or an `Integer` is expected is read by
@@ -682,15 +678,11 @@ pub(crate) fn read_as_number(
         _ => return Ok(None),
     };
     let form = "an integer where a number is expected";
-    let (function, function_type) = library(check, node, reading, form)?;
-    let word = Operand::Walked {
-        node,
-        term,
-        type_: found,
-        depth: check.run().builder.depth(),
-        apart: None,
-    };
-    let (term, type_) = call_written(check, node, function, function_type, &[(Some("x"), word)])?;
-    fits(check, type_, expected, at_node(node))?;
-    Ok(Some(term))
+    let function = library(check, node, reading, form)?;
+    let function = door(check, function);
+    let typed = door(check, (term, found));
+    let word = Operand::Walked { node, typed };
+    let typed = call_written(check, node, function, vec![(Some("x"), word)])?;
+    fits(check, typed.type_(), expected, at_node(node))?;
+    Ok(Some(typed.term()))
 }

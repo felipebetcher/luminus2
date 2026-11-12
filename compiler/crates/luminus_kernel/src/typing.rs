@@ -87,6 +87,7 @@ use crate::level::Found;
 use crate::matching::{Hypothesis, Offer, Respects, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
+use crate::typed::{Expected, Over, Typed, Writing};
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
 
 /// What a type is to a number written at it.
@@ -240,8 +241,9 @@ impl Record {
 pub struct Parameter<U> {
     /// Its number among the binders the rule asks for.
     pub position: usize,
-    /// Its type, under the arguments before it.
-    pub type_: Value<U>,
+    /// Its type, under the arguments before it: the type the rule asks
+    /// the argument at.
+    pub expected: Expected<U>,
     pub mark: Option<Class>,
     /// Whether the callee is erased, so that every binder is held
     /// `ghost`.
@@ -251,9 +253,6 @@ pub struct Parameter<U> {
     /// argument does not read it.
     pub default: DefaultShape<U>,
 }
-
-/// The type of a field, and the field as a value.
-type TypeAndField<U> = (Value<U>, Value<U>);
 
 /// A value, and its type.
 type ValueAndType<U> = (Value<U>, Value<U>);
@@ -851,17 +850,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// unknown the function type waits on, and what `argument` refuses.
     pub fn call<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        function: Value<R::Unknown>,
-        function_type: Value<R::Unknown>,
+        node: Over<'s, R>,
+        function: Typed<R::Unknown>,
         subject: &Subject,
         count: usize,
-        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
-        let (telescope, in_cycle, builds) = self.callee(function, function_type, subject, count)?;
-        if builds {
-            return self.call_that_builds(telescope, argument);
-        }
-        self.call_of_function(function, function_type, telescope, in_cycle, argument)
+        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.take(&function).map_err(refusal)?;
+        let function_type = function.type_();
+        let called = self.value(&function).map_err(refusal)?;
+        let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
+        let (result, arguments) = if builds {
+            self.call_that_builds(telescope, argument)?
+        } else {
+            self.call_of_function(called, function_type, telescope, in_cycle, argument)?
+        };
+        let function = self.here(&function);
+        let arguments: Vec<Term> = arguments.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, result, |builder| {
+            builder.application(function, &arguments)
+        }))
     }
 
     /// What is called, before its arguments: the binders of its type,
@@ -890,17 +898,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn call_that_builds<E: From<Refusal<R::Unknown>>>(
         &mut self,
         mut telescope: Telescope,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<(Value<R::Unknown>, Vec<Typed<R::Unknown>>), E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
-        self.fill(
+        let parts = self.fill(
             &mut telescope,
             erased,
             Given::Built,
             &mut argument,
             &mut |_, _, _, _, _| Ok(()),
         )?;
-        self.result(&telescope).map_err(refusal)
+        Ok((self.result(&telescope).map_err(refusal)?, parts))
     }
 
     /// The rule of a call of what is no constructor and no former, from
@@ -915,8 +923,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
         mut telescope: Telescope,
         in_cycle: Option<usize>,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<(Value<R::Unknown>, Vec<Typed<R::Unknown>>), E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
         let mut members = Vec::new();
@@ -928,7 +936,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.called_through(telescope.closure).map_err(refusal)?
         };
         let mut given = Vec::new();
-        self.fill(
+        let parts = self.fill(
             &mut telescope,
             erased,
             Given::Binder,
@@ -973,7 +981,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let arguments = self.given(&telescope);
             self.called_in_cycle(mention, arguments).map_err(refusal)?;
         }
-        self.result(&telescope).map_err(refusal)
+        Ok((self.result(&telescope).map_err(refusal)?, parts))
     }
 
     /// Whether what is applied is a constructor or a former: its
@@ -1000,7 +1008,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         telescope: &mut Telescope,
         erased: bool,
         to: Given,
-        argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        argument: &mut impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
         given: &mut impl FnMut(
             &mut Self,
             usize,
@@ -1008,22 +1016,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value<R::Unknown>,
             Value<R::Unknown>,
         ) -> Rule<'s, (), R>,
-    ) -> Result<(), E> {
-        for position in 0..(telescope.count - telescope.given) as usize {
+    ) -> Result<Vec<Typed<R::Unknown>>, E> {
+        let count = (telescope.count - telescope.given) as usize;
+        let mut parts = Vec::with_capacity(count);
+        for position in 0..count {
             let (parameter, raised) = self
                 .argument_begins(telescope, position, erased, to)
                 .map_err(refusal)?;
-            let (mark, expected) = (parameter.mark, parameter.type_);
-            let value = argument(self, parameter)?;
+            let (mark, expected) = (parameter.mark, parameter.expected);
+            let part = argument(self, parameter)?;
+            let value = self.part_at(&part, expected)?;
             self.argument_ends(raised).map_err(refusal)?;
-            given(self, position, mark, expected, value)?;
+            given(self, position, mark, expected.type_(), value)?;
             if mark == Some(Class::Linear) {
-                self.oblige(Obligation::InProgram { type_: expected })
-                    .map_err(refusal)?;
+                self.oblige(Obligation::InProgram {
+                    type_: expected.type_(),
+                })
+                .map_err(refusal)?;
             }
             self.give(telescope, value).map_err(refusal)?;
+            parts.push(part);
         }
-        Ok(())
+        Ok(parts)
+    }
+
+    /// A part asked at a type: it was walked where the rule entered for
+    /// it, and has that type, by identity where the driver checked it
+    /// against the type asked and by the rule of a type found where a
+    /// type is expected otherwise. The answer is its value.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Mismatch`, and the unknown the comparison waits on.
+    pub(crate) fn part_at<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        part: &Typed<R::Unknown>,
+        expected: Expected<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.take(part).map_err(refusal)?;
+        let value = self.value(part).map_err(refusal)?;
+        if part.type_() != expected.type_() {
+            self.has_type(part.type_(), expected.type_(), |_| Ok::<_, E>(value))?;
+        }
+        Ok(value)
     }
 
     /// The next binder of a telescope as a parameter, and where its
@@ -1046,7 +1081,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.given_starts(matches!(to, Given::Built | Given::Field));
         let parameter = Parameter {
             position,
-            type_: expected,
+            expected: self.expected(expected),
             mark,
             erased,
             default,
@@ -1077,11 +1112,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// what `field` refuses.
     pub fn tuple<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        expected: Value<R::Unknown>,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
-        let mut telescope = match self.weak_head(expected).map_err(refusal)? {
+        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
             // A proof of an equality that stands for a tuple of them.
             other => match self.equality(other).map_err(refusal)? {
@@ -1099,18 +1135,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if (telescope.count - skipped) as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
-        self.fill(
+        let parts = self.fill(
             &mut telescope,
             false,
             Given::Field,
             &mut field,
             &mut |_, _, _, _, _| Ok(()),
         )?;
-        let start = self.state.region.frames[telescope.frame.0].start;
-        Ok(self.state.region.tuple(Arguments {
-            start: start + skipped,
-            count: telescope.count - skipped,
-        }))
+        let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, expected.type_(), |builder| builder.tuple(&fields)))
     }
 
     /// What a type is to a number written at it
@@ -1324,21 +1357,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
     pub fn projection(
         &mut self,
-        value_type: Value<R::Unknown>,
-        value: Value<R::Unknown>,
+        node: Over<'s, R>,
+        value: Typed<R::Unknown>,
         subject: &Subject,
         field: u32,
-    ) -> Rule<'s, TypeAndField<R::Unknown>, R> {
-        let record = self.record_or_refuse(value_type)?;
-        let (Some(mut telescope), true) = (record.telescope, field < record.fields()) else {
-            return Err(Wrong::FieldCount.into());
-        };
-        for before in 0..field {
-            let projected = self.state.project(&self.run, value, before)?;
-            self.give(&mut telescope, projected)?;
-        }
-        let mark = self.next_binder(&telescope)?.mark;
-        let type_ = self.parameter(&telescope)?;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.take(&value)?;
+        let value_type = value.type_();
+        let whole = self.value(&value)?;
+        let (mark, type_) = self.field_type(value_type, whole, field)?;
         // A field of a proof is read only where it is a proposition.
         if self.is_proposition(value_type)? && !self.is_proposition(type_)? {
             return Err(Wrong::Fault(crate::count::FaultKind::DataOutOfProof).into());
@@ -1353,7 +1380,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 mark,
             },
         );
-        Ok((type_, self.state.project(&self.run, value, field)?))
+        let part = self.here(&value);
+        Ok(self.typed(node, type_, |builder| builder.projection(part, field)))
+    }
+
+    /// The mark and the type of a field of a value of a record type,
+    /// under the fields before it. O(the fields before it).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    pub fn field_type(
+        &mut self,
+        value_type: Value<R::Unknown>,
+        whole: Value<R::Unknown>,
+        field: u32,
+    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
+        let record = self.record_or_refuse(value_type)?;
+        let (Some(mut telescope), true) = (record.telescope, field < record.fields()) else {
+            return Err(Wrong::FieldCount.into());
+        };
+        for before in 0..field {
+            let projected = self.state.project(&self.run, whole, before)?;
+            self.give(&mut telescope, projected)?;
+        }
+        let mark = self.next_binder(&telescope)?.mark;
+        Ok((mark, self.parameter(&telescope)?))
     }
 
     /// The value of a type that has one value: a tuple type or a `type`
@@ -1594,29 +1646,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.name_value(sequence, mark, type_, value, verdict, &members)
     }
 
-    /// Binds the next name of a sequence to a value that was walked where
-    /// it stands in a later statement: a part that gives a new value is
-    /// bound in front of its statement (`language/syntax.md`, Blocks).
-    /// `verdict` is what the walk of the part answered, and `members`
-    /// those it leans on. The answer is the name.
-    ///
-    /// # Errors
-    ///
-    /// `Malformed` where the sequence has no name left.
-    pub fn bind_in_front(
-        &mut self,
-        sequence: &mut Sequence,
-        type_: Value<R::Unknown>,
-        value: Value<R::Unknown>,
-        verdict: Verdict,
-        members: &[Member],
-    ) -> Result<Value<R::Unknown>, Wrong> {
-        self.name_value(sequence, None, type_, value, verdict, members)
-    }
-
     /// The name of a statement: a binding of the value, a binding that
     /// leans on members not decided yet, or a new value.
-    fn name_value(
+    pub(crate) fn name_value(
         &mut self,
         sequence: &mut Sequence,
         mark: Option<Class>,
@@ -2086,7 +2118,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let closed = self.run.root().free_range(term) == 0;
         let key = (
             term,
@@ -2102,22 +2134,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && self.state.shortcuts.kept
             && let Some(type_) = self.state.region.types.get(key)
         {
-            return Ok(type_);
+            return Ok(self.found(term, environment, type_));
         }
-        let type_ = self.nested(|check| check.infer_form(term, environment))?;
-        self.state.region.types.insert(key, type_);
-        Ok(type_)
+        let typed = self.nested(|check| check.infer_form(term, environment))?;
+        self.state.region.types.insert(key, typed.type_());
+        Ok(typed)
+    }
+
+    /// A term the driver read, of the type a rule found for it.
+    fn found(
+        &mut self,
+        term: Term,
+        environment: Environment,
+        type_: Value<R::Unknown>,
+    ) -> Typed<R::Unknown> {
+        self.typed(Self::read_node(term, environment), type_, |_| term)
     }
 
     fn infer_form(
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        match self.run.root().form(term) {
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let type_ = match self.run.root().form(term) {
+            Form::Projection { .. } => return self.infer_projection(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
-            Form::Variable(index) => self.infer_variable(index, environment),
+            Form::Variable(index) => return self.infer_variable(term, index, environment),
             Form::Mention(target, site) => Ok(self.mention_type(target, site)?),
             Form::Sort(_, site) => Ok(self.type_of_sort(site)?),
             // A finished term holds no unknown.
@@ -2125,15 +2168,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Function { .. } => Err(Wrong::FunctionUnexpected.into()),
             Form::Tuple { .. } => Err(Wrong::TupleUnexpected.into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
-            Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
             }
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
-            Form::Application { .. } => self.infer_application(term, environment),
+            Form::Application { .. } => return self.infer_application(term, environment),
             Form::Match { .. } => self.infer_match(term, environment),
-        }
+        }?;
+        Ok(self.found(term, environment, type_))
     }
 
     /// The type of a number or of a list of a finished term: the type it
@@ -2159,7 +2202,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => return Err(Wrong::Malformed.into()),
         };
         self.enter_erased();
-        let sort = self.infer(stated, environment);
+        let sort = self.infer(stated, environment).map(|typed| typed.type_());
         self.leave();
         self.is_sort(sort?)?;
         let type_ = self.evaluate(stated, environment)?;
@@ -2201,7 +2244,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Err(Wrong::Malformed.into());
                 }
                 self.list(type_, items.len(), |check, position, expected| {
-                    check.check(items[position], environment, expected)
+                    check
+                        .check(items[position], environment, expected)
+                        .map(|_| ())
                 })?;
             }
         }
@@ -2239,13 +2284,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[inline(never)]
     fn infer_variable(
         &mut self,
+        term: Term,
         index: u32,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         match self.state.lookup(environment, index)? {
-            Value::Local(local) => Ok(self.mention_local(local)),
+            Value::Local(local) => self.variable(Self::read_node(term, environment), local),
             _ => Err(Wrong::Malformed.into()),
         }
+    }
+
+    /// The rule of a variable: a local in scope, of the type of its
+    /// binder, used where it stands. A run that writes writes the
+    /// variable of the binder of the local (`Run::level_of`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a run that writes has the local out of scope.
+    pub fn variable(
+        &mut self,
+        node: Over<'s, R>,
+        local: crate::value::Local<R::Unknown>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let level = self.run.level_of(local, None);
+        if level.is_none() && <R::Writing as Writing>::writes(node) {
+            return Err(Wrong::Malformed.into());
+        }
+        let type_ = self.mention_local(local);
+        let level = level.unwrap_or_default();
+        Ok(self.typed(node, type_, |builder| builder.at(level)))
     }
 
     /// The type of a sequence of a finished term where none is expected.
@@ -2256,7 +2323,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
     ) -> Rule<'s, Value<R::Unknown>, R> {
         let (inside, result, _, owes) = self.statements(term, environment, None)?;
-        let found = self.infer(result, inside)?;
+        let found = self.infer(result, inside)?.type_();
         if owes {
             self.gives_a_proof(found)?;
         }
@@ -2269,15 +2336,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        let root = self.state.root;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Projection { value, field } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let subject = self.subject();
-        let value_type = self.infer(value, environment)?;
-        let value = self.state.argument(&self.run, root, value, environment)?;
-        Ok(self.projection(value_type, value, &subject, field)?.0)
+        let value = self.infer(value, environment)?;
+        self.projection(Self::read_node(term, environment), value, &subject, field)
     }
 
     /// The type of a call of a finished term.
@@ -2286,8 +2351,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        let root = self.state.root;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Application {
             function,
             arguments,
@@ -2297,21 +2361,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let arguments: Vec<Term> = arguments.iter().collect();
         let subject = self.subject();
-        let function_type = self.infer(function, environment)?;
-        let function = self
-            .state
-            .argument(&self.run, root, function, environment)?;
+        let function = self.infer(function, environment)?;
         self.call(
+            Self::read_node(term, environment),
             function,
-            function_type,
             &subject,
             arguments.len(),
             |check, parameter| {
-                let argument = arguments[parameter.position];
-                check.check(argument, environment, parameter.type_)?;
-                Ok(check
-                    .state
-                    .argument(&check.run, root, argument, environment)?)
+                check.check(
+                    arguments[parameter.position],
+                    environment,
+                    parameter.expected.type_(),
+                )
             },
         )
     }
@@ -2342,7 +2403,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let motive = motive.body;
         let subject = self.subject();
-        let scrutinee_type = self.infer(scrutinee, environment)?;
+        let scrutinee_type = self.infer(scrutinee, environment)?.type_();
         let value = self
             .state
             .argument(&self.run, root, scrutinee, environment)?;
@@ -2353,7 +2414,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             environment,
             &own,
             default,
-            |check, inside, _| check.infer(motive, inside),
+            |check, inside, _| check.infer(motive, inside).map(|typed| typed.type_()),
             |check, value| Ok(check.under(motive, environment, value)?),
             |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
             |check, offer| check.branch(term, None, &offer),
@@ -2380,15 +2441,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let part = |check: &mut Self, term| {
-            let type_ = check.infer(term, environment)?;
+            let type_ = check.infer(term, environment)?.type_();
             let value = check.state.argument(&check.run, root, term, environment)?;
             Ok::<_, Refusal<R::Unknown>>((value, type_))
         };
         self.cast(
             |check| part(check, from),
             |check| part(check, to),
-            |check| check.infer(proof, environment),
-            |check, expected| check.check(value, environment, expected),
+            |check| check.infer(proof, environment).map(|typed| typed.type_()),
+            |check, expected| check.check(value, environment, expected).map(|_| ()),
         )
     }
 
@@ -2416,7 +2477,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         self.ap(
             |check| {
-                let type_ = check.infer(family, environment)?;
+                let type_ = check.infer(family, environment)?.type_();
                 let value = check
                     .state
                     .argument(&check.run, root, family, environment)?;
@@ -2424,7 +2485,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
             |check, expected| argument(check, left, expected),
             |check, expected| argument(check, right, expected),
-            |check| check.infer(proof, environment),
+            |check| check.infer(proof, environment).map(|typed| typed.type_()),
         )
     }
 
@@ -2482,7 +2543,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::FieldCount.into());
         }
         let body = form.body;
-        self.check(body, offer.inside, offer.expected)
+        self.check(body, offer.inside, offer.expected).map(|_| ())
     }
 
     /// What a `match` of a finished term on a class of a quotient holds
@@ -2511,7 +2572,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Err(Wrong::BinderCount.into());
                 }
                 let body = form.body;
-                self.infer(body, inside)
+                self.infer(body, inside).map(|typed| typed.type_())
             }
         }
     }
@@ -2604,7 +2665,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             |check, position, inside, type_| check.default(binders[position], inside, type_),
             |_, _, _| {},
             |check, inside| {
-                let sort = check.infer(result, inside)?;
+                let sort = check.infer(result, inside)?.type_();
                 Ok((sort, check.evaluate(result, inside)?))
             },
         )?;
@@ -2675,7 +2736,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         &mut sequence,
                         mark,
                         |check, inside| {
-                            let sort = check.infer(type_, inside)?;
+                            let sort = check.infer(type_, inside)?.type_();
                             Ok::<_, Refusal<R::Unknown>>(Some((
                                 sort,
                                 check.evaluate(type_, inside)?,
@@ -2692,7 +2753,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Statement::Open { value, count } => {
                     let inside = sequence.inside();
                     let subject = self.subject();
-                    let value_type = self.infer(value, inside)?;
+                    let value_type = self.infer(value, inside)?.type_();
                     let value = self.state.argument(&self.run, root, value, inside)?;
                     owes |= self.open_statement(
                         &mut sequence,
@@ -2716,7 +2777,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let expected = expected.ok_or(Wrong::SequenceUnexpected)?;
                     let inside = sequence.inside();
                     let subject = self.subject();
-                    let value_type = self.infer(value, inside)?;
+                    let value_type = self.infer(value, inside)?.type_();
                     let value = self.state.argument(&self.run, root, value, inside)?;
                     let mut fields = 0;
                     let taking = self.take_statement(
@@ -2760,7 +2821,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         binder: Binder,
         inside: Environment,
     ) -> Rule<'s, SortAndType<R::Unknown>, R> {
-        let sort = self.infer(binder.type_, inside)?;
+        let sort = self.infer(binder.type_, inside)?.type_();
         Ok((sort, self.evaluate(binder.type_, inside)?))
     }
 
@@ -2789,23 +2850,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
         expected: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         match self.run.root().form(term) {
             Form::Function { .. } => {
-                return self.nested(|check| check.check_function(term, environment, expected));
+                self.nested(|check| check.check_function(term, environment, expected))?;
+                return Ok(self.found(term, environment, expected));
             }
             Form::Tuple { .. } => {
                 return self.nested(|check| check.check_tuple(term, environment, expected));
             }
             Form::Sequence { .. } => {
-                return self.nested(|check| check.check_sequence(term, environment, expected));
+                self.nested(|check| check.check_sequence(term, environment, expected))?;
+                return Ok(self.found(term, environment, expected));
             }
             _ => {}
         }
         let found = self.infer(term, environment)?;
-        self.has_type(found, expected, |check| {
+        self.has_type(found.type_(), expected, |check| {
             check.evaluate(term, environment).map_err(Refusal::Wrong)
-        })
+        })?;
+        Ok(self.found(term, environment, expected))
     }
 
     /// A function of a finished term against the type expected of it,
@@ -2841,7 +2905,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 check.default(binder, inside, type_)?;
                 Ok::<_, Refusal<R::Unknown>>((binder.mark, type_))
             },
-            |check, inside, result| check.check(body, inside, result),
+            |check, inside, result| check.check(body, inside, result).map(|_| ()),
         )?;
         self.function_ran(term, ran);
         Ok(())
@@ -2854,23 +2918,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
         expected: Value<R::Unknown>,
-    ) -> Rule<'s, (), R> {
-        let root = self.state.root;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Tuple { fields } = self.run.root().form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let fields: Vec<Term> = fields.iter().collect();
-        self.tuple(expected, fields.len(), |check, parameter| {
-            let field = fields[parameter.position];
-            check.check(field, environment, parameter.type_)?;
-            Ok::<_, Refusal<R::Unknown>>(check.state.argument(
-                &check.run,
-                root,
-                field,
-                environment,
-            )?)
-        })?;
-        Ok(())
+        let expected = self.expected(expected);
+        self.tuple(
+            Self::read_node(term, environment),
+            expected,
+            fields.len(),
+            |check, parameter| {
+                check.check(
+                    fields[parameter.position],
+                    environment,
+                    parameter.expected.type_(),
+                )
+            },
+        )
     }
 
     /// A sequence of a finished term against the type expected of it.
@@ -2886,7 +2951,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for taking in taken.into_iter().rev() {
             self.take_ends(taking);
         }
-        checked
+        checked.map(|_| ())
     }
 
     /// The value of a term of the block in work under one more value

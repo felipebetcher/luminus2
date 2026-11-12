@@ -12,6 +12,7 @@ use crate::check::Check;
 use crate::count::FaultKind;
 use crate::level::Level;
 use crate::rules::{Rule, Rules, Symbol};
+use crate::typed::Writing;
 use crate::value::{Instance, Value};
 
 /// Who runs the rules: the kernel over a frozen block, or an elaborator
@@ -30,6 +31,28 @@ pub trait Run<'s>: Sized {
     type Root: Read<Unknown = Self::Unknown>;
 
     fn root(&self) -> &Self::Root;
+
+    /// Who writes the node of each rule: the builder of the block in
+    /// work, or `Reads` for a run over a finished block (`typed.rs`).
+    type Writing: Writing<Unknown = Self::Unknown>;
+
+    fn writing(&mut self) -> &mut Self::Writing;
+
+    /// The level of the binder of a local in scope, for a run that
+    /// writes the block in work: in the scope now, or in that of an
+    /// unknown. None where it is not in scope there, and for a run that
+    /// reads, whose terms say their variables. O(1).
+    fn level_of(
+        &self,
+        _local: crate::value::Local<Self::Unknown>,
+        _seen_from: Option<Self::Unknown>,
+    ) -> Option<u32> {
+        None
+    }
+
+    /// Told of an unknown the writer made to stand for a term written
+    /// under fewer binders, solved to it already (`Writing::raise`).
+    fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
 
     /// The block and the member a slot of the imports of the block in work
     /// names.
@@ -311,6 +334,11 @@ pub enum Wrong {
     Malformed,
     /// A mention of a member that is not declared where it is read.
     Undeclared,
+    /// A typed part given to a rule in another position of the count
+    /// of uses than the one the rule entered for it, or kept twice
+    /// where it was counted (`typed.rs`). A fault of whoever drives the
+    /// rule: no term is wrong.
+    Misplaced,
     /// A block mentions a block the kernel did not admit.
     NotAdmitted,
     /// A call inside a cycle of calls is not smaller by the lists the

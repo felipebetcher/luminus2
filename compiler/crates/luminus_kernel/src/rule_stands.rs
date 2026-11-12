@@ -63,6 +63,7 @@ use luminus_structures::{GrowingStack, deeper, natural};
 use crate::check::Check;
 use crate::rules::{Key, Rule, Rules, Symbol, named};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::typed::Writer;
 use crate::value::{Environment, Instance, Local, Region, Value};
 
 /// Why a lemma that states a rule is no rule.
@@ -119,7 +120,7 @@ pub fn rule_stands<'a>(
         .and_then(|head| head.rules.last())
         .expect("the rule was added");
     let run = Proposal {
-        builder: TermBuilder::new(),
+        writer: Writer::new(),
         imported: Vec::new(),
         mentions: HashMap::new(),
         rules: &with,
@@ -143,7 +144,7 @@ pub fn rule_stands<'a>(
 /// The run of the questions asked of a rule: a block of no member, which
 /// mentions the lemma of each rule it reads. It keeps no level.
 struct Proposal<'s> {
-    builder: TermBuilder,
+    writer: Writer,
     imported: Vec<(&'s Arc<Block>, Member)>,
     mentions: HashMap<Symbol, Term>,
     /// The rules of the file, the one asked about among them.
@@ -156,9 +157,14 @@ impl<'s> Run<'s> for Proposal<'s> {
     type Unknown = Unknown;
     type Place = ();
     type Root = TermBuilder;
+    type Writing = Writer;
 
     fn root(&self) -> &TermBuilder {
-        &self.builder
+        &self.writer.builder
+    }
+
+    fn writing(&mut self) -> &mut Writer {
+        &mut self.writer
     }
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
@@ -166,7 +172,7 @@ impl<'s> Run<'s> for Proposal<'s> {
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.builder.solution(unknown)
+        self.writer.builder.solution(unknown)
     }
 
     fn whole(&self, _member: Member) -> bool {
@@ -187,13 +193,13 @@ impl<'s> Run<'s> for Proposal<'s> {
         if let Some(mention) = self.mentions.get(&key) {
             return Some(*mention);
         }
-        let target = self.builder.import(lemma, member);
+        let target = self.writer.builder.import(lemma, member);
         if let Target::Imported(import) = target
             && import.index() == self.imported.len()
         {
             self.imported.push((lemma, member));
         }
-        let mention = self.builder.mention(target, None);
+        let mention = self.writer.builder.mention(target, None);
         self.mentions.insert(key, mention);
         Some(mention)
     }

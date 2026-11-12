@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use luminus_kernel::{
     Check, Conversion, Environment, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Refused,
-    Region, Run, Shown, Value, Wrong,
+    Region, Run, Shown, Value, Writer, Wrong,
 };
 use luminus_terms::{
     Binder, Block, Bound, Declaration, Default, Import, Kind, Measure, Member, Read, Target, Term,
@@ -486,7 +486,7 @@ fn a_term_nests_as_deep_as_the_stack_may_grow() {
 /// stands alone to a term the test gives for the other side, and waits
 /// otherwise.
 struct Trial<'s> {
-    builder: TermBuilder,
+    writer: Writer,
     blocks: &'s [Arc<Block>],
     /// The term of each value the test may solve an unknown to.
     terms: HashMap<Value<Unknown>, Term>,
@@ -495,24 +495,29 @@ struct Trial<'s> {
 impl<'s> Run<'s> for Trial<'s> {
     type Unknown = Unknown;
     type Place = ();
-    type Root = TermBuilder;
+    type Root = Writer;
+    type Writing = Writer;
 
-    fn root(&self) -> &TermBuilder {
-        &self.builder
+    fn root(&self) -> &Writer {
+        &self.writer
+    }
+
+    fn writing(&mut self) -> &mut Writer {
+        &mut self.writer
     }
 
     fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
-        let (block, member) = self.builder.imported(import);
+        let (block, member) = self.writer.imported(import);
         let held = self.blocks.iter().find(|held| Arc::ptr_eq(held, block));
         (held.unwrap(), member)
     }
 
     fn solution(&self, unknown: Unknown) -> Option<Term> {
-        self.builder.solution(unknown)
+        self.writer.solution(unknown)
     }
 
     fn whole(&self, member: Member) -> bool {
-        self.builder.termination(member).is_some()
+        self.writer.termination(member).is_some()
     }
 
     fn flexible(
@@ -524,7 +529,7 @@ impl<'s> Run<'s> for Trial<'s> {
         let solution = check.run().terms.get(&other).copied();
         match (flexible, solution) {
             (Value::Unknown(_), Some(solution)) => {
-                check.run_mut().builder.solve(unknown, solution);
+                check.run_mut().writer.solve(unknown, solution);
                 Ok(Conversion::Equal)
             }
             _ => Ok(Conversion::Stuck(unknown)),
@@ -548,7 +553,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     let sum = builder.application(add, &[unknown_term, zero]);
 
     let trial = Trial {
-        builder,
+        writer: Writer::over(builder),
         blocks: &blocks,
         terms: HashMap::new(),
     };
@@ -572,7 +577,7 @@ fn a_comparison_waits_on_an_unknown_and_one_given_up_leaves_nothing() {
     // Given up, and solved to `1` instead: the sum is `1`, and nothing the
     // first attempt computed or found equal is left.
     check.rollback(checkpoint);
-    check.run_mut().builder.unsolve(unknown);
+    check.run_mut().writer.unsolve(unknown);
     assert_eq!(check.convert(unknown_value, one), Ok(Conversion::Equal));
     assert_eq!(check.convert(sum, zero), Ok(Conversion::Different));
     assert_eq!(check.convert(sum, one), Ok(Conversion::Equal));

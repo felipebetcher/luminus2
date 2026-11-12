@@ -49,8 +49,8 @@ use crate::elaboration::{
     Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
 };
 use crate::names::{At, Place};
-use crate::quote::{Escape, Renaming, Target, quote, quote_renamed};
 use crate::walk::take_up;
+use luminus_kernel::{Escape, QuoteTarget as Target, Renaming, quote, quote_renamed};
 
 /// Compares two values where the head of `flexible` is the unsolved
 /// `unknown`.
@@ -89,7 +89,7 @@ pub(crate) fn flexible(
             Ok(term) => {
                 keep(check, trial);
                 let term = with_its_type(check, unknown, term);
-                check.run_mut().solve(unknown, term);
+                check.solve_unknown(unknown, term);
                 Conversion::Equal
             }
             Err(escape) => {
@@ -148,7 +148,7 @@ fn inverse(
     home: Environment,
     read: Environment,
 ) -> Result<Option<Renaming>, Wrong> {
-    let depth = check.run().builder.unknown_depth(unknown);
+    let depth = check.run().writer.unknown_depth(unknown);
     let Some(differ) = check.differing(home, read, depth) else {
         return Ok(None);
     };
@@ -184,7 +184,7 @@ fn inverse(
 /// scope. O(the type) for a function or a tuple, and nothing otherwise.
 fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
     if !matches!(
-        check.run().builder.form(term),
+        check.run().writer.form(term),
         Form::Function { .. } | Form::Tuple { .. }
     ) {
         return term;
@@ -196,7 +196,7 @@ fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
         return term;
     };
     keep(check, trial);
-    let builder = &mut check.run_mut().builder;
+    let builder = check.run_mut().writer.raw();
     let depth = builder.unknown_depth(unknown);
     let detached = builder.detach(depth);
     let variable = builder.bind();
@@ -223,7 +223,7 @@ fn solve(
         Ok(term) => {
             keep(check, trial);
             let term = with_its_type(check, unknown, term);
-            check.run_mut().solve(unknown, term);
+            check.solve_unknown(unknown, term);
             Ok(Ok(()))
         }
         Err(escape) => {
@@ -286,7 +286,7 @@ fn compare(
     match check.fits(found, expected) {
         Ok(()) => {
             if let Some(kept) = kept {
-                check.run_mut().waiting[kept as usize].done = true;
+                check.run_mut().waiting[kept as usize].what = Waits::Done;
             }
             Ok(())
         }
@@ -299,7 +299,6 @@ fn compare(
                     place,
                     refined,
                     next: None,
-                    done: false,
                 });
                 run.waiting.len() as u32 - 1
             });
@@ -315,10 +314,8 @@ fn compare(
 pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
     while let Some(kept) = check.run_mut().ready.pop() {
         let waiting = &check.run().waiting[kept as usize];
-        if waiting.done {
-            continue;
-        }
         match waiting.what {
+            Waits::Done => {}
             Waits::Comparison { found, expected } => {
                 let (place, refined) = (waiting.place, waiting.refined);
                 let from = stand_under(check, refined);
@@ -328,7 +325,7 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
             }
             Waits::Kind(ref question) => {
                 let (question, place, refined) = (question.clone(), waiting.place, waiting.refined);
-                check.run_mut().waiting[kept as usize].done = true;
+                check.run_mut().waiting[kept as usize].what = Waits::Done;
                 let from = stand_under(check, refined);
                 let asked = check.kind_asked(question);
                 stand_under(check, from);
@@ -375,7 +372,7 @@ pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     while let Some(&kept) = check.run().unsettled_walks.get(next) {
         next += 1;
         let waiting = &check.run().waiting[kept as usize];
-        if let (false, Waits::Walk(walk)) = (waiting.done, &waiting.what)
+        if let Waits::Walk(walk) = &waiting.what
             && walk.step().chooses(check)
         {
             take_up(check, kept, true)?;
@@ -417,7 +414,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let entry = &check.run().unknowns[index];
     if entry.dead
         || matches!(entry.role, Role::Kind)
-        || check.run().builder.solution(entry.unknown).is_some()
+        || check.run().writer.solution(entry.unknown).is_some()
     {
         return Ok(());
     }
@@ -656,7 +653,7 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     while let Some(&index) = check.run().unsettled.get(next) {
         next += 1;
         let entry = &check.run().unknowns[index as usize];
-        if entry.dead || check.run().builder.solution(entry.unknown).is_some() {
+        if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
             continue;
         }
         let (unknown, type_) = (entry.unknown, entry.type_);
@@ -679,7 +676,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     // runs.
     for kept in 0..check.run().waiting.len() {
         let waiting = &check.run().waiting[kept];
-        if let (false, Waits::Walk(walk)) = (waiting.done, &waiting.what)
+        if let Waits::Walk(walk) = &waiting.what
             && walk.step().is_number(check)
         {
             take_up(check, kept as u32, true)?;
@@ -688,7 +685,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     }
     for kept in 0..check.run().waiting.len() {
         let waiting = &check.run().waiting[kept];
-        let (false, Waits::Comparison { found, expected }) = (waiting.done, &waiting.what) else {
+        let Waits::Comparison { found, expected } = &waiting.what else {
             continue;
         };
         let (found, expected, place) = (*found, *expected, waiting.place);
@@ -699,7 +696,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         match compared {
             Ok(Conversion::Equal) => {
                 keep(check, trial);
-                check.run_mut().waiting[kept].done = true;
+                check.run_mut().waiting[kept].what = Waits::Done;
                 drain(check)?;
             }
             Ok(Conversion::Stuck(_)) => give_up(check, trial),
@@ -721,8 +718,8 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns[*index];
         let found = match entry.role {
-            Role::Kind => run.builder.kind_found(entry.unknown).is_some(),
-            _ => run.builder.solution(entry.unknown).is_some(),
+            Role::Kind => run.writer.kind_found(entry.unknown).is_some(),
+            _ => run.writer.solution(entry.unknown).is_some(),
         };
         !entry.dead && !found
     });

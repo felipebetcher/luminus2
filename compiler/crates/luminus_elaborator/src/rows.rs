@@ -151,7 +151,7 @@ pub(crate) fn match_rows<'s>(
     subject: Subject,
     expected: Value<Unknown>,
 ) -> Elab<Term> {
-    let depth = check.run().builder.depth();
+    let depth = check.run().writer.depth();
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root(term, depth),
@@ -191,7 +191,7 @@ pub(crate) fn bind_rows<'s>(
     subject: Subject,
     expected: Value<Unknown>,
 ) -> Elab<()> {
-    let depth = check.run().builder.depth();
+    let depth = check.run().writer.depth();
     let mut rows = Rows {
         places: vec![Place {
             at: Stands::Root(term, depth),
@@ -238,7 +238,7 @@ impl Rows {
                     check.mention_local(local);
                 }
                 let _ = type_;
-                (check.run_mut().builder.at(level), subject)
+                (check.run_mut().writer.raw().at(level), subject)
             }
         }
     }
@@ -256,7 +256,7 @@ impl Rows {
         };
         let term = match self.places[place].at {
             Stands::Root(term, depth) => check.run_mut().raised(term, depth),
-            Stands::Level(level) => check.run_mut().builder.at(level),
+            Stands::Level(level) => check.run_mut().writer.raw().at(level),
         };
         (term, local)
     }
@@ -483,7 +483,7 @@ impl Rows {
             known.then_some(expected),
             |_, _, binding| bindings.push(binding),
         )?;
-        writing.statements.push(Bound::Open {
+        writing.written.push_written(Bound::Open {
             value: term,
             count: fields.count as u32,
         });
@@ -538,7 +538,7 @@ impl Rows {
             None,
             |_, _, binding| bindings.push(binding),
         )?;
-        writing.statements.push(Bound::Open {
+        writing.written.push_written(Bound::Open {
             value: term,
             count: count as u32,
         });
@@ -613,9 +613,9 @@ impl Rows {
             );
             let run = check.run_mut();
             let level = run.scope.len() as u32;
-            let variable = run.builder.bind();
+            let variable = run.writer.raw().bind();
             let written = name.map(|name| statement.token_text(name));
-            bound.push((variable, written.map(|written| run.builder.name(written))));
+            bound.push((variable, written.map(|written| run.writer.name(written))));
             run.enter(written, *field);
             let type_ = match field {
                 Value::Local(local) => check.local_type(*local),
@@ -657,7 +657,7 @@ impl Rows {
             )),
             kind @ (Kind::Record | Kind::Through(_)) => {
                 let run = check.run();
-                let (depth, environment) = (run.scope.len(), run.environment);
+                let (depth, environment) = (run.scope.len(), run.writer.environment_now());
                 let mut writing = Writing::new(check, 1);
                 let split = match kind {
                     Kind::Through(count) => {
@@ -680,11 +680,11 @@ impl Rows {
                     Self::arms(check, &rows, place, None, of, &constructors)?;
                 let Place { type_, value, .. } = self.places[place];
                 let (term, subject) = self.mention(check, place);
-                let variable = check.run_mut().builder.bind();
+                let variable = check.run_mut().writer.raw().bind();
                 let motive = write_back(check, expected)?;
                 let run = check.run_mut();
-                let constant = run.builder.branch(&[(variable, None)], motive);
-                let (depth, environment) = (run.scope.len(), run.environment);
+                let constant = run.writer.raw().branch(&[(variable, None)], motive);
+                let (depth, environment) = (run.scope.len(), run.writer.environment_now());
                 // A scrutinee that waits and is no variable is refined
                 // nowhere: the type expected is read with each of its
                 // occurrences as the constructor of the branch, where
@@ -697,16 +697,16 @@ impl Rows {
                     && matches!(check.one_value(type_), Ok(None));
                 let abstracted = match waits {
                     true => {
-                        let variable = check.run_mut().builder.bind();
-                        let level = check.run().builder.depth() - 1;
-                        let body = crate::quote::quote_abstracting(check, expected, value, level);
+                        let variable = check.run_mut().writer.raw().bind();
+                        let level = check.run().writer.depth() - 1;
+                        let body = luminus_kernel::quote_abstracting(check, expected, value, level);
                         let run = check.run_mut();
                         match body {
                             Ok(body) if body != motive => {
-                                Some((body, run.builder.branch(&[(variable, None)], body)))
+                                Some((body, run.writer.raw().branch(&[(variable, None)], body)))
                             }
                             _ => {
-                                run.builder.abandon(level);
+                                run.writer.raw().abandon(level);
                                 None
                             }
                         }
@@ -744,7 +744,7 @@ impl Rows {
                     },
                     |check, hypothesis| stated(check, node, &hypothesis),
                     |check, offer| {
-                        check.run_mut().environment = offer.inside;
+                        check.run_mut().writer.stand_in(offer.inside);
                         sync_refinement(check);
                         if let Arm::Constructor(number) = offer.arm {
                             let name = constructors[number as usize].name.clone();
@@ -755,7 +755,7 @@ impl Rows {
                         self.places.truncate(places);
                         let run = check.run_mut();
                         run.leave(depth);
-                        run.environment = environment;
+                        run.writer.stand_in(environment);
                         match offer.arm {
                             Arm::Constructor(number) => {
                                 written.borrow_mut().push((number, branch?));
@@ -782,11 +782,11 @@ impl Rows {
                             names,
                             equation,
                         } => {
-                            check.run_mut().environment = inside;
+                            check.run_mut().writer.stand_in(inside);
                             let proved = respected(check, node, names, equation);
                             let run = check.run_mut();
                             run.leave(depth);
-                            run.environment = environment;
+                            run.writer.stand_in(environment);
                             let (goal, branch) = proved?;
                             respecting = Some(branch);
                             Ok(goal)
@@ -806,7 +806,8 @@ impl Rows {
                 };
                 let run = check.run_mut();
                 Ok(run
-                    .builder
+                    .writer
+                    .raw()
                     .match_respecting(term, motive, &written, otherwise, respecting))
             }
         }
@@ -904,14 +905,18 @@ impl Rows {
         for hypothesis in offer.hypotheses {
             types.push(hypothesis_type(check, *hypothesis)?);
             let run = check.run_mut();
-            bound.push((run.builder.bind(), None));
+            bound.push((run.writer.raw().bind(), None));
             run.enter(None, *hypothesis);
         }
         let expected = offer.expected;
         let body = front::body(check, |check| {
             check.nested(|check| self.tree(check, inner, expected))
         })?;
-        Ok(check.run_mut().builder.branch_with(&bound, &types, body))
+        Ok(check
+            .run_mut()
+            .writer
+            .raw()
+            .branch_with(&bound, &types, body))
     }
 
     /// The row taken: each name it bound that is not the name of its
@@ -936,7 +941,7 @@ impl Rows {
         match row.gives {
             Gives::Body(body) => {
                 self.name_places(check, row)?;
-                check_against(check, body, expected)
+                Ok(check_against(check, body, expected)?.term())
             }
             Gives::Names => self.names(check, row, expected),
             Gives::Rest => Err(Wrong::Malformed.into()),
@@ -964,8 +969,13 @@ impl Rows {
             };
             let (term, local) = self.named(check, place);
             let Place { type_, value, .. } = self.places[place];
-            let depth = check.run().builder.depth();
-            fields.push((written, term, type_, value, local, depth, None));
+            fields.push(crate::expression::TupleField {
+                name: written,
+                part: Some(crate::expression::FieldPart::Place(term)),
+                type_,
+                value,
+                held: local,
+            });
         }
         let (term, found) = crate::expression::tuple_of(check, self.node, fields, true)?;
         crate::unify::fits(check, found, expected, at_node(self.node))?;
@@ -996,7 +1006,7 @@ impl Rows {
         let Some((fields, signs)) = field_signs(check, motive)? else {
             return Err(Wrong::Malformed.into());
         };
-        let environment = check.run().environment;
+        let environment = check.run().writer.environment_now();
         let value = check.argument(term, environment)?;
         let subject = check.subject();
         writing.reserve(check, fields.count);
@@ -1011,7 +1021,7 @@ impl Rows {
             Some(expected),
             |_, _, binding| bindings.push(binding),
         )?;
-        writing.statements.push(Bound::Open {
+        writing.written.push_written(Bound::Open {
             value: term,
             count: fields.count as u32,
         });
@@ -1169,7 +1179,7 @@ impl Rows {
                     let Place { type_, value, .. } = self.places[place];
                     let (term, subject) = self.mention(check, place);
                     let run = check.run();
-                    let (depth, environment) = (run.scope.len(), run.environment);
+                    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
                     let mut written: Vec<(u32, Branch)> = Vec::new();
                     let mut otherwise = None;
                     let node = self.node;
@@ -1199,13 +1209,13 @@ impl Rows {
                         |_, _, binding| bindings.push(binding),
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
-                            check.run_mut().environment = offer.inside;
+                            check.run_mut().writer.stand_in(offer.inside);
                             sync_refinement(check);
                             let branch = self.branch(check, others, &numbers, place, &offer);
                             self.places.truncate(places);
                             let run = check.run_mut();
                             run.leave(depth);
-                            run.environment = environment;
+                            run.writer.stand_in(environment);
                             match offer.arm {
                                 Arm::Constructor(number) => written.push((number, branch?)),
                                 Arm::Default | Arm::Motive | Arm::Respects => {
@@ -1259,7 +1269,7 @@ impl Rows {
                         types.push(hypothesis_type(check, hypothesis)?);
                         writing.name(check, None, hypothesis)?;
                     }
-                    writing.statements.push(Bound::Take {
+                    writing.written.push_written(Bound::Take {
                         value: term,
                         constructor: taken,
                         count,
@@ -1319,7 +1329,7 @@ fn respected(
     let mut bound = Vec::with_capacity(3);
     for name in names {
         let run = check.run_mut();
-        bound.push((run.builder.bind(), None));
+        bound.push((run.writer.raw().bind(), None));
         run.enter(None, name);
     }
     // The three names are the innermost of the scope and prove nothing
@@ -1365,7 +1375,13 @@ fn respected(
             for name in names {
                 arguments.push(write_back(check, name)?);
             }
-            proof = Some(check.run_mut().builder.application(function, &arguments));
+            proof = Some(
+                check
+                    .run_mut()
+                    .writer
+                    .raw()
+                    .application(function, &arguments),
+            );
             break;
         }
     }
@@ -1378,7 +1394,7 @@ fn respected(
             ),
         ));
     };
-    Ok((goal, check.run_mut().builder.branch(&bound, proof)))
+    Ok((goal, check.run_mut().writer.raw().branch(&bound, proof)))
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the

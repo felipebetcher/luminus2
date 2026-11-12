@@ -36,7 +36,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Environment, Later, Subject, Value};
+use luminus_kernel::{Environment, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Member, Term, Unknown};
 
@@ -47,7 +47,6 @@ use crate::unify::fits;
 
 /// A step of the walk that reads the head of a type, with what it was
 /// given.
-#[derive(Clone, Copy)]
 pub(crate) enum Step<'s> {
     /// An expression against the type expected of it.
     Check {
@@ -56,16 +55,14 @@ pub(crate) enum Step<'s> {
     },
     /// A field of a value that is walked.
     Project {
-        term: Term,
-        type_: Value<Unknown>,
+        value: Typed<Unknown>,
         subject: Subject,
         name: Token,
     },
     /// A call of a function that is walked.
     Call {
         node: Node,
-        function: Term,
-        function_type: Value<Unknown>,
+        function: Typed<Unknown>,
         subject: Subject,
         entries: Children<'s>,
     },
@@ -82,7 +79,6 @@ pub(crate) enum Step<'s> {
 }
 
 /// A step that waits, and where it stood.
-#[derive(Clone, Copy)]
 pub(crate) struct Walk<'s> {
     step: Step<'s>,
     /// The unknown that stands for its term, and the type of that term.
@@ -110,11 +106,11 @@ pub(crate) fn postpone<'s>(
     type_: Option<Value<Unknown>>,
     on: Unknown,
     at: At,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let later = check.later();
     let run = check.run_mut();
     let place = run.place(at);
-    let environment = run.environment;
+    let environment = run.writer.environment_now();
     let type_ = match type_ {
         Some(type_) => type_,
         None => {
@@ -142,12 +138,11 @@ pub(crate) fn postpone<'s>(
         place,
         refined,
         next: None,
-        done: false,
     });
     let kept = run.waiting.len() as u32 - 1;
     run.unsettled_walks.push(kept);
     run.wait(on, kept);
-    Ok((term, type_))
+    Ok(crate::expression::door(check, (term, type_)))
 }
 
 /// Takes up a walk that was woken: its step goes on where it stood, and
@@ -156,21 +151,28 @@ pub(crate) fn postpone<'s>(
 pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let run = check.run_mut();
     let waiting = &mut run.waiting[kept as usize];
-    let Waits::Walk(walk) = waiting.what else {
+    if !matches!(waiting.what, Waits::Walk(_)) {
+        return Ok(());
+    }
+    let Waits::Walk(walk) = std::mem::replace(&mut waiting.what, Waits::Done) else {
         return Ok(());
     };
-    waiting.done = true;
     let at = waiting.place.at;
     let refined = waiting.refined;
 
     // Where the walk is taken up from, to come back to.
-    let from = (run.here(), run.environment, run.self_value, run.self_type);
+    let from = (
+        run.here(),
+        run.writer.environment_now(),
+        run.self_value,
+        run.self_type,
+    );
     let aliases = std::mem::replace(&mut run.aliases, walk.aliases);
     let result_parameters = run.result_parameters.take();
-    let depth = run.builder.unknown_depth(walk.placeholder);
+    let depth = run.writer.raw().unknown_depth(walk.placeholder);
     run.move_to(walk.scope);
-    let detached = run.builder.detach(depth);
-    run.environment = walk.environment;
+    let detached = run.writer.raw().detach(depth);
+    run.writer.stand_in(walk.environment);
     run.self_value = walk.self_value;
     run.self_type = walk.self_type;
 
@@ -184,11 +186,12 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     crate::elaboration::stand_under(check, under);
 
     let run = check.run_mut();
-    run.builder.abandon(depth);
-    run.builder.attach(detached);
+    run.writer.raw().abandon(depth);
+    run.writer.raw().attach(detached);
     run.move_to(from.0);
     run.aliases = aliases;
-    (run.environment, run.self_value, run.self_type) = (from.1, from.2, from.3);
+    run.writer.stand_in(from.1);
+    (run.self_value, run.self_type) = (from.2, from.3);
     run.result_parameters = result_parameters;
 
     let (term, found) = outcome.map_err(|stop| blame(check, stop, at))?;
@@ -208,7 +211,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
             ));
         }
     }
-    check.run_mut().solve(walk.placeholder, term);
+    check.solve_unknown(walk.placeholder, term);
     match found {
         Some(found) => fits(check, found, walk.type_, at),
         None => crate::unify::drain(check),
@@ -236,26 +239,24 @@ impl<'s> Step<'s> {
                         crate::literals::number(check, node, token, Some(expected), true)?;
                     return Ok((term, None));
                 }
-                Ok((check_against(check, node, expected)?, None))
+                Ok((check_against(check, node, expected)?.term(), None))
             }
             Self::Project {
-                term,
-                type_,
+                value,
                 subject,
                 name,
             } => {
-                let (term, found) = project(check, term, type_, subject, name)?;
-                Ok((term, Some(found)))
+                let typed = project(check, value, subject, name)?;
+                Ok((typed.term(), Some(typed.type_())))
             }
             Self::Call {
                 node,
                 function,
-                function_type,
                 subject,
                 entries,
             } => {
-                let (term, found) = call(check, node, function, function_type, subject, entries)?;
-                Ok((term, Some(found)))
+                let typed = call(check, node, function, subject, entries)?;
+                Ok((typed.term(), Some(typed.type_())))
             }
             Self::Match {
                 node,
@@ -273,10 +274,10 @@ impl<'s> Step<'s> {
 
     /// Whether the step is one that chooses for itself where the end of
     /// its statement comes: a tuple, which makes its own type.
-    pub(crate) fn chooses(self, check: &Ck<'s>) -> bool {
+    pub(crate) fn chooses(&self, check: &Ck<'s>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
-                check.run().statement.expression(node),
+                check.run().statement.expression(*node),
                 Expression::Tuple { .. }
             ),
             _ => false,
@@ -288,10 +289,10 @@ impl<'s> Step<'s> {
     /// Whether the step is a number that waits on the type expected of
     /// it: it is decided when its definition ends
     /// (`language/values.md`, Literals).
-    pub(crate) fn is_number(self, check: &Ck<'s>) -> bool {
+    pub(crate) fn is_number(&self, check: &Ck<'s>) -> bool {
         match self {
             Self::Check { node, .. } => matches!(
-                check.run().statement.expression(node),
+                check.run().statement.expression(*node),
                 Expression::Number(_)
             ),
             _ => false,
@@ -300,7 +301,7 @@ impl<'s> Step<'s> {
 }
 
 impl<'s> Walk<'s> {
-    pub(crate) fn step(&self) -> Step<'s> {
-        self.step
+    pub(crate) fn step(&self) -> &Step<'s> {
+        &self.step
     }
 }
