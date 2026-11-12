@@ -106,6 +106,7 @@ fn files_under(directory: &Path, files: &mut Vec<PathBuf>) {
 
 /// What a program is to the run: its roots, the paths the run names, and
 /// every file whose marks count.
+#[derive(Clone)]
 pub struct Program {
     pub name: String,
     pub roots: Vec<(String, PathBuf)>,

@@ -1,0 +1,1158 @@
+//! The rewrites of the test of meetings: each reads the tree of a file
+//! and gives the places where it applies, as edits of the text.
+//!
+//! A rewrite keeps the meaning of a program and makes a part of it pass
+//! through one more feature. It applies at a place where the source
+//! writes the type expected, since a wrapper that hides that type would
+//! change what a constructor with no type, a number or a `_` is read
+//! as. There are three such places, found from the syntax alone: the
+//! value of a definition that states its type, at the top level or in a
+//! block, and the body of a function that writes its result.
+//!
+//! A site is the edits of one place. An edit replaces a range of the
+//! text by pieces, each a text or a range of the source written again.
+//! A range written again is rendered with the sites inside it, so a
+//! rewrite that copies a branch copies it as rewritten: the text grows
+//! by a factor for each level at which sites nest, which is two or three
+//! levels in the programs of `tests/`.
+//!
+//! Finding the sites of a rewrite is O(the nodes of the file). Rendering
+//! is O(the edits) for each range rendered, over the text written.
+
+use std::ops::Range;
+
+use luminus_syntax::{
+    BinderForm, Expression, Mark, NodeKind, Pattern, Statement, StatementForm, SyntaxTree,
+};
+
+/// What the compiler must say of a rewritten program.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Expectation {
+    /// What it said of the program before: the rewrite keeps the
+    /// meaning.
+    Same,
+}
+
+/// A rewrite, named by the feature it makes a program pass through.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Rewrite {
+    /// The value is the one row of a `match` on a closed scrutinee, which
+    /// computes: the row of the other constructor is left out, since a
+    /// row that does not fit is no code and a call that runs is refused
+    /// in it.
+    UnderMatch,
+    /// The value is both rows of a `match` on a scrutinee that waits.
+    UnderWaitingMatch,
+    /// The same, the second row a default branch.
+    UnderDefault,
+    /// The same, as one row of two patterns joined by `|`.
+    UnderOrPattern,
+    /// The value is the row of a `match` on a proof that never unfolds.
+    UnderProof,
+    /// The value after a binding by a pattern on a scrutinee that waits,
+    /// whose `else` gives it too.
+    BindingWithElse,
+    /// The rows of a `match` after the first go behind a default branch
+    /// that names the scrutinee and matches on the name.
+    RowsBehindName,
+    /// The value is bound to a local of its type and the local given.
+    BoundLocal,
+    /// A stated type is bound to a local that states no type.
+    TypeBoundLocal,
+    /// A stated type becomes a definition that states no type.
+    TypeNamed,
+    /// The value is the body of a function written in place and called.
+    CalledFunction,
+    /// The value goes through a tuple and is read by its field.
+    TupleField,
+    /// The value goes through a tuple and is taken by a pattern.
+    TuplePattern,
+    /// A definition is declared, then defined.
+    DeclaredAhead,
+    /// Two definitions that follow one another are both declared, then
+    /// both defined.
+    DeclaredTogether,
+    /// The first statements of a file become another module, and the
+    /// rest read its names.
+    AnotherModule,
+    /// A number of type `Natural` is written as successors of zero.
+    NumeralAsSuccessors,
+    /// Successors of zero of type `Natural` are written as a number.
+    SuccessorsAsNumeral,
+}
+
+/// What the rewrites that match on a value declare, at the top of the
+/// file, each by the name it declares: a type of two constructors, a
+/// value of it that waits, and a proof about it, which never unfolds.
+const MEETING: (&str, &str) = ("Meeting", "Meeting = free type { Here, There };\n");
+const WAITING: (&str, &str) = ("meeting_where", "external meeting_where: Meeting;\n");
+const PROOF: (&str, &str) = (
+    "meeting_same",
+    "meeting_same = function (m: Meeting) -> Equal(m, m) { .Reflexivity };\n",
+);
+
+impl Rewrite {
+    pub const ALL: [Self; 18] = [
+        Self::UnderMatch,
+        Self::UnderWaitingMatch,
+        Self::UnderDefault,
+        Self::UnderOrPattern,
+        Self::UnderProof,
+        Self::BindingWithElse,
+        Self::RowsBehindName,
+        Self::BoundLocal,
+        Self::TypeBoundLocal,
+        Self::TypeNamed,
+        Self::CalledFunction,
+        Self::TupleField,
+        Self::TuplePattern,
+        Self::DeclaredAhead,
+        Self::DeclaredTogether,
+        Self::AnotherModule,
+        Self::NumeralAsSuccessors,
+        Self::SuccessorsAsNumeral,
+    ];
+
+    /// The name a run is given it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::UnderMatch => "under-match",
+            Self::UnderWaitingMatch => "under-waiting-match",
+            Self::UnderDefault => "under-default",
+            Self::UnderOrPattern => "under-or-pattern",
+            Self::UnderProof => "under-proof",
+            Self::BindingWithElse => "binding-with-else",
+            Self::RowsBehindName => "rows-behind-name",
+            Self::BoundLocal => "bound-local",
+            Self::TypeBoundLocal => "type-bound-local",
+            Self::TypeNamed => "type-named",
+            Self::CalledFunction => "called-function",
+            Self::TupleField => "tuple-field",
+            Self::TuplePattern => "tuple-pattern",
+            Self::DeclaredAhead => "declared-ahead",
+            Self::DeclaredTogether => "declared-together",
+            Self::AnotherModule => "another-module",
+            Self::NumeralAsSuccessors => "numeral-as-successors",
+            Self::SuccessorsAsNumeral => "successors-as-numeral",
+        }
+    }
+
+    /// What the compiler must say of the program it gives. A rewrite
+    /// that breaks the meaning says the code it must be refused with
+    /// here, and the rest of the test does not change.
+    pub fn expects(self) -> Expectation {
+        Expectation::Same
+    }
+
+    /// The site that declares what it needs in a file it has a site in,
+    /// but for what the file declares already: at the top of the file,
+    /// or after the type where the file declares that.
+    pub fn preamble(self, tree: &SyntaxTree) -> Option<Site> {
+        let declarations: &[(&str, &str)] = match self {
+            Self::UnderMatch => &[MEETING],
+            Self::UnderWaitingMatch
+            | Self::UnderDefault
+            | Self::UnderOrPattern
+            | Self::BindingWithElse => &[MEETING, WAITING],
+            Self::UnderProof => &[MEETING, PROOF],
+            _ => &[],
+        };
+        let declared: String = declarations
+            .iter()
+            .filter(|(name, _)| !defines(tree, name))
+            .map(|(_, declaration)| *declaration)
+            .collect();
+        let after = tree
+            .statements()
+            .find(|statement| name_of(*statement) == Some(MEETING.0))
+            .map_or(0, |statement| statement.node_bytes(statement.root()).end);
+        (!declared.is_empty()).then(|| Site {
+            statement: 0,
+            more: 0,
+            edits: vec![Edit {
+                range: after..after,
+                pieces: vec![Piece::Text(if after == 0 {
+                    declared
+                } else {
+                    format!("\n{}", declared.trim_end())
+                })],
+            }],
+        })
+    }
+
+    /// Whether its sites are taken one at a time, each a program of its
+    /// own, and not all together.
+    pub fn one_at_a_time(self) -> bool {
+        self == Self::AnotherModule
+    }
+}
+
+/// A part of what an edit writes.
+pub enum Piece {
+    Text(String),
+    /// A range of the source, written with the sites inside it.
+    Source(Range<u32>),
+}
+
+/// A range of the text and what stands in its place.
+pub struct Edit {
+    pub range: Range<u32>,
+    pub pieces: Vec<Piece>,
+}
+
+/// One place where a rewrite applies.
+pub struct Site {
+    /// The top-level statement it is in.
+    pub statement: usize,
+    /// How many statements after that one it writes in too.
+    pub more: usize,
+    pub edits: Vec<Edit>,
+}
+
+fn text(text: &str) -> Piece {
+    Piece::Text(text.to_owned())
+}
+
+/// A place where the source writes the type expected.
+struct Place {
+    statement: usize,
+    /// Whether it is the value of a top-level definition, which is
+    /// closed.
+    top: bool,
+    /// Whether no other statement of the program names the definition
+    /// it is in, so that nothing asks what the definition computes to.
+    leaf: bool,
+    /// Whether it is the body of the function a top-level definition
+    /// is.
+    outer: bool,
+    /// Whether the stated type is a name the file declares in the
+    /// program: a field of it in a tuple is held, so what is given for
+    /// it runs.
+    held: bool,
+    /// Whether the stated type reads the same wherever a type stands.
+    plain: bool,
+    /// Whether it is the body of a function, which must stay a block.
+    body: bool,
+    /// The type as written, where it can be written again as a type: not
+    /// one under a mark, and not a result that gives a parameter back.
+    stated: Option<Range<u32>>,
+    value: Range<u32>,
+    /// The kind of the value.
+    kind: NodeKind,
+}
+
+/// Whether a stated type can be written again where a type stands: a
+/// `_` written again is another unknown.
+fn written_again(statement: Statement<'_>, stated: luminus_syntax::Node) -> bool {
+    let hole = statement
+        .tokens(stated)
+        .any(|token| statement.token_kind(token) == luminus_syntax::TokenKind::Underscore);
+    if hole {
+        return false;
+    }
+    match statement.kind(stated) {
+        NodeKind::Marked => false,
+        NodeKind::Binders => statement
+            .children(stated)
+            .all(|binder| matches!(statement.binder(binder), BinderForm::Binder { .. })),
+        _ => true,
+    }
+}
+
+/// The places of a file, in the order of the source.
+fn places(tree: &SyntaxTree, named_elsewhere: &dyn Fn(&str) -> bool) -> Vec<Place> {
+    let mut places = Vec::new();
+    let statements: Vec<_> = tree.statements().collect();
+    let in_program = in_program(tree);
+    for (index, statement) in tree.statements().enumerate() {
+        let top_value = match statement.statement(statement.root()) {
+            StatementForm::Definition { value, .. } => Some(value),
+            _ => None,
+        };
+        let leaf = name_of(statement).is_some_and(|name| {
+            !named_elsewhere(name)
+                && statements.iter().enumerate().all(|(other, statement)| {
+                    other == index || !mentions(*statement, &(0..u32::MAX), name)
+                })
+        });
+        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
+            let (stated, value, body) = match statement.kind(node) {
+                NodeKind::Definition => match statement.statement(node) {
+                    StatementForm::Definition {
+                        declared_type: Some(stated),
+                        value,
+                        ..
+                    } => (stated, value, false),
+                    _ => continue,
+                },
+                NodeKind::Function => match statement.expression(node) {
+                    Expression::Function {
+                        result: Some(result),
+                        body: Some(body),
+                        ..
+                    } => (result, body, true),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            // A `type` is read only as the value of a definition.
+            if statement.kind(value) == NodeKind::Type {
+                continue;
+            }
+            let top = node.index() == 0;
+            // A function written as a field of a record, in the value of
+            // a top-level definition, is a definition of its own: under
+            // a wrapper it is a function of the value.
+            // And a definition that is a function is one by its value:
+            // `self` names it there, and its calls go down by its
+            // binders.
+            if top && (holds_function(statement, value) || is_function(statement, value)) {
+                continue;
+            }
+            places.push(Place {
+                statement: index,
+                top,
+                leaf,
+                plain: !reads_what_is_expected(tree, statement, stated),
+                outer: body && top_value == Some(node),
+                held: in_program.contains(&source(tree, &statement.node_bytes(stated))),
+                body,
+                stated: written_again(statement, stated).then(|| statement.node_bytes(stated)),
+                value: statement.node_bytes(value),
+                kind: statement.kind(value),
+            });
+        }
+    }
+    places
+}
+
+/// The nodes of a statement that stand in a range of its bytes.
+fn nodes_in<'tree>(
+    statement: Statement<'tree>,
+    bytes: Range<u32>,
+) -> impl Iterator<Item = luminus_syntax::Node> + 'tree {
+    (0..statement.node_count())
+        .map(luminus_syntax::Node::from_index)
+        .filter(move |node| {
+            let inner = statement.node_bytes(*node);
+            inner.start >= bytes.start && inner.end <= bytes.end
+        })
+}
+
+/// Whether a function with a body or a lambda stands inside a value
+/// that is neither.
+fn holds_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
+    nodes_in(statement, statement.node_bytes(value))
+        .filter(|node| *node != value)
+        .any(|node| match statement.expression(node) {
+            Expression::Function { body, .. } => body.is_some(),
+            Expression::Lambda { .. } => true,
+            _ => false,
+        })
+}
+
+/// Whether a value is a function written with its body, under a mark or
+/// not.
+fn is_function(statement: Statement<'_>, value: luminus_syntax::Node) -> bool {
+    let form = match statement.expression(value) {
+        Expression::Marked { operand, .. } => operand,
+        _ => value,
+    };
+    matches!(
+        statement.expression(form),
+        Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
+    )
+}
+
+/// The names a file declares of a class in the program: a `type` or an
+/// `external` type marked `free`, `linear` or `tracked`.
+fn in_program(tree: &SyntaxTree) -> Vec<&str> {
+    let mut names = Vec::new();
+    for statement in tree.statements() {
+        let marked = match statement.statement(statement.root()) {
+            StatementForm::Definition { value, .. } => value,
+            StatementForm::External { declared_type, .. } => declared_type,
+            _ => continue,
+        };
+        if let Expression::Marked {
+            mark: Some(Mark::Free | Mark::Linear | Mark::Tracked),
+            ..
+        } = statement.expression(marked)
+        {
+            names.extend(name_of(statement));
+        }
+    }
+    names
+}
+
+impl Place {
+    /// Whether the value may come to wait and the program mean the
+    /// same: it is in a function, since nothing runs at the top level,
+    /// and of a definition no other statement names, since a definition
+    /// that waits no longer computes where a type calls it.
+    fn waits(&self) -> Option<()> {
+        (self.outer && self.leaf).then_some(())
+    }
+
+    /// Whether the value may be an entry of a tuple and the program
+    /// mean the same: nothing runs at the top level, and elsewhere an
+    /// entry for a field that is not held is erased, so a call that
+    /// runs is refused in it and a value used once is not used.
+    fn enters(&self) -> Option<()> {
+        (self.top || self.held).then_some(())
+    }
+
+    /// The value as a block.
+    fn block(&self) -> Vec<Piece> {
+        if self.body {
+            vec![Piece::Source(self.value.clone())]
+        } else {
+            vec![text("{ "), Piece::Source(self.value.clone()), text(" }")]
+        }
+    }
+
+    /// The site that puts `pieces` where the value stands, in braces
+    /// where the value is a body.
+    fn site(&self, mut pieces: Vec<Piece>) -> Site {
+        if self.body {
+            pieces.insert(0, text("{ "));
+            pieces.push(text(" }"));
+        }
+        Site {
+            statement: self.statement,
+            more: 0,
+            edits: vec![Edit {
+                range: self.value.clone(),
+                pieces,
+            }],
+        }
+    }
+
+    /// The site made of the texts and, between them, the value: as a
+    /// block where `blocks`, and as it stands otherwise.
+    fn around(&self, texts: &[&str], blocks: bool) -> Site {
+        let mut pieces = Vec::new();
+        for (index, part) in texts.iter().enumerate() {
+            if index > 0 {
+                if blocks {
+                    pieces.extend(self.block());
+                } else {
+                    pieces.push(Piece::Source(self.value.clone()));
+                }
+            }
+            pieces.push(text(part));
+        }
+        self.site(pieces)
+    }
+
+    /// The same, with the stated type between two of the texts where a
+    /// text is `None`.
+    fn typed(&self, parts: &[Option<&str>]) -> Option<Site> {
+        let stated = self.stated.clone()?;
+        let mut pieces = Vec::new();
+        let mut value = false;
+        for part in parts {
+            match part {
+                Some(part) => {
+                    if value {
+                        pieces.push(Piece::Source(self.value.clone()));
+                    }
+                    pieces.push(text(part));
+                    value = true;
+                }
+                None => {
+                    pieces.push(Piece::Source(stated.clone()));
+                    value = false;
+                }
+            }
+        }
+        Some(self.site(pieces))
+    }
+}
+
+/// The sites of a rewrite in a file, in the order of the source.
+pub fn sites(
+    rewrite: Rewrite,
+    tree: &SyntaxTree,
+    prelude: bool,
+    named_elsewhere: &dyn Fn(&str) -> bool,
+) -> Vec<Site> {
+    let places = places(tree, named_elsewhere);
+    let each = |site: &dyn Fn(&Place) -> Option<Site>| places.iter().filter_map(site).collect();
+    match rewrite {
+        Rewrite::UnderMatch => {
+            each(&|place| Some(place.around(&["match Meeting.Here { .Here ", " }"], true)))
+        }
+        Rewrite::UnderWaitingMatch => each(&|place| {
+            place.waits()?;
+            Some(place.around(&["match meeting_where { .Here ", " .There ", " }"], true))
+        }),
+        Rewrite::UnderDefault => each(&|place| {
+            place.waits()?;
+            Some(place.around(&["match meeting_where { .Here ", " _ ", " }"], true))
+        }),
+        Rewrite::UnderOrPattern => each(&|place| {
+            place.waits()?;
+            Some(place.around(&["match meeting_where { .Here | .There ", " }"], true))
+        }),
+        Rewrite::UnderProof => each(&|place| {
+            place.waits()?;
+            Some(place.around(&["match meeting_same(.Here) { .Reflexivity ", " }"], true))
+        }),
+        Rewrite::BindingWithElse => each(&|place| {
+            place.waits()?;
+            let mut pieces = vec![text("{ .Here = meeting_where else { .There ")];
+            pieces.extend(place.block());
+            pieces.push(text(" }; "));
+            pieces.push(Piece::Source(place.value.clone()));
+            pieces.push(text(" }"));
+            Some(place.site(pieces))
+        }),
+        Rewrite::BoundLocal => each(&|place| {
+            place.typed(&[Some("{ meeting: "), None, Some(" = "), Some("; meeting }")])
+        }),
+        Rewrite::TupleField => each(&|place| {
+            place.enters()?;
+            place.typed(&[
+                Some("{ meeting_pair: (meeting: "),
+                None,
+                Some(") = (meeting = "),
+                Some("); meeting_pair.meeting }"),
+            ])
+        }),
+        Rewrite::TuplePattern => each(&|place| {
+            place.enters()?;
+            place.typed(&[
+                Some("{ meeting_pair: (meeting: "),
+                None,
+                Some(") = (meeting = "),
+                Some("); (meeting) = meeting_pair; meeting }"),
+            ])
+        }),
+        // A function that runs captures erased variables only, so one is
+        // written only where the value is closed.
+        // And its result is no type read by what is expected of it.
+        Rewrite::CalledFunction => each(&|place| {
+            (place.top && place.plain).then_some(())?;
+            place.typed(&[
+                // A type that is a function type would take the block
+                // after it for its body.
+                Some("{ meeting = function () -> { "),
+                None,
+                Some(" } { "),
+                Some(" }; meeting() }"),
+            ])
+        }),
+        Rewrite::NumeralAsSuccessors => {
+            if !prelude || defines(tree, "Natural") {
+                return Vec::new();
+            }
+            each(&|place| {
+                let stated = place.stated.clone()?;
+                let written = &tree.text()[place.value.start as usize..place.value.end as usize];
+                let count: usize = written.parse().ok().filter(|count| *count <= 16)?;
+                (place.kind == NodeKind::Number && source(tree, &stated) == "Natural")
+                    .then_some(())?;
+                let successors =
+                    format!("{}.Zero{}", ".Successor(".repeat(count), ")".repeat(count));
+                Some(place.site(vec![Piece::Text(successors)]))
+            })
+        }
+        Rewrite::SuccessorsAsNumeral => {
+            if !prelude || defines(tree, "Natural") {
+                return Vec::new();
+            }
+            each(&|place| {
+                let stated = place.stated.clone()?;
+                (source(tree, &stated) == "Natural").then_some(())?;
+                let mut written: String = source(tree, &place.value)
+                    .chars()
+                    .filter(|character| !character.is_whitespace())
+                    .collect();
+                let mut count = 0;
+                while let Some(inner) = written
+                    .strip_prefix(".Successor(")
+                    .and_then(|rest| rest.strip_suffix(')'))
+                {
+                    written = inner.to_owned();
+                    count += 1;
+                }
+                (written == ".Zero").then_some(())?;
+                Some(place.site(vec![Piece::Text(count.to_string())]))
+            })
+        }
+        Rewrite::RowsBehindName => rows_behind_name(tree),
+        Rewrite::TypeBoundLocal => stated_types(tree, |_, stated, _| {
+            vec![Edit {
+                range: stated.clone(),
+                pieces: vec![
+                    text("{ meeting = "),
+                    Piece::Source(stated),
+                    text("; meeting }"),
+                ],
+            }]
+        }),
+        Rewrite::TypeNamed => stated_types(tree, |name, stated, start| {
+            let named = format!("meeting_type_{name}");
+            vec![
+                Edit {
+                    range: start..start,
+                    pieces: vec![
+                        Piece::Text(format!("{named} = ")),
+                        Piece::Source(stated.clone()),
+                        text(";\n"),
+                    ],
+                },
+                Edit {
+                    range: stated,
+                    pieces: vec![Piece::Text(named)],
+                },
+            ]
+        }),
+        Rewrite::DeclaredAhead => declared_ahead(tree),
+        Rewrite::DeclaredTogether => declared_together(tree),
+        Rewrite::AnotherModule => another_module(tree),
+    }
+}
+
+fn source<'tree>(tree: &'tree SyntaxTree, range: &Range<u32>) -> &'tree str {
+    &tree.text()[range.start as usize..range.end as usize]
+}
+
+/// The name a top-level statement defines or declares.
+pub fn name_of<'tree>(statement: Statement<'tree>) -> Option<&'tree str> {
+    match statement.statement(statement.root()) {
+        StatementForm::Definition { name, .. }
+        | StatementForm::Declaration { name, .. }
+        | StatementForm::External { name, .. } => Some(statement.token_text(name)),
+        _ => None,
+    }
+}
+
+/// Whether a file defines a name at its top level, or takes it from a
+/// module there.
+fn defines(tree: &SyntaxTree, name: &str) -> bool {
+    tree.statements().any(|statement| match name_of(statement) {
+        Some(defined) => defined == name,
+        None => mentions(statement, &(0..u32::MAX), name),
+    })
+}
+
+/// A site at each `match` of two rows or more whose first row names a
+/// constructor: the rows after the first go behind a row that names the
+/// scrutinee.
+fn rows_behind_name(tree: &SyntaxTree) -> Vec<Site> {
+    let mut sites = Vec::new();
+    for (index, statement) in tree.statements().enumerate() {
+        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
+            let Expression::Match { branches, .. } = statement.expression(node) else {
+                continue;
+            };
+            if statement.kind(node) != NodeKind::Match {
+                continue;
+            }
+            let rows: Vec<_> = branches.collect();
+            let [first, second, ..] = rows[..] else {
+                continue;
+            };
+            let names_constructor = statement.branch(first).is_some_and(|branch| {
+                matches!(
+                    statement.pattern(branch.pattern),
+                    Pattern::Constructor { .. } | Pattern::UnnamedConstructor { .. }
+                )
+            });
+            if !names_constructor {
+                continue;
+            }
+            let last = rows[rows.len() - 1];
+            let all = statement.node_bytes(first).start..statement.node_bytes(last).end;
+            sites.push(Site {
+                statement: index,
+                more: 0,
+                edits: vec![Edit {
+                    range: statement.node_bytes(second).start..all.end,
+                    pieces: vec![
+                        text("meeting_other { match meeting_other { "),
+                        Piece::Source(all),
+                        text(" } }"),
+                    ],
+                }],
+            });
+        }
+    }
+    sites
+}
+
+/// Whether a stated type is read by what is expected where it stands,
+/// or by how it is written: a comparison, which is a proposition where a
+/// sort is expected; a former given fewer entries than it has
+/// parameters, which is some value of the type there; and the statement
+/// of a rule of computation, which is one by its `Computes`.
+fn reads_what_is_expected(
+    tree: &SyntaxTree,
+    statement: Statement<'_>,
+    stated: luminus_syntax::Node,
+) -> bool {
+    let bytes = statement.node_bytes(stated);
+    if mentions(statement, &bytes, "Computes") {
+        return true;
+    }
+    let parameters = |name: &str| {
+        tree.statements().find_map(|former| {
+            let StatementForm::Definition { value, .. } = former.statement(former.root()) else {
+                return None;
+            };
+            let value = match former.expression(value) {
+                Expression::Marked { operand, .. } => operand,
+                _ => value,
+            };
+            match former.expression(value) {
+                Expression::Type {
+                    parameters: Some(parameters),
+                    ..
+                } if name_of(former) == Some(name) => Some(parameters.count()),
+                _ => None,
+            }
+        })
+    };
+    nodes_in(statement, bytes).any(|node| match statement.expression(node) {
+        Expression::Operation {
+            level: luminus_syntax::Level::Comparison,
+            ..
+        } => true,
+        Expression::Operand {
+            primary,
+            mut postfixes,
+        } => {
+            let Expression::Name(name) = statement.expression(primary) else {
+                return false;
+            };
+            let entries = match postfixes.next().map(|postfix| statement.postfix(postfix)) {
+                Some(luminus_syntax::Postfix::Call(entries)) => entries.count(),
+                _ => return false,
+            };
+            parameters(statement.token_text(name)).is_some_and(|count| entries < count)
+        }
+        _ => false,
+    })
+}
+
+/// A site at each top-level statement that states a type which can be
+/// written again, given its name, the type and where the statement
+/// starts.
+fn stated_types(
+    tree: &SyntaxTree,
+    edits: impl Fn(&str, Range<u32>, u32) -> Vec<Edit>,
+) -> Vec<Site> {
+    let mut sites = Vec::new();
+    for (index, statement) in tree.statements().enumerate() {
+        let (name, stated) = match statement.statement(statement.root()) {
+            StatementForm::Definition {
+                name,
+                declared_type: Some(stated),
+                ..
+            }
+            | StatementForm::Declaration {
+                name,
+                declared_type: stated,
+                ..
+            }
+            | StatementForm::External {
+                name,
+                declared_type: stated,
+                ..
+            } => (name, stated),
+            _ => continue,
+        };
+        if !written_again(statement, stated) || reads_what_is_expected(tree, statement, stated) {
+            continue;
+        }
+        sites.push(Site {
+            statement: index,
+            more: 0,
+            edits: edits(
+                statement.token_text(name),
+                statement.node_bytes(stated),
+                statement.node_bytes(statement.root()).start,
+            ),
+        });
+    }
+    sites
+}
+
+/// A top-level definition that can be declared ahead: one that states
+/// its type, or one whose value is a function that writes its result,
+/// which is its type but for the body. It has no attribute, is not
+/// `public`, is no `type`, and is not declared ahead already.
+struct Declarable<'tree> {
+    name: &'tree str,
+    /// The type as the declaration writes it.
+    stated: Range<u32>,
+    /// The `: type` of the definition, which the declaration takes.
+    written: Option<Range<u32>>,
+    start: u32,
+}
+
+impl Declarable<'_> {
+    /// The declaration.
+    fn declaration(&self) -> Vec<Piece> {
+        vec![
+            Piece::Text(format!("{}: ", self.name)),
+            Piece::Source(self.stated.clone()),
+            text(";\n"),
+        ]
+    }
+
+    /// The edit that leaves the definition with no type of its own.
+    fn defined(&self) -> Option<Edit> {
+        self.written.clone().map(|range| Edit {
+            range,
+            pieces: Vec::new(),
+        })
+    }
+}
+
+fn declarable<'tree>(
+    tree: &'tree SyntaxTree,
+    statement: Statement<'tree>,
+) -> Option<Declarable<'tree>> {
+    let StatementForm::Definition {
+        attributes: None,
+        public: false,
+        name,
+        declared_type,
+        value,
+    } = statement.statement(statement.root())
+    else {
+        return None;
+    };
+    let declared = tree.statements().any(|other| {
+        matches!(
+            other.statement(other.root()),
+            StatementForm::Declaration { .. }
+        ) && name_of(other) == name_of(statement)
+    });
+    if declared || statement.kind(value) == NodeKind::Type {
+        return None;
+    }
+    let (stated, written) = match declared_type {
+        Some(stated) => {
+            let bytes = statement.node_bytes(stated);
+            let written = statement.token_bytes(name).end..bytes.end;
+            (stated, Some((bytes, written)))
+        }
+        None => match statement.expression(value) {
+            Expression::Function {
+                result: Some(result),
+                body: Some(_),
+                ..
+            } => (result, None),
+            _ => return None,
+        },
+    };
+    let header = statement.node_bytes(value).start..statement.node_bytes(stated).end;
+    let hole = statement.tokens(statement.root()).any(|token| {
+        let bytes = statement.token_bytes(token);
+        bytes.end <= header.end
+            && statement.token_kind(token) == luminus_syntax::TokenKind::Underscore
+    });
+    (!hole).then(|| Declarable {
+        name: statement.token_text(name),
+        stated: written.as_ref().map_or(header, |(bytes, _)| bytes.clone()),
+        written: written.map(|(_, written)| written),
+        start: statement.node_bytes(statement.root()).start,
+    })
+}
+
+fn declared_ahead(tree: &SyntaxTree) -> Vec<Site> {
+    let mut sites = Vec::new();
+    for (index, statement) in tree.statements().enumerate() {
+        let Some(definition) = declarable(tree, statement) else {
+            continue;
+        };
+        let mut edits = vec![Edit {
+            range: definition.start..definition.start,
+            pieces: definition.declaration(),
+        }];
+        edits.extend(definition.defined());
+        sites.push(Site {
+            statement: index,
+            more: 0,
+            edits,
+        });
+    }
+    sites
+}
+
+/// Whether a name is written in a range of a statement.
+pub fn mentions(statement: Statement<'_>, range: &Range<u32>, name: &str) -> bool {
+    statement.tokens(statement.root()).any(|token| {
+        let bytes = statement.token_bytes(token);
+        bytes.start >= range.start && bytes.end <= range.end && statement.token_text(token) == name
+    })
+}
+
+/// A site at each two definitions that follow one another, taken in
+/// pairs that share none, where the type of the second does not mention
+/// the first and the first does not mention the second: both are
+/// declared, then both defined.
+fn declared_together(tree: &SyntaxTree) -> Vec<Site> {
+    let statements: Vec<_> = tree.statements().collect();
+    let mut sites = Vec::new();
+    let mut index = 0;
+    while index + 1 < statements.len() {
+        let pair = declarable(tree, statements[index]).zip(declarable(tree, statements[index + 1]));
+        let Some((first, second)) = pair.filter(|(first, second)| {
+            // A name declared hides what the name stood for before.
+            first.name != second.name
+                && !mentions(statements[index + 1], &second.stated, first.name)
+                && !mentions(statements[index], &(0..u32::MAX), second.name)
+        }) else {
+            index += 1;
+            continue;
+        };
+        let mut pieces = first.declaration();
+        pieces.extend(second.declaration());
+        let mut edits = vec![Edit {
+            range: first.start..first.start,
+            pieces,
+        }];
+        edits.extend(first.defined());
+        edits.extend(second.defined());
+        sites.push(Site {
+            statement: index,
+            more: 1,
+            edits,
+        });
+        index += 2;
+    }
+    sites
+}
+
+/// What `another_module` cuts a file into: the statement the second
+/// module starts at, and the line that brings the names of the first
+/// into it.
+pub struct Cut {
+    pub at: u32,
+    pub import: String,
+}
+
+/// The module the first statements of a file become, as the second
+/// reads it.
+pub const FIRST_MODULE: &str = "meeting.first";
+
+/// The cut of a site of `another_module`.
+pub fn cut_of(tree: &SyntaxTree, site: &Site) -> Cut {
+    let statements: Vec<_> = tree.statements().collect();
+    let mut names: Vec<&str> = Vec::new();
+    for statement in &statements[..site.statement] {
+        if let Some(name) = name_of(*statement)
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    let before = statements[site.statement - 1];
+    Cut {
+        at: before.node_bytes(before.root()).end,
+        import: format!("({}) = {FIRST_MODULE};\n", names.join(", ")),
+    }
+}
+
+/// One site, at the statement nearest the middle of the file where it
+/// can be cut: no declaration is cut from its definition, and no
+/// statement before the cut is said `public` twice. Its edits make every
+/// name and every constructor before the cut `public`. A file with a
+/// rule of computation is not cut, since the rules in force follow the
+/// order of the blocks of a file, and one that takes names from a module
+/// at its top level is a file of a program of several already.
+fn another_module(tree: &SyntaxTree) -> Vec<Site> {
+    let statements: Vec<_> = tree.statements().collect();
+    let plain = statements.iter().all(|statement| {
+        name_of(*statement).is_some() && !mentions(*statement, &(0..u32::MAX), "Computes")
+    });
+    if !plain || statements.len() < 2 {
+        return Vec::new();
+    }
+    let declared_across = |cut: usize| {
+        statements[..cut].iter().any(|declaration| {
+            matches!(
+                declaration.statement(declaration.root()),
+                StatementForm::Declaration { .. }
+            ) && statements[cut..]
+                .iter()
+                .any(|statement| name_of(*statement) == name_of(*declaration))
+        })
+    };
+    let middle = statements.len() / 2;
+    let Some(cut) = (0..statements.len())
+        .flat_map(|step| [middle + step, middle.wrapping_sub(step)])
+        .find(|cut| (1..statements.len()).contains(cut) && !declared_across(*cut))
+    else {
+        return Vec::new();
+    };
+    let mut edits = Vec::new();
+    let mut said: Vec<&str> = Vec::new();
+    for statement in &statements[..cut] {
+        let public = |at: u32, edits: &mut Vec<Edit>| {
+            edits.push(Edit {
+                range: at..at,
+                pieces: vec![text("public ")],
+            });
+        };
+        let root = statement.root();
+        let (already, name) = match statement.statement(root) {
+            StatementForm::Definition { public, name, .. }
+            | StatementForm::Declaration { public, name, .. } => (public, name),
+            StatementForm::External { public, name, .. } => {
+                // `public` stands before `external`.
+                let external = luminus_syntax::Token::from_index(name.index() - 1);
+                (public, external)
+            }
+            _ => continue,
+        };
+        let written = name_of(*statement).unwrap_or_default();
+        if !already && !said.contains(&written) {
+            public(statement.token_bytes(name).start, &mut edits);
+        }
+        said.push(written);
+        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
+            if statement.kind(node) == NodeKind::ConstructorDeclaration
+                && !statement.constructor(node).public
+            {
+                public(statement.node_bytes(node).start, &mut edits);
+            }
+        }
+    }
+    vec![Site {
+        statement: cut,
+        more: 0,
+        edits,
+    }]
+}
+
+/// Where a place of a rendered text comes from: a run of text kept as it
+/// was, or text an edit wrote, which comes from where the edit stands.
+#[derive(Clone, Copy)]
+struct Segment {
+    new: u32,
+    old: u32,
+    kept: bool,
+}
+
+/// The map from a rendered text back to the text it was rendered from.
+/// O(edits) in space, and O(log edits) for a place.
+#[derive(Default, Clone)]
+pub struct Moved {
+    segments: Vec<Segment>,
+}
+
+impl Moved {
+    /// A text that starts with `added` bytes, all from `at`, and goes on
+    /// as the text it came from does at `at`.
+    pub fn after(added: u32, at: u32) -> Self {
+        Self {
+            segments: vec![
+                Segment {
+                    new: 0,
+                    old: at,
+                    kept: false,
+                },
+                Segment {
+                    new: added,
+                    old: at,
+                    kept: true,
+                },
+            ],
+        }
+    }
+
+    /// The place of the text before that a place of the rendered text
+    /// comes from.
+    pub fn original(&self, place: u32) -> u32 {
+        let after = self
+            .segments
+            .partition_point(|segment| segment.new <= place);
+        let Some(segment) = after.checked_sub(1).map(|index| self.segments[index]) else {
+            return place;
+        };
+        if segment.kept {
+            segment.old + (place - segment.new)
+        } else {
+            segment.old
+        }
+    }
+}
+
+/// A text with sites applied.
+pub struct Rendered {
+    pub text: String,
+    pub moved: Moved,
+}
+
+struct Renderer<'run> {
+    text: &'run str,
+    /// The edits with the site each is of, by where they start, the
+    /// widest first.
+    edits: Vec<(usize, &'run Edit)>,
+}
+
+impl Renderer<'_> {
+    /// Writes a range with the edits inside it, but for those of one
+    /// site.
+    fn write(
+        &self,
+        range: Range<u32>,
+        except: Option<usize>,
+        out: &mut String,
+        mut moved: Option<&mut Moved>,
+    ) {
+        let mut at = range.start;
+        let mut segment = |out: &String, old: u32, kept: bool| {
+            if let Some(moved) = moved.as_deref_mut() {
+                moved.segments.push(Segment {
+                    new: out.len() as u32,
+                    old,
+                    kept,
+                });
+            }
+        };
+        for (site, edit) in &self.edits {
+            if Some(*site) == except || edit.range.start < at || edit.range.end > range.end {
+                continue;
+            }
+            segment(out, at, true);
+            out.push_str(&self.text[at as usize..edit.range.start as usize]);
+            for piece in &edit.pieces {
+                match piece {
+                    Piece::Text(text) => {
+                        segment(out, edit.range.start, false);
+                        out.push_str(text);
+                    }
+                    Piece::Source(source) => {
+                        segment(out, source.start, false);
+                        self.write(source.clone(), Some(*site), out, None);
+                    }
+                }
+            }
+            at = edit.range.end;
+        }
+        segment(out, at, true);
+        out.push_str(&self.text[at as usize..range.end as usize]);
+    }
+}
+
+/// The text with the sites applied.
+pub fn render(text: &str, sites: &[&Site]) -> Rendered {
+    let mut edits: Vec<(usize, &Edit)> = sites
+        .iter()
+        .enumerate()
+        .flat_map(|(index, site)| site.edits.iter().map(move |edit| (index, edit)))
+        .collect();
+    edits.sort_by_key(|(site, edit)| (edit.range.start, std::cmp::Reverse(edit.range.end), *site));
+    let renderer = Renderer { text, edits };
+    let mut out = String::new();
+    let mut moved = Moved::default();
+    renderer.write(0..text.len() as u32, None, &mut out, Some(&mut moved));
+    Rendered { text: out, moved }
+}

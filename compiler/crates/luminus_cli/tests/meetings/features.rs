@@ -1,0 +1,550 @@
+//! The features of the language the table of meetings is over, and
+//! which of them a top-level statement has.
+//!
+//! A feature is told from the syntax alone: a kind of node, a name the
+//! rules know, or a name the file declares in some way. So the table
+//! says that a shape of source stands in an accepted statement, not that
+//! a rule ran; it is where to look for a meeting no program has, and no
+//! proof that one is checked.
+//!
+//! Two things keep the list whole without anyone remembering it. Every
+//! kind of node is given a feature or said to be plain by a `match` with
+//! no catch-all (`of_kind`), so a form the parser gains does not compile
+//! here until it is placed. And every folder of `tests/` is claimed by a
+//! feature (`Feature::folders`), which the test checks at each run.
+//!
+//! The features of a statement cost O(its nodes and its tokens), after
+//! one walk of the file for the names it declares.
+
+use luminus_syntax::{
+    Expression, Mark, Node, NodeKind, Pattern, Postfix, Statement, StatementForm, SyntaxTree,
+    TokenKind,
+};
+
+use crate::rewrites::name_of;
+
+/// A feature of the language.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Feature {
+    Match,
+    DefaultBranch,
+    OrPattern,
+    LocalBinding,
+    PatternBinding,
+    BindingWithElse,
+    FunctionInPlace,
+    Hole,
+    DeclaredAhead,
+    Cycle,
+    Recursion,
+    AnotherModule,
+    Tuple,
+    Field,
+    IndexedType,
+    SomeType,
+    Cast,
+    Hypothesis,
+    Quotient,
+    Computation,
+    Proposition,
+    Level,
+    UsedOnce,
+    Ghost,
+    Action,
+    Number,
+}
+
+impl Feature {
+    pub const ALL: [Self; 26] = [
+        Self::Match,
+        Self::DefaultBranch,
+        Self::OrPattern,
+        Self::LocalBinding,
+        Self::PatternBinding,
+        Self::BindingWithElse,
+        Self::FunctionInPlace,
+        Self::Hole,
+        Self::DeclaredAhead,
+        Self::Cycle,
+        Self::Recursion,
+        Self::AnotherModule,
+        Self::Tuple,
+        Self::Field,
+        Self::IndexedType,
+        Self::SomeType,
+        Self::Cast,
+        Self::Hypothesis,
+        Self::Quotient,
+        Self::Computation,
+        Self::Proposition,
+        Self::Level,
+        Self::UsedOnce,
+        Self::Ghost,
+        Self::Action,
+        Self::Number,
+    ];
+
+    /// The name of its row and of its column.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Match => "match",
+            Self::DefaultBranch => "default-branch",
+            Self::OrPattern => "or-pattern",
+            Self::LocalBinding => "local-binding",
+            Self::PatternBinding => "pattern-binding",
+            Self::BindingWithElse => "binding-with-else",
+            Self::FunctionInPlace => "function-in-place",
+            Self::Hole => "hole",
+            Self::DeclaredAhead => "declared-ahead",
+            Self::Cycle => "cycle",
+            Self::Recursion => "recursion",
+            Self::AnotherModule => "another-module",
+            Self::Tuple => "tuple",
+            Self::Field => "field",
+            Self::IndexedType => "indexed-type",
+            Self::SomeType => "some-type",
+            Self::Cast => "cast",
+            Self::Hypothesis => "hypothesis",
+            Self::Quotient => "quotient",
+            Self::Computation => "computation",
+            Self::Proposition => "proposition",
+            Self::Level => "level",
+            Self::UsedOnce => "used-once",
+            Self::Ghost => "ghost",
+            Self::Action => "action",
+            Self::Number => "number",
+        }
+    }
+
+    /// The folders of `tests/` whose programs are about it.
+    pub fn folders(self) -> &'static [&'static str] {
+        match self {
+            Self::Match | Self::DefaultBranch | Self::OrPattern | Self::BindingWithElse => {
+                &["matching"]
+            }
+            Self::LocalBinding
+            | Self::PatternBinding
+            | Self::FunctionInPlace
+            | Self::Hole
+            | Self::Tuple
+            | Self::Field => &["elaboration"],
+            Self::DeclaredAhead | Self::Cycle | Self::Recursion => &["termination"],
+            Self::AnotherModule => &["modules"],
+            Self::IndexedType | Self::SomeType => &["inductive"],
+            Self::Cast | Self::Quotient => &["equality"],
+            Self::Hypothesis | Self::Proposition => &["propositions"],
+            Self::Computation => &["computation"],
+            Self::Level => &["levels"],
+            Self::UsedOnce | Self::Ghost => &["usage"],
+            Self::Action => &["actions"],
+            Self::Number => &["literals", "operators"],
+        }
+    }
+}
+
+/// The folders of `tests/` that are about no feature: what the parser
+/// says, the library the programs share, and the programs written for a
+/// meeting.
+pub const NO_FEATURE: [&str; 3] = ["syntax", "std", "meetings"];
+
+/// The feature a kind of node shows wherever it stands, or none for a
+/// kind that is plain or told by more than its kind (`of`).
+fn of_kind(kind: NodeKind) -> Option<Feature> {
+    match kind {
+        NodeKind::Match => Some(Feature::Match),
+        NodeKind::Alternatives => Some(Feature::OrPattern),
+        NodeKind::Hole => Some(Feature::Hole),
+        NodeKind::Tuple => Some(Feature::Tuple),
+        NodeKind::Field => Some(Feature::Field),
+        NodeKind::Sort => Some(Feature::Level),
+        NodeKind::Number
+        | NodeKind::Float
+        | NodeKind::List
+        | NodeKind::Array
+        | NodeKind::Product
+        | NodeKind::Sum
+        | NodeKind::Comparison => Some(Feature::Number),
+        NodeKind::SelfValue => Some(Feature::Recursion),
+        // Told with what stands around them.
+        NodeKind::Definition
+        | NodeKind::Declaration
+        | NodeKind::Binding
+        | NodeKind::Branch
+        | NodeKind::Function
+        | NodeKind::Lambda
+        | NodeKind::Marked
+        | NodeKind::Operand
+        | NodeKind::Name
+        | NodeKind::Constructor => None,
+        // Plain: a form every program has, or one no rule reads yet.
+        NodeKind::Error
+        | NodeKind::External
+        | NodeKind::Write
+        | NodeKind::Path
+        | NodeKind::Attributes
+        | NodeKind::Attribute
+        | NodeKind::String
+        | NodeKind::SelfType
+        | NodeKind::Call
+        | NodeKind::Dereference
+        | NodeKind::Pointer
+        | NodeKind::Break
+        | NodeKind::Index
+        | NodeKind::UnnamedConstructor
+        | NodeKind::Entry
+        | NodeKind::Binders
+        | NodeKind::Binder
+        | NodeKind::Given
+        | NodeKind::Variadic
+        | NodeKind::Block
+        | NodeKind::Type
+        | NodeKind::ConstructorDeclaration
+        | NodeKind::Loop
+        | NodeKind::As => None,
+    }
+}
+
+/// A set of features.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Features(u32);
+
+impl Features {
+    fn add(&mut self, feature: Feature) {
+        self.0 |= 1 << feature as u32;
+    }
+
+    pub fn has(self, feature: Feature) -> bool {
+        self.0 & (1 << feature as u32) != 0
+    }
+}
+
+/// What a file declares, which tells a feature of a statement that
+/// names it.
+pub struct Declared<'tree> {
+    /// The names declared ahead.
+    ahead: Vec<&'tree str>,
+    /// The types whose constructors write their result.
+    indexed: Vec<&'tree str>,
+    /// The types with parameters, and how many.
+    formers: Vec<(&'tree str, usize)>,
+    /// The types marked `linear` or `tracked`.
+    once: Vec<&'tree str>,
+    /// The functions declared `external`: a call of one runs.
+    external: Vec<&'tree str>,
+    /// The names that stand for another module or come from one: those
+    /// its top-level patterns bind, and the roots of the run.
+    modules: Vec<String>,
+}
+
+impl<'tree> Declared<'tree> {
+    /// What a file declares, in a run with the given roots.
+    pub fn new(tree: &'tree SyntaxTree, roots: &[String]) -> Self {
+        let mut declared = Self {
+            ahead: Vec::new(),
+            indexed: Vec::new(),
+            formers: Vec::new(),
+            once: Vec::new(),
+            external: Vec::new(),
+            modules: roots.to_vec(),
+        };
+        for statement in tree.statements() {
+            let root = statement.root();
+            let name = name_of(statement);
+            match statement.statement(root) {
+                StatementForm::Declaration { .. } => declared.ahead.extend(name),
+                StatementForm::External { declared_type, .. } => {
+                    match statement.expression(declared_type) {
+                        Expression::Function { .. } => declared.external.extend(name),
+                        Expression::Marked {
+                            mark: Some(Mark::Linear | Mark::Tracked),
+                            ..
+                        } => declared.once.extend(name),
+                        _ => {}
+                    }
+                }
+                StatementForm::Definition { value, .. } => {
+                    let (mark, value) = match statement.expression(value) {
+                        Expression::Marked { mark, operand, .. } => (mark, operand),
+                        _ => (None, value),
+                    };
+                    let Expression::Type {
+                        parameters,
+                        constructors,
+                        ..
+                    } = statement.expression(value)
+                    else {
+                        // A name bound to a path stands for a module or
+                        // for a name of one.
+                        if statement.kind(value) == NodeKind::Operand
+                            && declared.names_module(statement, value)
+                        {
+                            declared.modules.extend(name.map(str::to_owned));
+                        }
+                        continue;
+                    };
+                    if matches!(mark, Some(Mark::Linear | Mark::Tracked)) {
+                        declared.once.extend(name);
+                    }
+                    if let (Some(name), Some(parameters)) = (name, parameters) {
+                        declared.formers.push((name, parameters.count()));
+                    }
+                    if constructors
+                        .into_iter()
+                        .any(|constructor| statement.constructor(constructor).result.is_some())
+                    {
+                        declared.indexed.extend(name);
+                    }
+                }
+                StatementForm::Binding { pattern, .. } => {
+                    for token in statement.tokens(pattern) {
+                        if statement.token_kind(token) == TokenKind::Name {
+                            declared
+                                .modules
+                                .push(statement.token_text(token).to_owned());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        declared
+    }
+
+    /// Whether an operand starts with a name that stands for a module.
+    fn names_module(&self, statement: Statement<'_>, operand: Node) -> bool {
+        let first = statement.token_text(statement.first_token(operand));
+        self.modules.iter().any(|module| module == first)
+    }
+
+    /// The features of a top-level statement.
+    pub fn of(&self, statement: Statement<'tree>) -> Features {
+        let mut features = Features::default();
+        let root = statement.root();
+        let own = name_of(statement);
+        let top_value = match statement.statement(root) {
+            StatementForm::Definition { value, .. } => Some(value),
+            _ => None,
+        };
+        let ahead = own.is_some_and(|own| self.ahead.contains(&own));
+        if ahead {
+            features.add(Feature::DeclaredAhead);
+        }
+        // The tokens of the type a definition states are no mention by
+        // its value.
+        let value_starts = top_value.map_or(0, |value| statement.first_token(value).index());
+        for token in statement.tokens(root) {
+            if statement.token_kind(token) != TokenKind::Name {
+                continue;
+            }
+            let text = statement.token_text(token);
+            let in_value = top_value.is_some() && token.index() >= value_starts;
+            if Some(text) == own && in_value {
+                features.add(Feature::Recursion);
+            }
+            if ahead && Some(text) != own && in_value && self.ahead.contains(&text) {
+                features.add(Feature::Cycle);
+            }
+            if self.indexed.contains(&text) {
+                features.add(Feature::IndexedType);
+            }
+            if self.once.contains(&text) {
+                features.add(Feature::UsedOnce);
+            }
+            if self.external.contains(&text) && Some(text) != own {
+                features.add(Feature::Action);
+            }
+            if self.modules.iter().any(|module| module == text) {
+                features.add(Feature::AnotherModule);
+            }
+            match text {
+                "Quotient" => features.add(Feature::Quotient),
+                "Computes" => features.add(Feature::Computation),
+                "absurd" => {
+                    features.add(Feature::Hypothesis);
+                    features.add(Feature::Proposition);
+                }
+                "Equal" | "Empty" => features.add(Feature::Proposition),
+                _ => {}
+            }
+        }
+        for node in (0..statement.node_count()).map(Node::from_index) {
+            let kind = statement.kind(node);
+            if let Some(feature) = of_kind(kind) {
+                features.add(feature);
+            }
+            match kind {
+                NodeKind::Definition if node != root => features.add(Feature::LocalBinding),
+                NodeKind::Binding if node != root => {
+                    if let StatementForm::Binding { pattern, exits, .. } = statement.statement(node)
+                    {
+                        features.add(match (exits, statement.pattern(pattern)) {
+                            (Some(_), _) => Feature::BindingWithElse,
+                            (None, Pattern::Name(_)) => Feature::LocalBinding,
+                            (None, _) => Feature::PatternBinding,
+                        });
+                    }
+                }
+                NodeKind::Branch => {
+                    let Some(branch) = statement.branch(node) else {
+                        continue;
+                    };
+                    match statement.pattern(branch.pattern) {
+                        Pattern::Name(_) | Pattern::Hole => features.add(Feature::DefaultBranch),
+                        Pattern::Constructor { name, .. } => match statement.token_text(name) {
+                            "Reflexivity" => features.add(Feature::Cast),
+                            "Class" => features.add(Feature::Quotient),
+                            _ => {}
+                        },
+                        _ => {}
+                    }
+                }
+                // A function that is the value of a definition is the
+                // definition.
+                NodeKind::Lambda if Some(node) != top_value => {
+                    features.add(Feature::FunctionInPlace);
+                }
+                NodeKind::Function => {
+                    let body = matches!(
+                        statement.expression(node),
+                        Expression::Function { body: Some(_), .. }
+                    );
+                    let marked_value = top_value.is_some_and(|value| {
+                        matches!(
+                            statement.expression(value),
+                            Expression::Marked { operand, .. } if operand == node
+                        )
+                    });
+                    if body && Some(node) != top_value && !marked_value {
+                        features.add(Feature::FunctionInPlace);
+                    }
+                }
+                NodeKind::Marked => {
+                    if let Expression::Marked { mark, .. } = statement.expression(node) {
+                        match mark {
+                            Some(Mark::Linear | Mark::Tracked) => features.add(Feature::UsedOnce),
+                            Some(Mark::Ghost) => features.add(Feature::Ghost),
+                            Some(Mark::Proposition) => features.add(Feature::Proposition),
+                            Some(Mark::Free) | None => {}
+                        }
+                    }
+                }
+                NodeKind::Operand => {
+                    if let Some((name, entries)) = applied(statement, node)
+                        && self
+                            .formers
+                            .iter()
+                            .any(|(former, count)| *former == name && entries < *count)
+                    {
+                        features.add(Feature::SomeType);
+                    }
+                }
+                _ => {}
+            }
+        }
+        features
+    }
+}
+
+/// The name an operand applies and how many entries it gives it, where
+/// it is a name followed by a call.
+pub fn applied<'tree>(statement: Statement<'tree>, operand: Node) -> Option<(&'tree str, usize)> {
+    let Expression::Operand {
+        primary,
+        mut postfixes,
+    } = statement.expression(operand)
+    else {
+        return None;
+    };
+    let Expression::Name(name) = statement.expression(primary) else {
+        return None;
+    };
+    match postfixes.next().map(|postfix| statement.postfix(postfix)) {
+        Some(Postfix::Call(entries)) => Some((statement.token_text(name), entries.count())),
+        _ => None,
+    }
+}
+
+/// Which pairs of features have an accepted statement, and whether the
+/// statement is of a program as written or only of one a rewrite gave.
+#[derive(Clone)]
+pub struct Table {
+    cells: Vec<u8>,
+}
+
+/// A statement of a program as it is written.
+pub const WRITTEN: u8 = 1;
+/// A statement of a program a rewrite gave.
+pub const REWRITTEN: u8 = 2;
+
+impl Default for Table {
+    fn default() -> Self {
+        Self {
+            cells: vec![0; Feature::ALL.len() * Feature::ALL.len()],
+        }
+    }
+}
+
+impl Table {
+    /// Adds a statement that has the features.
+    pub fn add(&mut self, features: Features, how: u8) {
+        for (row, first) in Feature::ALL.iter().enumerate() {
+            if !features.has(*first) {
+                continue;
+            }
+            for (column, second) in Feature::ALL.iter().enumerate().take(row) {
+                if features.has(*second) {
+                    self.cells[row * Feature::ALL.len() + column] |= how;
+                }
+            }
+        }
+    }
+
+    pub fn join(&mut self, other: &Self) {
+        for (cell, other) in self.cells.iter_mut().zip(&other.cells) {
+            *cell |= other;
+        }
+    }
+
+    /// The table as `tests/meetings/pairs.txt` holds it: a row for each
+    /// feature, with one letter for each feature before it. `p` says a
+    /// program as written has a statement with both, `r` that only a
+    /// program a rewrite gave has one, and `.` that none has.
+    pub fn written(&self) -> String {
+        let width = Feature::ALL
+            .iter()
+            .map(|feature| feature.name().len())
+            .max()
+            .unwrap_or(0);
+        let mut text = String::new();
+        for (row, feature) in Feature::ALL.iter().enumerate() {
+            text.push_str(&format!("{:<width$}", feature.name()));
+            for column in 0..row {
+                let cell = self.cells[row * Feature::ALL.len() + column];
+                text.push(' ');
+                text.push(match cell {
+                    0 => '.',
+                    REWRITTEN => 'r',
+                    _ => 'p',
+                });
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    /// How many pairs have no statement, and how many only a rewritten
+    /// one.
+    pub fn counts(&self) -> (usize, usize) {
+        let mut counts = (0, 0);
+        for row in 0..Feature::ALL.len() {
+            for column in 0..row {
+                match self.cells[row * Feature::ALL.len() + column] {
+                    0 => counts.0 += 1,
+                    REWRITTEN => counts.1 += 1,
+                    _ => {}
+                }
+            }
+        }
+        counts
+    }
+}

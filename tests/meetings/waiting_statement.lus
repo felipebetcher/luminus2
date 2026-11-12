@@ -1,0 +1,14 @@
+// A field read of a call whose body stops at a statement that takes a
+// value apart, on a value that waits. The compiler faults (LUS9003)
+// where it must accept: `tests/meetings/waits.txt` names who owes it.
+
+Point = type { (x: Natural, y: Natural) };
+Choice = free type { Left, Right };
+external where: Choice;
+
+mirror = function (p: Point) -> Point {
+    .Left = where else { .Right { p } };
+    p
+};
+
+read = function (p: Point) -> Natural { mirror(p).x }; //~ ERROR LUS9003
