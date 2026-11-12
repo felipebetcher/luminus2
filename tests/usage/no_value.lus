@@ -64,3 +64,10 @@ uses = function (resource: Resource) {
 // kinds, and two types.
 external note: function (word: Word);
 erased: function (word: Word) -> Unit = note; //~ ERROR LUS2001
+
+// The value of a `Unit` written inside a block or a row is given the
+// type as it is where it stands alone.
+nested = function (resource: Resource) -> Unit {
+    give_back(resource);
+    { .() }
+};

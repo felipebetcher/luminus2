@@ -101,7 +101,8 @@ every program, about 1,300 checks in 7 seconds. The third adds each
 rewrite applied to what another gave, on the three smallest programs
 that have a place for both, 2,100 checks in 20 seconds: run it once
 before a commit, with the suite. `pairs=all` takes every program for
-every pair, in minutes, and is for when a block of phases closes.
+every pair, 14,800 checks in a minute and a half, and is for when a
+block of phases closes.
 
 A failure is written with the fewest places of the rewrite that still
 fail, as the statements that changed. Read it. It is one of two things:

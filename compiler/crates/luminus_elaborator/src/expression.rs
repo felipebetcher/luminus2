@@ -2377,6 +2377,10 @@ fn block_value(
                 Expression::Constructor { .. }
                     | Expression::UnnamedConstructor { .. }
                     | Expression::Hole
+                    // A block and a `match` hand the type on to what
+                    // they end in, which is asked there.
+                    | Expression::Block { .. }
+                    | Expression::Match { .. }
             );
             if !takes_its_type && matches!(check.is_the_unit(expected), Ok(true)) {
                 let (term, found) = infer(check, value)?;

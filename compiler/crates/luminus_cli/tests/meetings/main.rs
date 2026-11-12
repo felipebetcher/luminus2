@@ -284,8 +284,9 @@ impl Waits {
     /// The line that stands for a code reported in a statement.
     fn line(&self, program: &str, rewrite: &str, statement: &str, code: Code) -> Option<usize> {
         self.lines.iter().position(|wait| {
+            // A failure of a rewrite is one of each pair it is in.
             wait.program == program
-                && wait.rewrite == rewrite
+                && rewrite.split('+').any(|part| part == wait.rewrite)
                 && wait.statement == statement
                 && wait.code == code
         })
@@ -296,7 +297,7 @@ impl Waits {
         self.lines
             .iter()
             .enumerate()
-            .filter(|(line, wait)| !waited.contains(line) && !wait.rewrite.contains('+'))
+            .filter(|(line, _)| !waited.contains(line))
             .map(|(_, wait)| {
                 format!(
                     "FAILED waits.txt\n  `{}` no longer fails: take the line out\n",
@@ -912,7 +913,11 @@ impl Met<'_> {
         self.outcome.checks += 1;
         let compared = compare(&stage, expectation, &self.before, &self.statements);
         if !compared.fails() {
-            self.count(&stage, REWRITTEN);
+            // The table is of the rewrites alone, so that it is the same
+            // whichever pairs a run takes.
+            if !rewrites.contains('+') {
+                self.count(&stage, REWRITTEN);
+            }
             return true;
         }
         if self.waited(rewrites, &compared) {

@@ -909,6 +909,15 @@ What the test of meetings leaves to those after it:
   refuses (LUS7001, Mismatch). As the value of a body it stands. It is
   of the kind phase 12b named for the statement reserved in front: a
   part that waited and then gives a new value.
+- Phase 16: a block that names in front a call of a member of the
+  cycle in work, not decided yet to be an action, and stands as an
+  entry of a tuple, is refused by the kernel (LUS7001,
+  NewValueInsideExpression). A sequence says that it holds a new value
+  only for a call known to be none (`Writing::holds_new_value`); the
+  members a call leans on are not said again. Every pair of rewrites
+  over every program shows it and the sample does not:
+  `cargo test -p luminus_cli --test meetings -- actions/definitions
+  pairs=all` (`odd`, under `bound-local` then `tuple-field`).
 - A branch for a constructor that does not fit is no code, so a call
   that is no term is LUS4021 in it: `match Choice.Left { .Left { give(t)
   } .Right { give(t) } }` is refused at its second row. `language/` says
