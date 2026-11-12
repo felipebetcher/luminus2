@@ -164,7 +164,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the one in work takes from where its part `Began`). At the
   end of the outermost standing the value is read to a normal form that
   must be a value form or stuck only at a constant of the definition in
-  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A body of
+  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A constant
+  that stops at a branch on a variable of the program, read where it is
+  computed or used where it is not closed, and a constant binder of a
+  join point, are `UndecidedPath` (LUS2034): a write to a constant on a
+  path the checker does not decide. A body of
   a function inside a standing is code that runs again. A binder whose
   type is a sort or a family of types of a function that runs is a key
   without the word (`chosen_at_compile_time`). A key is called through,

@@ -2812,6 +2812,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 );
                 self.leave();
                 let written_binder = written_binder?;
+                // A constant a loop writes is a binder of its join point:
+                // a write on a path the checker does not decide.
+                if expected.constant && of_caller == Some(true) {
+                    return Err(refusal(Wrong::Fault(
+                        crate::rules::count::FaultKind::UndecidedPath,
+                    )));
+                }
                 if written_binder.constant != expected.constant
                     || (expected.constant && !whole_value)
                 {

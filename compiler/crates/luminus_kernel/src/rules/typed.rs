@@ -382,6 +382,9 @@ impl<U: std::fmt::Debug> std::fmt::Debug for Walked<U> {
 #[must_use]
 pub struct Mismatched<U>(pub Typed<U>);
 
+/// A part at the type asked, or given back where its type differs.
+pub type Checked<U> = Result<Typed<U>, Mismatched<U>>;
+
 impl<U> From<Mismatched<U>> for Refusal<U> {
     fn from(_: Mismatched<U>) -> Self {
         Refusal::Wrong(Wrong::Mismatch)
@@ -607,7 +610,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         found: Typed<R::Unknown>,
         expected: Expected<R::Unknown>,
-    ) -> Result<Result<Typed<R::Unknown>, Mismatched<R::Unknown>>, Refusal<R::Unknown>> {
+    ) -> Result<Checked<R::Unknown>, Refusal<R::Unknown>> {
         if found.type_ != expected.0 {
             let compared = self.has_type(found.type_, expected.0, |check| {
                 check.value(&found).map_err(Refusal::from)

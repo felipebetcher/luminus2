@@ -266,6 +266,30 @@ pub(crate) fn constant(
     Ok(Ok(check.variable(Fresh::NEW, local)?))
 }
 
+/// Binds a part the checker computes in front of the statement in work,
+/// as a constant, and answers its name: none where no sequence stands to
+/// take the statement.
+pub(crate) fn bound_constant(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &Began,
+    typed: Typed<Unknown>,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    let bound = bind(
+        check,
+        &mut writing,
+        (node, began),
+        typed,
+        (Verdict::Term, true),
+        &[],
+    );
+    put(check, writing);
+    Ok(Some(bound?))
+}
+
 /// Adds the statement that binds a part to a sequence, by its rule, as a
 /// constant where it is one. The answer is the local of the name.
 fn bind<'s>(
@@ -334,10 +358,7 @@ pub(crate) fn reserved(
     };
     stand_at(check, at_node(node));
     let name = check.variable(Fresh::NEW, local)?;
-    Ok(Some((
-        name,
-        Reservation { reserved, serial },
-    )))
+    Ok(Some((name, Reservation { reserved, serial })))
 }
 
 /// A statement reserved in front, and the sequence it was reserved in.

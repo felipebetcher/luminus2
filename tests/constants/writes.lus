@@ -1,0 +1,30 @@
+// A write to a constant: a constant again, written on a path the checker
+// decides (`language/values.md`, Constants that change).
+
+Flag = free type { Yes, No };
+
+choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
+    match flag {
+        .Yes { a }
+        .No { b }
+    }
+};
+
+// A write in the block of the constant stays a constant, which a key
+// is given.
+again = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    mutable n = .No;
+    choose(n, x, x)
+};
+
+// A branch on a constant is on a path the checker decides.
+decided = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    k: constant Flag = .No;
+    match k {
+        .Yes { mutable n = .No; }
+        .No { }
+    };
+    choose(n, x, x)
+};

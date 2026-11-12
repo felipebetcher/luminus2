@@ -60,8 +60,8 @@ pub enum Operator {
     /// A branch states `Unit` for a hypothesis, which is no `Equal`.
     Hypothesis,
     /// A `match` with no default, on a variable of a closed type of no
-    /// index, loses the branch of a constructor: each constructor of
-    /// such a type fits.
+    /// index and of no value, loses the branch of a constructor: each
+    /// constructor of such a type fits.
     DropBranch,
     /// Two arguments of a call, each a constructor of another `type`,
     /// trade places. The first of them was taken by its binder at a type
@@ -324,9 +324,12 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     term(found, Operator::Hypothesis, at, Edit::Hypothesis { number });
                 }
             }
+            // A variable with no value: one bound to a constructor needs
+            // no branch for the others, which do not fit it.
             if default.is_none()
                 && let Some(Entry {
                     held: Some((type_, _)),
+                    value: None,
                     ..
                 }) = seen.scrutinee
                 && let Some((other, former, parameters, binders)) = former_of(block, type_)

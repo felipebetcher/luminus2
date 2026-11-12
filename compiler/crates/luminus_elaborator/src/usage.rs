@@ -47,6 +47,7 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::Waits => Code::CannotInfer,
         FaultKind::NotClosed => Code::TermNotClosed,
         FaultKind::Stuck => Code::ConstantIsStuck,
+        FaultKind::UndecidedPath => Code::ConstantDependsOnInput,
     }
 }
 
@@ -119,6 +120,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "`{name}` is a variable of the program, and the checker computes this: give a key or a constant a closed term"
         }
         FaultKind::Stuck => "the checker computes this, and it is stuck at {name}",
+        FaultKind::UndecidedPath => {
+            "a constant is written on a path the checker does not decide: write it before the `match` on a value of the program or the loop, or bind it as no constant"
+        }
     }
 }
 
@@ -185,6 +189,7 @@ fn stuck_at(check: &mut Ck<'_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>)
         Some(luminus_kernel::StuckAt::Member { .. }) => {
             "a call that does not unfold: a declared function with no equation, a definition that may not end, or an action".to_owned()
         }
+        Some(luminus_kernel::StuckAt::Path(_)) => "a branch on a value of the program".to_owned(),
         Some(luminus_kernel::StuckAt::Unknown) | None => "a value not found".to_owned(),
     }
 }

@@ -163,6 +163,10 @@ pub enum FaultKind {
     /// A part the checker computes does not come to a value form
     /// (`language/values.md`, Computing); `stuck` says what stopped it.
     Stuck,
+    /// A constant written on a path the checker does not decide: in a
+    /// branch on a value of the program, or in the body of a loop that
+    /// runs (`language/values.md`, Constants that change).
+    UndecidedPath,
     /// The function of a join point uses a value used once of the scope
     /// around it, which goes in as an argument (`join.rs`).
     JoinCaptured,
@@ -209,6 +213,9 @@ pub enum StuckAt<U> {
     Member { own: bool, member: Member },
     /// An unknown that is not solved.
     Unknown,
+    /// A branch on a value of the program: the value of the constant
+    /// was written on a path the checker does not decide (LUS2034).
+    Path(Local<U>),
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
@@ -2843,12 +2850,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => return Ok(()),
         };
         if let Some(stuck) = self.stuck_at(value, Some(type_))? {
-            let local = match stuck {
-                StuckAt::Local(local) => Some(local),
-                StuckAt::Member { .. } | StuckAt::Unknown => None,
+            let (local, kind) = match stuck {
+                StuckAt::Local(local) => (Some(local), FaultKind::Stuck),
+                StuckAt::Path(local) => (Some(local), FaultKind::UndecidedPath),
+                StuckAt::Member { .. } | StuckAt::Unknown => (None, FaultKind::Stuck),
             };
             self.count.faults.push(Fault {
-                kind: FaultKind::Stuck,
+                kind,
                 local,
                 path: Vec::new(),
                 place,
@@ -2940,7 +2948,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             if !closed {
                 self.count.place = place;
-                self.fault(FaultKind::NotClosed, Some(local), None);
+                // A local whose value stops at a branch on a variable of
+                // the program was written on a path the checker does not
+                // decide.
+                let value = Value::Local(local);
+                let kind = match self.stuck_at(value, None)? {
+                    Some(StuckAt::Path(_)) => FaultKind::UndecidedPath,
+                    _ => FaultKind::NotClosed,
+                };
+                self.fault(kind, Some(local), None);
             }
             return Ok(());
         }

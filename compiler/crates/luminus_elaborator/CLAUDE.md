@@ -95,7 +95,11 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
 - `loops`: a write to a local, a `loop`, and a function written in a
-  body that calls itself. A write binds a new local of the name. A part
+  body that calls itself. A write binds a new local of the name, a
+  constant where the local it hides is one; a part that writes a
+  constant binds it again as a constant after it, and a loop that
+  writes one gives its join point a constant binder, which the kernel
+  refuses (LUS2034). A part
   that writes a local bound outside it gives the tuple of what is read
   of its writes on its way out and of its value, opened in front; a
   loop is a join point bound in front (`luminus_kernel`, `join.rs`),

@@ -235,7 +235,12 @@ impl Rebinding {
 
     /// A type of the scope outside as it reads where every binder is
     /// open from the entry `depth` of the scope on.
-    fn read(&self, check: &mut Ck<'_>, type_: Value<Unknown>, depth: usize) -> Elab<Value<Unknown>> {
+    fn read(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        depth: usize,
+    ) -> Elab<Value<Unknown>> {
         let typed = self.written(check, type_, depth, self.locals.len())?;
         Ok(check.value(&typed)?)
     }
@@ -849,11 +854,16 @@ fn signature<'s>(
         |check, position, _| match given.get(position) {
             Some(&(name, type_, mark)) => {
                 let type_ = rebinding.written(check, type_, depth, position)?;
+                // A constant the loop writes is a binder of its join
+                // point, which the kernel refuses as written on a path it
+                // does not decide (LUS2034).
+                let constant = matches!(local_of(check, name), Some((Value::Local(local), _))
+                    if position < written.len() && check.is_constant(local));
                 let name = Some(check.run_mut().writer.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
-                    constant: false,
+                    constant,
                     type_,
                 })
             }
@@ -925,7 +935,11 @@ fn call_loop_at_entry<'s>(
 
 /// The values used once around a loop that its body names and does not
 /// write: it carries each, as a binder and in its result.
-pub(crate) fn carried<'s>(check: &mut Ck<'s>, body: Node, written: &[&'s str]) -> Elab<Vec<&'s str>> {
+pub(crate) fn carried<'s>(
+    check: &mut Ck<'s>,
+    body: Node,
+    written: &[&'s str],
+) -> Elab<Vec<&'s str>> {
     let statement = check.run().statement;
     let mut named = Vec::new();
     crate::blocks::walk_from(
@@ -995,7 +1009,9 @@ pub(crate) fn used_once_in_rest<'s>(
             continue;
         }
         let type_ = type_of(check, name)?;
-        if let Ok(Held::Linear | Held::Tracked) = check.held(mark_of(check, name), type_, Held::Linear) {
+        if let Ok(Held::Linear | Held::Tracked) =
+            check.held(mark_of(check, name), type_, Held::Linear)
+        {
             carried.push(name);
         }
     }
@@ -1378,10 +1394,34 @@ pub(crate) fn writing_part<'s>(
         value: value.type_(),
         label: None,
     });
+    // A constant the part writes is a constant after it: the checker
+    // computes it there, which a branch on a value of the program stops
+    // (LUS2034).
+    let constants: Vec<&'s str> = written
+        .iter()
+        .copied()
+        .filter(|name| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local)))
+        .collect();
     let walked = walk(check, asked);
     check.run_mut().ends.pop();
     let walked = walked?;
     let opened = opened(check, node, &subject, walked, &written, &[])?;
+    for name in constants {
+        let Some((Value::Local(local), _)) = local_of(check, name) else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let began = check.began();
+        let part = check
+            .computed(|check| check.variable(Fresh::NEW, local))?
+            .part();
+        if let Some(constant) = front::bound_constant(check, node, &began, part)? {
+            // The statement entered its name with none: the written name
+            // is it from here on.
+            let run = check.run_mut();
+            run.leave(run.scope.len() - 1);
+            run.enter(Some(name), Value::Local(constant));
+        }
+    }
     crate::expression::checked(check, node, opened, value).map(Some)
 }
 
@@ -1421,8 +1461,11 @@ pub(crate) fn write<'s>(
             .with("name", crate::expression::text(text)),
         ));
     }
+    // A write to a constant is a constant (`language/values.md`,
+    // Constants that change).
     let type_ = check.local_type(local);
-    crate::expression::bind_written(check, name, type_, value)?;
+    let constant = check.is_constant(local);
+    crate::expression::bind_written(check, name, (type_, constant), value)?;
     Ok(())
 }
 

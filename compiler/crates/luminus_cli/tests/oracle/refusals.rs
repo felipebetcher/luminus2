@@ -143,6 +143,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 65,
                 Owed("the name of a join point given as an argument where code runs"),
             ),
+            FaultKind::UndecidedPath => (
+                68,
+                Owed(
+                    "a constant written in a branch on a value of the program, or a constant \
+                     binder of a join point: no operator makes a statement or a binder a \
+                     constant",
+                ),
+            ),
             FaultKind::Stuck => (
                 63,
                 Owed(
@@ -230,6 +238,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::JoinNotCalled));
     reasons.push(Wrong::MayNotEnd);
     reasons.push(Wrong::Fault(F::MayNotEndErased));
+    reasons.push(Wrong::Fault(F::UndecidedPath));
     reasons
 }
 

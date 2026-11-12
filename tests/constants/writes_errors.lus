@@ -1,0 +1,23 @@
+// A write to a constant on a path the checker does not decide.
+
+Flag = free type { Yes, No };
+
+// A branch on a value of the program.
+branch = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    match x { //~ ERROR LUS2034
+        .Yes { mutable n = .No; }
+        .No { }
+    };
+    n
+};
+
+// The body of a loop that runs.
+looped = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    loop walk { //~ ERROR LUS2034
+        mutable n = .No;
+        walk.break(x)
+    };
+    n
+};

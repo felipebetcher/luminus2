@@ -47,7 +47,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
-use crate::rules::value::{Head, LiteralNode, Origin, Value};
+use crate::rules::value::{Elimination, Head, LiteralNode, Origin, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
@@ -147,7 +147,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (Head::Ap(_), _) => {}
                         (Head::Local(local), _) => {
                             if !self.is_constant(local) {
-                                return Ok(Some(StuckAt::Local(local)));
+                                // A branch on a variable of the program,
+                                // anywhere on the spine of what waits.
+                                return Ok(Some(match self.takes_apart_on_the_way(neutral) {
+                                    true => StuckAt::Path(local),
+                                    false => StuckAt::Local(local),
+                                }));
                             }
                         }
                         (Head::Definition { global, .. }, Some(_)) => {
@@ -228,7 +233,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a local is a constant of the definition in work: a key, a
     /// binder chosen at compile time, or a constant of a sequence, which
     /// each copy is given.
-    fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
+    /// Whether a value that waits takes its head apart on its way: a
+    /// `match` or a statement that takes a value apart is on its spine.
+    /// O(the spine).
+    fn takes_apart_on_the_way(&self, neutral: crate::rules::value::Neutral<R::Unknown>) -> bool {
+        let mut at = Some(neutral);
+        while let Some(neutral) = at {
+            let node = self.state.region.neutrals[neutral.0];
+            if matches!(
+                node.elimination,
+                Some(Elimination::Match(_) | Elimination::Take(..))
+            ) {
+                return true;
+            }
+            at = node.of;
+        }
+        false
+    }
+
+    #[must_use]
+    pub fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
         matches!(self.state.region.locals[local.0].origin, Origin::Constant)
     }
 }

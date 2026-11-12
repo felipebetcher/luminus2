@@ -63,8 +63,8 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, Hypothesis, Motive,
-    Offer, QuoteTarget, Respects, RespectsPart, Shape, Subject, Typed, Value, Wrong,
+    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, Hypothesis, Motive, Offer,
+    QuoteTarget, Respects, RespectsPart, Shape, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
@@ -161,12 +161,16 @@ struct Join {
     gives: Value<Unknown>,
 }
 
+/// A name a row binds, with the type and the value of the place it
+/// names.
+type Named = (Token, Value<Unknown>, Value<Unknown>);
+
 /// What a body is reached by, counted before the tree is written: how
 /// many leaves that are code take it, and, from the first, each name
 /// its row binds with the type and the value of the place it names.
 struct Reached {
     live: u32,
-    names: Vec<(Token, Value<Unknown>, Value<Unknown>)>,
+    names: Vec<Named>,
 }
 
 /// How a place that was split is taken apart.
@@ -1100,7 +1104,7 @@ impl Rows {
     fn join_row(
         check: &mut Ck<'_>,
         body: Node,
-        names: &[(Token, Value<Unknown>, Value<Unknown>)],
+        names: &[Named],
         expected: Expected<Unknown>,
     ) -> Elab<Option<Join>> {
         let statement = check.run().statement;
@@ -1114,7 +1118,13 @@ impl Rows {
         };
         let at = writing.statement;
         let made = check.in_front(at, (), |check, ()| {
-            Self::join_in(check, &mut writing, body, (names, &texts, &carried), expected)
+            Self::join_in(
+                check,
+                &mut writing,
+                body,
+                (names, &texts, &carried),
+                expected,
+            )
         });
         front::put(check, writing);
         let local = made?;
@@ -1130,11 +1140,7 @@ impl Rows {
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
         body: Node,
-        (names, texts, carried): (
-            &[(Token, Value<Unknown>, Value<Unknown>)],
-            &[&'s str],
-            &[&'s str],
-        ),
+        (names, texts, carried): (&[Named], &[&'s str], &[&'s str]),
         expected: Expected<Unknown>,
     ) -> Elab<Value<Unknown>> {
         let kind = match check.standing() {
@@ -1158,7 +1164,9 @@ impl Rows {
                 Ok::<_, Stop>(luminus_kernel::Binds::Stated { name })
             },
             |check, position, local, mark| {
-                check.run_mut().enter_marked(Some(all[position]), local, mark);
+                check
+                    .run_mut()
+                    .enter_marked(Some(all[position]), local, mark);
             },
             |check, _, asked| front::body(check, asked, |check| check_against(check, body, asked)),
         );
@@ -1180,7 +1188,7 @@ impl Rows {
         check: &mut Ck<'s>,
         kind: luminus_terms::Kind,
         body: Node,
-        (names, carried): (&[(Token, Value<Unknown>, Value<Unknown>)], &[&'s str]),
+        (names, carried): (&[Named], &[&'s str]),
         (expected, over_binders): (Expected<Unknown>, bool),
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
@@ -1211,7 +1219,9 @@ impl Rows {
             stands_for[..open]
                 .iter()
                 .enumerate()
-                .filter_map(|(position, local)| local.map(|local| (local, (depth + position) as u32)))
+                .filter_map(|(position, local)| {
+                    local.map(|local| (local, (depth + position) as u32))
+                })
                 .collect()
         };
         let typed = check.function_type(
@@ -1237,7 +1247,11 @@ impl Rows {
             // A join point gives its type over its binders; a label gives
             // the type of its sequence.
             |check, _| {
-                let naming = if over_binders { naming(given.len()) } else { Vec::new() };
+                let naming = if over_binders {
+                    naming(given.len())
+                } else {
+                    Vec::new()
+                };
                 Ok(check.written_typed_naming(expected.type_(), &naming)?)
             },
         );
@@ -1502,10 +1516,15 @@ impl Rows {
             });
             let entry = front::body(check, expected, |check| self.tree(check, rows, expected));
             self.rest = None;
-            check.label_ends(&mut writing.sequence, binding, entry?, |check, position, local| {
-                bound.push((all[position], local));
-                Some(check.run_mut().writer.name(all[position]))
-            })?;
+            check.label_ends(
+                &mut writing.sequence,
+                binding,
+                entry?,
+                |check, position, local| {
+                    bound.push((all[position], local));
+                    Some(check.run_mut().writer.name(all[position]))
+                },
+            )?;
             Ok::<_, Stop>(())
         });
         made?;

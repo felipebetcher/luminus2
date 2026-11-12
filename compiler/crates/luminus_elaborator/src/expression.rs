@@ -2823,8 +2823,9 @@ fn module_bound<'s>(check: &mut Ck<'s>, item: Node) -> Elab<bool> {
 enum Declared {
     /// As the source writes it.
     Written(Node),
-    /// The type of the local a write hides.
-    Of(Value<Unknown>),
+    /// The type of the local a write hides, and whether that local is a
+    /// constant, which the write keeps.
+    Of(Value<Unknown>, bool),
 }
 
 /// A statement of the block in work that binds a value the source writes
@@ -2840,7 +2841,7 @@ pub(crate) fn bind_unnamed(
     if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
         writing.statement = begun;
     }
-    bind(check, None, Some(Declared::Of(type_)), value).map(|(_, binding)| binding)
+    bind(check, None, Some(Declared::Of(type_, false)), value).map(|(_, binding)| binding)
 }
 
 /// The statement of a write, `mutable name = value;`: a new local of the
@@ -2848,10 +2849,16 @@ pub(crate) fn bind_unnamed(
 pub(crate) fn bind_written(
     check: &mut Ck<'_>,
     name: Token,
-    type_: Value<Unknown>,
+    (type_, constant): (Value<Unknown>, bool),
     value: Node,
 ) -> Elab<()> {
-    bind(check, Some(name), Some(Declared::Of(type_)), value).map(|_| ())
+    bind(
+        check,
+        Some(name),
+        Some(Declared::Of(type_, constant)),
+        value,
+    )
+    .map(|_| ())
 }
 
 fn bind<'s>(
@@ -2865,7 +2872,10 @@ fn bind<'s>(
             let (mark, constant, type_node) = marked_type(check, declared_type);
             (mark, constant, Some(Declared::Written(type_node)))
         }
-        other => (None, false, other),
+        Some(Declared::Of(type_, constant)) => {
+            (None, constant, Some(Declared::Of(type_, constant)))
+        }
+        None => (None, false, None),
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does.
@@ -2881,7 +2891,7 @@ fn bind<'s>(
         );
     let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared {
         Some(Declared::Written(type_node)) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
-        Some(Declared::Of(type_)) => Ok(Some(check.written_typed(type_)?)),
+        Some(Declared::Of(type_, _)) => Ok(Some(check.written_typed(type_)?)),
         None => Ok(None),
     })?;
     let run = check.run_mut();
