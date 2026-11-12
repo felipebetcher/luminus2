@@ -1198,7 +1198,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map_err(refusal)?;
             let (mark, expected) = (parameter.mark, parameter.expected);
             let part = argument(self, parameter)?;
-            let value = self.part_at(&part, expected)?;
+            let value = self.value_at(&part, expected)?;
             self.argument_ends(raised).map_err(refusal)?;
             given(self, position, mark, expected.type_(), value)?;
             if mark == Some(Class::Linear) {
@@ -1216,7 +1216,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A part asked at a type: it was walked where the rule entered for
     /// it, and has that type, by identity where the driver checked it
     /// against the type asked and by the rule of a type found where a
-    /// type is expected otherwise. The answer is its value.
+    /// type is expected otherwise. Its value is read only where that
+    /// rule reads it, a type of a marked sort.
     ///
     /// # Errors
     ///
@@ -1225,13 +1226,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         part: &Typed<R::Unknown>,
         expected: Expected<R::Unknown>,
-    ) -> Result<Value<R::Unknown>, E> {
+    ) -> Result<(), E> {
         self.take(part).map_err(refusal)?;
-        let value = self.value(part).map_err(refusal)?;
         if part.type_() != expected.type_() {
-            self.has_type(part.type_(), expected.type_(), |_| Ok::<_, E>(value))?;
+            self.has_type(part.type_(), expected.type_(), |check| {
+                check.value(part).map_err(refusal::<R::Unknown, E>)
+            })?;
         }
-        Ok(value)
+        Ok(())
+    }
+
+    /// A part asked at a type, as `part_at`, for a rule that reads its
+    /// value: an argument a telescope is given, a side of an `ap`, the
+    /// value a statement binds.
+    ///
+    /// # Errors
+    ///
+    /// As `part_at`.
+    pub(crate) fn value_at<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        part: &Typed<R::Unknown>,
+        expected: Expected<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, E> {
+        self.part_at::<E>(part, expected)?;
+        self.value(part).map_err(refusal)
     }
 
     /// The next binder of a telescope as a parameter, and where its
@@ -1856,7 +1874,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(declared) => declared,
             None => value.type_(),
         };
-        let taken = self.part_at::<Refusal<R::Unknown>>(&value, self.expected(type_));
+        let taken = self.value_at::<Refusal<R::Unknown>>(&value, self.expected(type_));
         let mark = binding.mark;
         match binding.untyped {
             None => self.leave(),

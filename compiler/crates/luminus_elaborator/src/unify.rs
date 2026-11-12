@@ -43,14 +43,14 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
 use luminus_syntax::Expression;
-use luminus_terms::{Form, Known, Read as _, Term, Unknown};
+use luminus_terms::{Known, Unknown};
 
 use crate::elaboration::{
     Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
 };
 use crate::names::{At, Place};
 use crate::walk::take_up;
-use luminus_kernel::{Escape, QuoteTarget as Target, Renaming, quote, quote_renamed};
+use luminus_kernel::{Escape, Renaming};
 
 /// Compares two values where the head of `flexible` is the unsolved
 /// `unknown`.
@@ -84,22 +84,10 @@ pub(crate) fn flexible(
         let Some(renaming) = inverse(check, unknown, home, environment)? else {
             return Ok(Conversion::Stuck(unknown));
         };
-        let trial = attempt(check);
-        return Ok(match quote_renamed(check, other, unknown, renaming) {
-            Ok(term) => {
-                keep(check, trial);
-                let term = with_its_type(check, unknown, term);
-                check.solve_unknown(unknown, term);
-                Conversion::Equal
-            }
-            Err(escape) => {
-                give_up(check, trial);
-                match escape {
-                    Escape::Wrong(wrong) => return Err(wrong),
-                    Escape::Waits(on) => Conversion::Stuck(on),
-                    Escape::OutOfScope | Escape::Occurs => Conversion::Stuck(unknown),
-                }
-            }
+        return Ok(match check.solve_to(unknown, other, Some(renaming))? {
+            Ok(()) => Conversion::Equal,
+            Err(Escape::Waits(on)) => Conversion::Stuck(on),
+            Err(_) => Conversion::Stuck(unknown),
         });
     }
     let (shape, other) = check.shape(other)?;
@@ -119,14 +107,14 @@ pub(crate) fn flexible(
         }
         _ => None,
     };
-    match solve(check, unknown, other)? {
+    match check.solve_to(unknown, other, None)? {
         Ok(()) => Ok(Conversion::Equal),
         Err(Escape::Wrong(wrong)) => Err(wrong),
         Err(Escape::Waits(on)) => Ok(Conversion::Stuck(on)),
         Err(Escape::OutOfScope | Escape::Occurs) => {
             // Of two unknowns the one of the deeper scope is solved.
             if let Some(found) = other_unknown
-                && solve(check, found, flexible)?.is_ok()
+                && check.solve_to(found, flexible, None)?.is_ok()
             {
                 return Ok(Conversion::Equal);
             }
@@ -176,56 +164,6 @@ fn inverse(
     Ok(Some(renaming))
 }
 
-/// The solution of an unknown as a term whose type the kernel finds. An
-/// unknown stands wherever a term does, as what a call calls and as what
-/// a field is read of, and a function and a tuple are checked against a
-/// type and never have theirs found: one is the name of a sequence that
-/// binds it with the type of the unknown, written in the unknown's
-/// scope. O(the type) for a function or a tuple, and nothing otherwise.
-fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
-    if !matches!(
-        check.run().writer.form(term),
-        Form::Function { .. } | Form::Tuple { .. }
-    ) {
-        return term;
-    }
-    let Some(type_) = check.run().unknowns[unknown.index()].type_ else {
-        return term;
-    };
-    let trial = attempt(check);
-    let Ok(type_term) = quote(check, type_, Target::ScopeOf(unknown)) else {
-        give_up(check, trial);
-        return term;
-    };
-    keep(check, trial);
-    check.bound_with_type(unknown, term, type_term)
-}
-
-/// Solves an unknown to a value, where the value is written in its scope.
-/// What was done on the way is given up where it is not.
-fn solve(
-    check: &mut Ck<'_>,
-    unknown: Unknown,
-    value: Value<Unknown>,
-) -> Result<Result<(), Escape>, Wrong> {
-    let trial = attempt(check);
-    match quote(check, value, Target::ScopeOf(unknown)) {
-        Ok(term) => {
-            keep(check, trial);
-            let term = with_its_type(check, unknown, term);
-            check.solve_unknown(unknown, term);
-            Ok(Ok(()))
-        }
-        Err(escape) => {
-            give_up(check, trial);
-            match escape {
-                Escape::Wrong(wrong) => Err(wrong),
-                other => Ok(Err(other)),
-            }
-        }
-    }
-}
-
 /// Asks that a type found fit the type expected at a place: refused where
 /// they differ, kept where the answer waits on an unknown. Then asks again
 /// every comparison that an unknown solved since has woken.
@@ -250,20 +188,31 @@ pub(crate) fn fits_or_waits(
 ) -> Result<(), Refusal<Unknown>> {
     match check.fits(found, expected) {
         Err(Refusal::Stuck(unknown)) => {
-            let run = check.run_mut();
-            let (place, refined) = (run.place(run.standing_at), run.refined);
-            run.waiting.push(Waiting {
-                what: Waits::Comparison { found, expected },
-                place,
-                refined,
-                next: None,
-            });
-            let kept = run.waiting.len() as u32 - 1;
-            run.wait(unknown, kept);
+            comparison_waits(check, found, expected, unknown);
             Ok(())
         }
         answer => answer,
     }
+}
+
+/// Keeps a comparison that waits on an unknown, where the walk stands,
+/// to ask it again once the unknown is solved.
+pub(crate) fn comparison_waits(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+    unknown: Unknown,
+) {
+    let run = check.run_mut();
+    let (place, refined) = (run.place(run.standing_at), run.refined);
+    run.waiting.push(Waiting {
+        what: Waits::Comparison { found, expected },
+        place,
+        refined,
+        next: None,
+    });
+    let kept = run.waiting.len() as u32 - 1;
+    run.wait(unknown, kept);
 }
 
 fn compare(
@@ -421,7 +370,9 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let from = stand_under(check, refined);
     let only = check.one_value(type_);
     let solved = match only {
-        Ok(Some(only)) => solve(check, unknown, only).map(|solved| solved.is_ok()),
+        Ok(Some(only)) => check
+            .solve_to(unknown, only, None)
+            .map(|solved| solved.is_ok()),
         _ => Ok(false),
     };
     stand_under(check, from);
@@ -454,7 +405,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
             default: Some(default),
             ..
         } => {
-            return match solve(check, unknown, default)? {
+            return match check.solve_to(unknown, default, None)? {
                 Ok(()) => drain(check),
                 Err(_) => Err(check.run_mut().error(
                     Code::DefaultDoesNotFit,
@@ -625,7 +576,7 @@ fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> El
     candidates.sort_by_key(|found| std::cmp::Reverse(found.position));
     for found in candidates {
         if check.converts_as_it_stands(found.type_, type_)?
-            && solve(check, unknown, found.value)?.is_ok()
+            && check.solve_to(unknown, found.value, None)?.is_ok()
         {
             return Ok(true);
         }

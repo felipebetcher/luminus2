@@ -1126,9 +1126,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let binder = self.parameter(&telescope).map_err(Refusal::from)?;
             let asked = self.expected(binder);
             let left = left(self, asked)?;
-            let one = self.part_at::<E>(&left, asked)?;
+            let one = self.value_at::<E>(&left, asked)?;
             let right = right(self, asked)?;
-            let other = self.part_at::<E>(&right, asked)?;
+            let other = self.value_at::<E>(&right, asked)?;
             self.give(&mut telescope, one).map_err(Refusal::from)?;
             let sort = self.result(&telescope).map_err(Refusal::from)?;
             self.is_sort(sort)?;

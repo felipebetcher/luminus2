@@ -215,12 +215,26 @@ pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
 
 /// A term of the block in work that a rule typed, its type, and where it
 /// was made. Only a rule makes one (the top of this module).
-#[derive(Debug)]
 #[must_use]
 pub struct Typed<U> {
     pub(crate) term: Term,
     pub(crate) type_: Value<U>,
     pub(crate) made: Made,
+    /// Its value, once a rule asked it, with the count of drops of the
+    /// region it was found at (`Check::value`). It is derived from the
+    /// term and the environment, so it can only save work.
+    pub(crate) value: std::cell::Cell<Option<(Value<U>, u64)>>,
+}
+
+impl<U: std::fmt::Debug> std::fmt::Debug for Typed<U> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Typed")
+            .field("term", &self.term)
+            .field("type_", &self.type_)
+            .field("made", &self.made)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Where a typed term is true.
@@ -339,6 +353,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 position: self.position(),
                 apart: None,
             },
+            value: std::cell::Cell::new(None),
         }
     }
 
@@ -369,9 +384,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// At the bound of the check.
     pub fn value(&mut self, typed: &Typed<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        let now = self.state.region.dropped;
         let root = self.state.root;
-        self.state
-            .argument(&self.run, root, typed.term, typed.made.environment)
+        if let Some((value, found)) = typed.value.get() {
+            // A value is still the one kept where nothing was dropped
+            // since, and a suspension where its node is still the closure
+            // of the term.
+            let kept = found == now
+                || matches!(value, Value::Suspended(suspended)
+                if self.state.region.suspensions.get(suspended.0).is_some_and(|node| {
+                    node.closure.term == typed.term
+                        && node.closure.environment == typed.made.environment
+                        && node.closure.instance == root
+                }));
+            if kept {
+                return Ok(value);
+            }
+        }
+        let value = self
+            .state
+            .argument(&self.run, root, typed.term, typed.made.environment)?;
+        typed.value.set(Some((value, now)));
+        Ok(value)
     }
 
     /// The term of a part as it stands under the binders open now, for
@@ -431,6 +465,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             term: found.term,
             type_: expected.0,
             made: found.made,
+            value: found.value,
         })
     }
 
@@ -448,6 +483,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             term: typed.term,
             type_: typed.type_,
             made: typed.made,
+            value: std::cell::Cell::new(typed.value.get()),
         })
     }
 
@@ -471,6 +507,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 position: self.position(),
                 apart: None,
             },
+            value: std::cell::Cell::new(None),
         }
     }
 }

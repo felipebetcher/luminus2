@@ -633,6 +633,10 @@ pub struct Region<U> {
     /// defined by a refinement, or whoever runs the rules solved an
     /// unknown.
     pub(crate) settled: u64,
+    /// How many times values were dropped, by a rollback or a clear: a
+    /// value kept outside the region since an earlier count may name a
+    /// node that is gone (`typed.rs`, `Typed`).
+    pub(crate) dropped: u64,
     /// The class found for a type (`class.rs`).
     pub(crate) classes: Memo<Value<U>, TypeClass>,
     /// Whether a value of a type may hold a code address (`action.rs`).
@@ -728,6 +732,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             stuck: Memo::new(),
             mentions: Memo::new(),
             settled: 0,
+            dropped: 0,
             classes: Memo::new(),
             codes: Memo::new(),
             ran: HashMap::default(),
@@ -752,6 +757,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
+        self.dropped += 1;
         self.release(&[0; 26]);
         self.settled = 0;
         self.maxes.clear();
@@ -850,6 +856,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// Brings the region back to a checkpoint: O(1) for each cell written
     /// and each answer kept since, and the values made since are released.
     pub(crate) fn rollback(&mut self, checkpoint: &Checkpoint) {
+        self.dropped += 1;
         for cell in self.trail.drain(checkpoint.trail..) {
             match cell {
                 Cell::Unfolded(neutral) => {

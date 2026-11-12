@@ -1132,6 +1132,29 @@ impl<'s> Writes<'s> for Elaboration<'s> {
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         Elaboration::import(self, block, member)
     }
+
+    fn comparison_waits(
+        check: &mut Ck<'s>,
+        found: Value<Unknown>,
+        expected: Value<Unknown>,
+        on: Unknown,
+    ) {
+        crate::unify::comparison_waits(check, found, expected, on);
+    }
+
+    type Trial = Attempt;
+
+    fn attempt(check: &mut Ck<'s>) -> Attempt {
+        attempt(check)
+    }
+
+    fn keep(check: &mut Ck<'s>, trial: Attempt) {
+        keep(check, trial);
+    }
+
+    fn give_up(check: &mut Ck<'s>, trial: Attempt) {
+        give_up(check, trial);
+    }
 }
 
 /// Marks the state of the check and of the unknowns, to come back to.

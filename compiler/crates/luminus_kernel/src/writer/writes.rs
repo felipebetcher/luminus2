@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Bound, Member, Target as Import, Term, Unknown};
+use luminus_terms::{Block, Bound, Form, Member, Read as _, Target as Import, Term, Unknown};
 
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
@@ -16,7 +16,7 @@ use crate::rules::typed::{Expected, Made, Typed};
 use crate::rules::typing::Sequence;
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
-use crate::writer::quote::{Escape, Target, quote_naming};
+use crate::writer::quote::{Escape, Renaming, Target, quote, quote_naming, quote_renamed};
 
 /// A run that writes the block in work: an elaborator's. What a value
 /// written back as a term reads of the scope (`quote.rs`), and what it is
@@ -57,8 +57,29 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>>;
 
+    /// Told that a comparison of a type found with a type expected
+    /// waits on an unknown: it is kept, and asked again once the unknown
+    /// is solved. The comparison was made; it is not made again here.
+    fn comparison_waits(
+        check: &mut Check<'s, Self>,
+        found: Value<Unknown>,
+        expected: Value<Unknown>,
+        on: Unknown,
+    );
+
     /// The slot of the imports that names a member of another block.
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Import;
+
+    /// What the check and whoever runs the rules did from here on, to
+    /// keep or to give up as one: writing a value back may solve
+    /// unknowns on the way and then find it cannot be written.
+    type Trial;
+
+    fn attempt(check: &mut Check<'s, Self>) -> Self::Trial;
+
+    fn keep(check: &mut Check<'s, Self>, trial: Self::Trial);
+
+    fn give_up(check: &mut Check<'s, Self>, trial: Self::Trial);
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
@@ -76,6 +97,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 position: self.position(),
                 apart: None,
             },
+            value: std::cell::Cell::new(None),
         }
     }
 
@@ -101,7 +123,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             match compared {
                 Ok(()) => {}
                 Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(found)),
-                Err(Refusal::Stuck(_)) => R::stands_for(self, found.type_, expected.0)?,
+                Err(Refusal::Stuck(on)) => {
+                    R::comparison_waits(self, found.type_, expected.0, on);
+                }
                 Err(refusal) => return Err(refusal),
             }
         }
@@ -109,6 +133,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             term: found.term,
             type_: expected.0,
             made: found.made,
+            value: found.value,
         }))
     }
 
@@ -123,10 +148,76 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         unknown
     }
 
+    /// The rule of a solution: an unknown is the value a comparison found
+    /// it equals, written in the unknown's scope, through `renaming`
+    /// where the unknown is read in another environment than its own.
+    /// A function and a tuple are written as the name of a sequence that
+    /// binds them with the type of the unknown (`bound_with_type`). What
+    /// writing did on the way is given up where the value cannot be
+    /// written, and the answer then says why. That the value has the
+    /// type of the unknown is what the comparison found; the kernel's
+    /// walk of the frozen block checks the term.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn solve_to(
+        &mut self,
+        unknown: Unknown,
+        value: Value<Unknown>,
+        renaming: Option<Renaming>,
+    ) -> Result<Result<(), Escape>, Wrong> {
+        let trial = R::attempt(self);
+        let written = match renaming {
+            Some(renaming) => quote_renamed(self, value, unknown, renaming),
+            None => quote(self, value, Target::ScopeOf(unknown)),
+        };
+        match written {
+            Ok(term) => {
+                R::keep(self, trial);
+                let term = self.with_its_type(unknown, term);
+                self.solve_unknown(unknown, term);
+                Ok(Ok(()))
+            }
+            Err(Escape::Wrong(wrong)) => {
+                R::give_up(self, trial);
+                Err(wrong)
+            }
+            Err(escape) => {
+                R::give_up(self, trial);
+                Ok(Err(escape))
+            }
+        }
+    }
+
+    /// A function or a tuple that solves an unknown, with the type of the
+    /// unknown: written in its scope where the type can be, and as it is
+    /// otherwise. O(the type) for a function or a tuple, and nothing
+    /// otherwise.
+    fn with_its_type(&mut self, unknown: Unknown, term: Term) -> Term {
+        let form = self.run.writing().builder.form(term);
+        if !matches!(form, Form::Function { .. } | Form::Tuple { .. }) {
+            return term;
+        }
+        let Some(type_) = self.run.unknown_type(unknown) else {
+            return term;
+        };
+        let trial = R::attempt(self);
+        match quote(self, type_, Target::ScopeOf(unknown)) {
+            Ok(type_term) => {
+                R::keep(self, trial);
+                self.bound_with_type(unknown, term, type_term)
+            }
+            Err(_) => {
+                R::give_up(self, trial);
+                term
+            }
+        }
+    }
+
     /// Solves an unknown to a term of its scope, and wakes what waits on
     /// it.
-    #[doc(hidden)]
-    pub fn solve_unknown(&mut self, unknown: Unknown, solution: Term) {
+    pub(crate) fn solve_unknown(&mut self, unknown: Unknown, solution: Term) {
         self.run.writing().builder.solve(unknown, solution);
         self.run.now_solved(unknown);
     }
@@ -222,8 +313,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// written by quote in that scope; where it cannot be, the term is
     /// as it was. O(the type) for a function or a tuple, and nothing
     /// otherwise.
-    #[doc(hidden)]
-    pub fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
+    fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
         let builder = &mut self.run.writing().builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);
@@ -301,7 +391,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         expected: Expected<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, expected.type_(), &[])?;
-        Ok(self.written_here(term, expected.type_()))
+        let typed = self.written_here(term, expected.type_());
+        // The term is the value written: the rule that takes it reads the
+        // value it was written from, which a comparison then meets as it
+        // stands elsewhere, and not one evaluated again from the term.
+        typed.value.set(Some((value, self.state.region.dropped)));
+        Ok(typed)
     }
 
     /// The rule of a part bound in front of the statement in work: a
