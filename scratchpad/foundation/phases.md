@@ -941,35 +941,38 @@ What phase 16 leaves to those after it:
   to whoever takes it, and followed through bindings; a binding of a
   call of a member not decided whose value waits for the end of the
   block (`Check::decide_late`), the block written once for actions.
-- Still owed of phase 16, for the session after part D:
-  - First, two shapes part D fixed where they appeared: the targets of
-    the places, kept beside a term, were not renumbered by `freeze` or
-    by the oracle's copy (a panic); and the kernel's `check` built a new
-    part and dropped what the old one held. Each is a fact a function
-    must remember to carry: a copy that must know every table beside a
-    term, a part that must be rebuilt with all it carries. Make
-    forgetting one impossible to write, or say why no such change fits.
-  - The kinds: a rule that branches on the kind of a function type
-    while a `type` of the block lacks constructors leans on the least
-    kind, and the block is written again where it rose
-    (`definition.rs`, `Again::Kinds`). No program reaches it today. The
-    wait in its place: the verdict of a call leans on the kind's
-    unknown as it leans on a member (`count.rs`, `kind_read`, beside
-    `undecided`), the binding is set aside as `decide_late` does, and
-    `settle_late` reads the kind found when the block ends.
-  - `too_late` in `tests/elaboration/order.lus` (LUS2002): accepting it
-    where the statement reserved for the call is settled after its
-    sequence ended passes the kernel as written, but under the
-    `tuple-field` and `tuple-pattern` rewrites the kernel refuses it
-    (NewValueInsideExpression): the call `both(...)` that the lambda is
-    given to is written as a term inside the tuple, its verdict read
-    before the lambda's body was settled. A verdict that leans on a
-    statement reserved and not settled has to be `Undecided` as one
-    that leans on a member, with the call bound in front.
-  - A step of the walk that waits on the value of a binding decided at
-    the end of the block, at the end of its statement, is forced and
-    may be LUS2002: only comparisons are kept to the block's end. A step
-    kept would need its statement's log of the count kept with it.
+- Phase 16e built: what a block states of a member beside its terms
+  is one `Stated`, which leaves its block only through
+  `Stated::renamed` (freezing and the oracle's copy); what a part holds
+  that may not end is given where the part is made (`Check::typed`),
+  and `check` goes through `checked`; what a verdict leans on is a
+  `Leaned`, a member or a statement reserved in front not settled yet,
+  which a function whose body holds the statement and a sequence that
+  ends first lean on (`named_late` in `tests/elaboration/order.lus`); a
+  rule that branches on a kind not found yet waits on it, the kinds are
+  found when the `type` has its last constructor, and a block is
+  written once; the kernel's run reads a `type` declared ahead as
+  declared ahead before its statement; a value written back as a part
+  where nothing is counted that mentions a member of the block is read
+  there by the kernel's driver (`Check::written_back`), so its mentions
+  are logged as the kernel logs them (`tests/termination/errors.lus`,
+  `seeing`). A step that reads a value decided at
+  the end of the block is forced at the end of its statement: the call
+  it stands for does not unfold there, so no program needs it kept
+  (`tests/actions/definitions.lus`, `chooses`).
+- What phase 16e leaves: a step of the walk (no comparison) that waits
+  on a kind while its `type` lacks constructors is forced at the end of
+  each constructor, as a function type with a default whose result is
+  `Self` would be; none was found to wait so. A value written back
+  where code runs is not read again, since a rule walked it where it
+  stood: a mention it holds that no rule walked would be a disagreement
+  with the kernel. A type that reads a value decided late is LUS2025
+  where the call written in place is LUS2024. A definition whose
+  function writes in its binder types a member of the block it is in a
+  cycle with is LUS5001 when declared ahead, and accepted, by the
+  elaborator and the kernel alike, when not: the binder types of the
+  signature are walked outside the body, and `syntax.md` (When a
+  definition unfolds) counts the mention either way.
 - Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
   a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
   until then a loop with no list and no fuel is LUS5005 with its ways
