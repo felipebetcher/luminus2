@@ -6,126 +6,36 @@ plan and reads what it built.
 
 ## How a phase runs
 
-You are the session of one phase. The first message names it.
+You are the session of one phase; the first message names it and points
+at what it owes. `README.md` says what the language is for and what comes
+first, and `CLAUDE.md` how a design is judged. `language/` is the
+specification. `compiler/architecture.md` and the `CLAUDE.md` of each
+crate say what exists: read what your phase touches.
+`scratchpad/foundation/README.md`, `cache.md` and `levels.md` hold what
+was measured and what the user asked, as hypotheses to weigh. The earlier
+compiler, in `/Users/me/dev/luminus/compiler`, shows what was tried and
+what it cost; none of its code is kept.
 
-1. **Read.** `README.md`, `CLAUDE.md`, `compiler/architecture.md`,
-   `scratchpad/foundation/README.md`, `cache.md` and `levels.md` beside it
-   (what the user asked of the cache and of levels, and what was measured:
-   hypotheses to weigh, not rules), the `CLAUDE.md` of each crate you touch
-   and its public types, and the parts of `language/` your phase implements.
-   `language/` is the specification. The earlier compiler is in
-   `/Users/me/dev/luminus/compiler` (crates `lus_*`), for reading only: it
-   shows what was tried and what it cost, and none of its code is kept. Its
-   syntax and some of its rules are older than `language/`.
-2. **Research** the best known way to do each part of the phase, wherever
-   that is: papers, provers, compilers, databases, build systems, solvers,
-   any code. Read the source or the paper itself for what you rely on. The
-   pointers a phase gives are places to start, not the limit.
-3. **Answer with a plan** and end your turn. The plan is short, about a
-   hundred lines: the public types, the main functions, the algorithm of
-   each part with its cost in time and in space and where it comes from,
-   what you weighed against it, and how it joins the crates that exist and
-   the phases to come. Say which of what you cite you read and which you
-   only recalled. The plan states what you decided and why. It is not a
-   list of questions: the coordinator reads it for a wrong direction, and
-   answers "build" otherwise.
-4. **Build**, then report in about forty lines: what exists now, what you
-   decided on the way and why, what you left out and why, what the next
-   phases should know, and the defects you met (below).
+Research the best known way to do each part before you design it, and
+design for every program that can be written, not for the library.
 
-**A defect is a question about the structure.** For every defect you met,
-in code of an earlier phase or in your own before it was committed, say
-in the report its shape (what kind of mistake it was, not its story) and
-whether the structure made it possible: two places that must agree, a
-fact kept in fields nothing ties together, a state a function must
-remember, an answer used before it is final, a default that a new case
-falls into. Where it did, and the fix that makes that shape impossible to
-write is within the phase, make that fix rather than the local one; where
-it is not, say what it would be. A defect fixed one at a time comes back
-in the next phase.
+Send your plan to the coordinator (#494) before you build, and end that
+turn: it reads the plan for a wrong direction and answers. The decisions
+are yours. Bring to the coordinator only what changes which programs the
+language accepts with no clear right answer, or what contradicts what the
+user said.
 
-**The decisions are yours.** This codebase is yours, and so is the design
-of your phase. Where you have the argument, decide: a layout, an
-algorithm, a name, a change to what an earlier phase built, a rule of
-`language/` whose right reading is clear, a line of
-`scratchpad/foundation/README.md`, `cache.md` or `levels.md` that what you
-found shows to be worse. Write the decision and its reason where it
-belongs and go on. Bring to the coordinator only what changes which
-programs the language accepts with no clear right answer, or what
-contradicts something the user said (`README.md`, `CLAUDE.md`, the "What
-the user asked" parts of the notes). When the coordinator raises a point,
-weigh it as you would your own: take it, or say why not and go on.
+The phase is done when what it owes is built and committed. A report sent
+while something is still open says what blocks it. The report is read by
+someone who saw none of your work: what exists now, what you decided and
+why, what is left, and the defects you met with what in the structure
+let them be written.
 
-**Finish the phase.** Do not stop while work of the phase is still owed.
-A status note is welcome, but carry on without waiting for an answer to
-it. If you notice yourself offering to wait or asking whether to go on, go
-on to the next part. An error, a timeout, a failing tool or an empty
-result is an ordinary obstacle: find its cause and work through it. Stop
-early only where the phase cannot move without the user, and say plainly
-what is missing.
-
-**Write for a reader who was not there.** The plan and the report are read
-by someone who saw none of your tool calls. Put what matters first, in
-whole plain sentences, with one name for each thing and no name you made
-up during the work left unexplained.
-
-You do the work yourself. For exploring code or for research you may use
-in-process agents (the `haiku`, `sonnet` and `opus` agents of the Agent
-tool), and you start no Board session for it: a research session went on
-to start agents of its own, on a larger model than itself, which is two
-hand-offs for one question. An agent you start does the reading itself
-and starts no agent; say so in its brief. Use the smallest model that can
-answer: `haiku` to find and fetch, `sonnet` to read and compare, `opus`
-where the question needs judgment. Check at the source what they bring
-before you rely on it.
-
-What is asked of the code:
-
-- The best version found, above all for an algorithm whose cost grows, a
-  data structure and a type that rules a wrong state out. No shortcut
-  stands in for it, and no case is handled apart where a general rule
-  covers it. A design is for every program that can be written; the
-  library is evidence only.
-- `CLAUDE.md`, "How a design is judged", holds the principles a plan and
-  its code are read against. Say in the plan, for each part, what repeats
-  and where it is held or done once, what is derived and not stored, and
-  what a kept answer depends on. Nothing is compared with the earlier
-  compiler.
-- One implementation of each thing. Before writing a function, look for
-  the one that already does it and widen it. Rename and reshape what
-  exists whenever that leaves the whole simpler.
-- The data structures are designed for the whole language, even where the
-  phase implements a part of its rules.
-- What `CLAUDE.md` says: whole words for names, time and space at the top
-  of each algorithm with its source, the `CLAUDE.md` of a crate says what
-  the crate is for, `compiler/architecture.md` what spans crates.
-- A rule you find wrong, missing or ambiguous in `language/`: fix the text
-  and list it in your report.
-- When your phase builds what `scratchpad/foundation/README.md` lists as
-  settled and not built, or closes what it lists as open, edit that file.
-
-What is asked of the process:
-
-- One build or one test run at a time on this machine; it has ten cores
-  and other work runs on it. `cargo` is in `~/.cargo/bin`.
-- Check lightly. While you iterate, run the one test that concerns the
-  change. Before you report: `cargo build`, `cargo clippy` and `cargo fmt`
-  clean over the workspace, and the tests of your phase pass.
-- A test is a program and what the compiler must say of it
-  (`tests/CLAUDE.md`). Before the compiler reads a program, a crate is
-  tested by a few Rust tests through its public interface.
-- The test of meetings runs with the suite before you report
-  (`tests/CLAUDE.md`, The test of meetings): `cargo test -p luminus_cli
-  --test meetings -- pairs`. A phase that adds a feature gives it its
-  row in the table and, where it can be one, its rewrite; the test says
-  so when the row is missing. The lines of `tests/meetings/waits.txt`
-  that name your phase are yours to fix. A failure it raises is read: a
-  defect is fixed at its cause, in your phase or, where it is the work
-  of a later one, written there with that phase.
-- Commit on the current branch, in commits that each say one change
-  (Conventional Commits, with a body, no attribution lines). Do not push.
-- Leave nothing behind that is not of use: no dead code, no file of notes
-  outside `scratchpad/`.
+- The machine has ten cores and other work runs on it, so run one build
+  or test at a time. `cargo` is in `~/.cargo/bin`.
+- Research goes to in-process agents, not to Board sessions: a session
+  that starts agents of its own pays two hand-offs for one question.
+- Commit on the current branch as you go; do not push.
 
 ## The phases
 
