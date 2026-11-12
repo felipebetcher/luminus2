@@ -75,7 +75,7 @@ either = function (pair: Pair(Color, Color), token: Token) -> Token {
     };
     match kept {
         .Blue { pass(token) }
-        _ { pass(pass(token)) }
+        _ { token }
     }
 };
 

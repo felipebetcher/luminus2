@@ -646,6 +646,11 @@ pub(crate) struct Count<U, P> {
     /// last: where a `_` written now would stand, and the serial of each,
     /// which the stamp of a typed term reads (`Position`).
     flows: Vec<(Standing<U>, u32)>,
+    /// Each statement bound in front in work, innermost last
+    /// (`in_front`): the event its statement began at, and its own
+    /// `Event::Front`. The positions entered between the two are set
+    /// aside while it is written.
+    fronts: Vec<(u32, u32)>,
     /// How many positions were entered: the serial of the next.
     serials: u32,
     /// Where the value of the definition in work stands, while it is
@@ -709,6 +714,7 @@ impl<U, P: Default> Count<U, P> {
             place: P::default(),
             faults: Vec::new(),
             flows: Vec::new(),
+            fronts: Vec::new(),
             serials: 0,
             definition: None,
             new_values: 0,
@@ -1228,6 +1234,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.count.erased > 0 {
             return None;
         }
+        // A statement in front stands where its statement began, so a
+        // position entered after that and before it is set aside while it
+        // is written (`Event::Front`): one taken inside it would leave the
+        // rest of the statement in a position it does not stand in.
+        assert!(
+            self.count
+                .fronts
+                .last()
+                .is_none_or(|&(began, front)| event < began || event > front),
+            "a subject entered before a statement in front is taken inside it"
+        );
         self.count.events[event as usize] = Event::EnterSubject {
             kind,
             held: None,
@@ -1728,10 +1745,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let began = depth.0.filter(|_| self.count.erased == 0);
         if let Some(began) = began {
             self.count.events.push(Event::Front { began });
+            let front = self.count.events.len() as u32 - 1;
+            self.count.fronts.push((began, front));
         }
         let written = write(self, part);
         if began.is_some() {
             self.count.events.push(Event::EndFront);
+            self.count.fronts.pop();
         }
         written
     }

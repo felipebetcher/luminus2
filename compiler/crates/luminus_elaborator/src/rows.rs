@@ -1518,7 +1518,9 @@ impl Rows {
         let node = self.node;
         let mark = check.began().raised();
         let mut bound = Vec::with_capacity(all.len());
-        let at = writing.statement;
+        // The entry takes the subject the statement entered, so the label
+        // stands in front from inside it.
+        let at = check.statement_depth();
         let made = check.in_front(at, (), |check, ()| {
             writing.reserve(check, all.len() + 1);
             let binding =
