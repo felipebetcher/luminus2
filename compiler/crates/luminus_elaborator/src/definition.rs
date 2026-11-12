@@ -1183,6 +1183,38 @@ fn type_definition(
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
 ) -> Elab<()> {
+    type_over(check, (name, class, node), first, constructors, ahead, &[])
+}
+
+/// A `type` whose first parameters stand for the locals of a body it
+/// mentions (`local.rs`), before those it writes. The answer is the
+/// former.
+pub(crate) fn type_in_block(
+    check: &mut Ck<'_>,
+    (name, class, node): (Token, Option<luminus_terms::Class>, Node),
+    closed: &[crate::expression::Item],
+) -> Elab<Member> {
+    let first = check.run().unknowns.len();
+    let mut constructors = Vec::new();
+    type_over(
+        check,
+        (name, class, node),
+        first,
+        &mut constructors,
+        None,
+        closed,
+    )?;
+    check.run().self_type.ok_or(Wrong::Malformed.into())
+}
+
+fn type_over(
+    check: &mut Ck<'_>,
+    (name, class, node): (Token, Option<luminus_terms::Class>, Node),
+    first: usize,
+    constructors: &mut Vec<Constructor>,
+    ahead: Option<Member>,
+    closed: &[crate::expression::Item],
+) -> Elab<()> {
     let statement = check.run().statement;
     let Expression::Type {
         parameters,
@@ -1197,14 +1229,18 @@ fn type_definition(
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Ck<'_>| Ok(check.sort(Fresh::NEW, class)?);
-    let former_type = if all.is_empty() {
+    let mut binders_of = closed.to_vec();
+    binders_of.extend(as_written(&all));
+    let former_type = if binders_of.is_empty() {
         sort(check)?
     } else {
-        binders_to(check, None, false, &as_written(&all), sort)?.0
+        binders_to(check, None, false, &binders_of, sort)?.0
     };
     finish(check, first)?;
-    let stated = stated_parameters(check, &all, &declared);
-    let parameters = &all[..stated];
+    let written_stated = stated_parameters(check, &all, &declared);
+    let parameters = &all[..written_stated];
+    // The locals it closes over are parameters before those it writes.
+    let stated = closed.len() + written_stated;
     let former = match ahead {
         Some(member) => {
             // The type the declaration wrote is the type of the former.
@@ -1262,10 +1298,12 @@ fn type_definition(
             }
         }
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
+        let mut items = closed.to_vec();
+        items.extend(as_written(&binders));
         let depth = check.run().scope.len();
         let result = |check: &mut Ck<'_>| match form.result {
             Some(result) => infer(check, result),
-            None if stated == all.len() => at_parameters(check, former, depth, stated),
+            None if written_stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
             None => Err(check.run_mut().error(
@@ -1274,7 +1312,7 @@ fn type_definition(
                 Message::new("the type has an index, so each constructor writes its result type"),
             )),
         };
-        let type_ = if binders.is_empty() {
+        let type_ = if items.is_empty() {
             let typed = result(check)?;
             check
                 .is_sort(typed.type_())
@@ -1283,7 +1321,7 @@ fn type_definition(
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?.0
+            binders_to(check, Some(Kind::Runs), true, &items, result)?.0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);

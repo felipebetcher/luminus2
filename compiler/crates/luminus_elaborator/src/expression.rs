@@ -211,7 +211,7 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             postfixes,
             crate::operators::Read::Value,
         ),
-        Expression::Name(name) => mention(check, name),
+        Expression::Name(name) => mention(check, node, name),
         Expression::Sort => sort(check, None),
         Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
             let Marking::Sort(class, _) = marking(statement, node) else {
@@ -222,6 +222,10 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         Expression::TupleType { binders } => {
             let binders: Vec<Node> = binders.collect();
             tuple_type(check, &binders)
+        }
+        Expression::SelfType if check.run().self_closed.is_some() => {
+            let subject = check.subject();
+            crate::local::self_called(check, node, None, subject)
         }
         Expression::SelfType if check.run().self_type.is_some() => {
             let former = check
@@ -843,13 +847,18 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
 /// A name that stands alone: a binder in scope, a name of the block in
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`resolve.rs`).
-fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<Typed<Unknown>> {
+fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknown>> {
     let written = check.run().statement.token_text(name);
     if let Some(join) = crate::loops::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
-    if crate::local::find(check, written).is_some() {
-        return Err(crate::local::not_called(check, name));
+    match crate::local::find(check, written).map(|local| local.former) {
+        Some(true) => {
+            let subject = check.subject();
+            return crate::local::called(check, node, written, None, subject);
+        }
+        Some(false) => return Err(crate::local::not_called(check, name)),
+        None => {}
     }
     let run = check.run_mut();
     let stands = match resolve(run, written, false) {
@@ -1000,6 +1009,21 @@ fn operand<'s>(
         _ => None,
     };
     // A member a block bound by name stands only as a callee.
+    // `Self` inside a `type` a block binds is applied to the locals it
+    // closes over first.
+    if matches!(statement.expression(primary), Expression::SelfType)
+        && check.run().self_closed.is_some()
+        && let Some(Postfix::Call(entries)) = postfixes.peek()
+    {
+        let entries = *entries;
+        postfixes.next();
+        let subject = subjects.pop().expect("one subject for each postfix");
+        let typed = crate::local::self_called(check, node, Some(entries), subject)?;
+        if postfixes.peek().is_none() {
+            return Ok(typed);
+        }
+        return Err(not_read(check, node, "this after `Self`"));
+    }
     let local = match statement.expression(primary) {
         Expression::Name(name) => {
             let written = statement.token_text(name);
@@ -1014,10 +1038,18 @@ fn operand<'s>(
             typed
         }
         (None, Some((block, member)), _) => crate::resolve::member(check, block, member)?,
-        (None, None, Some((name, written))) => match postfixes.next() {
+        (None, None, Some((name, written))) => match postfixes.peek() {
             Some(Postfix::Call(entries)) => {
+                let entries = *entries;
+                postfixes.next();
                 let subject = subjects.pop().expect("one subject for each postfix");
-                crate::local::called(check, node, written, entries, subject)?
+                crate::local::called(check, node, written, Some(entries), subject)?
+            }
+            // A `type` stands alone for the type at the locals it closes
+            // over.
+            _ if crate::local::find(check, written).is_some_and(|local| local.former) => {
+                let subject = check.subject();
+                crate::local::called(check, node, written, None, subject)?
             }
             _ => return Err(crate::local::not_called(check, name)),
         },
@@ -1821,10 +1853,14 @@ impl<'a> SourceBinders<'a> {
                     .filter_map(|before| before.level.map(|level| (before.local, level)))
                     .collect();
                 let type_ = check.written_typed_naming(closed.type_, &naming)?;
+                let (mark, constant) = match closed.of_former {
+                    true => (None, false),
+                    false => ((!closed.constant).then_some(Class::Ghost), closed.constant),
+                };
                 return Ok(BinderPart {
                     name: None,
-                    mark: (!closed.constant).then_some(Class::Ghost),
-                    constant: closed.constant,
+                    mark,
+                    constant,
                     type_,
                 });
             }
@@ -1933,7 +1969,7 @@ impl<'a> SourceBinders<'a> {
                 let level = run.scope.len() as u32;
                 let closed = &mut run.closed[index as usize];
                 closed.level = Some(level);
-                (!closed.constant).then_some(Class::Ghost)
+                (!closed.constant && !closed.of_former).then_some(Class::Ghost)
             }
         };
         let run = check.run_mut();
@@ -2704,14 +2740,35 @@ fn unit(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
 
 /// One statement of a block.
 /// Whether a value a block binds by name is a member of its own: a
-/// function with a key, where code runs (`local.rs`).
+/// `type`, or a function with a key where code runs (`local.rs`).
 fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
+    let statement = check.run().statement;
+    let form = match marking(statement, value) {
+        Marking::Type(_, operand) => operand,
+        _ => value,
+    };
+    if matches!(statement.expression(form), Expression::Type { .. }) {
+        return !check.run().fronts.is_empty();
+    }
     crate::local::has_key(check, value)
         && !matches!(
             check.standing(),
             luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
         )
         && !check.run().fronts.is_empty()
+}
+
+/// A member a block binds by name (`member_of_its_own`).
+fn member_in_block(check: &mut Ck<'_>, name: Token, value: Node) -> Elab<()> {
+    let statement = check.run().statement;
+    let (class, form) = match marking(statement, value) {
+        Marking::Type(class, operand) => (Some(class), operand),
+        _ => (None, value),
+    };
+    match statement.expression(form) {
+        Expression::Type { .. } => crate::local::type_(check, name, class, form),
+        _ => crate::local::function(check, name, value),
+    }
 }
 
 fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
@@ -2754,7 +2811,7 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 .collect();
             match source.pattern(pattern) {
                 Pattern::Name(name) if others.is_empty() && member_of_its_own(check, value) => {
-                    crate::local::function(check, name, value)
+                    member_in_block(check, name, value)
                 }
                 Pattern::Name(name) if others.is_empty() => {
                     bind(check, Some(name), None, value).map(|_| ())

@@ -332,6 +332,9 @@ pub(crate) struct Elaboration<'s> {
     /// (`local.rs`).
     pub(crate) closed: Vec<crate::local::Closed<'s>>,
     pub(crate) local_members: Vec<crate::local::LocalMember<'s>>,
+    /// The binders `Self` is applied to first, inside a `type` a block
+    /// binds.
+    pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
     pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<luminus_terms::Member>)>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
@@ -450,6 +453,7 @@ impl<'s> Elaboration<'s> {
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
+            self_closed: None,
             held_late: Vec::new(),
             writes: None,
             ends: Vec::new(),

@@ -282,19 +282,15 @@ built yet, and what is open.
   call on closed arguments. An evaluated sequence opens it. Giving the
   name its head while the sequence is typed asks the head of a
   sequence not yet written.
-- A part whose walk waited on an unknown, and which gives a new value
-  once it is walked, is refused (LUS2002) unless it is the whole value of
-  the statement still in work: terms were written around where it stood,
-  so no statement can be bound in front of it, and a statement that ended
-  bound its name as the value of the call (`luminus_elaborator`,
-  `walk.rs`, `front.rs`; `tests/elaboration/order.lus`). It is a valid
-  program the compiler refuses. What it asks is a statement reserved in
-  front when the walk is kept, whose kind is decided when the walk is
-  taken up: nothing can have opened the value of an unknown that has
-  none. It is the reservation a row checked once asks (below), and a
-  `type` in a block asks it too, as a member written over the locals it
-  mentions; the three are phase 16's, with the function written in a
-  body.
+- A call or a `match` whose walk waits where code runs has a statement
+  reserved in front (`luminus_elaborator`, `walk.rs`, `front.rs`), which
+  binds a new value once the walk gives one, while its sequence is open.
+  One taken up after its sequence ended is still refused (LUS2002,
+  `late` in `tests/elaboration/order.lus`): the sequence is the body of a
+  function, and a call given that function already read what it runs
+  for its own verdict. That verdict has to lean on the reservation as it
+  leans on a member not decided yet, which is the wait to the end of the
+  block (phase 16c).
 - A block is elaborated a second time where a rule read the value of a
   call of a member that the block's answer makes an action
   (`luminus_elaborator`, `actions.rs`). A value that waits on the answer,

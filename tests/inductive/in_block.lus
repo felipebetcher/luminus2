@@ -1,0 +1,29 @@
+// A `type` bound in a block: a former over the names in scope it
+// mentions, before its declared parameters; its name and `Self` are the
+// former at those names (`language/syntax.md`, A `type` in a block).
+
+Natural = free type { Zero, Successor(predecessor: Self) };
+
+// A type that mentions nothing of the scope.
+plain = function (n: Natural) -> Natural {
+    Pair = free type { (first: Natural, second: Natural) };
+    pair: Pair = .(first = n, second = .Zero);
+    pair.first
+};
+
+// A type that names a parameter of the function around it.
+boxed = function (T: free Type, x: T) -> T {
+    Box = free type { (value: T) };
+    box: Box = .(value = x);
+    box.value
+};
+
+// `Self` is the former at the names it closes over.
+chained = function (T: free Type, x: T) -> T {
+    Chain = free type { End(last: T), More(head: T, rest: Self) };
+    chain: Chain = .More(head = x, rest = .End(last = x));
+    match chain {
+        .End(last = last) { last }
+        .More(head = head, rest = _) { head }
+    }
+};

@@ -122,7 +122,8 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   function with a key, at the top of the block, whose first binders
   stand for those locals (a key a key, any other erased), its name a
   callee alone, each call the member at those locals and then at the
-  entries written.
+  entries written; and a `type`, a former whose first parameters stand
+  for those locals, its name and `Self` the former at them.
 - `marks`: what the prefixes at the head of a node say, read in one
   place (`marking`), which every reader of a mark goes through.
 - `walk`: a step of the walk that reads a type not known yet, kept on
@@ -275,8 +276,7 @@ binder that a decision fills; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
-any scrutinee that is no name; a `type`
-in a block; a part whose walk waited on an unknown and that then gives a
+any scrutinee that is no name; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; an inferred measure (LUS5005),
