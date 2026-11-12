@@ -1163,7 +1163,7 @@ What the round on one answer for each question leaves:
     `values.md`: Literals, Operators.
 14. Done. Constants and keys. `values.md`: Constants and keys.
 15. Done. Traits and instances. `tokens.md`: Traits and instances.
-16. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
+16. Done in part (A); part B, the statement reserved in front and its users, is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
 
