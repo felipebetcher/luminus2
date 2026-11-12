@@ -1007,10 +1007,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn cast<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
-        from: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-        to: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-        value: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        from: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        to: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        value: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
         let types = (|| {
@@ -1107,10 +1107,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn ap<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
-        family: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-        left: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
-        right: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
-        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        family: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+        left: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+        right: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
+        proof: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         self.enter_erased();
         let proved = (|| {

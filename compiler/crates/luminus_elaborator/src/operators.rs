@@ -514,10 +514,10 @@ fn typed(check: &mut Ck<'_>, operand: Operand) -> Elab<Operand> {
 /// What the type of a walked operand is to a number; none for an
 /// operand not walked, and for one whose type is not known yet.
 fn numeric_of(check: &mut Ck<'_>, operand: &Operand) -> Elab<Option<Numeric>> {
-    let Operand::Walked { typed, .. } = operand else {
+    let Operand::Walked { part, .. } = operand else {
         return Ok(None);
     };
-    let type_ = typed.type_();
+    let type_ = part.type_();
     if check.waits_on(type_)?.is_some() {
         return Ok(None);
     }
@@ -546,20 +546,9 @@ pub(crate) fn operation<'s>(
         let spelling = Spelling::Operator(operator);
         // An operation that is the left operand of the next is a part of
         // it: its events stand where that call takes it.
-        let typed = match Operation::of_arithmetic(operator) {
-            Some(operation) if !last => check.walked_apart(|check| {
-                arithmetic(
-                    check,
-                    node,
-                    operation,
-                    spelling,
-                    [left, right],
-                    expected,
-                    false,
-                )
-            })?,
+        let walk = |check: &mut Ck<'s>| match Operation::of_arithmetic(operator) {
             Some(operation) => {
-                let whole = read == Read::Whole;
+                let whole = last && read == Read::Whole;
                 arithmetic(
                     check,
                     node,
@@ -568,7 +557,7 @@ pub(crate) fn operation<'s>(
                     [left, right],
                     expected,
                     whole,
-                )?
+                )
             }
             None => {
                 let proposition = read == Read::Type
@@ -587,25 +576,22 @@ pub(crate) fn operation<'s>(
                     TokenKind::EqualEqual => (Relation::Equal, left, right),
                     _ => (Relation::NotEqual, left, right),
                 };
-                let compared = |check: &mut Ck<'s>| {
-                    comparison(check, node, relation, spelling, left, right, proposition)
-                };
-                if last {
-                    compared(check)?
-                } else {
-                    check.walked_apart(compared)?
-                }
+                comparison(check, node, relation, spelling, left, right, proposition)
             }
         };
-        left = Operand::Walked { node, typed };
+        if last {
+            let typed = walk(check)?;
+            return match asked {
+                Some(asked) => checked(check, node, typed, asked),
+                None => Ok(typed),
+            };
+        }
+        left = Operand::Walked {
+            node,
+            part: check.walked_apart(walk)?,
+        };
     }
-    let Operand::Walked { typed, .. } = left else {
-        return Err(not_read(check, node, "an operation of one operand"));
-    };
-    match asked {
-        Some(asked) => checked(check, node, typed, asked),
-        None => Ok(typed),
-    }
+    Err(not_read(check, node, "an operation of one operand"))
 }
 
 /// An operator of arithmetic on two operands, the left first.
@@ -784,7 +770,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
                 let operation = Operation::of_arithmetic(operator)
                     .ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
                 let spelling = Spelling::Operator(operator);
-                let typed = check.walked_apart(|check| {
+                let part = check.walked_apart(|check| {
                     arithmetic(
                         check,
                         node,
@@ -795,7 +781,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> 
                         false,
                     )
                 })?;
-                left = Operand::Walked { node, typed };
+                left = Operand::Walked { node, part };
             }
             Ok(left)
         }
@@ -829,19 +815,26 @@ fn met(
                     Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
                 ));
             }
-            let function = library(check, node, reading, form)?;
-            let typed = call_written(check, node, function, vec![(Some("x"), operand)])?;
-            Operand::Walked { node, typed }
-        }
-        (Operand::Walked { typed, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
-            let typed = construct_numbered(check, node, of, 0, |check, asked| {
-                checked(check, node, typed, asked)
+            let part = check.walked_apart(|check| {
+                let function = library(check, node, reading, form)?;
+                call_written(check, node, function, vec![(Some("x"), operand)])
             })?;
-            Operand::Walked { node, typed }
+            Operand::Walked { node, part }
+        }
+        (Operand::Walked { part, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
+            let part = check.walked_apart(|check| {
+                construct_numbered(check, node, of, 0, |check, asked| {
+                    checked(check, node, part.part(), asked)
+                })
+            })?;
+            Operand::Walked { node, part }
         }
         (Operand::Node(part), _) => {
-            let typed = check_against(check, part, of)?;
-            Operand::Walked { node: part, typed }
+            let walked = check.walked_apart(|check| check_against(check, part, of))?;
+            Operand::Walked {
+                node: part,
+                part: walked,
+            }
         }
         (operand, _) => operand,
     })
@@ -982,7 +975,6 @@ fn comparison<'s>(
         }
     }
     let [left, right] = operands;
-    let function = library(check, node, name, spelling.form())?;
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
     let given = if name == Name::Equal {
@@ -990,14 +982,19 @@ fn comparison<'s>(
     } else {
         vec![(Some("a"), left), (Some("b"), right)]
     };
+    let form = spelling.form();
+    let called = |check: &mut Ck<'_>| {
+        let function = library(check, node, name, form)?;
+        call_written(check, node, function, given)
+    };
     if relation != Relation::NotEqual || name != Name::Equal {
-        return call_written(check, node, function, given);
+        return called(check);
     }
     // The `Equal` is a part of the `Not`: its events stand there.
-    let typed = check.walked_apart(|check| call_written(check, node, function, given))?;
+    let part = check.walked_apart(called)?;
     // `a != b` is `Not(Equal(a, b))`.
     let function = library(check, node, Name::Not, spelling.form())?;
-    let equal = Operand::Walked { node, typed };
+    let equal = Operand::Walked { node, part };
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
 
@@ -1014,9 +1011,9 @@ fn taken(place: &mut Operand) -> Operand {
 pub(crate) fn read_as_number(
     check: &mut Ck<'_>,
     node: Node,
-    typed: Typed<Unknown>,
+    typed: luminus_kernel::Walked<Unknown>,
     expected: Expected<Unknown>,
-) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+) -> Elab<Result<Typed<Unknown>, luminus_kernel::Walked<Unknown>>> {
     let found = typed.type_();
     if check.waits_on(expected.type_())?.is_some() || check.waits_on(found)?.is_some() {
         return Ok(Err(typed));
@@ -1038,7 +1035,7 @@ pub(crate) fn read_as_number(
     };
     let form = "an integer where a number is expected";
     let function = library(check, node, reading, form)?;
-    let word = Operand::Walked { node, typed };
+    let word = Operand::Walked { node, part: typed };
     let read = call_written(check, node, function, vec![(Some("x"), word)])?;
     checked(check, node, read, expected).map(Ok)
 }

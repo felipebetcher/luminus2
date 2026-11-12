@@ -212,17 +212,38 @@ pub enum StuckAt<U> {
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
-/// one before it walks the part.
-#[derive(Clone, Copy, Debug)]
+/// one before it walks the part. It is neither `Copy` nor `Send`, as a
+/// part is not: a closure a rule calls cannot hold one asked outside the
+/// region the closure writes in, as the statements bound in front are.
+#[derive(Debug)]
 #[must_use]
-pub struct Subject(Option<u32>, Raised);
+pub struct Subject(Option<u32>, Raised, std::marker::PhantomData<*const ()>);
 
 /// Where a statement of the sequence in work began: the event that marks
 /// it in the log, where something is counted (`Check::statement_depth`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StatementDepth(Option<u32>);
 
+/// A subject kept across the closures of a rule that takes it later,
+/// with the part it stands for (`Typed::kept`): whoever keeps one is
+/// listed (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+#[derive(Debug)]
+#[must_use]
+pub struct KeptSubject(Option<u32>, Raised);
+
+impl KeptSubject {
+    /// The subject, for the rule that takes it.
+    pub fn subject(self) -> Subject {
+        Subject(self.0, self.1, std::marker::PhantomData)
+    }
+}
+
 impl Subject {
+    /// The subject kept across the closures of a rule that takes it later.
+    pub fn kept(self) -> KeptSubject {
+        KeptSubject(self.0, self.1)
+    }
+
     /// Where the walk of the part began: the subject was asked before it.
     pub fn began(&self) -> Began {
         Began(Entry(self.0), self.1)
@@ -1045,10 +1066,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn subject(&mut self) -> Subject {
         let raised = self.raised();
         if self.count.erased > 0 {
-            return Subject(None, raised);
+            return Subject(None, raised, std::marker::PhantomData);
         }
         self.count.events.push(Event::Nothing);
-        Subject(Some(self.count.events.len() as u32 - 1), raised)
+        Subject(
+            Some(self.count.events.len() as u32 - 1),
+            raised,
+            std::marker::PhantomData,
+        )
     }
 
     /// How many calls that are no term are typed and not bound: a mark
@@ -1152,7 +1177,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn definition<E: From<Refusal<R::Unknown>>>(
         &mut self,
         type_: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+        value: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let entry = self.enter_constant(type_, Computes::WhereFree);
         let mark = self.raised();
@@ -1170,7 +1195,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Walks the value of a definition at the top level, where a
     /// function may have keys (`language/values.md`, What is chosen at
     /// compile time).
-    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> T {
         let around = self
             .count
             .definition
@@ -1328,11 +1353,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// replayed there, and the walk stands as the part stood. The answer
     /// is that of the walk, and whether a call that is no term was typed
     /// in it, which is not told the statement around this call. O(1)
-    /// beside the walk.
-    pub fn resume<T>(
+    /// beside the walk. What was walked before and kept with `later`
+    /// is handed to the walk as `kept`: it was made in the position
+    /// `later` stands the walk in again.
+    pub fn resume<K, T>(
         &mut self,
         later: &Later<R::Unknown, R::Place>,
-        walk: impl FnOnce(&mut Self) -> T,
+        kept: K,
+        walk: impl FnOnce(&mut Self, K) -> T + Send,
     ) -> (T, Verdict) {
         let erased = std::mem::replace(&mut self.count.erased, later.erased);
         let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
@@ -1342,7 +1370,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if later.splice.is_some() {
             self.count.events.push(Event::Spliced { count: 0 });
         }
-        let answer = walk(self);
+        let answer = walk(self, kept);
         if let Some(splice) = later.splice {
             let end = self.count.events.len();
             self.count.events[head] = Event::Spliced {
@@ -1366,7 +1394,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where `stands` is told the answer. A tuple that makes its own type
     /// walks its fields to find their types, and each stands in its
     /// field once the type is made. O(1) beside the walk.
-    pub fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Apart) {
+    pub fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T + Send) -> (T, Apart) {
         let head = self.count.events.len();
         self.count.events.push(Event::Spliced { count: 0 });
         let answer = walk(self);
@@ -1497,8 +1525,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What `walk` refuses.
     pub fn computed<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<crate::rules::typed::Walked<R::Unknown>, E> {
         // Walked apart: its events, the standing among them, stand where
         // the statement that binds it takes it.
         self.walked_apart(|check| {
@@ -1608,12 +1636,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// began, outside every position entered since, as the kernel walks
     /// it among the statements of its sequence (`Event::Front`). So the
     /// log of a sequence is one whichever run wrote it.
-    pub fn in_front<T>(&mut self, depth: StatementDepth, write: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn in_front<P, T>(
+        &mut self,
+        depth: StatementDepth,
+        part: P,
+        write: impl FnOnce(&mut Self, P) -> T + Send,
+    ) -> T {
         let began = depth.0.filter(|_| self.count.erased == 0);
         if let Some(began) = began {
             self.count.events.push(Event::Front { began });
         }
-        let written = write(self);
+        let written = write(self, part);
         if began.is_some() {
             self.count.events.push(Event::EndFront);
         }

@@ -50,7 +50,7 @@ use crate::rules::count::Given;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::termination::goes_down;
 use crate::rules::typed::{Over, Typed, Writing};
-use crate::rules::typing::{Sequence, refusal};
+use crate::rules::typing::{Sequence, StatementAt, refusal};
 use crate::rules::value::{Environment, Local, Origin, Value};
 
 /// The first half of a statement that binds a join point: its name, and
@@ -60,8 +60,9 @@ use crate::rules::value::{Environment, Local, Origin, Value};
 pub struct JoinBinding<U> {
     local: Local<U>,
     type_: Value<U>,
-    /// The term of its type, where the statement stands: under the names
-    /// before it and not its own.
+    /// Where the statement stands, before its own name.
+    at: StatementAt,
+    /// The term of its type, where the statement stands.
     written: Option<luminus_terms::Term>,
 }
 
@@ -96,7 +97,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         sequence: &mut Sequence<R::Unknown>,
         name: Option<Name>,
-        declared: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E>,
+        declared: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<JoinBinding<R::Unknown>, E> {
         let inside = self.run.writing().environment(node);
         self.enter_erased();
@@ -118,16 +119,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(refusal(Wrong::Malformed));
         };
         self.state.region.locals[local.0].origin = Origin::Join { function: None };
-        // The type is written where the statement stands, before the
-        // writer stands inside the name.
-        let written =
-            (<R::Writing as Writing>::WRITES && sequence.writes).then(|| self.here(&written));
+        // The statement stands before its own name.
+        let at = sequence.next_at();
+        let written = match <R::Writing as Writing>::WRITES && sequence.writes {
+            true => Some(self.statement_part(at, 0, &written).map_err(refusal)?),
+            false => None,
+        };
         self.named_in(sequence, name);
         self.join_body_begins(local);
         self.enter_held(type_, None, Given::Name).map_err(refusal)?;
         Ok(JoinBinding {
             local,
             type_,
+            at,
             written,
         })
     }
@@ -174,19 +178,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Err(Wrong::Recursion.into());
             }
         }
-        let function = self.here(&value);
+        // The function stands under the statement's own name.
+        let function = self.statement_part(binding.at, 1, &value)?;
         self.state.region.locals[binding.local.0].origin = Origin::Join {
             function: Some(function),
         };
         if let Some(type_) = binding.written {
-            sequence
-                .written
-                .statements
-                .push(luminus_terms::Bound::Join {
-                    type_,
-                    value: function,
-                    order: order.map(<[u32]>::to_vec),
-                });
+            sequence.push_written(luminus_terms::Bound::Join {
+                type_,
+                value: function,
+                order: order.map(<[u32]>::to_vec),
+            });
         }
         Ok(Value::Local(binding.local))
     }

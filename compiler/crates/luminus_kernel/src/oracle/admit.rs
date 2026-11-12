@@ -273,7 +273,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn body_of<E: From<Refusal<R::Unknown>>>(
         &mut self,
         member: Member,
-        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let type_ = match self.run.root().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,

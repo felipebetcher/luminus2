@@ -105,6 +105,16 @@ impl Writing for Writer {
         self.builder.solve(unknown, term);
         (self.builder.unknown_mention(unknown), Some(unknown))
     }
+
+    fn raise_to(&mut self, term: Term, from: u32, to: u32) -> Option<(Term, Option<Unknown>)> {
+        if from > to || to > self.builder.depth() {
+            return None;
+        }
+        let outer = self.builder.detach(to);
+        let raised = self.raise(term, from);
+        self.builder.attach(outer);
+        Some(raised)
+    }
 }
 
 impl Default for Writer {

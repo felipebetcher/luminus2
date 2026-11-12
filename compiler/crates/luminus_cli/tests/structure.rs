@@ -220,6 +220,77 @@ const DECIDERS: &[Decider] = &[
             ),
         ],
     ),
+    // A part is not `Send` and a closure a rule calls is, so a part walked
+    // before the rule entered its position cannot be moved in
+    // (`luminus_kernel`, `typed.rs`). Beside a part walked apart, whose
+    // events stand where it is taken, these are the doors a part made
+    // earlier passes through, each still taken where it was made.
+    (
+        ".kept()",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/rows.rs free match_rows",
+                "the scrutinee of a `match`, which the first split or name takes",
+            ),
+            (
+                "luminus_elaborator/src/rows.rs free bind_rows",
+                "the value a pattern opens, which the first split or name takes",
+            ),
+            (
+                "luminus_elaborator/src/rows.rs method branch",
+                "the scrutinee the default branch is given back, for the rows there",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free cast_where_equal",
+                "the value a cast stands where it does: a cast compiles to its value",
+            ),
+            (
+                "luminus_elaborator/src/some.rs free formed",
+                "the former of a some-type, applied by its last field where nothing is counted",
+            ),
+        ],
+    ),
+    (
+        ".in_front(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/front.rs free bind",
+                "a part walked for the statement in work, bound in front of it from where it began",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free join_point",
+                "a loop's join point, which hands in no part",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free opened",
+                "the statement that opens a part's tuple, which hands in no part",
+            ),
+            (
+                "luminus_elaborator/src/loops.rs free local_recursion",
+                "a function's join point, which hands in no part",
+            ),
+        ],
+    ),
+    (
+        ".resume(",
+        "luminus_elaborator/",
+        &[(
+            "luminus_elaborator/src/walk.rs free take_up",
+            "a step kept with the place it stood in, taken up there",
+        )],
+    ),
+    // A statement is written in one place, its terms taken where its
+    // sequence says it stands (`Check::statement_part`).
+    (
+        ".statements.push(",
+        "luminus_kernel/src/rules/",
+        &[(
+            "luminus_kernel/src/rules/typing.rs method push_written",
+            "the one writer of a statement of a sequence a rule writes",
+        )],
+    ),
     // Which parts the kernel only checks is `Check::inferable`.
     ("Form::Function", "luminus_elaborator/", &[]),
     ("Form::Tuple", "luminus_elaborator/", &[]),

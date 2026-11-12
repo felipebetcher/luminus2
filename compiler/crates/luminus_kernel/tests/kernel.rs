@@ -601,7 +601,7 @@ fn a_part_stands_twice_only_where_nothing_is_counted() {
     let apart = check
         .walked_apart(|check| check.sort(Fresh::NEW, None))
         .unwrap();
-    assert!(matches!(check.again(&apart), Err(Wrong::Misplaced)));
+    assert!(matches!(check.again(&apart.part()), Err(Wrong::Misplaced)));
 
     // Walked where nothing is counted, it has no events, and stands again.
     let erased = check

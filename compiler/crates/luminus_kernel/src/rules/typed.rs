@@ -126,6 +126,12 @@ pub trait Writing: sealed::Sealed {
     /// rules is told of (`Run::made`).
     #[doc(hidden)]
     fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Self::Unknown>);
+
+    /// A term written under `from` binders as it stands under `to` of
+    /// those open now, `from` at most `to`; none where `from` is more.
+    #[doc(hidden)]
+    fn raise_to(&mut self, term: Term, from: u32, to: u32)
+    -> Option<(Term, Option<Self::Unknown>)>;
 }
 
 /// The kernel's: it reads a finished block and writes nothing.
@@ -208,13 +214,33 @@ impl Writing for Reads {
     fn raise(&mut self, term: Term, _depth: u32) -> (Term, Option<Never>) {
         (term, None)
     }
+
+    #[inline]
+    fn raise_to(&mut self, term: Term, _from: u32, _to: u32) -> Option<(Term, Option<Never>)> {
+        Some((term, None))
+    }
 }
 
 /// What a rule is run over, for whoever runs it.
 pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
 
 /// A term of the block in work that a rule typed, its type, and where it
-/// was made. Only a rule makes one (the top of this module).
+/// was made. Only a rule makes one (the top of this module). It is not
+/// `Send`, so no closure a rule calls holds one:
+///
+/// ```compile_fail
+/// fn rule_closure<T: Send>(_: T) {}
+/// let part: Option<luminus_kernel::Typed<luminus_terms::Unknown>> = None;
+/// rule_closure(move || part);
+/// ```
+///
+/// and nor does it hold a subject:
+///
+/// ```compile_fail
+/// fn rule_closure<T: Send>(_: T) {}
+/// let subject: Option<luminus_kernel::Subject> = None;
+/// rule_closure(move || subject);
+/// ```
 #[must_use]
 pub struct Typed<U> {
     pub(crate) term: Term,
@@ -224,6 +250,10 @@ pub struct Typed<U> {
     /// region it was found at (`Check::value`). It is derived from the
     /// term and the environment, so it can only save work.
     pub(crate) value: std::cell::Cell<Option<(Value<U>, u64)>>,
+    /// A part stays where it was made: it is not `Send`, and a closure a
+    /// rule calls to get a part is, so no such closure can hold a part
+    /// walked before the rule entered the position the closure walks in.
+    pub(crate) stays: std::marker::PhantomData<*const ()>,
 }
 
 impl<U: std::fmt::Debug> std::fmt::Debug for Typed<U> {
@@ -266,6 +296,83 @@ impl<U: Copy> Typed<U> {
     #[must_use]
     pub fn term(&self) -> Term {
         self.term
+    }
+
+    /// The part as one that may be handed to a rule from outside the
+    /// closure the rule calls: one walked apart, whose events stand where
+    /// it is taken, or one walked where nothing is counted, which has
+    /// none and is taken only where nothing is counted.
+    ///
+    /// # Errors
+    ///
+    /// The part, where it was walked in a counted position of its own.
+    pub fn walked(self) -> Result<Walked<U>, Self> {
+        if self.made.apart.is_none() && self.made.position != Position::Erased {
+            return Err(self);
+        }
+        Ok(self.kept())
+    }
+
+    /// The part kept across the closures of a rule that takes it later,
+    /// still taken only in the position it was made in (`Check::take`
+    /// refuses it elsewhere): the scrutinee the rows of a `match` hold
+    /// until a split or a name takes it. Whoever keeps a part so is
+    /// listed (`luminus_cli/tests/structure.rs`, `DECIDERS`).
+    pub fn kept(self) -> Walked<U> {
+        Walked {
+            term: self.term,
+            type_: self.type_,
+            made: self.made,
+            value: self.value.get(),
+        }
+    }
+}
+
+/// A part walked apart (`Check::walked_apart`), whose events stand where
+/// a rule takes it, or walked where nothing is counted (`Typed::walked`):
+/// the one part that may reach a rule from outside the closure the rule
+/// calls, and `Send` where a `Typed` is not. The rule takes the `Typed`
+/// that `part` gives.
+#[must_use]
+pub struct Walked<U> {
+    term: Term,
+    type_: Value<U>,
+    made: Made,
+    value: Option<(Value<U>, u64)>,
+}
+
+impl<U: Copy> Walked<U> {
+    /// Its type.
+    #[must_use]
+    pub fn type_(&self) -> Value<U> {
+        self.type_
+    }
+
+    /// Its term, to read.
+    #[must_use]
+    pub fn term(&self) -> Term {
+        self.term
+    }
+
+    /// The part, for the rule that takes it.
+    pub fn part(self) -> Typed<U> {
+        Typed {
+            term: self.term,
+            type_: self.type_,
+            made: self.made,
+            value: std::cell::Cell::new(self.value),
+            stays: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<U: std::fmt::Debug> std::fmt::Debug for Walked<U> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Walked")
+            .field("term", &self.term)
+            .field("type_", &self.type_)
+            .finish_non_exhaustive()
     }
 }
 
@@ -354,6 +461,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            stays: std::marker::PhantomData,
         }
     }
 
@@ -408,6 +516,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(value)
     }
 
+    /// The value of a part walked apart, in the environment it was made
+    /// in. A suspension: O(1).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn walked_value(
+        &mut self,
+        walked: &Walked<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        if let Some((value, found)) = walked.value
+            && found == self.state.region.dropped
+        {
+            return Ok(value);
+        }
+        let root = self.state.root;
+        self.state
+            .argument(&self.run, root, walked.term, walked.made.environment)
+    }
+
     /// The term of a part as it stands under the binders open now, for
     /// the node of the rule that takes it. O(1).
     pub(crate) fn here(&mut self, typed: &Typed<R::Unknown>) -> Term {
@@ -422,12 +550,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its events are placed where it is taken (`Check::apart`).
     pub fn walked_apart<E>(
         &mut self,
-        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<Typed<R::Unknown>, E> {
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E> + Send,
+    ) -> Result<Walked<R::Unknown>, E> {
         let (walked, apart) = self.apart(walk);
-        let mut typed = walked?;
-        typed.made.apart = Some(apart);
-        Ok(typed)
+        let typed = walked?;
+        Ok(Walked {
+            term: typed.term,
+            type_: typed.type_,
+            made: Made {
+                apart: Some(apart),
+                ..typed.made
+            },
+            value: typed.value.get(),
+        })
     }
 
     /// The rule of a type that stands as the type expected: a term typed
@@ -466,6 +601,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: expected.0,
             made: found.made,
             value: found.value,
+            stays: std::marker::PhantomData,
         })
     }
 
@@ -484,6 +620,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             type_: typed.type_,
             made: typed.made,
             value: std::cell::Cell::new(typed.value.get()),
+            stays: std::marker::PhantomData,
+        })
+    }
+
+    /// A second typed term of a part kept that stood where nothing is
+    /// counted, as `again`.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was walked where its uses count.
+    pub fn again_kept(&self, kept: &Walked<R::Unknown>) -> Result<Typed<R::Unknown>, Wrong> {
+        if kept.made.apart.is_some() || kept.made.position != Position::Erased {
+            return Err(Wrong::Misplaced);
+        }
+        Ok(Typed {
+            term: kept.term,
+            type_: kept.type_,
+            made: kept.made,
+            value: std::cell::Cell::new(kept.value),
+            stays: std::marker::PhantomData,
         })
     }
 
@@ -508,6 +664,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            stays: std::marker::PhantomData,
         }
     }
 }

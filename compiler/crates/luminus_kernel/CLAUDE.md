@@ -63,12 +63,25 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   and the binders it was made under, and where it was walked; a rule
   takes it only there (`Check::take`, `Misplaced`), or where a walk
   apart says its events stand (`walked_apart`), and a part stands twice
-  only where nothing is counted (`again`). The type a rule asks a part
-  at is an `Expected`. A rule writes its node through the `Writing` of
-  its run: `Writer`, the builder of a block being written, or `Reads`,
-  the node of a finished term. `Check::checked` is the rule of a part
-  found where a type is asked; `checked_waiting` is the same for a run
-  whose comparisons may wait.
+  only where nothing is counted (`again`). A part and a `Subject` are
+  not `Send`, and a closure a rule calls to get a part is: so no such
+  closure holds a part made before the rule entered its position, or a
+  subject asked outside the region it writes in. A part that must cross
+  a closure is a `Walked`, which is `Send`: walked apart, walked where
+  nothing is counted, or kept (`Typed::kept`), still taken where it was
+  made, by those `structure.rs` lists. A statement in front takes its
+  part through `in_front`, and a walk taken up later through `resume`,
+  each as an argument. The type a rule asks a part at is an `Expected`.
+  A rule writes its node through the `Writing` of its run: `Writer`, the
+  builder of a block being written, or `Reads`, the node of a finished
+  term. `Check::checked` is the rule of a part found where a type is
+  asked; `checked_waiting` is the same for a run whose comparisons may
+  wait.
+- A statement of a sequence is written in one place
+  (`Sequence::push_written`), each of its terms taken where the sequence
+  says the statement stands (`Check::statement_part`): the depth the
+  sequence was opened at and its names before it, never where the
+  writer stands once the statement's own names are open.
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front

@@ -98,6 +98,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
+            stays: std::marker::PhantomData,
         }
     }
 
@@ -134,6 +135,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             type_: expected.0,
             made: found.made,
             value: found.value,
+            stays: std::marker::PhantomData,
         }))
     }
 
@@ -467,8 +469,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             verdict,
             members,
         )?;
-        let value = self.here(&part);
-        sequence.written_mut().statements.push(Bound::Bind {
+        let at = sequence.next_at();
+        let stated = self.statement_written(at, stated, Value::sort(None))?;
+        let value = self.statement_part(at, 0, &part)?;
+        sequence.push_written(Bound::Bind {
             type_: stated,
             mark: None,
             constant,

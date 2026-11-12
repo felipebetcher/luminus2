@@ -183,8 +183,8 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     // in front from it. What the branches around it learned is in force
     // again.
     let under = crate::elaboration::stand_under(check, refined);
-    let (outcome, raised) = check.resume(&walk.later, |check| {
-        crate::front::closed(check, |check| walk.step.go_on(check, forced))
+    let (outcome, raised) = check.resume(&walk.later, walk.step, |check, step| {
+        crate::front::closed(check, |check| step.go_on(check, forced))
     });
     crate::elaboration::stand_under(check, under);
 

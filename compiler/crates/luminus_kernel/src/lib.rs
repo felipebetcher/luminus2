@@ -11,8 +11,8 @@ pub use rules::action::{Ran, Reason, Verdict};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::count::{
-    Apart, Began, Fault, FaultKind, Faults, Later, Raised, Standing, StatementDepth, StuckAt,
-    Subject,
+    Apart, Began, Fault, FaultKind, Faults, KeptSubject, Later, Raised, Standing, StatementDepth,
+    StuckAt, Subject,
 };
 pub use rules::evaluate::Arm;
 pub use rules::join::JoinBinding;
@@ -28,7 +28,7 @@ pub use rules::shape::{
     LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
 pub use rules::termination::{CycleMention, Passed, goes_down};
-pub use rules::typed::{Expected, Over, Reads, Typed, Writing};
+pub use rules::typed::{Expected, Over, Reads, Typed, Walked, Writing};
 pub use rules::typing::Statements;
 pub use rules::typing::{
     BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence, Telescope,

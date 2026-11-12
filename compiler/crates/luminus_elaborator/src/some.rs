@@ -12,8 +12,6 @@
 //! Time: forming one costs the binders of its former, and packing and
 //! going through cost the fields of the tuple.
 
-use std::cell::RefCell;
-
 use luminus_kernel::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Class, Unknown};
@@ -40,11 +38,14 @@ pub(crate) fn fields(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<u
 
 /// What the walk of a some-type keeps between the steps of its rule.
 struct Forming {
-    /// The former, until the field that applies it.
-    head: Option<Typed<Unknown>>,
+    /// The former and the subject its walk was, until the field that
+    /// applies it.
+    head: Option<(luminus_kernel::Walked<Unknown>, luminus_kernel::KeptSubject)>,
     /// The binders of the former, those before `next` given.
     telescope: luminus_kernel::Telescope,
     next: usize,
+    /// How many fields given their binder.
+    fields: usize,
     /// The argument for each binder given: the part walked for it, or
     /// the field that stands for it.
     arguments: Vec<Argument>,
@@ -52,8 +53,9 @@ struct Forming {
 
 /// An argument of the former of a some-type.
 enum Argument {
-    /// A parameter written, a default, or a `_`.
-    Walked(Typed<Unknown>),
+    /// A parameter written, a default, or a `_`, walked where nothing is
+    /// counted.
+    Walked(luminus_kernel::Walked<Unknown>),
     /// A parameter left out: the field that stands for it.
     Field(luminus_kernel::Local<Unknown>),
 }
@@ -145,18 +147,34 @@ pub(crate) fn formed<'s>(
     }
 
     let depth = check.run().scope.len();
-    let forming = RefCell::new(Forming {
-        head: Some(head),
+    let mut forming = Forming {
+        head: Some((
+            head.walked()
+                .map_err(|_| luminus_kernel::Wrong::Misplaced)?,
+            subject.kept(),
+        )),
         telescope,
         next: 0,
+        fields: 0,
         arguments: Vec::new(),
-    });
+    };
     let count = left.len() + 1;
     let type_ = check.tuple_type(
         Fresh::NEW,
         count,
         |check, position, _| {
-            let mut forming = forming.borrow_mut();
+            // Each field bound since stands for the parameter it was
+            // made for: its binder is the entry of the scope it made.
+            while forming.fields < position.min(left.len()) {
+                let local = check.run().scope[depth + forming.fields].local;
+                forming.fields += 1;
+                if let Value::Local(field) = local
+                    && check.give(&mut forming.telescope, local).is_ok()
+                {
+                    forming.arguments.push(Argument::Field(field));
+                    forming.next += 1;
+                }
+            }
             // The parameters written before this field are walked where
             // they stand, under the fields before it.
             let upto = left.get(position).copied().unwrap_or(signs.len());
@@ -176,7 +194,10 @@ pub(crate) fn formed<'s>(
                 };
                 let value = check.value(&typed)?;
                 check.give(&mut forming.telescope, value)?;
-                forming.arguments.push(Argument::Walked(typed));
+                let walked = typed
+                    .walked()
+                    .map_err(|_| luminus_kernel::Wrong::Misplaced)?;
+                forming.arguments.push(Argument::Walked(walked));
                 forming.next += 1;
             }
             if position < left.len() {
@@ -192,15 +213,16 @@ pub(crate) fn formed<'s>(
             }
             // The value: the former at what was written and at the
             // fields, by the rule of a call.
-            let head = forming
+            let (head, subject) = forming
                 .head
                 .take()
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let (head, subject) = (head.part(), subject.subject());
             let mut arguments = std::mem::take(&mut forming.arguments).into_iter();
             let count = signs.len();
             let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
                 let typed = match arguments.next() {
-                    Some(Argument::Walked(typed)) => typed,
+                    Some(Argument::Walked(walked)) => walked.part(),
                     Some(Argument::Field(local)) => check.variable(Fresh::NEW, local)?,
                     None => return Err(luminus_kernel::Wrong::ArgumentCount.into()),
                 };
@@ -216,16 +238,8 @@ pub(crate) fn formed<'s>(
         },
         |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
-            let mut forming = forming.borrow_mut();
             let mark = (position < left.len()).then_some(Class::Ghost);
             check.run_mut().enter_marked(None, local, mark);
-            if let Value::Local(field) = local
-                && position < left.len()
-                && check.give(&mut forming.telescope, local).is_ok()
-            {
-                forming.arguments.push(Argument::Field(field));
-                forming.next += 1;
-            }
         },
     );
     check.run_mut().leave(depth);
@@ -254,12 +268,12 @@ pub(crate) fn packs(
 pub(crate) fn packed(
     check: &mut Ck<'_>,
     node: Node,
-    typed: Typed<Unknown>,
+    walked: luminus_kernel::Walked<Unknown>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let count = fields(check, expected.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
     through(check, node, expected, count, |check, asked| {
-        checked(check, node, typed, asked)
+        checked(check, node, walked.part(), asked)
     })
 }
 
@@ -270,7 +284,7 @@ pub(crate) fn through<'s>(
     node: Node,
     expected: Expected<Unknown>,
     count: usize,
-    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     let mut value = Some(value);
     check.tuple(Fresh::NEW, expected, count, |check, parameter| {

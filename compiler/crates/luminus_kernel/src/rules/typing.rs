@@ -196,6 +196,8 @@ pub struct Sequence<U> {
     owes: bool,
     /// Whether its rules write its statements: its node is to write.
     pub(crate) writes: bool,
+    /// How many binders were open in the writer where it was opened.
+    depth: u32,
     pub(crate) written: Statements,
     pub(crate) taken: Vec<Taking<U>>,
 }
@@ -234,17 +236,27 @@ impl<U: Copy> Sequence<U> {
         self.expected = Some(expected);
     }
 
-    pub(crate) fn written_mut(&mut self) -> &mut Statements {
-        &mut self.written
+    /// Where its next statement stands: the binders open before it are
+    /// those open where the sequence was opened and its names so far.
+    pub(crate) fn next_at(&self) -> StatementAt {
+        StatementAt(self.depth + self.written.names.len() as u32)
     }
 
-    /// A statement a rule wrote, in the order of the sequence.
+    /// A statement a rule wrote, in the order of the sequence. The one
+    /// place a statement is written: its terms are taken where it stands
+    /// (`Check::statement_part`).
     pub(crate) fn push_written(&mut self, statement: luminus_terms::Bound) {
         if self.writes {
             self.written.statements.push(statement);
         }
     }
 }
+
+/// Where a statement of a sequence a rule writes stands: how many
+/// binders are open in the writer before it, which the sequence derives
+/// (`Sequence::next_at`) and no rule reads off where the writer stands.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StatementAt(u32);
 
 /// A statement that binds one name, between its type and its value
 /// (`Check::bind_type`, `Check::bind_value`).
@@ -1043,7 +1055,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Typed<R::Unknown>,
         subject: &Subject,
         count: usize,
-        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         self.take(&function).map_err(refusal)?;
         let function_type = function.type_();
@@ -1087,7 +1099,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn call_that_builds<E: From<Refusal<R::Unknown>>>(
         &mut self,
         mut telescope: Telescope,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
         let parts = self.fill(
@@ -1112,7 +1125,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
         mut telescope: Telescope,
         in_cycle: Option<usize>,
-        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
@@ -1353,7 +1367,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         expected: Expected<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
@@ -1558,7 +1572,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         expected: Expected<R::Unknown>,
         count: usize,
-        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let type_ = expected.type_();
         let head = self.weak_head(type_).map_err(refusal)?;
@@ -1839,6 +1854,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && <R::Writing as Writing>::existing(node).is_none(),
             written: Statements::default(),
             taken: Vec::new(),
+            depth: self.run.writing().depth(),
         }
     }
 
@@ -1864,7 +1880,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         mark: Option<Class>,
         constant: bool,
-        declared: impl FnOnce(&mut Self, Environment) -> Result<Option<Typed<R::Unknown>>, E>,
+        declared: impl FnOnce(&mut Self, Environment) -> Result<Option<Typed<R::Unknown>>, E> + Send,
     ) -> Result<Binding<R::Unknown>, E> {
         let inside = self.run.writing().environment(node);
         self.enter_erased();
@@ -1971,23 +1987,74 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &members,
         )?;
         if <R::Writing as Writing>::WRITES && sequence.writes {
+            let at = sequence.next_at();
             let stated = match &binding.written {
-                Some(written) => self.here(written),
-                None => R::written_back(self, type_, Value::sort(None), &[])?,
+                Some(written) => self.statement_part(at, 0, written)?,
+                None => {
+                    let written = R::written_back(self, type_, Value::sort(None), &[])?;
+                    self.statement_written(at, written, Value::sort(None))?
+                }
             };
-            let value = self.here(&value);
-            sequence
-                .written
-                .statements
-                .push(luminus_terms::Bound::Bind {
-                    type_: stated,
-                    mark,
-                    constant: binding.constant,
-                    value,
-                });
+            let value = self.statement_part(at, 0, &value)?;
+            sequence.push_written(luminus_terms::Bound::Bind {
+                type_: stated,
+                mark,
+                constant: binding.constant,
+                value,
+            });
             self.named_in(sequence, name);
         }
         Ok(named)
+    }
+
+    /// The term of a part of a statement, as it stands where the statement
+    /// does, `under` more binders of the statement's own names: taken from
+    /// where the sequence says the statement stands, so that no binder the
+    /// writer opened since, its own name's included, raises it too far.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was made under more binders than that.
+    pub(crate) fn statement_part(
+        &mut self,
+        at: StatementAt,
+        under: u32,
+        typed: &Typed<R::Unknown>,
+    ) -> Result<luminus_terms::Term, Wrong> {
+        self.statement_term(at, under, typed.term, typed.made.depth, typed.type_)
+    }
+
+    /// A term written where the writer stands, as it stands where a
+    /// statement does: the type a statement states, written back.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the writer stands under more binders than that.
+    pub(crate) fn statement_written(
+        &mut self,
+        at: StatementAt,
+        term: luminus_terms::Term,
+        type_: Value<R::Unknown>,
+    ) -> Result<luminus_terms::Term, Wrong> {
+        let depth = self.run.writing().depth();
+        self.statement_term(at, 0, term, depth, type_)
+    }
+
+    fn statement_term(
+        &mut self,
+        at: StatementAt,
+        under: u32,
+        term: luminus_terms::Term,
+        made: u32,
+        type_: Value<R::Unknown>,
+    ) -> Result<luminus_terms::Term, Wrong> {
+        let Some((term, unknown)) = self.run.writing().raise_to(term, made, at.0 + under) else {
+            return Err(Wrong::Misplaced);
+        };
+        if let Some(unknown) = unknown {
+            self.run.made(unknown, type_);
+        }
+        Ok(term)
     }
 
     /// Opens, in the writer, the binder of the next name of a sequence a
@@ -2087,14 +2154,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
         self.room(sequence, count);
         if <R::Writing as Writing>::WRITES && sequence.writes {
-            let value = self.here(&value);
-            sequence
-                .written
-                .statements
-                .push(luminus_terms::Bound::Open {
-                    value,
-                    count: count as u32,
-                });
+            let value = self.statement_part(sequence.next_at(), 0, &value)?;
+            sequence.push_written(luminus_terms::Bound::Open {
+                value,
+                count: count as u32,
+            });
         }
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
@@ -2247,7 +2311,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         stated: Option<Kind>,
         builds: bool,
-        binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>,
+        binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E> + Send,
         default: impl FnMut(
             &mut Self,
             usize,
@@ -2255,7 +2319,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
         bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E>,
+        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<(Typed<R::Unknown>, Kinded<R::Unknown>), E> {
         self.function_type_levels(node, count, stated, builds, binder, default, bound, result)
             .map(|(typed, kind, _)| (typed, kind))
@@ -2271,7 +2335,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         stated: Option<Kind>,
         builds: bool,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>,
+        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
+        + Send,
         mut default: impl FnMut(
             &mut Self,
             usize,
@@ -2279,7 +2344,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
-        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E>,
+        result: impl FnOnce(&mut Self, Environment) -> Result<Typed<R::Unknown>, E> + Send,
     ) -> Result<FunctionTyped<R::Unknown>, E> {
         let environment = self.run.writing().environment(node);
         let mut binders = Vec::with_capacity(count);
@@ -2356,7 +2421,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         count: usize,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>,
+        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
+        + Send,
         mut default: impl FnMut(
             &mut Self,
             usize,
@@ -2528,7 +2594,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Expected<R::Unknown>,
         ) -> Result<Binds<R::Unknown>, E>,
         entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         self.function_over(
             node,
@@ -2596,7 +2663,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: &Typed<R::Unknown>,
         count: usize,
         entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         if type_.depth() != self.run.writing().depth() {
             return Err(refusal(Wrong::Misplaced));
@@ -2648,7 +2716,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Option<Class>, bool),
         ) -> Result<Binder, E>,
         mut entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
-        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+        body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>
+        + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let environment = self.run.writing().environment(node);
         let mut telescope = self.telescope_or(expected.type_(), Wrong::FunctionUnexpected)?;

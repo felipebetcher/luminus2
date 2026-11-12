@@ -111,13 +111,13 @@ pub(crate) struct Rows {
     /// The scrutinee as it is written.
     scrutinee: Node,
     /// The scrutinee as the subject its walk was, until a split takes it.
-    subject: Option<Subject>,
+    subject: Option<luminus_kernel::KeptSubject>,
     /// Where the walk of the scrutinee began, which a statement that
     /// binds it in front reads its walk from.
     began: luminus_kernel::Began,
     /// The scrutinee, until a split or a name takes it; one that stood
     /// where nothing is counted stands again.
-    root: Option<Typed<Unknown>>,
+    root: Option<luminus_kernel::Walked<Unknown>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
     order: Option<Vec<Token>>,
@@ -168,9 +168,9 @@ pub(crate) fn match_rows<'s>(
         }],
         node,
         scrutinee,
-        subject: Some(subject),
         began: subject.began(),
-        root: Some(root),
+        subject: Some(subject.kept()),
+        root: Some(root.kept()),
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
@@ -208,9 +208,9 @@ pub(crate) fn bind_rows<'s>(
         }],
         node,
         scrutinee,
-        subject: Some(subject),
         began: subject.began(),
-        root: Some(root),
+        subject: Some(subject.kept()),
+        root: Some(root.kept()),
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
@@ -238,7 +238,10 @@ impl Rows {
         let Place { at, value, .. } = self.places[place];
         match at {
             Stands::Root => {
-                let subject = self.subject.take().unwrap_or_else(|| check.subject());
+                let subject = match self.subject.take() {
+                    Some(kept) => kept.subject(),
+                    None => check.subject(),
+                };
                 Ok((self.root(check)?, subject))
             }
             Stands::Level(_) => {
@@ -346,8 +349,8 @@ impl Rows {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         let root = self.root.take().ok_or(Wrong::Misplaced)?;
-        self.root = check.again(&root).ok();
-        Ok(root)
+        self.root = check.again_kept(&root).ok().map(Typed::kept);
+        Ok(root.part())
     }
 
     /// Where a split of a place is blamed: the scrutinee as written, or
@@ -904,7 +907,7 @@ impl Rows {
         // The default branch makes the use the `match` made of the
         // scrutinee: a row there that names it takes it from the rule.
         let root = match (self.places[place].at, offer.given_back) {
-            (Stands::Root, Some(given_back)) => Some(self.root.replace(given_back)),
+            (Stands::Root, Some(given_back)) => Some(self.root.replace(given_back.kept())),
             _ => None,
         };
         let expected = offer.expected;

@@ -565,7 +565,6 @@ fn unapplied<'s>(
     }
     // The lambda over the binders of the type expected, which calls the
     // function: it states no kind, and takes that of the type expected.
-    let locals: std::cell::RefCell<Vec<Value<Unknown>>> = std::cell::RefCell::default();
     let depth = check.run().scope.len();
     let lambda = check.function(
         Fresh::NEW,
@@ -574,20 +573,24 @@ fn unapplied<'s>(
         signs.len(),
         |_, _, _, _| Ok::<_, Stop>(Binds::Stated { name: None }),
         |check, _, local, mark| {
-            locals.borrow_mut().push(local);
             check.run_mut().enter_marked(None, local, mark);
             stand_at(check, at_node(node));
         },
         |check, _, result| {
+            // Its binders are the entries of the scope from `depth` on.
+            let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                .iter()
+                .map(|entry| entry.local)
+                .collect();
             front::body(check, result, |check| {
                 let function = crate::resolve::member(check, block, member)?;
                 let mut operands = Vec::new();
-                for local in locals.take() {
+                for local in locals {
                     let Value::Local(local) = local else {
                         return Err(luminus_kernel::Wrong::Malformed.into());
                     };
-                    let typed = check.variable(Fresh::NEW, local)?;
-                    operands.push((None, Operand::Walked { node, typed }));
+                    let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+                    operands.push((None, Operand::Walked { node, part }));
                 }
                 let called = call_written(check, node, function, operands)?;
                 checked(check, node, called, result)
@@ -620,7 +623,7 @@ fn computed(
         Standing::Erased | Standing::Constant { .. }
     ) && !check.run().fronts.is_empty();
     let typed = if runs {
-        check.computed(walk)?
+        check.computed(walk)?.part()
     } else {
         walk(check)?
     };
@@ -655,23 +658,30 @@ fn check_inferred(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     // Where some value of a type is expected, a value of the full type
-    // is packed: it stands in a field of the tuple, so its events stand
-    // where that field does.
-    let typed = match crate::some::fields(check, expected.type_())? {
-        Some(_) => check.walked_apart(|check| infer(check, node))?,
-        None => infer(check, node)?,
+    // is packed, and where a number is, a word is read: the part then
+    // stands in the rule that takes it, so it is walked apart.
+    let wanted = expected.type_();
+    let read = crate::some::fields(check, wanted)?.is_some()
+        || matches!(
+            check.numeric(wanted),
+            Ok(luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer)
+        );
+    let typed = if read {
+        let walked = check.walked_apart(|check| infer(check, node))?;
+        if crate::some::packs(check, walked.type_(), wanted)? {
+            // A value of the full type where some value of the type
+            // is expected.
+            return crate::some::packed(check, node, walked, expected);
+        }
+        match crate::operators::read_as_number(check, node, walked, expected)? {
+            // An integer of a fixed type where a number is expected.
+            Ok(read) => return Ok(read),
+            Err(walked) => walked.part(),
+        }
+    } else {
+        infer(check, node)?
     };
-    let (found, wanted) = (typed.type_(), expected.type_());
-    if crate::some::packs(check, found, wanted)? {
-        // A value of the full type where some value of the type
-        // is expected.
-        return crate::some::packed(check, node, typed, expected);
-    }
-    let typed = match crate::operators::read_as_number(check, node, typed, expected)? {
-        // An integer of a fixed type where a number is expected.
-        Ok(read) => return Ok(read),
-        Err(typed) => typed,
-    };
+    let found = typed.type_();
     stand_at(check, at_node(node));
     let typed = match check.checked_waiting(typed, expected)? {
         Ok(checked) => return Ok(checked),
@@ -1250,9 +1260,13 @@ pub(crate) fn call<'s>(
 pub(crate) enum Operand {
     /// A part of the source, walked against the type of its binder.
     Node(Node),
-    /// A part walked apart to find its type, or a term the checker
-    /// wrote for it, with the node it is blamed at.
-    Walked { node: Node, typed: Typed<Unknown> },
+    /// A part walked apart, to find its type or as a term the checker
+    /// wrote for it, with the node it is blamed at: its events stand
+    /// where the call takes it.
+    Walked {
+        node: Node,
+        part: luminus_kernel::Walked<Unknown>,
+    },
 }
 
 impl Operand {
@@ -1267,8 +1281,8 @@ impl Operand {
 /// Walks a part apart, to find its type before the call it is an
 /// operand of is known.
 pub(crate) fn walked(check: &mut Ck<'_>, node: Node) -> Elab<Operand> {
-    let typed = check.walked_apart(|check| infer(check, node))?;
-    Ok(Operand::Walked { node, typed })
+    let part = check.walked_apart(|check| infer(check, node))?;
+    Ok(Operand::Walked { node, part })
 }
 
 /// The rule of a call of a function of the library, over operands the
@@ -1366,9 +1380,9 @@ fn fill_and_call(
             Some(Operand::Node(entry)) => {
                 argument(check, node, Some(entry), parameter, &signs[position])
             }
-            Some(Operand::Walked { node: at, typed }) => {
+            Some(Operand::Walked { node: at, part }) => {
                 stand_at(check, at_node(at));
-                Ok(check.checked(typed, parameter.expected)?)
+                Ok(check.checked(part.part(), parameter.expected)?)
             }
             None => argument(check, node, None, parameter, &signs[position]),
         }
@@ -1486,7 +1500,7 @@ pub(crate) fn construct_numbered(
     node: Node,
     expected: Expected<Unknown>,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     let Constructing {
         head,
@@ -1890,7 +1904,7 @@ pub(crate) fn binders_to<'s>(
     stated: Option<Kind>,
     builds: bool,
     binders: &[Item],
-    result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+    result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
     let run = check.run_mut();
     let depth = run.scope.len();
@@ -2027,7 +2041,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
         let walked = check.walked_apart(|check| infer(check, form.value))?;
-        let typed = named(check, form.value, &began, walked)?;
+        let typed = named(check, form.value, &began, walked.part())?;
         let value = check.value(&typed)?;
         let held = match (bare, check.force(value)?) {
             (Some(_), Value::Local(local)) => Some(local),
@@ -2036,7 +2050,11 @@ pub(crate) fn tuple_of_its_fields<'s>(
         fields.push(TupleField {
             name: statement.token_text(name),
             type_: typed.type_(),
-            part: Some(FieldPart::Walked(typed)),
+            part: Some(FieldPart::Walked(
+                typed
+                    .walked()
+                    .map_err(|_| luminus_kernel::Wrong::Malformed)?,
+            )),
             value,
             held,
         });
@@ -2058,7 +2076,7 @@ pub(crate) struct TupleField<'s> {
 /// apart. A field with none is the place a pattern bound, used where the
 /// field stands.
 pub(crate) enum FieldPart {
-    Walked(Typed<Unknown>),
+    Walked(luminus_kernel::Walked<Unknown>),
 }
 
 /// The tuple of these fields, with the type it makes of them. `uses`
@@ -2107,8 +2125,10 @@ pub(crate) fn tuple_of<'s>(
         let (of, value) = (fields[position].type_, fields[position].value);
         for (added, other) in others.iter().enumerate() {
             let after = last + 1 + added;
-            let (stated, proof) = reflexivity(check, node, of, value)?;
-            let proved = check.value(&proof)?;
+            let stated = equal_in_file(check, node, [of, value, value])?;
+            // The proof stands in its field once the type is made.
+            let proof = check.walked_apart(|check| reflexivity(check, stated))?;
+            let proved = check.walked_value(&proof)?;
             fields.insert(
                 after,
                 TupleField {
@@ -2123,10 +2143,9 @@ pub(crate) fn tuple_of<'s>(
         }
     }
     let depth = check.run().scope.len();
-    let naming = std::cell::RefCell::new(Vec::new());
     let mut named = Vec::new();
-    // The variable and the type of each field of the type written so far.
-    let binders: std::cell::RefCell<Vec<Value<Unknown>>> = std::cell::RefCell::new(Vec::new());
+    // The type of each field of the type written so far; its variable is
+    // the entry of the scope its binder made.
     let mut types: Vec<Value<Unknown>> = Vec::new();
     let tuple_type = check.tuple_type(
         Fresh::NEW,
@@ -2137,16 +2156,22 @@ pub(crate) fn tuple_of<'s>(
                 // The other field equals the first, at the type of the
                 // first.
                 Some((first, other)) => {
-                    let sides = [
-                        types[first],
-                        binders.borrow()[other],
-                        binders.borrow()[first],
-                    ];
+                    let binder = |field: usize| check.run().scope[depth + field].local;
+                    let sides = [types[first], binder(other), binder(first)];
                     let stated = equal_in_file(check, node, sides)?;
                     check.written_typed(stated)?
                 }
                 None => {
-                    let naming = naming.borrow();
+                    // Each local a field before holds names the binder of
+                    // the first field that holds it.
+                    let mut naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = Vec::new();
+                    for (before, field) in fields[..position].iter().enumerate() {
+                        if let Some(held) = field.held
+                            && !naming.iter().any(|(named, _)| *named == held)
+                        {
+                            naming.push((held, (depth + before) as u32));
+                        }
+                    }
                     let term = quote_naming(check, type_, QuoteTarget::Here, &naming, &mut named)
                         .map_err(escaped)?;
                     let environment = check.run().writer.environment_now();
@@ -2179,16 +2204,7 @@ pub(crate) fn tuple_of<'s>(
             })
         },
         |_, _, _, _| Ok(DefaultPart::Written),
-        |check, position, local| {
-            binders.borrow_mut().push(local);
-            let run = check.run_mut();
-            if let Some(held) = fields[position].held
-                && !naming.borrow().iter().any(|(named, _)| *named == held)
-            {
-                naming.borrow_mut().push((held, run.scope.len() as u32));
-            }
-            run.enter(None, local);
-        },
+        |check, _, local| check.run_mut().enter(None, local),
     );
     check.run_mut().leave(depth);
     let expected = check.as_expected(&tuple_type?)?;
@@ -2198,7 +2214,7 @@ pub(crate) fn tuple_of<'s>(
         let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.
         let typed = match (part, uses, held) {
-            (Some(FieldPart::Walked(typed)), _, _) => typed,
+            (Some(FieldPart::Walked(walked)), _, _) => walked.part(),
             (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
             _ => return Err(luminus_kernel::Wrong::Malformed.into()),
         };
@@ -2231,15 +2247,9 @@ pub(crate) fn equal_in_file(
     })
 }
 
-/// The proof that a value of a type equals itself: the type
-/// `Equal(of, value, value)` and the one constructor of `Equal` at it.
-fn reflexivity(
-    check: &mut Ck<'_>,
-    node: Node,
-    of: Value<Unknown>,
-    value: Value<Unknown>,
-) -> Elab<(Value<Unknown>, Typed<Unknown>)> {
-    let stated = equal_in_file(check, node, [of, value, value])?;
+/// The proof that a value of a type equals itself: the one constructor
+/// of `Equal` at `stated`, which is `Equal(of, value, value)`.
+fn reflexivity(check: &mut Ck<'_>, stated: Value<Unknown>) -> Elab<Typed<Unknown>> {
     let (Shape::Rigid(mentioned, Some(arguments)), _) = check.shape(stated)? else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -2262,14 +2272,14 @@ fn reflexivity(
     };
     let head = check.mention(Fresh::NEW, target)?;
     if count == 0 {
-        return Ok((stated, head));
+        return Ok(head);
     }
     let subject = check.subject();
     let proof = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
         let given = check.argument_at(arguments, parameter.position)?;
         Ok::<_, Stop>(check.written_back(given, parameter.expected)?)
     })?;
-    Ok((stated, proof))
+    Ok(proof)
 }
 
 /// The statements of a block being written as one sequence, and the frame
@@ -2988,24 +2998,27 @@ pub(crate) fn function<'s>(
             Item::Hole(_) => None,
         })
         .collect();
-    let locals = std::cell::RefCell::new(Vec::with_capacity(names.len()));
     // The function is of the kind of the type its signature writes.
     let function = check.function_of(
         Fresh::NEW,
         &signature,
         binders.len(),
         |check, position, local, mark| {
-            locals.borrow_mut().push(local);
             check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(binders[position].node()));
         },
         |check, _, result| {
+            // Its binders are the entries of the scope from `depth` on.
+            let locals: Vec<Value<Unknown>> = check.run().scope[depth..]
+                .iter()
+                .map(|entry| entry.local)
+                .collect();
             front::body(check, result, |check| match recursive {
                 true => crate::loops::local_recursion(
                     check,
                     node,
                     label.map(|label| statement.token_text(label)),
-                    (type_, &names, &locals.take()),
+                    (type_, &names, &locals),
                     body,
                     result,
                 ),
@@ -3075,8 +3088,17 @@ fn lambda<'s>(
             Some(_) => None,
         });
     }
-    let opened: std::cell::RefCell<Vec<OpenedBinder>> = std::cell::RefCell::default();
     let depth = check.run().scope.len();
+    // A binder a pattern takes apart: its pattern, where it is more than
+    // a name.
+    let opened = |position: usize| {
+        patterns[position].filter(|pattern| {
+            !matches!(
+                statement.pattern(*pattern),
+                Pattern::Name(_) | Pattern::Hole
+            )
+        })
+    };
     // A lambda states no kind: it takes that of the type expected.
     let function = check.function(
         Fresh::NEW,
@@ -3088,19 +3110,21 @@ fn lambda<'s>(
             Ok::<_, Stop>(Binds::Stated { name })
         },
         |check, position, local, mark| {
-            if let Some(pattern) = patterns[position]
-                && !matches!(statement.pattern(pattern), Pattern::Name(_) | Pattern::Hole)
-            {
-                opened.borrow_mut().push((pattern, local));
-            }
             check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
+            // Each binder is the entry of the scope its position makes.
+            let opened: Vec<OpenedBinder> = (0..names.len())
+                .filter_map(|position| {
+                    opened(position)
+                        .map(|pattern| (pattern, check.run().scope[depth + position].local))
+                })
+                .collect();
             front::body(check, result, |check| {
                 // Each pattern is a binding of its binder, in order, in
                 // front of the body.
-                for (pattern, local) in opened.take() {
+                for (pattern, local) in opened {
                     let subject = check.subject();
                     let Value::Local(binder) = local else {
                         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -3290,15 +3314,14 @@ fn cast_over<'s>(
     (from_side, to_side): (Value<Unknown>, Value<Unknown>),
     (whole, leaf): (Value<Unknown>, Value<Unknown>),
     proof: Value<Unknown>,
-    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Typed<Unknown>> {
     // The family stands where nothing is counted, three times: made once,
     // in the type the cast is from, and used again in the two others.
-    let family: std::cell::RefCell<Option<Typed<Unknown>>> = std::cell::RefCell::default();
+    let family: std::sync::OnceLock<luminus_kernel::Walked<Unknown>> = std::sync::OnceLock::new();
     let again = |check: &mut Ck<'s>| -> Elab<Typed<Unknown>> {
-        let family = family.borrow();
-        let family = family.as_ref().ok_or(luminus_kernel::Wrong::Malformed)?;
-        Ok(check.again(family)?)
+        let family = family.get().ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok(check.again_kept(family)?)
     };
     let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
@@ -3310,7 +3333,12 @@ fn cast_over<'s>(
         Fresh::NEW,
         |check| {
             let made = family_of(check, of, whole, leaf)?;
-            *family.borrow_mut() = Some(made);
+            let made = made
+                .walked()
+                .map_err(|_| luminus_kernel::Wrong::Misplaced)?;
+            family
+                .set(made)
+                .map_err(|_| luminus_kernel::Wrong::Malformed)?;
             let function = again(check)?;
             applied(check, function, from_side)
         },
@@ -3546,15 +3574,39 @@ fn cast_where_equal(
     if !check.converts_as_it_stands(current, expected)? {
         return Ok(Err(typed));
     }
-    let mut typed = typed;
-    for (of, sides, family, proof, has) in casts {
-        let value = typed;
-        typed = cast_over(check, of, sides, family, proof, |check, from| {
-            fits(check, has, from.type_(), at_node(node))?;
-            Ok(check.checked(value, from)?)
-        })?;
-    }
-    Ok(Ok(typed))
+    // The value stands in the innermost cast, which stands in the next:
+    // a cast stands where its value does, so the value is kept to be
+    // taken there.
+    Ok(Ok(casts_over(check, node, &casts, typed.kept())?))
+}
+
+/// A cast planned by `cast_where_equal`: the type of its sides, the
+/// sides, its family, its proof and the type its value has.
+type Cast = (
+    Value<Unknown>,
+    (Value<Unknown>, Value<Unknown>),
+    (Value<Unknown>, Value<Unknown>),
+    Value<Unknown>,
+    Value<Unknown>,
+);
+
+/// The casts in turn over a value: the last is outermost, and each
+/// takes the one before as its value. Nests once for each cast, which
+/// is one for each argument of one former.
+fn casts_over(
+    check: &mut Ck<'_>,
+    node: Node,
+    casts: &[Cast],
+    value: luminus_kernel::Walked<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let Some((&(of, sides, family, proof, has), before)) = casts.split_last() else {
+        return Ok(value.part());
+    };
+    cast_over(check, of, sides, family, proof, |check, from| {
+        let inner = check.nested(|check| casts_over(check, node, before, value))?;
+        fits(check, has, from.type_(), at_node(node))?;
+        Ok(check.checked(inner, from)?)
+    })
 }
 
 /// The rule of a `match` over the branches of the source. The motive is

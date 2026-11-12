@@ -268,14 +268,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         subject: &Subject,
         own: &[u32],
         default: bool,
-        motive: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<Motive<R::Unknown>, E>,
+        motive: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<Motive<R::Unknown>, E>
+        + Send,
         mut hypothesis: impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
         ) -> Result<Value<R::Unknown>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
+        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
+        + Send,
         mut missing: impl FnMut(&mut Self, u32) -> E,
-        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<RespectsPart<R::Unknown>, E>,
+        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<RespectsPart<R::Unknown>, E>
+        + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let environment = self.run.writing().environment(node);
         self.take(&scrutinee).map_err(refusal)?;
@@ -1308,7 +1311,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &mut Self,
             Hypothesis<'_, R::Unknown>,
         ) -> Result<Value<R::Unknown>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
+        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
+        + Send,
         mut missing: impl FnMut(&mut Self, u32) -> E,
     ) -> Result<(), E> {
         // The other branches give the value of the sequence, which has a
@@ -1320,7 +1324,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .type_();
         self.take(&value).map_err(refusal)?;
         let value_type = value.type_();
-        let value_term = self.here(&value);
+        let value_term = self
+            .statement_part(sequence.next_at(), 0, &value)
+            .map_err(refusal)?;
         let value = self.value(&value).map_err(refusal)?;
         // The other branches stand where the statement does.
         let node = <R::Writing as Writing>::fresh().filter(|_| sequence.writes());

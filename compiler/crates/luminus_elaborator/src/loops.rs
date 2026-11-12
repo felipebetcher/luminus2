@@ -185,7 +185,7 @@ fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, usize)> {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<Typed<Unknown>> {
+fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -306,15 +306,15 @@ fn exit<'s>(
         |check, parameter| {
             let position = parameter.position;
             let part = if position < written.len() {
-                current(check, written[position])?
+                current(check, written[position])?.part()
             } else if position == written.len() {
                 let Some(Value::Local(local)) = value else {
                     let asked = parameter.expected;
                     return crate::expression::block_value(check, node, None, Some(asked));
                 };
-                check.walked_apart(|check| check.variable(Fresh::NEW, local))?
+                check.variable(Fresh::NEW, local)?
             } else {
-                current(check, carried[position - written.len() - 1])?
+                current(check, carried[position - written.len() - 1])?.part()
             };
             Ok::<_, Stop>(check.checked(part, parameter.expected)?)
         },
@@ -448,8 +448,8 @@ fn call_loop<'s>(
     let statement = check.run().statement;
     let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
     for name in written.iter().chain(&carried) {
-        let typed = current(check, name)?;
-        operands.push((Some(*name), Operand::Walked { node, typed }));
+        let part = current(check, name)?;
+        operands.push((Some(*name), Operand::Walked { node, part }));
     }
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
@@ -563,7 +563,7 @@ fn join_point<'s>(
         ));
     };
     let statement = writing.statement;
-    let outcome = check.in_front(statement, |check| {
+    let outcome = check.in_front(statement, (), |check, ()| {
         join_in(
             check,
             &mut writing,
@@ -769,8 +769,8 @@ fn call_loop_at_entry<'s>(
     };
     let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
     for name in written.iter().chain(carried) {
-        let typed = current(check, name)?;
-        operands.push((Some(*name), Operand::Walked { node, typed }));
+        let part = current(check, name)?;
+        operands.push((Some(*name), Operand::Walked { node, part }));
     }
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, local)?;
@@ -847,7 +847,7 @@ fn opened<'s>(
     // The name is opened where the statement in front stands, its use
     // and all.
     let statement = writing.statement;
-    let outcome = check.in_front(statement, |check| {
+    let outcome = check.in_front(statement, (), |check, ()| {
         let subject = check.subject();
         let result = check.variable(Fresh::NEW, local)?;
         Ok::<_, Stop>(check.open_statement(
@@ -1035,7 +1035,7 @@ pub(crate) fn local_recursion<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let statement = writing.statement;
-    let joined = check.in_front(statement, |check| {
+    let joined = check.in_front(statement, (), |check, ()| {
         recursive_join(check, &mut writing, node, label, (type_, names), body)
     });
     front::put(check, writing);
@@ -1047,8 +1047,8 @@ pub(crate) fn local_recursion<'s>(
         let Value::Local(local) = *parameter else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
-        let typed = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-        operands.push((None, Operand::Walked { node, typed }));
+        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        operands.push((None, Operand::Walked { node, part }));
     }
     let called = call_with(check, node, function, subject, operands)?;
     Ok(check.checked(called, result)?)

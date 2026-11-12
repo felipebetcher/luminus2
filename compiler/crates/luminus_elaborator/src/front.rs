@@ -164,7 +164,9 @@ pub(crate) fn named(
     let local = bound?;
     check.bound_since(mark);
     stand_at(check, at_node(node));
-    Ok(check.variable(Fresh::NEW, local)?)
+    // The name stands as the part did: apart, where a rule takes it.
+    let name = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+    Ok(name.part())
 }
 
 /// Binds a part in front of the statement in work whatever its verdict,
@@ -268,9 +270,10 @@ fn bind<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let binding = check.in_front(writing.statement, |check| {
+    let sequence = &mut writing.sequence;
+    let binding = check.in_front(writing.statement, typed, |check, typed| {
         check.bind_in_front(
-            &mut writing.sequence,
+            sequence,
             (typed, began),
             verdict,
             members,
