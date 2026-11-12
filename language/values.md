@@ -572,11 +572,14 @@ never a loop ([Definitions](syntax.md#definitions)).
   turn or the exit it jumps to (LUS4001).
 - **Where a call stands.** A path from the body down to a call goes only
   through blocks, branches and the bodies of inner loops. A `match`, block or
-  loop inside an expression that holds a call is bound in front of its
-  statement ([Blocks](syntax.md#blocks)), so it stands as a statement. A call
-  anywhere else in code that runs, as an argument, inside a lambda or under
-  `constant`, is LUS5002: it would read as a call that comes back, and it
-  would not. A loop's name is no value, and `break` is its only field
+  loop that holds a call and is no end of the body is the whole value of a
+  statement, `less = match n { ... };` or `match n { ... };`, and the code
+  after it is a local function its ends call (The translation, below). One
+  inside an expression, as an argument or an operand, is LUS5006: it would
+  run before the parts of the expression written before it, so it is named
+  as a local first, which says where it runs. A call anywhere else in code
+  that runs, as an argument, inside a lambda or under `constant`, is
+  LUS5002: it would read as a call that comes back, and it would not. A loop's name is no value, and `break` is its only field
   (LUS2011).
 - **Jumps.** Maurer et al. compile a local function as a join point, a label
   and no closure, when every call of it is saturated and stands in a tail

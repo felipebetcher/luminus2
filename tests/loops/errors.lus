@@ -56,12 +56,12 @@ runs = function (n: Count) -> Count {
 
 wrap = function (n: Count) -> Count { .More(n) };
 
-// A part that jumps out of itself inside an expression is bound in
-// front of its statement (`language/values.md`, `loop`): not read yet.
+// A part that jumps out of itself inside an expression is named as a
+// local first (`language/values.md`, `loop`, Where a call stands).
 in_an_argument = function (n: Count) -> Count {
     m = n;
     loop again {
-        wrapped = wrap(match m { //~ ERROR LUS9003
+        wrapped = wrap(match m { //~ ERROR LUS5006
             .None { again.break(m) }
             .More(less) { less }
         });
