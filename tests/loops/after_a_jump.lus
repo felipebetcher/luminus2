@@ -102,3 +102,17 @@ carried = function (start: Count, token: Token) -> Token {
         walk()
     }
 };
+
+// A label computes where a type reads it: a call of it is the rest of
+// its sequence at the values given, and nothing of the call runs again.
+Is = type (count: Count) { Shown };
+before = function (n: Count) -> Count {
+    loop walk {
+        less = match n {
+            .None { walk.break(.None) }
+            .More(less) { less }
+        };
+        walk.break(less)
+    }
+};
+computed: Is(before(.More(.More(.None)))) = Is(.More(.None)).Shown;

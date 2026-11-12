@@ -2242,7 +2242,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             && let (_, _, Ends::Rest(_)) =
                 self.join_statement(run, self.region.closures[sequence.0], cursor)?
         {
-            self.pending.push(Pending::Opened(neutral));
+            // What the label's rest gives is the value of the call itself:
+            // nothing of the call is left to run on it.
+            self.pending.push(Pending::Unfolded(neutral));
             return self.label_called(run, sequence, cursor, of, arguments);
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
