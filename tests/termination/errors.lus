@@ -54,6 +54,15 @@ named = function (n: Natural) -> Natural {
     }
 };
 
+// Nor where no source names it: the parameter of `.Shown` that the type
+// expected gives is the name of the definition in its own cycle.
+Seen = ghost type (f: function (n: Natural) -> Natural) { Shown };
+seeing: function (n: Natural) -> Natural;
+sees: function (n: Natural, seen: Seen(seeing)) -> Natural = function (n, seen) { n };
+seeing = function (n: Natural) -> Natural {
+    sees(.Zero, .Shown) //~ ERROR LUS5001
+};
+
 // A cycle in which no call goes down.
 pong: function (n: Natural) -> Natural;
 

@@ -679,7 +679,10 @@ impl Quote {
             None
         };
         let target = match mentioned.block {
-            None => Mention::Own(mentioned.member),
+            None => {
+                check.recursion.own_written += 1;
+                Mention::Own(mentioned.member)
+            }
             Some(block) => check.run.import(block, mentioned.member),
         };
         Self::builder(check).mention(target, site)

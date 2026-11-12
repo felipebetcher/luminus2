@@ -133,6 +133,10 @@ pub(crate) struct Recursion<U, P> {
     /// Each label whose entry is walked, with the arguments of each
     /// call of it there.
     labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
+    /// How many mentions of members of the block in work a value
+    /// written back wrote (`quote.rs`): no rule wrote those, so whoever
+    /// hands such a value to a rule has it read (`Check::written_back`).
+    pub(crate) own_written: u64,
     /// Each parameter of a label or of a join point, with what each call
     /// of it gave it: what it is of the binders of a body is the least of
     /// those.
@@ -154,6 +158,7 @@ impl<U, P> Recursion<U, P> {
             asked: Vec::new(),
             branch_held: Vec::new(),
             labels: Vec::new(),
+            own_written: 0,
             stands_for: Vec::new(),
             joins_walked: Vec::new(),
         }

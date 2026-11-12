@@ -159,6 +159,25 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
+    /// Reads a term written back from a value as the kernel's driver
+    /// reads it in the frozen block, where nothing is counted: no rule
+    /// wrote it, and the mentions and the calls it holds of members of
+    /// the block in work whose cycle is not whole are logged so
+    /// (`termination.rs`), as the kernel logs them. O(the term).
+    pub(crate) fn written_read(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Result<(), Wrong> {
+        self.enter_erased();
+        let read = self.infer(term, environment);
+        self.leave();
+        match read {
+            Ok(_) | Err(Refusal::Stuck(_)) => Ok(()),
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
     /// Solves an unknown to a term of its scope, and wakes what waits on
     /// it.
     pub(crate) fn solve_unknown(&mut self, unknown: Unknown, solution: Term) {
@@ -382,7 +401,16 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         value: Value<Unknown>,
         expected: Expected<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let mentions = self.recursion.own_written;
         let term = self.stated_value(value, expected.type_(), &[])?;
+        // Where nothing is counted, the kernel's driver reads the part
+        // there, and logs what it mentions of the block in work; so does
+        // this, as no rule walked it. Where code runs, the value is one a
+        // rule walked where it stood.
+        if self.recursion.own_written != mentions && self.count.erased > 0 {
+            let environment = self.run.writing().environment_now();
+            self.written_read(term, environment)?;
+        }
         let typed = self.written_here(term, expected.type_());
         // The term is the value written: the rule that takes it reads the
         // value it was written from, which a comparison then meets as it
