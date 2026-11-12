@@ -1,0 +1,57 @@
+// A row reached on several paths has one body, checked once with its
+// names as variables; a row reached on one path keeps what its path
+// learned.
+
+Color = free type { Red, Green, Blue };
+Option = free type (T: free Type) { None, Some(value: T) };
+Pair = free type (A: free Type, B: free Type) { (first: A, second: B) };
+Token = linear type { Made };
+pass = function (token: Token) -> Token { token };
+
+Natural = type { Zero, Successor(predecessor: Self) };
+Single = type { () };
+Pick = function (n: Natural) -> ghost Type {
+    match n {
+        .Zero { Single }
+        .Successor(p) { Natural }
+    }
+};
+
+// The sides of an or-pattern take one body, which is given the value
+// used once around it at each.
+sides = function (option: Option(Color), token: Token) -> Token {
+    match option {
+        .Some(value = .Red) | .Some(value = .Green) { pass(token) }
+        .Some(value = .Blue) | .None { token }
+    }
+};
+
+// A row that tests nothing where an earlier one has a constructor is
+// taken in that constructor's branch and in the default one.
+after = function (pair: Pair(Color, Color)) -> Color {
+    match pair {
+        .(first = .Red, second = .Red) { .Red }
+        .(first = _, second = other) { other }
+    }
+};
+
+// A row reached on one path reads what that path learned: `given` is a
+// `Natural` there.
+once = function (n: Natural, given: Pick(n)) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { given }
+    }
+};
+
+// A body two paths take computes where a type reads it: its label opens
+// where a leaf calls it.
+Is = type (n: Natural) { Shown };
+pick = function (n: Natural) -> Natural {
+    match n {
+        .Successor(.Zero) { .Zero }
+        _ { .Successor(.Zero) }
+    }
+};
+at_zero: Is(pick(.Zero)) = Is(.Successor(.Zero)).Shown;
+at_two: Is(pick(.Successor(.Successor(.Zero)))) = Is(.Successor(.Zero)).Shown;

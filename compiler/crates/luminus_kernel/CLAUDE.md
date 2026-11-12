@@ -199,7 +199,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   next statement with the parameters given (`label_called`). The rest is
   its body for the count and for termination to the end of the
   sequence (`Opened::Label`), and what a parameter is of the binders of a
-  body is the least of what the calls of the entry gave it.
+  body is the least of what the calls of the entry gave it; so is a
+  binder of a join point its function never calls, of what the calls
+  after it give it, which an argument read inside it as no piece waits
+  for until the mentions are taken. Before a `match` is written its
+  driver may ask which constructors fit under the refinement of a path
+  (`Check::probe`), which logs and writes nothing.
 - What may not end: a definition states it with its list
   (`Termination::may_not_end`). The rule of a mention of one, and an
   `unbounded` join point, say so of the definition in work and are

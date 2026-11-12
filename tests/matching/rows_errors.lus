@@ -54,3 +54,31 @@ dropped = function (pair: Pair(Color, Color), token: Token) -> Color { //~ ERROR
         _ { .Blue }
     }
 };
+
+// A row reached on several paths is checked once: its names are
+// variables, and a type that names a field only one path has cannot be
+// written over them.
+Equal_to = type (n: Color) { Is(proof: Pair(Color, Color)) };
+Depends = type { One(color: Color, held: Equal_to(color)), Two(color: Color, held: Equal_to(color)) };
+paths = function (depends: Depends) -> Color {
+    match depends {
+        .One(held = held) | .Two(held = held) { .Red } //~ ERROR LUS2056
+    }
+};
+
+// A body two paths take does not read what each learned: `given` is of
+// `Pick(n)`, whichever `.Successor` took it.
+Natural = type { Zero, Successor(predecessor: Self) };
+Single = type { () };
+Pick = function (n: Natural) -> ghost Type {
+    match n {
+        .Zero { Single }
+        .Successor(p) { Natural }
+    }
+};
+learned = function (n: Natural, given: Pick(n)) -> Natural {
+    match n {
+        .Successor(predecessor = .Zero) | .Successor(predecessor = .Successor(_)) { given } //~ ERROR LUS2001
+        .Zero { .Zero }
+    }
+};

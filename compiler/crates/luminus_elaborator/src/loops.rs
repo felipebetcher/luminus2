@@ -183,7 +183,7 @@ fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
 
 /// The local a name is bound to where the walk stands, and how many
 /// binders stand outside it.
-fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, usize)> {
+pub(crate) fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, usize)> {
     let run = check.run();
     let depth = run.find_depth(name)?;
     let entry = run.find(name)?;
@@ -243,7 +243,7 @@ impl Rebinding {
 
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
-fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Unknown>> {
+pub(crate) fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -253,14 +253,14 @@ fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Un
 /// The mark of the binder a name is bound to where the walk stands: a
 /// binder or a field that holds the local takes it, so that it holds the
 /// value as the local does.
-fn mark_of(check: &Ck<'_>, name: &str) -> Option<luminus_terms::Class> {
+pub(crate) fn mark_of(check: &Ck<'_>, name: &str) -> Option<luminus_terms::Class> {
     let run = check.run();
     run.find(name)
         .and_then(|entry| run.binders[entry.binder as usize].mark)
 }
 
 /// The type of a local a name is bound to where the walk stands.
-fn type_of(check: &Ck<'_>, name: &str) -> Elab<Value<Unknown>> {
+pub(crate) fn type_of(check: &Ck<'_>, name: &str) -> Elab<Value<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -925,7 +925,7 @@ fn call_loop_at_entry<'s>(
 
 /// The values used once around a loop that its body names and does not
 /// write: it carries each, as a binder and in its result.
-fn carried<'s>(check: &mut Ck<'s>, body: Node, written: &[&'s str]) -> Elab<Vec<&'s str>> {
+pub(crate) fn carried<'s>(check: &mut Ck<'s>, body: Node, written: &[&'s str]) -> Elab<Vec<&'s str>> {
     let statement = check.run().statement;
     let mut named = Vec::new();
     crate::blocks::walk_from(

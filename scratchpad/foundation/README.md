@@ -250,34 +250,11 @@ built yet, and what is open.
   for the rules to come is shown by each. It holds for the refinement of
   a `match`: the unification of indices is one rule both runs take
   (`luminus_kernel`, `unify.rs`, `matching.rs`).
-- A row of a `match` reached on two paths is checked on each, where
-  `syntax.md` asks one body checked once with its names as variables:
-  the body once for each leaf that takes it, exponential for or-patterns
-  over many places. The statement it needs exists: the join point
-  (`luminus_kernel`, `join.rs`), which `loop` and local recursion use.
-  What is left, for the second session of phase 16, is binding it in
-  front of the `match` before the tree is walked, the statement
-  reserved in front (below), and calling it at each leaf with the
-  names of the row. Its body may read the locals around it, since nothing closes over
-  them; the count logs the body once, skipped where it stands, and
-  replays it at each call (`count.rs`, `Splice`); its name where no call
-  stands is an erased function used where it runs. Evaluation,
-  conversion and freeze read it as the function it is. Sources: the join
-  point of Maurer, Downen, Ariola and Peyton Jones, "Compiling without
-  continuations", PLDI 2017 (rules JBIND and JUMP: the body is typed
-  under the context around it and the parameters, a jump is saturated);
-  OCaml `Lstaticcatch` and `Lstaticraise` (`lambda/matching.ml`,
-  `precompile_or`: the variables of an or-pattern are the parameters of
-  the handler); GHC `Lint.hs`, `varCallSiteUsage` (each jump is charged
-  what the body uses of the linear variables around it); read by
-  session #874. What stands in the way in the elaborator: the statement
-  is bound in front of a `match` whose branches are being written, and a
-  branch written before it holds the variables around the `match` by
-  their distance, so the statement has to be reserved before the tree is
-  walked, when it is not yet known which rows two leaves take. A binding
-  whose pattern has sides is read once already, through a tuple
-  (`rows.rs`, `bind_sides`); with `else` it is not read (LUS9003), since
-  its sides go on with the block and its exits leave it.
+- A row of a `match` reached on two paths has one body, a join point
+  bound in front before the tree is written (`luminus_elaborator`,
+  `rows.rs`). An or-pattern in a binding with `else` waits for its
+  label (phase 16c). The hypothesis that a row's path is none of the
+  earlier rows made only of constructors is phase 19's.
 - A path is not refined as it stands (`language/syntax.md`,
   Refinement): `match pair.first` learns of `pair.first` in the type
   expected and through the casts of equal types, and a type that

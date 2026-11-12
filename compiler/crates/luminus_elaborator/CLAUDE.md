@@ -38,7 +38,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `rows`: the rows of a `match` and of a binding by a pattern, written
   as the one level of constructors the core sees: a tree that splits the
   first place in reading order where the first row has a constructor,
-  with the rows that test nothing there in the default branch. A binding
+  with the rows that test nothing there in the default branch. A body
+  that more than one leaf that is code takes, counted exactly before the
+  tree is written, is a join point in front of the statement, called at
+  each such leaf. A binding
   by a pattern is the same rows with one that goes on with the block,
   each split a statement that takes the value apart. A binding whose
   pattern has sides is the `match` of its sides, each giving the tuple
@@ -260,8 +263,7 @@ binder that a decision fills; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
-any scrutinee that is no name; a row
-reached on two paths checked once, which is checked on each today; a `type`
+any scrutinee that is no name; a `type`
 in a block; an or-pattern in a binding with `else`, whose sides and
 exits no statement holds together; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);

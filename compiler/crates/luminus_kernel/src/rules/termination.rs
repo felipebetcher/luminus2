@@ -127,9 +127,13 @@ pub(crate) struct Recursion<U, P> {
     /// Each label whose entry is walked, with the arguments of each
     /// call of it there.
     labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
-    /// Each parameter of a label, with what each call of the label gave
-    /// it: what it is of the binders of a body is the least of those.
+    /// Each parameter of a label or of a join point, with what each call
+    /// of it gave it: what it is of the binders of a body is the least of
+    /// those.
     stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
+    /// Each join point whose function was walked, with its binders: a
+    /// call of it after gives each binder a value it stands for.
+    joins_walked: Vec<(Local<U>, Vec<Local<U>>)>,
 }
 
 impl<U, P> Recursion<U, P> {
@@ -143,6 +147,7 @@ impl<U, P> Recursion<U, P> {
             not_ending: Vec::new(),
             labels: Vec::new(),
             stands_for: Vec::new(),
+            joins_walked: Vec::new(),
         }
     }
 
@@ -199,7 +204,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             caller.calls.clone(),
         );
         if ends {
-            self.recursion.callers.pop();
+            // A join point its function never calls takes its binders
+            // from the calls after it alone: each stands for the least of
+            // what those give it. One that calls itself gives them other
+            // values on each turn, which no call outside it shows.
+            if let Some(Caller {
+                body: Body::Join(local),
+                ..
+            }) = self.recursion.callers.pop()
+                && calls.is_empty()
+            {
+                self.recursion
+                    .joins_walked
+                    .push((local, parameters.clone()));
+            }
         }
         calls
             .iter()
@@ -249,6 +267,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.recursion.parameters.clear();
         self.recursion.stands_for.clear();
+        self.recursion.joins_walked.clear();
         Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
@@ -361,7 +380,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         arguments: Arguments,
     ) -> Result<(), Wrong> {
         let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
-        let arguments = self.arguments_of(arguments, parameters)?;
+        let mut read = self.arguments_of(arguments, parameters)?;
+        // Inside the function of a join point, an argument read as no
+        // piece may be one of a binder of the join point, which the calls
+        // of it, written after, give what it stands for: it is read
+        // again when the mentions are taken.
+        let in_join = self
+            .recursion
+            .callers
+            .iter()
+            .any(|caller| matches!(caller.body, Body::Join(_)));
+        if in_join {
+            for (position, argument) in read.iter_mut().enumerate() {
+                if matches!(argument, Argument::Read(Passed::Other)) {
+                    let value = self
+                        .state
+                        .region
+                        .value(arguments.start + position as u32)
+                        .ok_or(Wrong::Malformed)?;
+                    *argument = Argument::Later(value);
+                }
+            }
+        }
+        let arguments = read;
         self.recursion.calls.push((mention, parameters, arguments));
         Ok(())
     }
@@ -424,6 +465,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .iter()
             .rposition(|caller| caller.body == Body::Join(local))
         else {
+            // A join point whose function was walked: each binder stands
+            // for what the call gives it, among what the others gave.
+            if let Some(walked) = self
+                .recursion
+                .joins_walked
+                .iter()
+                .rposition(|(join, _)| *join == local)
+            {
+                let binders = self.recursion.joins_walked[walked].1.clone();
+                for (position, binder) in binders.into_iter().enumerate() {
+                    let given = self
+                        .state
+                        .region
+                        .value(arguments.start + position as u32)
+                        .ok_or(Wrong::Malformed)?;
+                    match self
+                        .recursion
+                        .stands_for
+                        .iter_mut()
+                        .rfind(|(parameter, _)| *parameter == binder)
+                    {
+                        Some((_, values)) => values.push(given),
+                        None => self.recursion.stands_for.push((binder, vec![given])),
+                    }
+                }
+            }
             return Ok(());
         };
         let parameters = self.recursion.callers[at].parameters;
@@ -492,8 +559,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .iter()
                         .rposition(|(parameter, _)| *parameter == local)
                     {
-                        // A parameter of a label is the least of what the
-                        // calls of the label gave it.
+                        // A parameter of a label, or of a join point its
+                        // function does not call, is the least of what the
+                        // calls of it gave it.
                         let given = self.recursion.stands_for[at].1.clone();
                         let mut least = None;
                         for value in given {

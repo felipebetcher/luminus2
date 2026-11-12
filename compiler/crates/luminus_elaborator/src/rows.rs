@@ -29,10 +29,22 @@
 //! answer, by the unification of its indices: one that fits and has none
 //! is LUS2014.
 //!
-//! A row reached on several paths is walked on each: its body is written
-//! once for each leaf that takes it, so an error in it is said once for
-//! each, and what is said twice at one place is reported once
-//! (`definition.rs`).
+//! A row reached on several paths has one body, checked once with its
+//! names as variables (`language/syntax.md`, Rows). Before the tree is
+//! written it is walked as it will be, writing nothing: at each split the
+//! kernel says which constructors with rows fit under the refinement of
+//! the path (`Check::probe`), so the count of the leaves that are code and
+//! take each body is exact (`reach`). A body two or more take is a join
+//! point bound in front of the statement in work, whose binders are the
+//! names of its row and the values used once around it that it names
+//! (`join_row`); each leaf that is code calls it. A body one leaf takes
+//! is written at its leaf and keeps the refinement of its path. OCaml
+//! counts the uses of a shared action after compiling and inlines one
+//! used once (`Simplif.simplify_exits`), which its named variables allow;
+//! a term here holds its variables by distance, so the binder is known
+//! before the tree is written, and the count is made first. Its
+//! or-patterns refine nothing in the body either (`typecore.ml`,
+//! `Ppat_or`).
 //!
 //! A binding by a pattern is the same rows with one that goes on: the
 //! pattern of the statement, whose body is the rest of the block. A split
@@ -40,9 +52,9 @@
 //! with the rows after `else` as its other branches, so the block stays
 //! flat.
 //!
-//! Time: each split reads every row once, O(rows × their tests), and a
-//! row is copied into the branch of each constructor it does not rule
-//! out. So a `match` whose rows are all constructors costs its patterns,
+//! Time: each split reads every row once, O(rows × their tests), twice
+//! where a body may be shared, and a row is copied into the branch of
+//! each constructor it does not rule out; a body is walked once. So a `match` whose rows are all constructors costs its patterns,
 //! and rows of wildcards and or-patterns over `n` places may cost
 //! exponentially in `n`, as any decision tree does (Maranget 2008,
 //! section 9). Space: the rows of the splits on the way.
@@ -51,8 +63,8 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Arm, BranchPart, Equation, Expected, Fresh, Hypothesis, Motive, Offer, QuoteTarget, Respects,
-    RespectsPart, Shape, Subject, Typed, Value, Wrong,
+    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, Hypothesis, Motive,
+    Offer, QuoteTarget, Respects, RespectsPart, Shape, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
@@ -60,7 +72,8 @@ use luminus_terms::Unknown;
 use crate::call::{Entries, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
 use crate::expression::{
-    Writing, builds, check_against, field_signs, stand_at, text, unknown_constructor,
+    Operand, Writing, builds, call_with, check_against, field_signs, stand_at, text,
+    unknown_constructor,
 };
 use crate::front::{self, Front};
 use crate::names::Constructor;
@@ -126,6 +139,31 @@ pub(crate) struct Rows {
     /// no row takes is written from (`witness`).
     from: HashMap<usize, (usize, Option<String>)>,
     taken: HashMap<usize, Taken>,
+    /// The join point of each body that more than one leaf takes, by the
+    /// node of the body (`join_row`).
+    joins: HashMap<Node, Join>,
+    /// How many branches around the walk are for a constructor that does
+    /// not fit: a leaf there is no code, and is written in place.
+    dead: u32,
+}
+
+/// The join point of a body that several leaves take: its name, the
+/// names of the row in the order of its binders, then the values used
+/// once around it that the body names, which it is given at each call,
+/// and the type it gives.
+struct Join {
+    local: Value<Unknown>,
+    names: Vec<String>,
+    carried: Vec<String>,
+    gives: Value<Unknown>,
+}
+
+/// What a body is reached by, counted before the tree is written: how
+/// many leaves that are code take it, and, from the first, each name
+/// its row binds with the type and the value of the place it names.
+struct Reached {
+    live: u32,
+    names: Vec<(Token, Value<Unknown>, Value<Unknown>)>,
 }
 
 /// How a place that was split is taken apart.
@@ -174,8 +212,10 @@ pub(crate) fn match_rows<'s>(
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
+        joins: HashMap::new(),
+        dead: 0,
     };
-    let written = branches
+    let written: Vec<Row> = branches
         .iter()
         .map(|&(pattern, body)| Row {
             tests: vec![(0, pattern)],
@@ -183,6 +223,12 @@ pub(crate) fn match_rows<'s>(
             gives: Gives::Body(body),
         })
         .collect();
+    let shared = rows.shared(check, &written)?;
+    for (body, reached) in &shared {
+        if let Some(join) = Rows::join_row(check, *body, &reached.names, expected)? {
+            rows.joins.insert(*body, join);
+        }
+    }
     front::body(check, expected, |check| rows.tree(check, written, expected))
 }
 
@@ -214,6 +260,8 @@ pub(crate) fn bind_rows<'s>(
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
+        joins: HashMap::new(),
+        dead: 0,
     };
     if others.is_empty() && has_sides(check, pattern) {
         return rows.bind_sides(check, writing, pattern);
@@ -911,9 +959,12 @@ impl Rows {
             _ => None,
         };
         let expected = offer.expected;
+        let dead = u32::from(offer.dead);
+        self.dead += dead;
         let body = front::body(check, expected, |check| {
             check.nested(|check| self.tree(check, inner, expected))
         });
+        self.dead -= dead;
         if let Some(root) = root {
             self.root = root;
         }
@@ -943,13 +994,379 @@ impl Rows {
             bound?;
         }
         match row.gives {
-            Gives::Body(body) => {
-                self.name_places(check, row)?;
-                check_against(check, body, expected)
-            }
+            Gives::Body(body) => match self.joins.get(&body) {
+                // A body several leaves take is its join point, called
+                // where the leaf is code and gives the type it gives.
+                Some(join) if self.dead == 0 && join.gives == expected.type_() => {
+                    let (local, names, carried) =
+                        (join.local, join.names.clone(), join.carried.clone());
+                    self.called(check, row, body, (local, &names, &carried), expected)
+                }
+                _ => {
+                    self.name_places(check, row)?;
+                    check_against(check, body, expected)
+                }
+            },
             Gives::Names => self.names(check, row, expected),
             Gives::Rest => Err(Wrong::Malformed.into()),
         }
+    }
+
+    /// A call of the join point of a row's body, with the place each name
+    /// of the row takes and the current value of each value used once it
+    /// is given.
+    fn called<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        row: &Row,
+        body: Node,
+        (local, names, carried): (Value<Unknown>, &[String], &[String]),
+        expected: Expected<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
+        let statement = check.run().statement;
+        let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+        for name in names {
+            let Some(&(_, place)) = row
+                .names
+                .iter()
+                .find(|(bound, _)| statement.token_text(*bound) == name)
+            else {
+                return Err(Wrong::Malformed.into());
+            };
+            let part = check.walked_apart(|check| self.placed(check, place))?;
+            operands.push((None, Operand::Walked { node: body, part }));
+        }
+        for name in carried {
+            let part = crate::loops::current(check, name)?;
+            operands.push((None, Operand::Walked { node: body, part }));
+        }
+        stand_at(check, at_node(body));
+        let subject = check.subject();
+        let Value::Local(local) = local else {
+            return Err(Wrong::Malformed.into());
+        };
+        let function = check.variable(Fresh::NEW, local)?;
+        let called = call_with(check, body, function, subject, operands)?;
+        crate::expression::checked(check, body, called, expected)
+    }
+
+    /// The bodies the tree takes on several paths, in the order they are
+    /// written, each with what its first leaf binds: the tree is first walked as it will be written, asking
+    /// which constructor fits at each split and writing nothing
+    /// (`reach`), so the count of the leaves that take each body is
+    /// exact. Time: the splits once more, which costs the patterns.
+    fn shared(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<Vec<(Node, Reached)>> {
+        if rows.len() < 2 && !has_alternatives(check, rows) {
+            return Ok(Vec::new());
+        }
+        let mut reached: HashMap<Node, Reached> = HashMap::new();
+        let places = self.places.len();
+        let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
+        self.places.truncate(places);
+        counted?;
+        let mut shared: Vec<(Node, Reached)> = reached
+            .into_iter()
+            .filter(|(_, reached)| reached.live > 1)
+            .collect();
+        shared.sort_by_key(|(body, _)| body.index());
+        Ok(shared)
+    }
+
+    /// The join point of a body several leaves take, bound in front of
+    /// the statement in work before the tree is written
+    /// (`language/syntax.md`, Rows; `luminus_kernel`, `join.rs`): its
+    /// binders are the names of the row, then the values used once around
+    /// it that the body names, and its body is written once, with its
+    /// names as variables. Termination reads each binder as the least of
+    /// what the leaves give it. None where no sequence stands to take the
+    /// statement: the body is then written at each leaf.
+    fn join_row(
+        check: &mut Ck<'_>,
+        body: Node,
+        names: &[(Token, Value<Unknown>, Value<Unknown>)],
+        expected: Expected<Unknown>,
+    ) -> Elab<Option<Join>> {
+        let statement = check.run().statement;
+        let texts: Vec<&str> = names
+            .iter()
+            .map(|(name, _, _)| statement.token_text(*name))
+            .collect();
+        let carried = crate::loops::carried(check, body, &texts)?;
+        let Some(mut writing) = front::take(check) else {
+            return Ok(None);
+        };
+        let at = writing.statement;
+        let made = check.in_front(at, (), |check, ()| {
+            Self::join_in(check, &mut writing, body, (names, &texts, &carried), expected)
+        });
+        front::put(check, writing);
+        let local = made?;
+        Ok(Some(Join {
+            local,
+            names: texts.iter().map(|text| (*text).to_owned()).collect(),
+            carried: carried.iter().map(|text| (*text).to_owned()).collect(),
+            gives: expected.type_(),
+        }))
+    }
+
+    fn join_in<'s>(
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        body: Node,
+        (names, texts, carried): (
+            &[(Token, Value<Unknown>, Value<Unknown>)],
+            &[&'s str],
+            &[&'s str],
+        ),
+        expected: Expected<Unknown>,
+    ) -> Elab<Value<Unknown>> {
+        let kind = match check.standing() {
+            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
+            _ => luminus_terms::Kind::Runs,
+        };
+        let all: Vec<&'s str> = texts.iter().chain(carried).copied().collect();
+        writing.reserve(check, 1);
+        let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
+            Self::join_signature(check, kind, body, (names, carried), expected)
+        })?;
+        check.run_mut().enter(None, binding.name());
+        let inside = check.run().scope.len();
+        let function = check.function(
+            Fresh::NEW,
+            binding.expected(),
+            Some(kind),
+            all.len(),
+            |check, position, _, _| {
+                let name = Some(check.run_mut().writer.name(all[position]));
+                Ok::<_, Stop>(luminus_kernel::Binds::Stated { name })
+            },
+            |check, position, local, mark| {
+                check.run_mut().enter_marked(Some(all[position]), local, mark);
+            },
+            |check, _, asked| front::body(check, asked, |check| check_against(check, body, asked)),
+        );
+        check.run_mut().leave(inside);
+        let function = function?;
+        let name = binding.name();
+        check.join_ends(&mut writing.sequence, binding, function, Some(&[]))?;
+        Ok(name)
+    }
+
+    /// The function type of the join point of a body several leaves take:
+    /// the names of its row, at the types their places have on the first
+    /// path, then the values used once around it that the body names, to
+    /// the type of the `match`, each written over the binders that stand
+    /// for what it names. A type of a name that names a place the row does
+    /// not name has no binder to be written over: one path has it of its
+    /// own (LUS2056).
+    fn join_signature<'s>(
+        check: &mut Ck<'s>,
+        kind: luminus_terms::Kind,
+        body: Node,
+        (names, carried): (&[(Token, Value<Unknown>, Value<Unknown>)], &[&'s str]),
+        expected: Expected<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
+        let statement = check.run().statement;
+        // Each binder stands for the local of a name's place, or of a
+        // value carried: a type is written over the binders before it.
+        let mut stands_for: Vec<Option<luminus_kernel::Local<Unknown>>> = Vec::new();
+        let mut given: Vec<(&'s str, Value<Unknown>, Option<luminus_terms::Class>)> = Vec::new();
+        for &(name, type_, value) in names {
+            stands_for.push(match value {
+                Value::Local(local) => Some(local),
+                _ => None,
+            });
+            given.push((statement.token_text(name), type_, None));
+        }
+        for name in carried {
+            stands_for.push(match crate::loops::local_of(check, name) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            });
+            given.push((
+                name,
+                crate::loops::type_of(check, name)?,
+                crate::loops::mark_of(check, name),
+            ));
+        }
+        let depth = check.run().scope.len();
+        let naming = |open: usize| -> Vec<(luminus_kernel::Local<Unknown>, u32)> {
+            stands_for[..open]
+                .iter()
+                .enumerate()
+                .filter_map(|(position, local)| local.map(|local| (local, (depth + position) as u32)))
+                .collect()
+        };
+        let typed = check.function_type(
+            Fresh::NEW,
+            given.len(),
+            Some(kind),
+            false,
+            |check, position, _| {
+                let (name, type_, mark) = given[position];
+                let type_ = check
+                    .written_typed_naming(type_, &naming(position))
+                    .map_err(|_| paths_disagree(check, body))?;
+                let name = Some(check.run_mut().writer.name(name));
+                Ok::<_, Stop>(BinderPart {
+                    name,
+                    mark,
+                    constant: false,
+                    type_,
+                })
+            },
+            |_, _, _, _| Ok(DefaultPart::Written),
+            |check, position, local| check.run_mut().enter(Some(given[position].0), local),
+            |check, _| Ok(check.written_typed_naming(expected.type_(), &naming(given.len()))?),
+        );
+        check.run_mut().leave(depth);
+        Ok(typed?.0)
+    }
+
+    /// The tree walked as `tree` writes it, writing nothing: at each
+    /// split the constructors that have rows are asked whether they fit
+    /// under the refinement of the path (`Check::probe`), and a branch
+    /// for one that does not is no code; the default branch is code where
+    /// some other constructor fits. Each leaf that is code counts its
+    /// body.
+    fn reach(
+        &mut self,
+        check: &mut Ck<'_>,
+        rows: Vec<Row>,
+        reached: &mut HashMap<Node, Reached>,
+    ) -> Elab<()> {
+        let rows = self.read(check, rows)?;
+        let (place, pattern) = match rows.first() {
+            None => return Ok(()),
+            Some(first) => match first.tests.first() {
+                Some(test) => *test,
+                None => {
+                    if let Gives::Body(body) = first.gives {
+                        let entry = reached.entry(body).or_insert(Reached {
+                            live: 0,
+                            names: Vec::new(),
+                        });
+                        if entry.live == 0 {
+                            entry.names = first
+                                .names
+                                .iter()
+                                .map(|&(name, at)| (name, self.places[at].type_, self.places[at].value))
+                                .collect();
+                        }
+                        entry.live += 1;
+                    }
+                    return Ok(());
+                }
+            },
+        };
+        let Place { type_, value, .. } = self.places[place];
+        match self.kind(check, place, pattern)? {
+            Kind::Record => {
+                let Some((fields, signs)) = field_signs(check, type_)? else {
+                    return Err(Wrong::Malformed.into());
+                };
+                let first = self.places.len();
+                let split = self.split(check, &rows, place, &signs, first, |check, pattern| {
+                    opens(check, type_, pattern, fields.of_tuple)?;
+                    Ok(true)
+                })?;
+                self.dry_fields(check, type_, value, fields.count)?;
+                check.nested(|check| self.reach(check, split, reached))
+            }
+            Kind::Through(count) => {
+                let first = self.places.len();
+                self.dry_fields(check, type_, value, count)?;
+                let inner = first + count - 1;
+                let rows = rows
+                    .iter()
+                    .map(|row| {
+                        let mut row = row.clone();
+                        for test in &mut row.tests {
+                            if test.0 == place {
+                                test.0 = inner;
+                            }
+                        }
+                        row
+                    })
+                    .collect();
+                check.nested(|check| self.reach(check, rows, reached))
+            }
+            Kind::Variant(constructors, of) => {
+                let (numbers, own, default) =
+                    Self::arms(check, &rows, place, None, of, &constructors)?;
+                let environment = check.run().writer.environment_now();
+                let places = self.places.len();
+                for &number in &own {
+                    let Some(probe) = check.probe(type_, value, number, environment)? else {
+                        continue;
+                    };
+                    let held = Self::held(&rows, &numbers, Arm::Constructor(number));
+                    let signs = match check.fields_at(type_, number)? {
+                        Some(telescope) => {
+                            let all = check.signature(&telescope)?;
+                            all[telescope.given() as usize..].to_vec()
+                        }
+                        None => Vec::new(),
+                    };
+                    let counted = self
+                        .split(check, &held, place, &signs, places, |_, _| Ok(true))
+                        .and_then(|split| {
+                            for field in &probe.fields {
+                                let Value::Local(local) = field else {
+                                    return Err(Wrong::Malformed.into());
+                                };
+                                let type_ = check.local_type(*local);
+                                self.places.push(Place {
+                                    at: Stands::Level(u32::MAX),
+                                    type_,
+                                    value: *field,
+                                });
+                            }
+                            check.nested(|check| self.reach(check, split, reached))
+                        });
+                    self.places.truncate(places);
+                    check.unprobe(probe);
+                    counted?;
+                }
+                if !default {
+                    return Ok(());
+                }
+                // The default branch is code where a constructor with no
+                // row of its own fits.
+                for number in 0..constructors.len() as u32 {
+                    if own.binary_search(&number).is_ok() {
+                        continue;
+                    }
+                    if let Some(probe) = check.probe(type_, value, number, environment)? {
+                        check.unprobe(probe);
+                        let held = Self::held(&rows, &numbers, Arm::Default);
+                        return check.nested(|check| self.reach(check, held, reached));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The places of the fields of a value of a record, a tuple type or
+    /// some value of a type, for a walk that writes nothing.
+    fn dry_fields(
+        &mut self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        value: Value<Unknown>,
+        count: usize,
+    ) -> Elab<()> {
+        for field in 0..count as u32 {
+            let (_, field_type) = check.field_type(type_, value, field)?;
+            let field_value = check.field_of(value, field)?;
+            self.places.push(Place {
+                at: Stands::Level(u32::MAX),
+                type_: field_type,
+                value: field_value,
+            });
+        }
+        Ok(())
     }
 
     /// The tuple of the names a side of an or-pattern bound, each field
@@ -1445,4 +1862,30 @@ fn same_names(check: &mut Ck<'_>, pattern: Node, sides: &[Node]) -> Elab<()> {
         at_node(pattern),
         Message::new("each side of an or-pattern binds the same names"),
     ))
+}
+
+/// Whether a row's pattern has sides anywhere: its sides are rows of
+/// their own, which may take one body on several paths. O(the tokens of
+/// the patterns).
+fn has_alternatives(check: &Ck<'_>, rows: &[Row]) -> bool {
+    let statement = check.run().statement;
+    rows.iter().any(|row| {
+        row.tests.iter().any(|&(_, pattern)| {
+            statement
+                .tokens(pattern)
+                .any(|token| statement.token_text(token) == "|")
+        })
+    })
+}
+
+/// LUS2056 where the type of a name a row binds names what one path to
+/// it has of its own.
+fn paths_disagree(check: &mut Ck<'_>, at: Node) -> Stop {
+    check.run_mut().error(
+        Code::NamesOfPathsDisagree,
+        at_node(at),
+        Message::new(
+            "this body is taken on several paths, and the type of a name its row binds names what one path has of its own: name the parts in each branch",
+        ),
+    )
 }

@@ -268,6 +268,10 @@ const DECIDERS: &[Decider] = &[
                 "a loop's join point, which hands in no part",
             ),
             (
+                "luminus_elaborator/src/rows.rs method join_row",
+                "the join point of a body several leaves take, which hands in no part",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free opened",
                 "the statement that opens a part's tuple, which hands in no part",
             ),
