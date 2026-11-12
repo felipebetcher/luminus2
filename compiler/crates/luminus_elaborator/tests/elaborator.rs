@@ -69,6 +69,15 @@ fn elaborated_with_region(
     text: &str,
     limits: Limits,
 ) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
+    let checked = checked(text, limits);
+    for found in &checked.0 {
+        assert!(found.diagnostics.is_empty() && found.whole);
+    }
+    checked
+}
+
+/// The same, whatever is reported of each block.
+fn checked(text: &str, limits: Limits) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
     let tree = parse(text.to_owned()).unwrap();
     assert!(tree.errors().is_empty());
     let statements: Vec<_> = tree.statements().collect();
@@ -95,7 +104,6 @@ fn elaborated_with_region(
             &mut kernel,
         );
         region = used;
-        assert!(found.diagnostics.is_empty() && found.whole);
         names.add(&found);
         all.push(found);
     }
@@ -1371,4 +1379,133 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
     }
     // The least bound refuses and the greatest accepts.
     assert_eq!((verdicts[0], verdicts[4]), (false, true));
+}
+
+const NUMBERS: &str = "Unit = proposition type { () };
+Empty = proposition type { };
+Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+Natural = type { Zero, Successor(predecessor: Self) };
+natural_sum = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
+};
+natural_product = function (a: Natural, b: Natural) -> Natural {
+    match a { .Zero { .Zero } .Successor(p) { natural_sum(b, self(p, b)) } }
+};
+half = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { match m { .Zero { .Zero } .Successor(k) { .Successor(self(k)) } } }
+    }
+};
+power_of_two = function (w: Natural) -> Natural {
+    match w { .Zero { .Successor(.Zero) } .Successor(v) { natural_sum(self(v), self(v)) } }
+};
+List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+";
+
+/// One followed by that many zeros.
+fn power_of_ten(digits: usize) -> String {
+    let mut text = String::from("1");
+    text.push_str(&"0".repeat(digits));
+    text
+}
+
+/// A number costs its bits and never its value: a sum and a product of
+/// two numbers of thousands of digits are each one step of the machine,
+/// within one bound of steps at a size and at twice it, and what the
+/// check holds is the words of the numbers.
+#[test]
+fn a_number_costs_its_bits() {
+    let mut held = Vec::new();
+    for digits in [5_000, 10_000] {
+        let mut text = String::from(NUMBERS);
+        let (one, two) = (power_of_ten(digits), power_of_ten(2 * digits));
+        writeln!(text, "big: Natural = {one};").unwrap();
+        writeln!(
+            text,
+            "sum: Equal(natural_sum(big, big), 2{}) = .Reflexivity;",
+            &one[1..]
+        )
+        .unwrap();
+        writeln!(
+            text,
+            "product: Equal(natural_product(big, big), {two}) = .Reflexivity;"
+        )
+        .unwrap();
+        let limits = Limits {
+            steps: 400,
+            ..Limits::default()
+        };
+        let (_, _, region) = elaborated_with_region(&text, limits);
+        held.push(region.bytes());
+    }
+    // 10^10000 is 33,220 bits, 4 KB: the check of the product holds the
+    // numbers it read and made, and twice the digits is twice the bytes.
+    assert!(held[1] < 128 * 1024, "{held:?}");
+    assert!(held[1] < 5 * held[0] / 2, "{held:?}");
+}
+
+/// A proof by computation over numbers costs the steps of its function,
+/// each on the bits of its numbers: halving a power of two down to one
+/// takes a step a bit, within one bound a bit at a size and at twice
+/// it. Counted a unit at a time the power alone would be 2^2000 steps.
+#[test]
+fn a_computation_over_numbers_costs_its_steps_in_bits() {
+    for bits in [2_000_u64, 4_000] {
+        let mut text = String::from(NUMBERS);
+        text.push_str(
+            "halved = function (times: Natural, n: Natural) -> Natural {
+    match times { .Zero { n } .Successor(fewer) { self(fewer, half(n)) } }
+};
+",
+        );
+        writeln!(
+            text,
+            "proved: Equal(halved({bits}, power_of_two({bits})), 1) = .Reflexivity;"
+        )
+        .unwrap();
+        let limits = Limits {
+            steps: 40 * bits,
+            ..Limits::default()
+        };
+        elaborated_under(&text, limits);
+    }
+}
+
+/// A list written as one literal is one node of the term and one run of
+/// values, walked by a loop: a million items are checked on a stack that
+/// may not grow, in steps and bytes that follow the items, where the
+/// same list written with its constructors nests a level an item and is
+/// refused on that stack at a few thousand.
+#[test]
+fn a_list_of_a_million_items_is_one_literal() {
+    let fixed = |length: usize| Limits {
+        stack: 0,
+        steps: 4 * length as u64,
+        space: 64 * length,
+        ..Limits::default()
+    };
+    for length in [500_000, 1_000_000] {
+        let mut text = String::from(NUMBERS);
+        text.push_str("table: List(Natural) = [");
+        for item in 0..length {
+            write!(text, "{item}, ").unwrap();
+        }
+        text.push_str("];\n");
+        let (all, _) = elaborated_under(&text, fixed(length));
+        let block = all.last().unwrap().block.as_ref().unwrap();
+        // One structure an item, and the few of the type and the node.
+        assert!(block.structures() < length + 16);
+    }
+    let length = 5_000;
+    let mut text = String::from(NUMBERS);
+    text.push_str("table: List(Natural) = ");
+    for item in 0..length {
+        write!(text, ".Prepend({item}, ").unwrap();
+    }
+    text.push_str(".Nil");
+    text.push_str(&")".repeat(length));
+    text.push_str(";\n");
+    let (all, _, _) = checked(&text, fixed(length));
+    assert!(!all.last().unwrap().diagnostics.is_empty());
 }
