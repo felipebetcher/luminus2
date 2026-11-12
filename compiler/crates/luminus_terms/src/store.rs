@@ -95,16 +95,25 @@ pub(crate) const BIND: u32 = 0;
 pub(crate) const OPEN: u32 = 1;
 pub(crate) const TAKE: u32 = 2;
 
-/// The greatest value of the field of a node.
+/// The greatest value of the field of a node: a block has fewer
+/// members and imports than this, and no term of it stands under more
+/// binders.
 pub(crate) const FIELD_LIMIT: u32 = (1 << 24) - 1;
 
+/// A field past `FIELD_LIMIT`: the block is larger than a block holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TooLarge;
+
 impl Node {
-    pub(crate) fn new(tag: u32, field: u32, payload: u32) -> Self {
-        assert!(field <= FIELD_LIMIT, "a block nests or imports too much");
-        Self {
+    /// A node; none where its field is past what a node holds.
+    pub(crate) fn new(tag: u32, field: u32, payload: u32) -> Result<Self, TooLarge> {
+        if field > FIELD_LIMIT {
+            return Err(TooLarge);
+        }
+        Ok(Self {
             head: tag | field << 8,
             payload,
-        }
+        })
     }
 
     pub(crate) fn tag(self) -> u32 {

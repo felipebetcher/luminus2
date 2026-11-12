@@ -456,3 +456,22 @@ fn a_block_holds_a_structure_once_and_its_sites_beside_it() {
     let distinct: std::collections::HashSet<_> = read.iter().collect();
     assert_eq!(distinct.len(), 2 * 101);
 }
+
+#[test]
+fn a_term_under_more_binders_than_a_block_holds_is_refused_at_freeze() {
+    // A variable under 2^24 binders has an index past what a node holds:
+    // the builder writes on, and freezing refuses the block.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let sort = builder.sort(None, site);
+    let outer = builder.bind();
+    for _ in 0..1 << 24 {
+        builder.bind();
+    }
+    let deep = builder.variable(outer);
+    builder.abandon(0);
+    let _ = deep;
+    builder.external(member, sort);
+    assert!(matches!(builder.freeze(), Err(FreezeError::TooLarge)));
+}

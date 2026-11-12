@@ -33,7 +33,9 @@ use luminus_kernel::{
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
 };
-use luminus_terms::{Block, Computed, Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
+use luminus_terms::{
+    Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Term, Unknown,
+};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
@@ -344,6 +346,18 @@ fn elaborate_once<'s>(
                     }
                 }
                 Some(block)
+            }
+            Err(FreezeError::TooLarge) => {
+                whole = false;
+                diagnostics.push(Diagnostic::new(
+                    Code::BudgetPassed,
+                    run.places[0],
+                    Message::new(
+                        "the block holds more members or imports, or nests under more \
+                         binders, than a block holds",
+                    ),
+                ));
+                None
             }
             Err(_) => {
                 whole = false;

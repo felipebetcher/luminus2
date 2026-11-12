@@ -62,7 +62,10 @@ only way to make one, and the block a finished one is frozen into.
   that a family gives equal types at two equal values.
 - `freeze` gives a `Block`: the members of one block of the program
   (definitions, declared members, formers and their constructors) and the
-  terms they reach. It is immutable and shared by `Arc`.
+  terms they reach. It is immutable and shared by `Arc`. A node holds a
+  field of 24 bits, so a block of more members or imports, or a term
+  under more binders, is refused at freeze (`FreezeError::TooLarge`):
+  the builder writes on and records it, and no node is made past it.
 - A block holds no number of the run. A mention names a member of its own
   block, or a slot of the block's imports, which holds the other block. So
   there is no signature here: a block reaches all it mentions, and which

@@ -182,6 +182,15 @@ pub enum FreezeError {
     Unsolved(Unknown),
     /// A term of a declaration mentions a binder outside it.
     Open(Member),
+    /// The block holds more members or imports, or a term stands under
+    /// more binders, than a block holds (`store.rs`, `FIELD_LIMIT`).
+    TooLarge,
+}
+
+impl From<crate::store::TooLarge> for FreezeError {
+    fn from(_: crate::store::TooLarge) -> Self {
+        Self::TooLarge
+    }
 }
 
 impl TermBuilder {
@@ -202,6 +211,9 @@ impl TermBuilder {
     ///
     /// As `freeze`.
     pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+        if self.too_large {
+            return Err(FreezeError::TooLarge);
+        }
         let mut freezer = Freezer {
             from: &self.store,
             solutions: &self.solutions,
@@ -547,7 +559,7 @@ impl Freezer<'_> {
                 } else {
                     node.payload
                 };
-                Node::new(VARIABLE, index + 1, index)
+                Node::new(VARIABLE, index + 1, index)?
             }
             MENTION => {
                 let mut field = node.field();
@@ -557,9 +569,9 @@ impl Freezer<'_> {
                     height = crate::Read::height(&**block, *member);
                     field = self.import(slot).0 << 1 | 1;
                 }
-                Node::new(MENTION, field, self.site(node.payload))
+                Node::new(MENTION, field, self.site(node.payload))?
             }
-            SORT => Node::new(SORT, node.field(), self.site(node.payload)),
+            SORT => Node::new(SORT, node.field(), self.site(node.payload))?,
             UNKNOWN => {
                 let solution = self
                     .done(self.solution(piece, node)?)
@@ -577,7 +589,7 @@ impl Freezer<'_> {
                     range = range.max(self.range(argument, 0));
                     self.to.extra.push(argument);
                 }
-                Node::new(APPLICATION, range, start as u32)
+                Node::new(APPLICATION, range, start as u32)?
             }
             tag @ (FUNCTION_TYPE | FUNCTION | TUPLE_TYPE) => {
                 let count = extra[0] >> 2;
@@ -610,7 +622,7 @@ impl Freezer<'_> {
                         .extra
                         .extend([type_, name, binder[2] & 7 | default << 3]);
                 }
-                Node::new(tag, range, start as u32)
+                Node::new(tag, range, start as u32)?
             }
             BRANCH => {
                 let (names, hypotheses) = (extra[0], extra[1]);
@@ -631,7 +643,7 @@ impl Freezer<'_> {
                     range = range.max(self.range(type_, under));
                     self.to.extra.push(type_);
                 }
-                Node::new(BRANCH, range, start as u32)
+                Node::new(BRANCH, range, start as u32)?
             }
             MATCH => {
                 let scrutinee = self.copied(piece, extra[0], 0);
@@ -653,7 +665,7 @@ impl Freezer<'_> {
                     range = range.max(self.range(branch, 0));
                     self.to.extra.extend([pair[0], branch]);
                 }
-                Node::new(MATCH, range, start as u32)
+                Node::new(MATCH, range, start as u32)?
             }
             SEQUENCE => {
                 let result = self.copied(piece, extra[1], extra[0]);
@@ -718,7 +730,7 @@ impl Freezer<'_> {
                     }
                     (at, before) = (types + hypotheses as usize, before + names);
                 }
-                Node::new(SEQUENCE, range, start as u32)
+                Node::new(SEQUENCE, range, start as u32)?
             }
             TUPLE => {
                 range = 0;
@@ -729,13 +741,13 @@ impl Freezer<'_> {
                     range = range.max(self.range(field, 0));
                     self.to.extra.push(field);
                 }
-                Node::new(TUPLE, range, start as u32)
+                Node::new(TUPLE, range, start as u32)?
             }
             PROJECTION => {
                 let value = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(value), self.range(value, 0));
                 self.to.extra.extend([value, extra[1]]);
-                Node::new(PROJECTION, range, start as u32)
+                Node::new(PROJECTION, range, start as u32)?
             }
             NUMBER => {
                 let type_ = self.copied(piece, extra[0], 0);
@@ -744,7 +756,7 @@ impl Freezer<'_> {
                 self.to
                     .extra
                     .extend_from_slice(&extra[1..3 + extra[2] as usize]);
-                Node::new(NUMBER, range, start as u32)
+                Node::new(NUMBER, range, start as u32)?
             }
             OFFSET => {
                 let type_ = self.copied(piece, extra[0], 0);
@@ -755,7 +767,7 @@ impl Freezer<'_> {
                 self.to
                     .extra
                     .extend_from_slice(&extra[2..3 + extra[2] as usize]);
-                Node::new(OFFSET, range, start as u32)
+                Node::new(OFFSET, range, start as u32)?
             }
             LIST => {
                 let type_ = self.copied(piece, extra[0], 0);
@@ -767,7 +779,7 @@ impl Freezer<'_> {
                     range = range.max(self.range(item, 0));
                     self.to.extra.push(item);
                 }
-                Node::new(LIST, range, start as u32)
+                Node::new(LIST, range, start as u32)?
             }
             tag @ (CAST | AP) => {
                 range = 0;
@@ -777,7 +789,7 @@ impl Freezer<'_> {
                     range = range.max(self.range(part, 0));
                     self.to.extra.push(part);
                 }
-                Node::new(tag, range, start as u32)
+                Node::new(tag, range, start as u32)?
             }
             _ => unreachable!("a node has one of the tags"),
         };

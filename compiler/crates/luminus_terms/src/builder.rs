@@ -89,6 +89,8 @@ pub struct TermBuilder {
     clock: u32,
     /// The mention of the lemma of each rule of computation stated.
     pub(crate) rules: Vec<Term>,
+    /// Whether a node was made with a field past what a node holds.
+    pub(crate) too_large: bool,
 }
 
 /// The binders that were open when `detach` set them aside.
@@ -112,6 +114,7 @@ impl TermBuilder {
             paths: HashMap::default(),
             clock: 0,
             rules: Vec::new(),
+            too_large: false,
         }
     }
 
@@ -425,7 +428,8 @@ impl TermBuilder {
         let depth = self.depth();
         assert!(level < depth, "a variable is mentioned under its binder");
         let index = depth - 1 - level;
-        self.small(Node::new(VARIABLE, index + 1, index))
+        let node = self.node(VARIABLE, index + 1, index);
+        self.small(node)
     }
 
     /// A mention of an open binder.
@@ -450,11 +454,13 @@ impl TermBuilder {
         if let (Target::Imported(import), true) = (target, site != 0) {
             self.store.mention_at(site, import);
         }
-        self.small(Node::new(MENTION, pack_target(target), site))
+        let node = self.node(MENTION, pack_target(target), site);
+        self.small(node)
     }
 
     pub fn sort(&mut self, class: Option<Class>, site: Site) -> Term {
-        self.small(Node::new(SORT, pack_class(class), site.0.word()))
+        let node = self.node(SORT, pack_class(class), site.0.word());
+        self.small(node)
     }
 
     /// A new unknown of the binders open now, and the term that mentions
@@ -478,7 +484,8 @@ impl TermBuilder {
             self.unknown_depth(unknown) <= depth,
             "an unknown is mentioned under the binders it was made under"
         );
-        self.small(Node::new(UNKNOWN, depth, unknown.0))
+        let node = self.node(UNKNOWN, depth, unknown.0);
+        self.small(node)
     }
 
     /// How many binders were open when an unknown was made.
@@ -935,6 +942,15 @@ impl TermBuilder {
         self.scope.truncate(outside);
     }
 
+    /// A node, or one with no field where its field is past what a node
+    /// holds: the builder is then too large, and `freeze` refuses it.
+    fn node(&mut self, tag: u32, field: u32, payload: u32) -> Node {
+        Node::new(tag, field, payload).unwrap_or_else(|_| {
+            self.too_large = true;
+            Node::new(tag, 0, payload).expect("a field of zero fits")
+        })
+    }
+
     fn small(&mut self, node: Node) -> Term {
         let hash = hash_words(&[node.head, node.payload]);
         let nodes = &self.store.nodes;
@@ -950,7 +966,7 @@ impl TermBuilder {
     /// The words of a form say how many they are, so two nodes of one tag
     /// that agree over the length of one are equal.
     fn large(&mut self, tag: u32, range: u32, start: usize) -> Id<Node> {
-        let node = Node::new(
+        let node = self.node(
             tag,
             range,
             u32::try_from(start).expect("the terms of a block fit in 2^32 words"),
