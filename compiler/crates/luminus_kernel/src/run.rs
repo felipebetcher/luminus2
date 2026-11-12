@@ -57,10 +57,14 @@ pub trait Run<'s>: Sized {
     /// # Errors
     ///
     /// What writing the value back refuses.
+    /// `naming` holds locals the rule bound whose binders whoever runs
+    /// the rules has not brought into its scope yet, each with the level
+    /// of its binder.
     fn written_back(
         _check: &mut Check<'s, Self>,
         _value: Value<Self::Unknown>,
         _type_: Value<Self::Unknown>,
+        _naming: &[(crate::value::Local<Self::Unknown>, u32)],
     ) -> Result<Term, Refusal<Self::Unknown>> {
         Err(Wrong::Malformed.into())
     }

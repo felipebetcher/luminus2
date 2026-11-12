@@ -103,6 +103,16 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn kind(kind: luminus_terms::Kinded<Self::Unknown>) -> luminus_terms::Kinded<Unknown>;
 
+    /// Writes a branch, which closes its binders: none is written by a
+    /// run that reads, which opens none.
+    #[doc(hidden)]
+    fn write_branch(
+        &mut self,
+        names: &[(Variable, Option<Name>)],
+        hypotheses: &[Term],
+        body: Term,
+    ) -> luminus_terms::Branch;
+
     /// Opens a binder inside every binder open, for a node to write:
     /// none for a node that exists.
     #[doc(hidden)]
@@ -167,6 +177,15 @@ impl Writing for Reads {
             luminus_terms::Kinded::Is(kind) => luminus_terms::Kinded::Is(kind),
             luminus_terms::Kinded::Waits(never) => match never {},
         }
+    }
+
+    fn write_branch(
+        &mut self,
+        _names: &[(Variable, Option<Name>)],
+        _hypotheses: &[Term],
+        _body: Term,
+    ) -> luminus_terms::Branch {
+        unreachable!("a run that reads opens no binder, so it writes no branch")
     }
 
     fn bind(&mut self, _node: Self::Node) -> Option<Variable> {
@@ -239,6 +258,15 @@ impl Writing for Writer {
 
     fn kind(kind: luminus_terms::Kinded<Unknown>) -> luminus_terms::Kinded<Unknown> {
         kind
+    }
+
+    fn write_branch(
+        &mut self,
+        names: &[(Variable, Option<Name>)],
+        hypotheses: &[Term],
+        body: Term,
+    ) -> luminus_terms::Branch {
+        self.builder.branch_with(names, hypotheses, body)
     }
 
     fn bind(&mut self, node: Fresh) -> Option<Variable> {
@@ -619,7 +647,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Term, Refusal<R::Unknown>> {
         match <R::Writing as Writing>::existing(node) {
             Some((term, _)) => Ok(slot(self.run.root().form(term)).ok_or(Wrong::Malformed)?),
-            None => R::written_back(self, value, type_),
+            None => R::written_back(self, value, type_, &[]),
         }
     }
 

@@ -872,8 +872,9 @@ impl<'s> Run<'s> for Elaboration<'s> {
         check: &mut Ck<'s>,
         value: Value<Unknown>,
         type_: Value<Unknown>,
+        naming: &[(Local<Unknown>, u32)],
     ) -> Result<Term, Refusal<Unknown>> {
-        check.stated_value(value, type_)
+        check.stated_value(value, type_, naming)
     }
 
     fn site_made(&mut self, site: Site) {

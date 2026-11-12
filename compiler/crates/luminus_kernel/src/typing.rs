@@ -84,7 +84,7 @@ use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
 use crate::evaluate::{Arm, Kinding};
 use crate::level::Found;
-use crate::matching::{Hypothesis, Offer, Respects, Taking};
+use crate::matching::{BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::typed::{Expected, Over, Typed, Writing};
@@ -210,6 +210,12 @@ impl<U: Copy> Sequence<U> {
     #[must_use]
     pub fn expected(&self) -> Option<Expected<U>> {
         self.expected
+    }
+
+    /// Whether its rules write its statements.
+    #[must_use]
+    pub(crate) fn writes(&self) -> bool {
+        self.writes
     }
 
     /// Whether a statement of it took a value apart: what it learned
@@ -1845,7 +1851,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if sequence.writes {
             let stated = match &binding.written {
                 Some(written) => self.here(written),
-                None => R::written_back(self, type_, Value::sort(None))?,
+                None => R::written_back(self, type_, Value::sort(None), &[])?,
             };
             let value = self.here(&value);
             sequence
@@ -2640,7 +2646,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return self.infer_function_type(term, environment, false);
             }
             Form::Application { .. } => return self.infer_application(term, environment),
-            Form::Match { .. } => self.infer_match(term, environment),
+            Form::Match { .. } => return self.infer_match(term, environment),
         }?;
         Ok(self.found(term, environment, type_))
     }
@@ -2855,8 +2861,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
-        let root = self.state.root;
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let Form::Match {
             scrutinee,
             motive,
@@ -2875,19 +2880,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let motive = motive.body;
         let subject = self.subject();
-        let scrutinee_type = self.infer(scrutinee, environment)?.type_();
-        let value = self
-            .state
-            .argument(&self.run, root, scrutinee, environment)?;
+        let scrutinee = self.infer(scrutinee, environment)?;
         self.eliminate(
-            scrutinee_type,
-            value,
+            Self::read_node(term, environment),
+            scrutinee,
             &subject,
-            environment,
             &own,
             default,
-            |check, inside, _| check.infer(motive, inside).map(|typed| typed.type_()),
-            |check, value| Ok(check.under(motive, environment, value)?),
+            |check, inside, _| Ok(Motive::Family(check.infer(motive, inside)?)),
             |check, hypothesis| check.stated_hypothesis(term, None, &hypothesis),
             |check, offer| check.branch(term, None, &offer),
             |_, _| Wrong::MissingBranch.into(),
@@ -3003,7 +3003,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         statement: Option<StatementCursor>,
         offer: &Offer<'_, R::Unknown>,
-    ) -> Rule<'s, (), R> {
+    ) -> Rule<'s, BranchPart<R::Unknown>, R> {
         let branch = self.branch_of(term, statement, offer.arm)?;
         let form = self
             .run
@@ -3015,7 +3015,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::FieldCount.into());
         }
         let body = form.body;
-        self.check(body, offer.inside, offer.expected).map(|_| ())
+        Ok(BranchPart {
+            names: Vec::new(),
+            body: self.check(body, offer.inside, offer.expected)?,
+        })
     }
 
     /// What a `match` of a finished term on a class of a quotient holds
@@ -3025,11 +3028,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         respects: &Respects<'_, R::Unknown>,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    ) -> Rule<'s, RespectsPart<R::Unknown>, R> {
         match *respects {
             Respects::Branch { field, environment } => {
                 let branch = self.branch_of(term, None, Arm::Constructor(0))?;
-                Ok(self.branch_at(branch.ok_or(Wrong::MissingBranch)?, environment, &[field])?)
+                let branch = branch.ok_or(Wrong::MissingBranch)?;
+                Ok(RespectsPart::Branch(self.branch_at(
+                    branch,
+                    environment,
+                    &[field],
+                )?))
             }
             Respects::Proof { inside, .. } => {
                 let Form::Match {
@@ -3044,7 +3052,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Err(Wrong::BinderCount.into());
                 }
                 let body = form.body;
-                self.infer(body, inside).map(|typed| typed.type_())
+                Ok(RespectsPart::Proof(self.infer(body, inside)?))
             }
         }
     }
@@ -3230,7 +3238,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         constructor,
                         &own,
                         default,
-                        |_, _, _| fields += 1,
+                        |_, _, _| {
+                            fields += 1;
+                            None
+                        },
                         |check, hypothesis| {
                             check.stated_hypothesis(term, Some(cursor), &hypothesis)
                         },

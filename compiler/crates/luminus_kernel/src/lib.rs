@@ -43,7 +43,7 @@ pub use evaluate::Arm;
 pub use facts::{Facts, Node, Ranks};
 pub use level::{Found, Level};
 pub use luminus_structures::Stacks;
-pub use matching::{Hypothesis, Offer, Respects, Taking};
+pub use matching::{BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking};
 pub use quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
 };

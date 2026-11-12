@@ -65,13 +65,14 @@
 //! each constructor where there is no default; beside it O(the fields)
 //! for a branch. Space: the fields of each branch.
 
-use luminus_terms::{Class, Declaration};
+use luminus_terms::{Branch, Class, Declaration, Name, Term, Variable};
 
 use crate::check::Check;
 use crate::count::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::mentions::{Mentions, Met, Walk};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
+use crate::typed::{Expected, Over, Typed, Writing};
 use crate::typing::Telescope;
 use crate::unify::{Equation, Fit};
 use crate::value::{Arguments, Environment, Global, Refinement, RigidNode, Value};
@@ -124,6 +125,40 @@ pub enum Respects<'a, U> {
 
 /// The environment of a branch with its hypotheses, and the hypotheses.
 type WithHypotheses<U> = (Environment, Vec<Value<U>>);
+
+/// The motive a driver answers for a `match`: the type expected of it,
+/// whatever the scrutinee, or a family typed under the variable the
+/// rule gave.
+#[derive(Debug)]
+pub enum Motive<U> {
+    Constant(Expected<U>),
+    Family(Typed<U>),
+}
+
+/// A branch a driver answers: the names of its fields, and its body,
+/// typed at the type the branch has.
+#[derive(Debug)]
+pub struct BranchPart<U> {
+    pub names: Vec<Option<Name>>,
+    pub body: Typed<U>,
+}
+
+/// What a driver answers for what the rule of a `match` on a class of a
+/// quotient asks: the branch at a value, or the proof, typed under the
+/// three names the rule gave.
+#[derive(Debug)]
+pub enum RespectsPart<U> {
+    Branch(Value<U>),
+    Proof(Typed<U>),
+}
+
+/// The binders a rule that writes opened for a branch, and the type of
+/// each hypothesis written.
+#[derive(Default)]
+struct Opened {
+    variables: Vec<Variable>,
+    hypotheses: Vec<Term>,
+}
 
 /// A hypothesis a rule asks its driver the stated type of.
 #[derive(Debug)]
@@ -224,26 +259,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[expect(clippy::too_many_arguments, reason = "a `match` has that many parts")]
     pub fn eliminate<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        scrutinee_type: Value<R::Unknown>,
-        scrutinee: Value<R::Unknown>,
+        node: Over<'s, R>,
+        scrutinee: Typed<R::Unknown>,
         subject: &Subject,
-        environment: Environment,
         own: &[u32],
         default: bool,
-        motive_sort: impl FnOnce(
-            &mut Self,
-            Environment,
-            Value<R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
-        mut motive: impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
+        motive: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<Motive<R::Unknown>, E>,
         mut hypothesis: impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
         ) -> Result<Value<R::Unknown>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
+        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
-        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<Value<R::Unknown>, E> {
+        respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<RespectsPart<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let environment = self.run.writing().environment(node);
+        self.take(&scrutinee).map_err(refusal)?;
+        let scrutinee_type = scrutinee.type_();
+        let scrutinee_term = self.here(&scrutinee);
+        let scrutinee = self.value(&scrutinee).map_err(refusal)?;
         let (former, constructors) = self.taken_apart(scrutinee_type)?;
         if !own.is_sorted_by(|one, other| one < other)
             || own
@@ -267,14 +301,52 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 others: None,
             },
         );
+        // The motive, under one binder of the type of the scrutinee.
+        let motive_variable = self.run.writing().bind(node);
+        self.run.writing().stand_in(node, with_variable);
         self.enter_erased();
-        let sort = motive_sort(self, with_variable, variable);
+        let answered = motive(self, with_variable, variable).and_then(|answered| {
+            if let Motive::Family(family) = &answered {
+                self.take(family).map_err(refusal)?;
+            }
+            Ok(answered)
+        });
         self.leave();
-        self.is_sort(sort?)?;
+        self.run.writing().stand_in(node, environment);
+        let answered = answered?;
+        let motive_term = match &answered {
+            Motive::Constant(expected) => match motive_variable {
+                Some(_) => Some(
+                    R::written_back(self, expected.type_(), Value::sort(None), &[])
+                        .map_err(E::from)?,
+                ),
+                None => None,
+            },
+            Motive::Family(family) => {
+                self.is_sort(family.type_())?;
+                Some(self.here(family))
+            }
+        };
+        let motive_branch = match (motive_variable, motive_term) {
+            (Some(variable), Some(body)) => Some(self.run.writing().write_branch(
+                &[(variable, None)],
+                &[],
+                body,
+            )),
+            _ => None,
+        };
+        let mut motive = |check: &mut Self, value: Value<R::Unknown>| match &answered {
+            Motive::Constant(expected) => Ok::<_, E>(expected.type_()),
+            Motive::Family(family) => Ok(check
+                .under(family.term(), environment, value)
+                .map_err(refusal)?),
+        };
         // What may be read out of a proof, and of a class of a quotient.
         let at_variable = motive(self, variable)?;
         let owes = self.match_reads(former, scrutinee_type, at_variable)?;
 
+        let mut written = Vec::new();
+        let mut otherwise = None;
         self.branches_begin();
         let mut fitting = 0;
         let numbers: Vec<u32> = if default {
@@ -303,8 +375,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             fitting += usize::from(!entered.dead);
             let checked = motive(self, entered.at).and_then(|expected| {
-                branch(
-                    self,
+                self.offered(
+                    node,
                     Offer {
                         arm: Arm::Constructor(number),
                         inside: entered.inside,
@@ -313,24 +385,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         expected,
                         dead: entered.dead,
                     },
+                    environment,
+                    &mut branch,
                 )
             });
             self.leave_constructor(&entered);
-            checked?;
+            if let Some(written_branch) = checked? {
+                written.push((number, written_branch));
+            }
         }
         if default {
             let expected = motive(self, scrutinee)?;
-            fitting += self.default_branch(
+            let (others, written_branch) = self.default_branch(
+                node,
                 environment,
                 expected,
                 constructors.len() - own.len(),
                 taken,
                 &mut branch,
             )?;
+            fitting += others;
+            otherwise = written_branch;
         }
         self.branches_end();
         self.subject_fits(taken, fitting as u32);
-        if owes {
+        let respecting = if owes {
             let class = Global {
                 source: former.global.source,
                 member: *constructors
@@ -338,9 +417,105 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .ok_or(Wrong::Malformed)
                     .map_err(refusal)?,
             };
-            self.respects(former, class, environment, &mut motive, respects)?;
+            let first = written.first().map(|(_, branch)| *branch);
+            self.respects(
+                node,
+                former,
+                class,
+                environment,
+                first,
+                &mut motive,
+                respects,
+            )?
+        } else {
+            None
+        };
+        let type_ = motive(self, scrutinee)?;
+        Ok(self.typed(node, type_, |builder| match motive_branch {
+            Some(motive) => {
+                builder.match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
+            }
+            None => scrutinee_term,
+        }))
+    }
+
+    /// Offers a branch to its driver: a rule that writes opens a binder
+    /// for each field and each hypothesis, the hypothesis' type stated
+    /// under the names before it, and writes the branch the driver
+    /// answers. The body has the type the branch has.
+    fn offered<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        offer: Offer<'_, R::Unknown>,
+        environment: Environment,
+        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
+    ) -> Result<Option<Branch>, E> {
+        let opened = self.open_branch(node, offer.fields, offer.hypotheses)?;
+        let expected = self.expected(offer.expected);
+        self.run.writing().stand_in(node, offer.inside);
+        let answered = branch(self, offer).and_then(|answered| {
+            self.part_at::<E>(&answered.body, expected)?;
+            Ok(answered)
+        });
+        self.run.writing().stand_in(node, environment);
+        let answered = answered?;
+        Ok(self.close_branch(opened, &answered.names, &answered.body))
+    }
+
+    /// Opens, in a writer, a binder for each field and each hypothesis of
+    /// a branch, the type of each hypothesis written back first.
+    fn open_branch<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        fields: &[Value<R::Unknown>],
+        hypotheses: &[Value<R::Unknown>],
+    ) -> Result<Option<Opened>, E> {
+        if <R::Writing as Writing>::existing(node).is_some() {
+            return Ok(None);
         }
-        motive(self, scrutinee)
+        let mut opened = Opened::default();
+        // The names a hypothesis type mentions are written as the binders
+        // opened here: whoever runs the rules has none of them in scope yet.
+        let mut naming = Vec::with_capacity(fields.len() + hypotheses.len());
+        for field in fields {
+            opened.variables.extend(self.run.writing().bind(node));
+            if let Value::Local(local) = *field {
+                naming.push((local, self.run.writing().depth() - 1));
+            }
+        }
+        for hypothesis in hypotheses {
+            let Value::Local(local) = *hypothesis else {
+                return Err(refusal(Wrong::Malformed));
+            };
+            let type_ = self.state.region.locals[local.0].type_;
+            let written = R::written_back(self, type_, Value::sort(None), &naming);
+            opened.hypotheses.push(written.map_err(E::from)?);
+            opened.variables.extend(self.run.writing().bind(node));
+            naming.push((local, self.run.writing().depth() - 1));
+        }
+        Ok(Some(opened))
+    }
+
+    /// Writes a branch opened, over its body.
+    fn close_branch(
+        &mut self,
+        opened: Option<Opened>,
+        names: &[Option<Name>],
+        body: &Typed<R::Unknown>,
+    ) -> Option<Branch> {
+        let opened = opened?;
+        let body = self.here(body);
+        let named: Vec<(Variable, Option<Name>)> = opened
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(at, variable)| (*variable, names.get(at).copied().flatten()))
+            .collect();
+        Some(
+            self.run
+                .writing()
+                .write_branch(&named, &opened.hypotheses, body),
+        )
     }
 
     /// Tries a constructor of a split. Where it fits and has a branch,
@@ -449,12 +624,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// code.
     fn default_branch<E: From<Refusal<R::Unknown>>>(
         &mut self,
+        node: Over<'s, R>,
         environment: Environment,
         expected: Value<R::Unknown>,
         others: usize,
         taken: Option<u32>,
-        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
-    ) -> Result<usize, E> {
+        branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
+    ) -> Result<(usize, Option<Branch>), E> {
         let offer = |dead| Offer {
             arm: Arm::Default,
             inside: environment,
@@ -463,18 +639,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             expected,
             dead,
         };
-        if others > 0 {
+        let written = if others > 0 {
             self.branch_begins();
             self.default_begins(taken, environment);
-            branch(self, offer(false))?;
+            let written = self.offered(node, offer(false), environment, branch)?;
             self.branch_ends();
+            written
         } else {
             self.unreached_branch_begins();
-            let checked = branch(self, offer(true));
+            let checked = self.offered(node, offer(true), environment, branch);
             self.branch_ends();
-            checked?;
-        }
-        Ok(others)
+            checked?
+        };
+        Ok((others, written))
     }
 
     /// What a `match` on a class of a quotient owes where its type is no
@@ -489,14 +666,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Where the type of the `match` does not depend on the class, the
     /// cast is between two types that convert and is its value, which
     /// gives the plain form of the rule.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what a quotient asks of a `match`"
+    )]
     fn respects<E: From<Refusal<R::Unknown>>>(
         &mut self,
+        node: Over<'s, R>,
         former: RigidNode,
         class: Global,
         environment: Environment,
+        written: Option<Branch>,
         motive: &mut impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
-        mut respects: impl FnMut(&mut Self, Respects<'_, R::Unknown>) -> Result<Value<R::Unknown>, E>,
-    ) -> Result<(), E> {
+        mut respects: impl FnMut(
+            &mut Self,
+            Respects<'_, R::Unknown>,
+        ) -> Result<RespectsPart<R::Unknown>, E>,
+    ) -> Result<Option<Branch>, E> {
         let given = former.arguments.unwrap_or(Arguments::NONE);
         let argument = |check: &Self, position| {
             check
@@ -541,13 +727,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     ..former
                 });
                 let type_ = motive(self, at_class)?;
-                let branch = respects(
-                    self,
-                    Respects::Branch {
-                        field: value,
-                        environment,
-                    },
-                )?;
+                // The branch is the one written, where the rule wrote it,
+                // and the driver reads it otherwise.
+                let branch = match written {
+                    Some(written) => self
+                        .branch_at(written, environment, &[value])
+                        .map_err(refusal)?,
+                    None => {
+                        let RespectsPart::Branch(branch) = respects(
+                            self,
+                            Respects::Branch {
+                                field: value,
+                                environment,
+                            },
+                        )?
+                        else {
+                            return Err(refusal(Wrong::Malformed));
+                        };
+                        branch
+                    }
+                };
                 *side = (value, type_, branch);
             }
             let [(_, from, left), (_, to, right)] = sides;
@@ -557,16 +756,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 left_type: to,
                 right_type: to,
             };
-            let stated = respects(
+            let opened = self.open_branch::<E>(node, &names, &[])?;
+            self.run.writing().stand_in(node, inside);
+            let answered = respects(
                 self,
                 Respects::Proof {
                     inside,
                     names,
                     equation: &equation,
                 },
-            )?;
-            self.states_equation(stated, &equation)?;
-            Ok(())
+            );
+            self.run.writing().stand_in(node, environment);
+            let RespectsPart::Proof(proof) = answered? else {
+                return Err(refusal(Wrong::Malformed));
+            };
+            self.take(&proof).map_err(refusal)?;
+            self.states_equation(proof.type_(), &equation)?;
+            Ok(self.close_branch(opened, &[], &proof))
         })();
         self.leave();
         stated
@@ -1087,12 +1293,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         constructor: u32,
         own: &[u32],
         default: bool,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
         mut hypothesis: impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
         ) -> Result<Value<R::Unknown>, E>,
-        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
+        mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
     ) -> Result<(), E> {
         // The other branches give the value of the sequence, which has a
@@ -1104,7 +1310,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .type_();
         self.take(&value).map_err(refusal)?;
         let value_type = value.type_();
+        let value_term = self.here(&value);
         let value = self.value(&value).map_err(refusal)?;
+        // The other branches stand where the statement does.
+        let node = <R::Writing as Writing>::fresh().filter(|_| sequence.writes());
+        let mut written = Vec::new();
+        let mut otherwise = None;
         let (former, constructors) = self.taken_apart(value_type)?;
         if !own.is_sorted_by(|one, other| one < other)
             || own.binary_search(&constructor).is_ok()
@@ -1160,28 +1371,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Entry::Branch(entered) => entered,
             };
             fitting += usize::from(!entered.dead);
-            let checked = branch(
-                self,
-                Offer {
-                    arm: Arm::Constructor(number),
-                    inside: entered.inside,
-                    fields: &entered.fields,
-                    hypotheses: &entered.hypotheses,
-                    expected,
-                    dead: entered.dead,
-                },
-            );
+            let offer = Offer {
+                arm: Arm::Constructor(number),
+                inside: entered.inside,
+                fields: &entered.fields,
+                hypotheses: &entered.hypotheses,
+                expected,
+                dead: entered.dead,
+            };
+            let checked = match node {
+                Some(node) => self.offered(node, offer, environment, &mut branch),
+                None => branch(self, offer).and_then(|answered| {
+                    self.part_at::<E>(&answered.body, self.expected(expected))?;
+                    Ok(None)
+                }),
+            };
             self.leave_constructor(&entered);
-            checked?;
+            if let Some(written_branch) = checked? {
+                written.push((number, written_branch));
+            }
         }
         if default {
-            fitting += self.default_branch(
-                environment,
-                expected,
-                constructors.len() - own.len() - 1,
-                taken,
-                &mut branch,
-            )?;
+            let others = constructors.len() - own.len() - 1;
+            let (count, written_branch) = match node {
+                Some(node) => {
+                    self.default_branch(node, environment, expected, others, taken, &mut branch)?
+                }
+                None => {
+                    let reads = Self::read_node(value_term, environment);
+                    self.default_branch(reads, environment, expected, others, taken, &mut branch)?
+                }
+            };
+            fitting += count;
+            otherwise = written_branch;
         }
         // The branch of the constructor is the rest of the sequence.
         let before = self.state.region.refined();
@@ -1201,16 +1423,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // How many names the statement binds is known here and not
         // before: its fields, and one for each equation left.
-        self.room(sequence, constructed.fields.len() + left.len());
+        let equations = self.one_typed(&left).map_err(refusal)?;
+        self.room(sequence, constructed.fields.len() + equations.len());
+        let mut names = Vec::with_capacity(constructed.fields.len() + equations.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
             self.give_value(sequence.names_mut(), *variable)
                 .map_err(refusal)?;
-            bound(self, field, *variable);
+            names.push(bound(self, field, *variable));
             self.bound(*variable, *mark, taken, field as u32);
             self.taken_from(*variable, value);
         }
         let fields = constructed.fields.len();
-        for (position, equation) in self.one_typed(&left).map_err(refusal)?.iter().enumerate() {
+        let mut hypotheses = Vec::with_capacity(equations.len());
+        for (position, equation) in equations.iter().enumerate() {
             let inside = sequence.inside();
             let variable = self.hypothesis_of(
                 Arm::Constructor(constructor),
@@ -1221,7 +1446,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             )?;
             self.give_value(sequence.names_mut(), variable)
                 .map_err(refusal)?;
-            bound(self, fields + position, variable);
+            hypotheses.push(variable);
+            names.push(bound(self, fields + position, variable));
+        }
+        // The statement, then a binder for each name, the type of each
+        // hypothesis written under the names before it.
+        if sequence.writes() {
+            let mut types = Vec::with_capacity(hypotheses.len());
+            let mut named = names.iter();
+            let mut naming = Vec::with_capacity(names.len());
+            for (variable, _) in &constructed.fields {
+                self.named_in(sequence, named.next().copied().flatten());
+                if let Value::Local(local) = *variable {
+                    naming.push((local, self.run.writing().depth() - 1));
+                }
+            }
+            for hypothesis in &hypotheses {
+                let Value::Local(local) = *hypothesis else {
+                    return Err(refusal(Wrong::Malformed));
+                };
+                let type_ = self.state.region.locals[local.0].type_;
+                let written = R::written_back(self, type_, Value::sort(None), &naming);
+                types.push(written.map_err(E::from)?);
+                self.named_in(sequence, named.next().copied().flatten());
+                naming.push((local, self.run.writing().depth() - 1));
+            }
+            sequence.push_written(luminus_terms::Bound::Take {
+                value: value_term,
+                constructor,
+                count: names.len() as u32,
+                hypotheses: types,
+                others: written,
+                default: otherwise,
+            });
         }
         sequence.taken.push(Taking { before });
         Ok(())

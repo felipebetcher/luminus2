@@ -50,17 +50,17 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::Writing as _;
 use luminus_kernel::{
-    Arm, Equation, Fresh, Hypothesis, Offer, Respects, Shape, Subject, Typed, Value, Wrong,
+    Arm, BranchPart, Equation, Fresh, Hypothesis, Motive, Offer, QuoteTarget, Respects,
+    RespectsPart, Shape, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
-use luminus_terms::{Bound, Branch, Term, Unknown};
+use luminus_terms::{Term, Unknown};
 
 use crate::call::{Entries, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
 use crate::expression::{
-    Writing, builds, check_against, field_signs, stand_at, text, unknown_constructor, write_back,
+    Writing, builds, check_against, field_signs, stand_at, text, unknown_constructor,
 };
 use crate::front::{self, Front};
 use crate::names::Constructor;
@@ -247,21 +247,6 @@ impl Rows {
                 Ok((check.variable(Fresh::NEW, local)?, subject))
             }
         }
-    }
-
-    /// A name a statement that takes a value apart binds, whose binder
-    /// the elaborator opens itself until the rule of that statement
-    /// writes it. It goes with the door.
-    fn door_name<'s>(
-        check: &mut Ck<'s>,
-        writing: &mut Writing<'s>,
-        name: Option<Token>,
-        binding: Value<Unknown>,
-    ) -> Elab<u32> {
-        let written = writing.written(check, name)?;
-        let interned = written.map(|written| check.run_mut().writer.name(written));
-        check.named_in(&mut writing.sequence, interned);
-        Ok(writing.entered(check, written, binding))
     }
 
     /// The statement that opens a place, by its rule: a name for each
@@ -612,10 +597,7 @@ impl Rows {
         place: usize,
         number: u32,
         fields: &[Value<Unknown>],
-    ) -> Elab<(
-        Vec<Row>,
-        Vec<(luminus_terms::Variable, Option<luminus_terms::Name>)>,
-    )> {
+    ) -> Elab<(Vec<Row>, Vec<Option<luminus_terms::Name>>)> {
         let type_ = self.places[place].type_;
         let signs = match check.fields_at(type_, number)? {
             Some(telescope) => {
@@ -639,9 +621,8 @@ impl Rows {
             );
             let run = check.run_mut();
             let level = run.scope.len() as u32;
-            let variable = run.writer.raw().bind();
             let written = name.map(|name| statement.token_text(name));
-            bound.push((variable, written.map(|written| run.writer.name(written))));
+            bound.push(written.map(|written| run.writer.name(written)));
             run.enter(written, *field);
             let type_ = match field {
                 Value::Local(local) => check.local_type(*local),
@@ -703,12 +684,7 @@ impl Rows {
                     Self::arms(check, &rows, place, None, of, &constructors)?;
                 let Place { type_, value, .. } = self.places[place];
                 let (typed, subject) = self.mention(check, place)?;
-                let term = typed.term();
-                let variable = check.run_mut().writer.raw().bind();
-                let motive = write_back(check, expected)?;
-                let run = check.run_mut();
-                let constant = run.writer.raw().branch(&[(variable, None)], motive);
-                let (depth, environment) = (run.scope.len(), run.writer.environment_now());
+                let depth = check.run().scope.len();
                 // A scrutinee that waits and is no variable is refined
                 // nowhere: the type expected is read with each of its
                 // occurrences as the constructor of the branch, where
@@ -719,59 +695,37 @@ impl Rows {
                 let waits = matches!(check.weak_head(value)?, Value::Neutral(_))
                     && !matches!(check.class_of(type_), Ok(class) if class.single())
                     && matches!(check.one_value(type_), Ok(None));
-                let abstracted = match waits {
-                    true => {
-                        let variable = check.run_mut().writer.raw().bind();
-                        let level = check.run().writer.depth() - 1;
-                        let body = luminus_kernel::quote_abstracting(check, expected, value, level);
-                        let run = check.run_mut();
-                        match body {
-                            Ok(body) if body != motive => {
-                                Some((body, run.writer.raw().branch(&[(variable, None)], body)))
-                            }
-                            _ => {
-                                run.writer.raw().abandon(level);
-                                None
-                            }
-                        }
-                    }
-                    false => None,
-                };
-                let checks = std::cell::Cell::new(abstracted.is_some());
-                let written: std::cell::RefCell<Vec<(u32, Branch)>> = Default::default();
-                let mut otherwise = None;
-                let mut respecting = None;
                 let node = self.node;
                 let places = self.places.len();
                 let missing = std::cell::Cell::new(None);
                 stand_at(check, at_node(self.blamed(place, pattern)));
                 let eliminated = check.eliminate(
-                    type_,
-                    value,
+                    Fresh::NEW,
+                    typed,
                     &subject,
-                    environment,
                     &own,
                     default,
                     |check, inside, _| {
-                        if let Some((body, _)) = abstracted
-                            && check.infer(body, inside).is_err()
-                        {
-                            checks.set(false);
+                        let constant = Motive::Constant(check.expecting(expected));
+                        if !waits {
+                            return Ok::<_, Stop>(constant);
                         }
-                        Ok::<_, Stop>(Value::sort(None))
-                    },
-                    |check, value| match abstracted {
-                        Some((body, _)) if checks.get() => {
-                            Ok(check.under(body, environment, value)?)
-                        }
-                        _ => Ok(expected),
+                        let level = check.run().writer.depth() - 1;
+                        let written = luminus_kernel::quote(check, expected, QuoteTarget::Here);
+                        let family =
+                            luminus_kernel::quote_abstracting(check, expected, value, level);
+                        Ok(match (family, written) {
+                            (Ok(family), Ok(written)) if family != written => {
+                                match check.infer(family, inside) {
+                                    Ok(family) => Motive::Family(family),
+                                    Err(_) => constant,
+                                }
+                            }
+                            _ => constant,
+                        })
                     },
                     |check, hypothesis| stated(check, node, &hypothesis),
                     |check, offer| {
-                        check
-                            .run_mut()
-                            .writer
-                            .stand_in(luminus_kernel::Fresh::NEW, offer.inside);
                         sync_refinement(check);
                         if let Arm::Constructor(number) = offer.arm {
                             let name = constructors[number as usize].name.clone();
@@ -780,46 +734,21 @@ impl Rows {
                         let branch = self.branch(check, &rows, &numbers, place, &offer);
                         self.taken.remove(&place);
                         self.places.truncate(places);
-                        let run = check.run_mut();
-                        run.leave(depth);
-                        run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-                        match offer.arm {
-                            Arm::Constructor(number) => {
-                                written.borrow_mut().push((number, branch?));
-                            }
-                            Arm::Default | Arm::Motive | Arm::Respects => {
-                                otherwise = Some(branch?);
-                            }
-                        }
-                        Ok(())
+                        check.run_mut().leave(depth);
+                        branch
                     },
                     |_, number| {
                         missing.set(Some(number));
                         Stop::Reported
                     },
                     |check, respects| match respects {
-                        Respects::Branch { field, environment } => {
-                            let Some(&(_, branch)) = written.borrow().first() else {
-                                return Err(Wrong::MissingBranch.into());
-                            };
-                            Ok(check.branch_at(branch, environment, &[field])?)
-                        }
+                        Respects::Branch { .. } => Err(Wrong::Malformed.into()),
                         Respects::Proof {
-                            inside,
-                            names,
-                            equation,
+                            names, equation, ..
                         } => {
-                            check
-                                .run_mut()
-                                .writer
-                                .stand_in(luminus_kernel::Fresh::NEW, inside);
                             let proved = respected(check, node, names, equation);
-                            let run = check.run_mut();
-                            run.leave(depth);
-                            run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-                            let (goal, branch) = proved?;
-                            respecting = Some(branch);
-                            Ok(goal)
+                            check.run_mut().leave(depth);
+                            Ok(RespectsPart::Proof(proved?))
                         }
                     },
                 );
@@ -827,18 +756,9 @@ impl Rows {
                     let name = constructors[number as usize].name.as_deref();
                     return Err(self.no_branch(check, place, name));
                 }
-                eliminated?;
-                let written = written.into_inner();
+                let eliminated = eliminated?;
                 sync_refinement(check);
-                let motive = match abstracted {
-                    Some((_, motive)) if checks.get() => motive,
-                    _ => constant,
-                };
-                let run = check.run_mut();
-                Ok(run
-                    .writer
-                    .raw()
-                    .match_respecting(term, motive, &written, otherwise, respecting))
+                Ok(eliminated.term())
             }
         }
     }
@@ -923,32 +843,24 @@ impl Rows {
         numbers: &[Option<u32>],
         place: usize,
         offer: &Offer<'_, Unknown>,
-    ) -> Elab<Branch> {
+    ) -> Elab<BranchPart<Unknown>> {
         let held = Self::held(rows, numbers, offer.arm);
-        let (inner, mut bound) = match offer.arm {
+        let (inner, names) = match offer.arm {
             Arm::Constructor(number) => {
                 self.enter_fields(check, &held, place, number, offer.fields)?
             }
             Arm::Default | Arm::Motive | Arm::Respects => (held, Vec::new()),
         };
-        let mut types = Vec::with_capacity(offer.hypotheses.len());
+        // The hypotheses are names of the scope the source cannot write.
         for hypothesis in offer.hypotheses {
-            types.push(hypothesis_type(check, *hypothesis)?);
-            let run = check.run_mut();
-            bound.push((run.writer.raw().bind(), None));
-            run.enter(None, *hypothesis);
+            check.run_mut().enter(None, *hypothesis);
         }
         let expected = offer.expected;
         let body = front::body(check, expected, |check| {
             let term = check.nested(|check| self.tree(check, inner, expected))?;
             Ok(crate::expression::door(check, (term, expected)))
-        })?
-        .term();
-        Ok(check
-            .run_mut()
-            .writer
-            .raw()
-            .branch_with(&bound, &types, body))
+        })?;
+        Ok(BranchPart { names, body })
     }
 
     /// The row taken: each name it bound that is not the name of its
@@ -1202,14 +1114,9 @@ impl Rows {
                         Self::arms(check, others, place, Some(taken), of, &constructors)?;
                     let Place { type_, .. } = self.places[place];
                     let (typed, subject) = self.mention(check, place)?;
-                    let term = typed.term();
-                    let run = check.run();
-                    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
-                    let mut written: Vec<(u32, Branch)> = Vec::new();
-                    let mut otherwise = None;
+                    let depth = check.run().scope.len();
                     let node = self.node;
                     let places = self.places.len();
-                    let mut bindings = Vec::new();
                     let missing = std::cell::Cell::new(None);
                     let signs = match check.fields_at(type_, taken)? {
                         Some(telescope) => {
@@ -1218,6 +1125,21 @@ impl Rows {
                         }
                         None => Vec::new(),
                     };
+                    // The fields are names of the sequence, and the
+                    // hypotheses after them, which have no name.
+                    let first = self.places.len();
+                    let held = Self::held(&rows, &all, Arm::Constructor(taken));
+                    let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
+                    let names = Self::field_names(check, &split, first, signs.len());
+                    let mut written = Vec::with_capacity(names.len());
+                    for name in &names {
+                        written.push(writing.written(check, *name)?);
+                    }
+                    let interned: Vec<Option<luminus_terms::Name>> = written
+                        .iter()
+                        .map(|written| written.map(|written| check.run_mut().writer.name(written)))
+                        .collect();
+                    let mut bindings = Vec::new();
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let taking = check.take_statement(
                         &mut writing.sequence,
@@ -1226,26 +1148,17 @@ impl Rows {
                         taken,
                         &own,
                         default,
-                        |_, _, binding| bindings.push(binding),
+                        |_, field, binding| {
+                            bindings.push(binding);
+                            interned.get(field).copied().flatten()
+                        },
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
-                            check
-                                .run_mut()
-                                .writer
-                                .stand_in(luminus_kernel::Fresh::NEW, offer.inside);
                             sync_refinement(check);
                             let branch = self.branch(check, others, &numbers, place, &offer);
                             self.places.truncate(places);
-                            let run = check.run_mut();
-                            run.leave(depth);
-                            run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-                            match offer.arm {
-                                Arm::Constructor(number) => written.push((number, branch?)),
-                                Arm::Default | Arm::Motive | Arm::Respects => {
-                                    otherwise = Some(branch?);
-                                }
-                            }
-                            Ok::<_, Stop>(())
+                            check.run_mut().leave(depth);
+                            branch
                         },
                         |_, number| {
                             missing.set(Some(number));
@@ -1260,20 +1173,14 @@ impl Rows {
                     // What the statement learned holds for the rest of
                     // the block.
                     sync_refinement(check);
-                    // The fields are names of the sequence, and the
-                    // hypotheses after them, which have no name.
-                    let first = self.places.len();
-                    let held = Self::held(&rows, &all, Arm::Constructor(taken));
-                    let split = self.split(check, &held, place, &signs, first, |_, _| Ok(true))?;
                     let hypotheses = bindings.split_off(signs.len());
-                    let names = Self::field_names(check, &split, first, bindings.len());
-                    let count = (bindings.len() + hypotheses.len()) as u32;
                     self.taken.insert(
                         place,
                         Taken::Constructor(constructors[taken as usize].name.clone()),
                     );
-                    for ((binding, name), sign) in bindings.into_iter().zip(names).zip(&signs) {
-                        let level = Self::door_name(check, writing, name, binding)?;
+                    for ((binding, written), sign) in bindings.into_iter().zip(written).zip(&signs)
+                    {
+                        let level = writing.entered(check, written, binding);
                         let type_ = match binding {
                             Value::Local(local) => check.local_type(local),
                             _ => return Err(Wrong::Malformed.into()),
@@ -1286,19 +1193,9 @@ impl Rows {
                             value: binding,
                         });
                     }
-                    let mut types = Vec::with_capacity(hypotheses.len());
                     for hypothesis in hypotheses {
-                        types.push(hypothesis_type(check, hypothesis)?);
-                        Self::door_name(check, writing, None, hypothesis)?;
+                        writing.entered(check, None, hypothesis);
                     }
-                    writing.sequence.push_written(Bound::Take {
-                        value: term,
-                        constructor: taken,
-                        count,
-                        hypotheses: types,
-                        others: written,
-                        default: otherwise,
-                    });
                     rows = split;
                 }
             }
@@ -1346,18 +1243,14 @@ fn respected(
     node: Node,
     names: [Value<Unknown>; 3],
     equation: &Equation<Unknown>,
-) -> Elab<(Value<Unknown>, Branch)> {
+) -> Elab<Typed<Unknown>> {
     let goal = equal_of(check, node, equation)?;
-    let mut bound = Vec::with_capacity(3);
     for name in names {
-        let run = check.run_mut();
-        bound.push((run.writer.raw().bind(), None));
-        run.enter(None, name);
+        check.run_mut().enter(None, name);
     }
     // The three names are the innermost of the scope and prove nothing
     // of the branch themselves.
     let outside = check.run().scope.len() - 3;
-    let mut proof = None;
     for entry in (0..outside).rev() {
         let candidate = check.run().scope[entry].local;
         let Value::Local(local) = candidate else {
@@ -1365,8 +1258,7 @@ fn respected(
         };
         let type_ = check.local_type(local);
         if check.converts_as_it_stands(type_, goal)? {
-            proof = Some(write_back(check, candidate)?);
-            break;
+            return Ok(check.variable(Fresh::NEW, local)?);
         }
         if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
             continue;
@@ -1392,31 +1284,25 @@ fn respected(
         }
         let result = check.result(&telescope)?;
         if check.converts_as_it_stands(result, goal)? {
-            let function = write_back(check, candidate)?;
-            let mut arguments = Vec::with_capacity(3);
-            for name in names {
-                arguments.push(write_back(check, name)?);
-            }
-            proof = Some(
-                check
-                    .run_mut()
-                    .writer
-                    .raw()
-                    .application(function, &arguments),
+            let subject = check.subject();
+            let function = check.variable(Fresh::NEW, local)?;
+            return Ok(
+                check.call(Fresh::NEW, function, &subject, 3, |check, parameter| {
+                    let Value::Local(name) = names[parameter.position] else {
+                        return Err(Stop::from(Wrong::Malformed));
+                    };
+                    Ok(check.variable(Fresh::NEW, name)?)
+                })?,
             );
-            break;
         }
     }
-    let Some(proof) = proof else {
-        return Err(check.run_mut().error(
-            Code::CannotInfer,
-            at_node(node),
-            Message::new(
-                "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each",
-            ),
-        ));
-    };
-    Ok((goal, check.run_mut().writer.raw().branch(&bound, proof)))
+    Err(check.run_mut().error(
+        Code::CannotInfer,
+        at_node(node),
+        Message::new(
+            "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each",
+        ),
+    ))
 }
 
 /// The type a branch states for a hypothesis the rule asks of: the
@@ -1430,16 +1316,6 @@ fn stated(
     hypothesis: &Hypothesis<'_, Unknown>,
 ) -> Elab<Value<Unknown>> {
     equal_of(check, node, hypothesis.equation)
-}
-
-/// The type of a hypothesis of a branch, written under the names bound
-/// before it.
-fn hypothesis_type(check: &mut Ck<'_>, hypothesis: Value<Unknown>) -> Elab<Term> {
-    let Value::Local(local) = hypothesis else {
-        return Err(Wrong::Malformed.into());
-    };
-    let type_ = check.local_type(local);
-    crate::expression::write_back(check, type_)
 }
 
 /// Checks a pattern that opens a record against its type: a tuple

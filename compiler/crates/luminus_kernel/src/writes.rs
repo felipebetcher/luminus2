@@ -9,7 +9,7 @@ use luminus_terms::{Bound, Member, Name, Term, Unknown, Variable};
 
 use crate::action::Verdict;
 use crate::check::Check;
-use crate::quote::{Escape, Target, quote};
+use crate::quote::{Escape, Target, quote_naming};
 use crate::run::{Refusal, Wrong};
 use crate::typed::{Expected, Typed, Writes};
 use crate::typing::Sequence;
@@ -72,8 +72,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         value: Value<Unknown>,
         type_: Value<Unknown>,
+        naming: &[(crate::value::Local<Unknown>, u32)],
     ) -> Result<Term, Refusal<Unknown>> {
-        match quote(self, value, Target::Here) {
+        match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
             Ok(term) => Ok(term),
             Err(Escape::Waits(_)) => {
                 let (_, term) = self.unknown_here(type_)?;
@@ -124,7 +125,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         value: Value<Unknown>,
         expected: Expected<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
-        let term = self.stated_value(value, expected.type_())?;
+        let term = self.stated_value(value, expected.type_(), &[])?;
         let environment = self.run.writing().environment_now();
         Ok(self.assumed(term, expected.type_(), environment))
     }
@@ -150,7 +151,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
         self.take(&part)?;
         let type_ = part.type_();
-        let stated = self.stated_value(type_, Value::sort(None))?;
+        let stated = self.stated_value(type_, Value::sort(None), &[])?;
         let value = self.value(&part)?;
         self.room(sequence, 1);
         let binding =
