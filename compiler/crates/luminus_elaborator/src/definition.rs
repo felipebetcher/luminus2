@@ -43,8 +43,7 @@ use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
 use crate::expression::{
-    as_written, binders_to, check_against, class_of, function, infer, not_read, own, parts,
-    write_back,
+    as_written, binders_to, check_against, class_of, function, infer, not_read, own,
 };
 use crate::names::{
     At, Constructor, Elaborated, Export, Found, Gives, Names, NotChecked, Place, Program, ReadOf,
@@ -168,8 +167,8 @@ fn elaborate_once<'s>(
             }
             // A function written as a member of its own has its body now.
             let mut bodies = Vec::new();
-            for (member, type_, function) in std::mem::take(&mut run.lifted) {
-                run.writer.raw().define(member, type_, function);
+            for (member, function) in std::mem::take(&mut run.lifted) {
+                run.writer.define(member, &function);
                 bodies.push(member);
             }
             bodies.extend(defining.filter(|member| {
@@ -193,9 +192,8 @@ fn elaborate_once<'s>(
             // What the statement lifted stays as members nothing
             // mentions, of a type that is closed.
             let run = check.run_mut();
-            let nothing = run.writer.raw().tuple_type(&[]);
-            for (member, _, _) in std::mem::take(&mut run.lifted) {
-                run.writer.raw().external(member, nothing);
+            for (member, _) in std::mem::take(&mut run.lifted) {
+                run.writer.failed(member);
             }
         }
         if let Err(stop) = outcome {
@@ -491,9 +489,7 @@ fn undefined(check: &mut Ck<'_>) -> bool {
         .collect();
     left.sort_unstable();
     for &(member, _) in &left {
-        if let Some(Declaration::Declared { type_ }) = run.writer.declaration(member) {
-            run.writer.raw().external(member, type_);
-        }
+        run.writer.keep_declared(member);
         run.diagnostics.push(Diagnostic::new(
             Code::DeclarationWithoutDefinition,
             run.places[member.index()],
@@ -577,9 +573,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
         } => {
             let written = new_name(check, name)?;
             let declared = declared(check, declared_type, first);
-            let member = declared.as_ref().ok().map(|(term, type_)| {
+            let member = declared.as_ref().ok().map(|(typed, type_)| {
                 let member = reserve(check, at_token(name));
-                check.run_mut().writer.raw().declare_ahead(member, *term);
+                check.run_mut().writer.declare(member, typed);
                 decide_by_type(check, member, *type_);
                 member
             });
@@ -603,17 +599,13 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             let written = new_name(check, name)?;
             // A mark before the type says how the name holds the value.
             let (mark, unmarked) = crate::expression::marked_type(check, declared_type);
-            let declared = declared(check, unmarked, first).and_then(|(term, type_)| {
+            let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
                 top_level_class(check, type_, true, mark, declared_type)?;
-                Ok((term, type_))
+                Ok((typed, type_))
             });
-            let member = declared.as_ref().ok().map(|(term, _)| {
+            let member = declared.as_ref().ok().map(|(typed, _)| {
                 let member = reserve(check, at_token(name));
-                check
-                    .run_mut()
-                    .writer
-                    .raw()
-                    .external_held(member, *term, mark);
+                check.run_mut().writer.external(member, typed, mark);
                 member
             });
             state_known(check, written, member);
@@ -675,12 +667,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     &mut constructors,
                     Some(member),
                 );
-                let declared = match check.run().writer.declaration(member) {
-                    Some(Declaration::Declared { type_ }) => Some(type_),
-                    _ => None,
-                };
-                if let (Err(_), Some(type_)) = (&outcome, declared) {
-                    check.run_mut().writer.raw().external(member, type_);
+                if outcome.is_err() {
+                    check.run_mut().writer.keep_declared(member);
                 }
                 if let Some(export) = exports.iter_mut().find(|export| export.name == written) {
                     export.constructors = constructors;
@@ -721,10 +709,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
-                let run = check.run_mut();
-                if let Some(Declaration::Declared { type_ }) = run.writer.declaration(member) {
-                    run.writer.raw().external(member, type_);
-                }
+                check.run_mut().writer.keep_declared(member);
             }
             check.run_mut().own.insert(
                 written,
@@ -956,17 +941,24 @@ fn untyped(check: &mut Ck<'_>, name: &str, outcome: Elab<()>) -> Elab<()> {
 }
 
 /// A declared type: a type in which nothing is left to find.
-fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<Unknown>)> {
-    let term = check
-        .declared_type(|check| match crate::some::formed(check, node)? {
-            Some(some) => Ok(some),
-            None => Ok(parts(&crate::expression::type_form(check, node)?)),
+fn declared(
+    check: &mut Ck<'_>,
+    node: Node,
+    first: usize,
+) -> Elab<(Typed<Unknown>, Value<Unknown>)> {
+    let typed = check
+        .declared_type(|check| {
+            let typed = match crate::some::formed(check, node)? {
+                Some(some) => some,
+                None => crate::expression::type_form(check, node)?,
+            };
+            let sort = typed.type_();
+            Ok::<_, Stop>((typed, sort))
         })
         .map_err(|stop| blame(check, stop, at_node(node)))?;
-    let environment = check.run().writer.environment_now();
-    let declared = (term, check.evaluate(term, environment)?);
+    let type_ = check.value(&typed)?;
     finish(check, first)?;
-    Ok(declared)
+    Ok((typed, type_))
 }
 
 /// The body of a member declared ahead, against its declared type.
@@ -978,7 +970,7 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
     // stands is the definition, whatever the class of its type refuses,
     // as it is where the definition states its type itself.
     if let Err(stop) = body(check, member, type_, value, first) {
-        check.run_mut().writer.raw().external(member, type_);
+        check.run_mut().writer.keep_declared(member);
         return Err(stop);
     }
     let type_ = check.evaluate(type_, check.run().writer.environment_now())?;
@@ -996,13 +988,11 @@ fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usi
     // body too.
     check.caller_begins(member, is_function(check, value));
     let body = check
-        .definition(expected, |check| {
-            Ok::<_, Stop>(check_against(check, value, expected)?.term())
-        })
+        .definition(expected, |check| check_against(check, value, expected))
         .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
     let body = body?;
-    check.run_mut().writer.raw().define(member, type_, body);
+    check.run_mut().writer.define(member, &body);
     Ok(())
 }
 
@@ -1044,16 +1034,12 @@ fn definition<'s>(
 ) -> Elab<()> {
     let statement = check.run().statement;
     if let Some(declared_type) = declared_type {
-        let (type_term, type_) = declared(check, declared_type, first)?;
+        let (typed, type_) = declared(check, declared_type, first)?;
         let reserved = reserve(check, at_token(name));
-        check
-            .run_mut()
-            .writer
-            .raw()
-            .declare_ahead(reserved, type_term);
+        check.run_mut().writer.declare(reserved, &typed);
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
-        body(check, reserved, type_term, value, first)?;
+        body(check, reserved, typed.term(), value, first)?;
         return top_level_class(check, type_, false, None, declared_type);
     }
     let (mark, form) = match statement.expression(value) {
@@ -1065,15 +1051,14 @@ fn definition<'s>(
         _ => (None, value),
     };
     if let Expression::Function { body: Some(_), .. } = statement.expression(form) {
-        let mut declare = |check: &mut Ck<'s>, type_term: Term| {
+        let mut declare = |check: &mut Ck<'s>, signature: &Typed<Unknown>| {
             finish(check, first)?;
             let reserved = reserve(check, at_token(name));
             let run = check.run_mut();
-            run.writer.raw().declare_ahead(reserved, type_term);
+            run.writer.declare(reserved, signature);
             run.self_value = Some(reserved);
             run.defining = Some(reserved);
-            let environment = run.writer.environment_now();
-            let type_ = check.evaluate(type_term, environment)?;
+            let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
             check.caller_begins(reserved, true);
@@ -1086,24 +1071,22 @@ fn definition<'s>(
         });
         check.caller_ends();
         let written = written?;
-        let (Some(reserved), Some(type_term)) = (*member, written.type_term) else {
+        let (Some(reserved), true) = (*member, written.signature.is_some()) else {
             return Err(Wrong::Malformed.into());
         };
-        check
-            .run_mut()
-            .writer
-            .raw()
-            .define(reserved, type_term, written.term);
+        check.run_mut().writer.define(reserved, &written.typed);
         return Ok(());
     }
     let subject = check.subject();
-    let (term, found) = parts(&infer(check, value)?);
+    let typed = infer(check, value)?;
+    let found = typed.type_();
     check.defined(&subject, found);
     finish(check, first)?;
-    let type_term = write_back(check, found)?;
+    let signature = check.written_typed(found)?;
     let reserved = reserve(check, at_token(name));
     let run = check.run_mut();
-    run.writer.raw().define(reserved, type_term, term);
+    run.writer.declare(reserved, &signature);
+    run.writer.define(reserved, &typed);
     run.defining = Some(reserved);
     *member = Some(reserved);
     top_level_class(check, found, false, None, value)
@@ -1152,11 +1135,9 @@ fn type_definition(
     let declared: Vec<Node> = declared.collect();
     let sort = |check: &mut Ck<'_>| Ok(check.sort(Fresh::NEW, class)?);
     let former_type = if all.is_empty() {
-        sort(check)?.term()
+        sort(check)?
     } else {
-        binders_to(check, None, false, &as_written(&all), sort)?
-            .0
-            .term()
+        binders_to(check, None, false, &as_written(&all), sort)?.0
     };
     finish(check, first)?;
     let stated = stated_parameters(check, &all, &declared);
@@ -1170,14 +1151,14 @@ fn type_definition(
             };
             let environment = check.run().writer.environment_now();
             let declared = check.evaluate(type_, environment)?;
-            let found = check.evaluate(former_type, environment)?;
+            let found = check.value(&former_type)?;
             crate::unify::fits(check, found, declared, at_token(name))?;
             member
         }
         None => reserve(check, at_token(name)),
     };
     let run = check.run_mut();
-    run.writer.raw().former(former, former_type, stated as u32);
+    run.writer.former(former, &former_type, stated as u32);
     run.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
     run.forming = Some(former);
@@ -1235,19 +1216,17 @@ fn type_definition(
             check
                 .is_sort(typed.type_())
                 .map_err(|refusal| blame(check, refusal.into(), at_node(constructor)))?;
-            typed.term()
+            typed
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?
-                .0
-                .term()
+            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?.0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
         let member = reserve(check, at);
         let run = check.run_mut();
-        run.writer.raw().constructor(member, former, type_);
+        run.writer.constructor(member, former, &type_);
         let written = Constructor {
             name: form.name.map(|name| statement.token_text(name).to_owned()),
             member,

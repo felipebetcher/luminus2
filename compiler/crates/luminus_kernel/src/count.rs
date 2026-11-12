@@ -470,6 +470,9 @@ pub(crate) struct Count<U, P> {
     /// Where the log stood when a part given to a constructor or to a
     /// tuple started.
     built_at: Option<usize>,
+    /// For each member written inside the part in work (`member_begins`),
+    /// whether the part was whole where it began.
+    whole_around: Vec<bool>,
     /// The reasons the replay found where code runs, each with the
     /// member it is a reason of where that is not the member in work.
     reasons: Vec<(Option<Member>, Reason)>,
@@ -515,6 +518,7 @@ impl<U, P: Default> Count<U, P> {
             acted: 0,
             tracked: 0,
             built_at: None,
+            whole_around: Vec::new(),
             reasons: Vec::new(),
             declaring: false,
             owed_kinds: Vec::new(),
@@ -1698,6 +1702,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.events.clear();
         self.count.faults.clear();
         self.count.flows.clear();
+        self.count.whole_around.clear();
         self.count.erased = 0;
         self.count.new_values = 0;
         self.count.undecided.clear();
@@ -1724,11 +1729,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// top level as a member of its own says so, and what the function
     /// runs is then a reason of that member alone.
     pub fn member_begins(&mut self, member: Member) {
+        let whole = self.given_whole();
+        self.count.whole_around.push(whole);
         self.log(Event::Member(member));
     }
 
+    /// The end of the member `member_begins` began: what it logged is no
+    /// part of the part around it, which is as whole as it was.
     pub fn member_ends(&mut self) {
         self.log(Event::EndMember);
+        if self.count.whole_around.pop() == Some(true) {
+            self.count.built_at = Some(self.count.events.len());
+        }
     }
 
     /// Replays the log of the member in work: what the classes and the

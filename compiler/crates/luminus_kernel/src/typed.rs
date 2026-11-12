@@ -42,7 +42,7 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Acts, Block, Branch, BranchForm, Declaration, Form, FreezeError, Import, Known, Measure,
+    Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Measure,
     Member, Name, Never, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable,
     Written,
 };
@@ -400,6 +400,61 @@ impl Writer {
 
     pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])]) {
         self.builder.close_cycle(cycle);
+    }
+
+    /// Declares a member ahead of its body, of a type a rule typed.
+    pub fn declare(&mut self, member: Member, type_: &Typed<Unknown>) {
+        self.builder.declare_ahead(member, type_.term);
+    }
+
+    /// The body of a member declared ahead, a term a rule typed.
+    ///
+    /// # Panics
+    ///
+    /// Where the member is not declared ahead.
+    pub fn define(&mut self, member: Member, body: &Typed<Unknown>) {
+        let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) else {
+            panic!("a member is declared ahead before its body is given");
+        };
+        self.builder.define(member, type_, body.term);
+    }
+
+    /// A member declared with no body, of a type a rule typed, held as a
+    /// mark says.
+    pub fn external(&mut self, member: Member, type_: &Typed<Unknown>, mark: Option<Class>) {
+        self.builder.external_held(member, type_.term, mark);
+    }
+
+    /// A member declared ahead whose body failed: it keeps its type, and
+    /// is assumed. Nothing is written but the declaration.
+    pub fn keep_declared(&mut self, member: Member) {
+        if let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) {
+            self.builder.external(member, type_);
+        }
+    }
+
+    /// A member that a statement which failed reserved and nothing
+    /// mentions: declared of the tuple type of no field, which is closed.
+    /// It is the recovery after an error, and the block is not shown to
+    /// the kernel.
+    pub fn failed(&mut self, member: Member) {
+        let nothing = self.builder.tuple_type(&[]);
+        self.builder.external(member, nothing);
+    }
+
+    /// A former, of a type a rule typed, with `parameters` parameters.
+    pub fn former(&mut self, member: Member, type_: &Typed<Unknown>, parameters: u32) {
+        self.builder.former(member, type_.term, parameters);
+    }
+
+    /// A constructor of a former, of a type a rule typed.
+    pub fn constructor(&mut self, member: Member, former: Member, type_: &Typed<Unknown>) {
+        self.builder.constructor(member, former, type_.term);
+    }
+
+    /// A member of a cycle no list ends, assumed at its type.
+    pub fn assume(&mut self, member: Member) {
+        self.builder.assume(member);
     }
 
     /// States that the block reads a member it need not mention, the

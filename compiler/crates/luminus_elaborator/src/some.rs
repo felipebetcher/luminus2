@@ -52,7 +52,10 @@ struct Forming {
 /// The some-type an expression is, where it stands as a type: the former
 /// of a `type`, bare or applied, that leaves a value parameter out. None
 /// for any other expression, which is then read as it is written.
-pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, Value<Unknown>)>> {
+pub(crate) fn formed<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+) -> Elab<Option<luminus_kernel::Typed<Unknown>>> {
     let statement = check.run().statement;
     let (primary, entries): (Node, Option<Children<'s>>) = match statement.expression(node) {
         Expression::Name(_) => (node, None),
@@ -214,7 +217,7 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
     );
     check.run_mut().leave(depth);
     let type_ = type_?;
-    Ok(Some(parts(&type_)))
+    Ok(Some(type_))
 }
 
 /// A value of the full type, packed where a some-type is expected: the

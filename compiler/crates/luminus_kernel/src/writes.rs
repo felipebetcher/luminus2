@@ -159,8 +159,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 
     /// A value that is a type, written back and typed by the rules over
-    /// the term written: what a node needs where a value is all a driver
-    /// has, as the type of a binder a result names by its parameter. The
+    /// the term written, where nothing is counted: what a node needs
+    /// where a value is all a driver has, as the type of a binder a
+    /// result names by its parameter. The
     /// term is the value written, by quote; its type is what the rules
     /// find of that term, so no type is told. O(the term written).
     ///
@@ -174,7 +175,11 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, Value::sort(None), &[])?;
         let environment = self.run.writing().environment_now();
-        self.infer(term, environment)
+        // A type stands where nothing is counted.
+        self.enter_erased();
+        let typed = self.infer(term, environment);
+        self.leave();
+        typed
     }
 
     /// The type of a sequence, which the other branches of a statement

@@ -342,7 +342,7 @@ pub(crate) struct Elaboration<'s> {
     /// The functions the statement in work wrote as members of their
     /// own, each with its type and its term: they are given their bodies
     /// when the statement stands (`expression.rs`, `lifted`).
-    pub(crate) lifted: Vec<(Member, Term, Term)>,
+    pub(crate) lifted: Vec<(Member, luminus_kernel::Typed<Unknown>)>,
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed,
     /// since what the rules ask of one is asked of its body

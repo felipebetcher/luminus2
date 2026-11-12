@@ -234,7 +234,7 @@ fn close_part(check: &mut Ck<'_>, members: &[Member]) {
         }
         None => {
             for &member in members {
-                run.writer.raw().assume(member);
+                run.writer.assume(member);
             }
         }
     }

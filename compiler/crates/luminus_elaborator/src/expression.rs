@@ -203,7 +203,7 @@ fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
     // A `type` that leaves a value parameter out is the type of some
     // value of it.
     if let Some(some) = crate::some::formed(check, node)? {
-        return Ok(door(check, some));
+        return Ok(some);
     }
     type_form(check, node)
 }
@@ -281,7 +281,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             operand,
         } => match (mark, statement.expression(operand)) {
             (mark, Expression::Function { .. }) => {
-                function(check, operand, mark, None).map(|written| (written.term, written.type_))
+                function(check, operand, mark, None).map(|written| (written.typed.term(), written.type_))
             }
             (Some(_), _) => Err(check.run_mut().error(
                 Code::MarkDoesNotFit,
@@ -304,7 +304,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             "`self` outside the function of a definition",
         )),
         Expression::Function { .. } => {
-            function(check, node, None, None).map(|written| (written.term, written.type_))
+            function(check, node, None, None).map(|written| (written.typed.term(), written.type_))
         }
         Expression::Match {
             scrutinee,
@@ -382,7 +382,9 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         {
             lifted_function(check, node, operand, mark, expected)
         }
-        Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
+        Expression::Lambda { parameters, body } => {
+            Ok(lambda(check, node, parameters, body, expected)?.term())
+        }
         Expression::Constructor { name } => {
             construct(check, node, expected, Which::Name(Some(name)), None)
         }
@@ -505,7 +507,7 @@ fn lifts(check: &Ck<'_>) -> bool {
 fn lifted<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    walk: impl FnOnce(&mut Ck<'s>) -> Elab<(Term, Value<Unknown>, Term)>,
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<(Typed<Unknown>, Value<Unknown>, Typed<Unknown>)>,
 ) -> Elab<Term> {
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
@@ -517,19 +519,14 @@ fn lifted<'s>(
     check.member_ends();
     let run = check.run_mut();
     match walked {
-        Ok((type_term, type_, function)) => {
-            run.writer.raw().declare_ahead(member, type_term);
-            run.lifted.push((member, type_term, function));
+        Ok((signature, type_, function)) => {
+            run.writer.declare(member, &signature);
+            run.lifted.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
-            Ok(check
-                .run_mut()
-                .writer
-                .raw()
-                .mention(Target::Own(member), None))
+            Ok(check.mention(Fresh::NEW, Target::Own(member))?.term())
         }
         Err(stop) => {
-            let nothing = run.writer.raw().tuple_type(&[]);
-            run.writer.raw().external(member, nothing);
+            run.writer.failed(member);
             Err(stop)
         }
     }
@@ -546,9 +543,9 @@ fn lifted_lambda<'s>(
     expected: Value<Unknown>,
 ) -> Elab<Term> {
     lifted(check, node, |check| {
-        let type_term = write_back(check, expected)?;
+        let signature = check.written_typed(expected)?;
         let function = lambda(check, node, parameters, body, expected)?;
-        Ok((type_term, expected, function))
+        Ok((signature, expected, function))
     })
 }
 
@@ -564,8 +561,8 @@ fn lifted_function(
     lifted(check, node, |check| {
         let written = function(check, function_node, mark, None)?;
         fits(check, written.type_, expected, at_node(node))?;
-        let type_term = written.type_term.ok_or(luminus_kernel::Wrong::Malformed)?;
-        Ok((type_term, written.type_, written.term))
+        let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
+        Ok((signature, written.type_, written.typed))
     })
 }
 
@@ -2046,7 +2043,11 @@ impl<'s> Writing<'s> {
     ) -> Elab<()> {
         let binding = self.bound(
             check,
-            |check| Ok(check.written_typed(value)?),
+            |check| {
+                let of = check.written_typed(type_)?;
+                let asked = check.as_expected(&of)?;
+                Ok(check.written_back(value, asked)?)
+            },
             type_,
             mark,
             Some(written),
@@ -2531,14 +2532,15 @@ fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<Value<Unkno
 }
 
 /// What is told the type of a function before its body is read.
-pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>, Term) -> Elab<()>;
+pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>, &Typed<Unknown>) -> Elab<()>;
 
 /// What a `function` of the source gives.
 pub(crate) struct Written {
-    pub(crate) term: Term,
+    /// The function, or the function type where it has no body.
+    pub(crate) typed: Typed<Unknown>,
     pub(crate) type_: Value<Unknown>,
-    /// The type as a term, where the function has a body.
-    pub(crate) type_term: Option<Term>,
+    /// The type its signature writes, where it has a body.
+    pub(crate) signature: Option<Typed<Unknown>>,
 }
 
 /// A `function` with its binders and its result written: a function type
@@ -2594,15 +2596,16 @@ pub(crate) fn function<'s>(
     let type_ = check.value(&signature)?;
     warn_defaults(check, &binders, type_);
     let Some(body) = body else {
+        let type_ = signature.type_();
         return Ok(Written {
-            term: signature.term(),
-            type_: signature.type_(),
-            type_term: None,
+            typed: signature,
+            type_,
+            signature: None,
         });
     };
     let depth = check.run().scope.len();
     if let Some(declare) = declare {
-        declare(check, signature.term())?;
+        declare(check, &signature)?;
     } else if check.run().self_function != Some(node) {
         check.run_mut().self_value = None;
     }
@@ -2630,11 +2633,10 @@ pub(crate) fn function<'s>(
         },
     );
     check.run_mut().leave(depth);
-    let function = function?;
     Ok(Written {
-        term: function.term(),
+        typed: function?,
         type_,
-        type_term: Some(signature.term()),
+        signature: Some(signature),
     })
 }
 
@@ -2649,7 +2651,7 @@ fn lambda<'s>(
     parameters: Children<'s>,
     body: Node,
     expected: Value<Unknown>,
-) -> Elab<Term> {
+) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     let telescope = check.telescope(expected).map_err(|refusal| match refusal {
         Refusal::Wrong(luminus_kernel::Wrong::NotAFunction) => {
@@ -2746,7 +2748,7 @@ fn lambda<'s>(
         },
     );
     check.run_mut().leave(depth);
-    Ok(function?.term())
+    function
 }
 
 /// Warns of each binder of a function type that writes `= _` and that
