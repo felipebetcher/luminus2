@@ -857,3 +857,145 @@ pub(crate) fn write<'s>(
     crate::expression::bind_written(check, name, type_, value)?;
     Ok(())
 }
+
+/// A function written in a body that calls itself, in work: the join
+/// point its body is, which `self` and its label name.
+pub(crate) struct Recursive<'s> {
+    label: Option<&'s str>,
+    join: luminus_kernel::Local<Unknown>,
+    /// The scope where it came in: a local bound since hides its label.
+    depth: usize,
+}
+
+/// Whether the body of a function written in a body mentions `self` or
+/// its label: the function calls itself. O(the nodes of the body).
+pub(crate) fn calls_itself(check: &Ck<'_>, label: Option<Token>, body: Option<Node>) -> bool {
+    let Some(body) = body else {
+        return false;
+    };
+    let statement = check.run().statement;
+    let label = label.map(|label| statement.token_text(label));
+    crate::blocks::walk_from(
+        statement,
+        body,
+        &|name| name == "self" || Some(name) == label,
+        &mut |_, _| true,
+    )
+}
+
+/// The join point `self` names, where it names one.
+pub(crate) fn self_join(check: &Ck<'_>) -> Option<luminus_kernel::Local<Unknown>> {
+    check.run().selves.last().map(|recursive| recursive.join)
+}
+
+/// The join point a label names, where no local bound since hides it.
+pub(crate) fn label_join(check: &Ck<'_>, name: &str) -> Option<luminus_kernel::Local<Unknown>> {
+    let run = check.run();
+    let recursive = run
+        .selves
+        .iter()
+        .rev()
+        .find(|recursive| recursive.label == Some(name))?;
+    match run.find_depth(name) {
+        Some(depth) if depth >= recursive.depth => None,
+        _ => Some(recursive.join),
+    }
+}
+
+/// The body of a function written in a body that calls itself
+/// (`language/values.md`, `loop`, The translation): a join point of the
+/// function's type, whose function is the body under the binders, then
+/// its call with the function's binders. A call of itself is a call of
+/// the join point, which goes down by a list of its binders (LUS5001).
+pub(crate) fn local_recursion<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    label: Option<&'s str>,
+    (type_, names, parameters): (Value<Unknown>, &[Option<&'s str>], &[Value<Unknown>]),
+    body: Node,
+    result: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let Some(mut writing) = front::take(check) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let statement = writing.statement;
+    let joined = check.in_front(statement, |check| {
+        recursive_join(check, &mut writing, node, label, (type_, names), body)
+    });
+    front::put(check, writing);
+    let join = joined?;
+    let subject = check.subject();
+    let function = check.variable(Fresh::NEW, join)?;
+    let mut operands = Vec::with_capacity(parameters.len());
+    for parameter in parameters {
+        let Value::Local(local) = *parameter else {
+            return Err(luminus_kernel::Wrong::Malformed.into());
+        };
+        let typed = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        operands.push((None, Operand::Walked { node, typed }));
+    }
+    let called = call_with(check, node, function, subject, operands)?;
+    Ok(check.checked(called, result)?)
+}
+
+fn recursive_join<'s>(
+    check: &mut Ck<'s>,
+    writing: &mut crate::expression::Writing<'s>,
+    node: Node,
+    label: Option<&'s str>,
+    (type_, names): (Value<Unknown>, &[Option<&'s str>]),
+    body: Node,
+) -> Elab<luminus_kernel::Local<Unknown>> {
+    writing.reserve(check, 1);
+    let interned = label.map(|label| check.run_mut().writer.name(label));
+    let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, interned, |check, _| {
+        Ok::<_, Stop>(check.written_typed(type_)?)
+    })?;
+    let Value::Local(join) = binding.name() else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    check.run_mut().enter(None, binding.name());
+    let depth = check.run().scope.len();
+    check
+        .run_mut()
+        .selves
+        .push(Recursive { label, join, depth });
+    let expected = binding.expected();
+    let function = check.function(
+        Fresh::NEW,
+        expected,
+        None,
+        names.len(),
+        |check, position, _, _| {
+            let name = names[position].map(|name| check.run_mut().writer.name(name));
+            Ok::<_, Stop>(Binds::Stated { name })
+        },
+        |check, position, local, _| check.run_mut().enter(names[position], local),
+        |check, _, asked| front::body(check, asked, |check| self::body(check, body, asked)),
+    );
+    check.run_mut().selves.pop();
+    check.run_mut().leave(depth);
+    let function = function?;
+    let calls = check.join_calls()?;
+    let place = check.run_mut().place(at_node(node));
+    let order = crate::termination::join_order(&calls, place);
+    let ends = check.join_ends(
+        &mut writing.sequence,
+        binding,
+        function,
+        Some(order.as_deref().unwrap_or(&[])),
+    );
+    match (order, ends) {
+        (Some(_), ended) => {
+            ended?;
+            Ok(join)
+        }
+        (None, _) => Err(check.run_mut().error(
+            Code::RecursionNotStructural,
+            at_node(node),
+            Message::new(
+                "this function calls itself, and no list of its binders goes down at every call: write a `fuel`, or a `loop`",
+            ),
+        )),
+    }
+}

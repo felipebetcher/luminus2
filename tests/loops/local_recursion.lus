@@ -1,0 +1,37 @@
+// A function written in a body that calls itself, by `self` or by its
+// label: its body is a join point, called with its binders.
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+
+// By `self`, in a value that runs.
+double = function (start: Count) -> Count {
+    twice = function (n: Count) -> Count {
+        match n {
+            .None { .None }
+            .More(less) { .More(.More(self(less))) }
+        }
+    };
+    twice(start)
+};
+
+// By its label.
+add = function (a: Count, b: Count) -> Count {
+    sum = function walk(left: Count, right: Count) -> Count {
+        match left {
+            .None { right }
+            .More(less) { .More(walk(less, right)) }
+        }
+    };
+    sum(a, b)
+};
+
+// A call of itself that goes down by nothing.
+spin = function (start: Count) -> Count {
+    again = function (n: Count) -> Count { //~ ERROR LUS5001
+        self(n)
+    };
+    again(start)
+};

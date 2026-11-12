@@ -93,6 +93,8 @@ enum Work<'s> {
     /// The end of a block, a `match`, a `loop` or a function, whose
     /// writes are followed.
     Close,
+    /// `self`, which a `function` binds for its body.
+    BindSelf,
 }
 
 /// The names followed that are hidden where the walk stands.
@@ -258,6 +260,7 @@ fn walk_with<'s>(
     while let Some(next) = work.pop() {
         match next {
             Work::Leave(depth) => hidden.leave(depth),
+            Work::BindSelf => hidden.bind("self"),
             Work::Close => {
                 if let Some(writes) = &mut writes {
                     writes.open.pop();
@@ -374,6 +377,15 @@ fn walk_with<'s>(
                             return true;
                         }
                     }
+                    // `self` is a mention of the name `self`.
+                    Expression::SelfValue => {
+                        if hidden.mentions("self")
+                            && let Some(token) = statement.tokens(node).next()
+                            && found(token, None)
+                        {
+                            return true;
+                        }
+                    }
                     Expression::Marked { operand, .. } => work.push(Work::Expression(operand)),
                     Expression::Operand { primary, postfixes } => {
                         let head = match statement.expression(primary) {
@@ -457,6 +469,7 @@ fn walk_with<'s>(
                     } => {
                         work.push(Work::Leave(hidden.bound.len()));
                         work.extend(body.map(Work::Expression));
+                        work.push(Work::BindSelf);
                         work.extend(name.map(Work::Bind));
                         work.push(Work::Binders(binders, result));
                     }
@@ -495,7 +508,6 @@ fn walk_with<'s>(
                     | Expression::String(_)
                     | Expression::Hole
                     | Expression::Sort
-                    | Expression::SelfValue
                     | Expression::SelfType
                     | Expression::Constructor { .. }
                     | Expression::Error => {}

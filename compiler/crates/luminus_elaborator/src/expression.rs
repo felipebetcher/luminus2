@@ -230,6 +230,10 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             own(check, former)
         }
+        Expression::SelfValue if crate::loops::self_join(check).is_some() => {
+            let join = crate::loops::self_join(check).ok_or(luminus_kernel::Wrong::Malformed)?;
+            Ok(check.variable(Fresh::NEW, join)?)
+        }
         Expression::SelfValue if check.run().self_value.is_some() => {
             let member = check
                 .run()
@@ -830,8 +834,11 @@ pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`resolve.rs`).
 fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<Typed<Unknown>> {
+    let written = check.run().statement.token_text(name);
+    if let Some(join) = crate::loops::label_join(check, written) {
+        return Ok(check.variable(Fresh::NEW, join)?);
+    }
     let run = check.run_mut();
-    let written = run.statement.token_text(name);
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
             let Value::Local(local) = local else {
@@ -1322,9 +1329,14 @@ pub(crate) fn call_with(
                 .iter()
                 .position(|sign| sign.name.as_deref() == Some(name))
         });
-        match named.filter(|position| filled[*position].is_none()) {
-            Some(position) => filled[position] = Some(operand),
-            None => {
+        match (name, named.filter(|position| filled[*position].is_none())) {
+            (_, Some(position)) => filled[position] = Some(operand),
+            // An operand with no name fills the first binder left.
+            (None, None) => match filled.iter().position(Option::is_none) {
+                Some(position) => filled[position] = Some(operand),
+                None => return Err(Stop::from(luminus_kernel::Wrong::ArgumentCount)),
+            },
+            (Some(_), None) => {
                 return Err(check.run_mut().error(
                     Code::NoSuchField,
                     at_node(operand.node()),
@@ -2891,10 +2903,10 @@ pub(crate) fn function<'s>(
 ) -> Elab<Written> {
     let statement = check.run().statement;
     let Expression::Function {
+        name: label,
         binders,
         result,
         body,
-        ..
     } = statement.expression(node)
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -2944,26 +2956,44 @@ pub(crate) fn function<'s>(
     } else if check.run().self_function != Some(node) {
         check.run_mut().self_value = None;
     }
+    // A function written in a body that calls itself, by `self` or by
+    // its label, is a function whose body is a join point called with
+    // its binders (`loops.rs`, `local_recursion`).
+    let recursive = declare_none
+        && check.run().self_function != Some(node)
+        && crate::loops::calls_itself(check, label, Some(body));
+    let names: Vec<Option<&'s str>> = binders
+        .iter()
+        .map(|item| match item {
+            Item::Binder(binder) => match statement.binder(*binder) {
+                BinderForm::Binder { name, .. } => Some(statement.token_text(name)),
+                _ => None,
+            },
+            Item::Hole(_) => None,
+        })
+        .collect();
+    let locals = std::cell::RefCell::new(Vec::with_capacity(names.len()));
     // The function is of the kind of the type its signature writes.
     let function = check.function_of(
         Fresh::NEW,
         &signature,
         binders.len(),
         |check, position, local, mark| {
-            let run = check.run_mut();
-            let name = match binders[position] {
-                Item::Binder(binder) => match run.statement.binder(binder) {
-                    BinderForm::Binder { name, .. } => Some(run.statement.token_text(name)),
-                    _ => None,
-                },
-                Item::Hole(_) => None,
-            };
-            run.enter_marked(name, local, mark);
+            locals.borrow_mut().push(local);
+            check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(binders[position].node()));
         },
         |check, _, result| {
-            front::body(check, result, |check| {
-                crate::loops::body(check, body, result)
+            front::body(check, result, |check| match recursive {
+                true => crate::loops::local_recursion(
+                    check,
+                    node,
+                    label.map(|label| statement.token_text(label)),
+                    (type_, &names, &locals.take()),
+                    body,
+                    result,
+                ),
+                false => crate::loops::body(check, body, result),
             })
         },
     );
