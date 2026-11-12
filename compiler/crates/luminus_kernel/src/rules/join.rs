@@ -60,7 +60,9 @@ use crate::rules::value::{Environment, Local, Origin, Value};
 pub struct JoinBinding<U> {
     local: Local<U>,
     type_: Value<U>,
-    written: Typed<U>,
+    /// The term of its type, where the statement stands: under the names
+    /// before it and not its own.
+    written: Option<luminus_terms::Term>,
 }
 
 impl<U: Copy> JoinBinding<U> {
@@ -116,6 +118,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(refusal(Wrong::Malformed));
         };
         self.state.region.locals[local.0].origin = Origin::Join { function: None };
+        // The type is written where the statement stands, before the
+        // writer stands inside the name.
+        let written =
+            (<R::Writing as Writing>::WRITES && sequence.writes).then(|| self.here(&written));
         self.named_in(sequence, name);
         self.join_body_begins(local);
         self.enter_held(type_, None, Given::Name).map_err(refusal)?;
@@ -172,8 +178,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.region.locals[binding.local.0].origin = Origin::Join {
             function: Some(function),
         };
-        if <R::Writing as Writing>::WRITES && sequence.writes {
-            let type_ = self.here(&binding.written);
+        if let Some(type_) = binding.written {
             sequence
                 .written
                 .statements
