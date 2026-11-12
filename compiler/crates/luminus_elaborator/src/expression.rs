@@ -2752,7 +2752,7 @@ pub(crate) fn function<'s>(
     let (depth, environment) = (run.scope.len(), run.environment);
     if let Some(declare) = declare {
         declare(check, type_term)?;
-    } else {
+    } else if check.run().self_function != Some(node) {
         check.run_mut().self_value = None;
     }
     let written = check.run().written_binders.len();

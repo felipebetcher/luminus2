@@ -285,6 +285,10 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) cycles: crate::termination::Cycles,
     /// The member `self` names, inside the function of a definition.
     pub(crate) self_value: Option<Member>,
+    /// The function that is the value of a definition whose type is
+    /// stated apart: `self` names the definition inside it, as it does
+    /// in a function whose signature gives the type.
+    pub(crate) self_function: Option<luminus_syntax::Node>,
     /// The member `Self` names, inside a `type`.
     pub(crate) self_type: Option<Member>,
     /// The name with no type that the definition in work mentions.
@@ -406,6 +410,7 @@ impl<'s> Elaboration<'s> {
             attempts: 0,
             cycles: crate::termination::Cycles::default(),
             self_value: None,
+            self_function: None,
             self_type: None,
             mentions_untyped: None,
             diagnostics: Vec::new(),
@@ -475,6 +480,7 @@ impl<'s> Elaboration<'s> {
         self.trail.clear();
         self.attempts = 0;
         self.self_value = None;
+        self.self_function = None;
         self.self_type = None;
         self.mentions_untyped = None;
         self.fronts.clear();

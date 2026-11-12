@@ -969,6 +969,7 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
 fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usize) -> Elab<()> {
     let run = check.run_mut();
     run.self_value = Some(member);
+    run.self_function = own_function(run.statement, value);
     run.defining = Some(member);
     let environment = run.environment;
     let expected = check.evaluate(type_, environment)?;
@@ -988,7 +989,12 @@ fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usi
 /// body: its binders are then the parameters its calls are compared
 /// with (`luminus_kernel`, `termination.rs`).
 fn is_function(check: &Ck<'_>, value: Node) -> bool {
-    let statement = check.run().statement;
+    own_function(check.run().statement, value).is_some()
+}
+
+/// The function a value is, under its mark, where it is one written
+/// with its body.
+fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
     let form = match statement.expression(value) {
         Expression::Marked {
             constant: false,
@@ -1001,6 +1007,7 @@ fn is_function(check: &Ck<'_>, value: Node) -> bool {
         statement.expression(form),
         Expression::Function { body: Some(_), .. } | Expression::Lambda { .. }
     )
+    .then_some(form)
 }
 
 /// A definition: its declared type and its body against it, or a function
