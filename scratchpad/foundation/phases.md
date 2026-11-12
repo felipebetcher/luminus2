@@ -1019,47 +1019,40 @@ What phase 16 leaves to those after it:
   `type` a block binds, members written over the locals they mention
   (`luminus_elaborator`, `local.rs`); the four lines of `waits.txt`. A
   new member a block binds by name goes through `local::over_locals`.
-- Phase 16d, the fourth session of this phase, owes:
-  - First, two shapes part C fixed only where they appeared: a binder
-    entered in the scope twice (a constant rebound after a part entered
-    it, which the kernel answered as Mismatch), and an error path that
-    left binders open in the writer (seen as a panic). Each is a state a
-    function must remember: find every place that can write it, and make
-    the wrong state one that cannot be written, or say in the report why
-    no such change fits.
-  - What may not end, followed through a record (`syntax.md`, May not
-    end, In a record). Today a mention of what may not end anywhere makes
-    the definition in work one (`typing.rs`, the rule of a mention;
-    `termination.rs`, `may_not_end`), so `make(x).size` where code must
-    end is LUS5003. The design: `Termination` states, beside its bit,
-    the field paths where the definition's value or its result holds
-    what may not end (a path of any depth: the earlier compiler's fixed
-    depth was the hole). The kernel marks the positions that hold, as
-    `at_value_of_definition` marks the whole value (the value of a
-    definition, a function's result, a field of a constructor or a tuple
-    in such a position, a branch and the result of a sequence there); a
-    mention there adds its path in place of setting the bit, and the
-    admission checks every path logged is stated (stating more only
-    refuses more, so no rank is needed). A projection of a stated path
-    of a call of such a definition is a mention; a field whose declared
-    type is a function that takes or gives a value used once counts for
-    none of this, read off the constructor where it is asked.
-  - The block written again for actions and for kinds, as a wait to the
-    end of the block: a binding of a call of a member not decided yet is
-    reserved, its value an unknown decided when the block ends, and a
-    kind that reads a `type` lacking constructors waits on its unknown;
-    the statements whose work waits on those stay open to the end of the
-    block, and `Answer::Again` goes. A verdict that leans on a statement
-    reserved and not settled, as on a member not decided yet, closes
-    `late` in `tests/elaboration/order.lus` (LUS2002 today): the call a
-    function is given to read what the function runs before a part of
-    its body settled.
-  - A row a binding with `else` reaches on several paths is written at
-    each leaf (`rows.rs`, `statements` and `sides_with_exits` share no
-    body); the join point of `match_rows` serves it once the block's
-    sequence is at hand there.
-  - The oracle owes a mutant for `UndecidedPath`: no operator makes a
-    statement or a binder a constant.
+- Phase 16d built: a statement in front entered in the scope once,
+  under its name, and a local in scope entered again refused where it
+  happens; one way to walk elsewhere and come back
+  (`Elaboration::elsewhere`), and `attach` closing what a failed walk
+  left open; the oracle's `JoinKey` (UndecidedPath); a branch after
+  `else` several leaves take as one join point; a subject entered
+  before a statement in front and taken inside it, an assertion where
+  it is taken; what may not end through a record (`luminus_kernel`,
+  `holds.rs`), places of fields stated as a grammar, carried by a part
+  to whoever takes it, and followed through bindings; a binding of a
+  call of a member not decided whose value waits for the end of the
+  block (`Check::decide_late`), the block written once for actions.
+- Still owed of phase 16, for the session after part D:
+  - The kinds: a rule that branches on the kind of a function type
+    while a `type` of the block lacks constructors leans on the least
+    kind, and the block is written again where it rose
+    (`definition.rs`, `Again::Kinds`). No program reaches it today. The
+    wait in its place: the verdict of a call leans on the kind's
+    unknown as it leans on a member (`count.rs`, `kind_read`, beside
+    `undecided`), the binding is set aside as `decide_late` does, and
+    `settle_late` reads the kind found when the block ends.
+  - `too_late` in `tests/elaboration/order.lus` (LUS2002): accepting it
+    where the statement reserved for the call is settled after its
+    sequence ended passes the kernel as written, but under the
+    `tuple-field` and `tuple-pattern` rewrites the kernel refuses it
+    (NewValueInsideExpression): the call `both(...)` that the lambda is
+    given to is written as a term inside the tuple, its verdict read
+    before the lambda's body was settled. A verdict that leans on a
+    statement reserved and not settled has to be `Undecided` as one
+    that leans on a member, with the call bound in front.
+  - A step of the walk that waits on the value of a binding decided at
+    the end of the block, at the end of its statement, is forced and
+    may be LUS2002: only comparisons are kept to the block's end. A step
+    kept would need its statement's log of the count kept with it.
 - Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
   a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
   until then a loop with no list and no fuel is LUS5005 with its ways
