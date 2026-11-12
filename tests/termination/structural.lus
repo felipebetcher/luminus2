@@ -167,8 +167,7 @@ three: Is(ackermann(.Successor(.Zero), .Successor(.Zero))) =
     Is(.Successor(.Successor(.Successor(.Zero)))).Shown;
 one: Is(halve(.Successor(.Successor(.Successor(.Zero))))) = Is(.Successor(.Zero)).Shown;
 
-// `self` is the definition in a function whose type is stated apart: on
-// the definition, and in a declaration ahead of it.
+// `self` is the definition in a function whose type is stated apart.
 doubled: function (n: Natural) -> Natural = function (n: Natural) -> Natural {
     match n {
         .Zero { .Zero }
@@ -176,15 +175,15 @@ doubled: function (n: Natural) -> Natural = function (n: Natural) -> Natural {
     }
 };
 
-halved: function (n: Natural) -> Natural;
-halved = function (n: Natural) -> Natural {
+// `self` after a function written in the body names the definition again:
+// the function written in place names it only inside itself.
+apply = function (f: function (k: Natural) -> Natural, k: Natural) -> Natural { f(k) };
+halves = function (n: Natural) -> Natural {
     match n {
         .Zero { .Zero }
-        .Successor(p) {
-            match p {
-                .Zero { .Zero }
-                .Successor(q) { .Successor(self(q)) }
-            }
+        .Successor(m) {
+            next = apply(function (k: Natural) -> Natural { .Successor(k) }, m);
+            self(m)
         }
     }
 };

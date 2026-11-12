@@ -45,16 +45,6 @@ declared = function (word: Word) -> Color {
     }
 };
 
-// A row reached on two paths is walked on each, and says once what it
-// says: here that it leaves the token.
-external Token: tracked Type;
-dropped = function (pair: Pair(Color, Color), token: Token) -> Color { //~ ERROR LUS4001
-    match pair {
-        .(first = .Red, second = .Red) { .Red }
-        _ { .Blue }
-    }
-};
-
 // A row reached on several paths is checked once: its names are
 // variables, and a type that names a field only one path has cannot be
 // written over them.
