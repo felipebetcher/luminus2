@@ -16,13 +16,16 @@
 //!   order that shows it ends.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
-//! none fits the stack of the thread it starts on.
+//! none fits the stack of the thread it starts on. Each is checked again
+//! on the smallest stacks, on a thread of the room they are said to have,
+//! so a walk that nests with no guard overflows it.
 
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::PathBuf;
 
-use luminus_cli::{Sources, check};
+use luminus_cli::{Sources, check, check_within};
+use luminus_kernel::{Limits, Stacks, Tuning};
 
 const TYPES: &str = "
 Bool = type { No, Yes };
@@ -50,7 +53,30 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let roots = vec![("std".to_owned(), prelude)];
     let sources = Sources::load(&roots, &[main], &HashMap::new(), 4).expect("the files are read");
     let report = check(&sources);
+    // Again on the smallest stacks, on a thread of the room they are said
+    // to have: a walk that nests with no guard overflows it.
+    let limits = Limits {
+        tuning: Tuning {
+            stacks: Stacks::SMALLEST,
+            ..Tuning::default()
+        },
+        ..Limits::default()
+    };
+    let small = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name(name.to_owned())
+            .stack_size(Stacks::SMALLEST.room)
+            .spawn_scoped(scope, || check_within(&sources, limits))
+            .expect("a thread starts")
+            .join()
+            .expect("the check does not panic")
+    });
     let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(
+        small.diagnostics().len(),
+        report.diagnostics().len(),
+        "the smallest stacks change the report"
+    );
     report.diagnostics().len() + report.not_checked().len()
 }
 

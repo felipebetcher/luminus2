@@ -227,8 +227,9 @@ impl<'program> Checked<'program> {
     }
 
     /// Checks a program as `once` does, and again under each tuning of
-    /// `tunings`: no answer depends on how a check runs, so the report
-    /// is the same. Where a tuning runs within a smaller bound, a budget
+    /// `tunings`, each on a thread of the room its stacks are said to
+    /// have: no answer depends on how a check runs, so the report is the
+    /// same. Where a tuning runs within a smaller bound, a budget
     /// passed may stand for an answer: a bound only refuses.
     pub fn new(
         program: &'program Program,
@@ -246,7 +247,19 @@ impl<'program> Checked<'program> {
                 .count()
         };
         for (limits, said) in tunings() {
-            let tuned = check_within(&checked.sources, limits);
+            // On a thread of the room the stacks are said to have, named
+            // after the program: a walk that nests with no guard
+            // overflows it, and the message names the program.
+            let sources = &checked.sources;
+            let tuned = std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .name(program.name.clone())
+                    .stack_size(limits.tuning.stacks.room)
+                    .spawn_scoped(scope, || check_within(sources, limits))
+                    .expect("a thread starts")
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            });
             if limits.steps < Limits::default().steps && passed(&tuned) > passed(&checked.report) {
                 continue;
             }
