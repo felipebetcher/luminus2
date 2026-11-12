@@ -3,8 +3,14 @@
 The source into terms. It searches and proposes: it runs the kernel's
 rules with unknowns over the block it is writing, freezes the block, and
 the kernel answers whether the block stands. It holds no rule of the
-language. Where a rule does not serve it, the rule changes in
-`luminus_kernel`.
+language and writes no term: each part it hands a rule is a `Typed` a
+rule answered, at an `Expected` a rule made, and the rule writes the
+node (`compiler/architecture.md`, Who runs the rules). Where a rule does
+not serve it, the rule changes in `luminus_kernel`. A part whose place a
+later rule decides, as the scrutinee of a `match` that the rows take, a
+field of a tuple that makes its own type, an operand that is a part of
+the next, is walked apart (`Check::walked_apart`); the default branch of
+a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 
 - `blocks`: the statements of a file grouped into the blocks of
   `language/theory.md`, the strongly connected parts of what each
@@ -79,14 +85,13 @@ language. Where a rule does not serve it, the rule changes in
 - `walk`: a step of the walk that reads a type not known yet, kept on
   the unknown it waits on and taken up, in the scope it stood in, when
   the unknown is solved.
-- `elaboration`: who runs the rules, `Elaboration`: the builder, the scope
+- `elaboration`: who runs the rules, `Elaboration`: the `Writer` of the
+  kernel, which holds the builder and writes what the rules write, the scope
   as a tree that is entered again, the unknowns with what each stands
   for, what waits on them, and the trail of a comparison given up.
 - `unify`: what the rules call where a comparison meets an unknown, the
   comparisons that wait, the end of a statement, where what a call left
   out is filled, and the end of a definition.
-- `quote`: a value written back as a term. A binding in scope is written
-  as its name, and a body that is a sequence as a sequence.
 - `names`: the names of a file, and what a block gives the blocks after
   it: each name with whether it is `public` and what it stands for, a
   member, a module, or a definition that failed. `Names::finish` freezes

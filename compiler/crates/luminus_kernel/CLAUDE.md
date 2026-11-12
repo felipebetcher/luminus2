@@ -48,6 +48,22 @@ could stand here.
   and `check`, walks a finished term. An elaborator's walks the source. A
   new rule is written this way, so that it has both drivers from the
   start.
+- `typed.rs` is what crosses between a rule and its driver. A part is a
+  `Typed`, which only a rule makes: its term, its type, the environment
+  and the binders it was made under, and where it was walked; a rule
+  takes it only there (`Check::take`, `Misplaced`), or where a walk
+  apart says its events stand (`walked_apart`), and a part stands twice
+  only where nothing is counted (`again`). The type a rule asks a part
+  at is an `Expected`. A rule writes its node through the `Writing` of
+  its run: `Writer`, the builder of a block being written, or `Reads`,
+  the node of a finished term. `Check::checked` is the rule of a part
+  found where a type is asked; `checked_waiting` is the same for a run
+  whose comparisons may wait.
+- `writes.rs` and `quote.rs` are the rules that only a run that writes
+  a block with unknowns reaches (`Writes`): an unknown, a value written
+  back as a term, the statements a sequence binds in front of the one in
+  work, and the solution of an unknown. `Kernel::admit` runs with no
+  unknown and does not reach them.
 - A call is shown every argument. Its rule hands the driver each binder
   as a `Parameter`, with its default as a value under the arguments
   before it, so a driver that reads a source which leaves a binder out

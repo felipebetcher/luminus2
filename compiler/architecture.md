@@ -50,10 +50,24 @@ meets an unsolved one. Both go through the same evaluation, conversion and
 telescope, over terms of the builder and of frozen blocks alike.
 
 Typing is shared in full. A rule of typing owns its steps and its checks
-and is given the type of each part by its driver. The kernel's driver
-walks a finished term; the elaborator's walks the source and writes the
-term as each part is typed. So the elaborator never types a term, and a
-rule has one text.
+and is given each part by its driver. The kernel's driver walks a
+finished term; the elaborator's walks the source. A rule writes its own
+node, through the `Writing` of its run: the elaborator's `Writer`, which
+holds the builder of the block and gives no one else a term of it, or
+the kernel's `Reads`, which reads the node that is there. So the
+elaborator writes no term and types none, and a rule has one text.
+
+What crosses between a rule and a driver is made by a rule
+(`luminus_kernel`, `typed.rs`). A part is a `Typed`: its term, its type,
+and where it was walked, which no driver can write. A rule takes a part
+only where it was walked, or where a walk apart says its uses stand, and
+a part stands twice only where nothing is counted (`Check::again`). The
+type a rule asks a part at is an `Expected`, which only a rule makes. A
+value written back as a term is quote, which is in the kernel behind
+what the elaborator answers for its unknowns (`Writes`); its answer is
+typed by the kernel's driver before a rule takes it. What the elaborator
+searches, the solution of an unknown, it writes through quote too, and
+the kernel's walk of the frozen block checks it.
 
 ## A call
 
