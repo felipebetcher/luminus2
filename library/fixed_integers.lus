@@ -730,15 +730,15 @@ public external reverse_bits: function (sign: constant Sign = _, width: constant
 );
 
 external fixed_integer_minimum: function (
-    sign: constant Sign,
-    width: constant Width,
+    sign: constant Sign = _,
+    width: constant Width = _,
     a: FixedInteger(sign, width),
     b: FixedInteger(sign, width),
 ) -> (minimum: FixedInteger(sign, width), same: Minimum(minimum, a, b));
 
 external fixed_integer_maximum: function (
-    sign: constant Sign,
-    width: constant Width,
+    sign: constant Sign = _,
+    width: constant Width = _,
     a: FixedInteger(sign, width),
     b: FixedInteger(sign, width),
 ) -> (maximum: FixedInteger(sign, width), same: Maximum(maximum, a, b));
