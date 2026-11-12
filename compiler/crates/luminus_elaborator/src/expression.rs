@@ -2649,6 +2649,10 @@ pub(crate) fn function<'s>(
         });
     };
     let depth = check.run().scope.len();
+    // `self` inside a function written in a body is no name of the
+    // definition around it, and names it again once the function ends.
+    let outer_self = check.run().self_value;
+    let declare_none = declare.is_none();
     if let Some(declare) = declare {
         declare(check, &signature)?;
     } else if check.run().self_function != Some(node) {
@@ -2674,6 +2678,9 @@ pub(crate) fn function<'s>(
         |check, _, result| front::body(check, result, |check| check_against(check, body, result)),
     );
     check.run_mut().leave(depth);
+    if declare_none {
+        check.run_mut().self_value = outer_self;
+    }
     Ok(Written {
         typed: function?,
         type_,
