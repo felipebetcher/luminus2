@@ -322,6 +322,12 @@ pub(crate) struct Elaboration<'s> {
     /// Where a part that gives a new value is bound, innermost last
     /// (`front.rs`).
     pub(crate) fronts: Vec<Front<'s>>,
+    /// Which sequences written so far have ended, by their serial
+    /// (`Writing::serial`), and what a statement reserved in front of a
+    /// statement of one gave once its part was walked, for the sequence
+    /// to hold when it ends (`front::settle`).
+    pub(crate) sequences_ended: Vec<bool>,
+    pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<luminus_terms::Member>)>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
     pub(crate) writes: Option<std::collections::HashMap<Node, Vec<&'s str>>>,
@@ -436,6 +442,8 @@ impl<'s> Elaboration<'s> {
             rule_mentions: HashMap::new(),
             reads: RefCell::default(),
             fronts: Vec::new(),
+            sequences_ended: Vec::new(),
+            held_late: Vec::new(),
             writes: None,
             ends: Vec::new(),
             loops: Vec::new(),

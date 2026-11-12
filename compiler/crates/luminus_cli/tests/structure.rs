@@ -260,6 +260,10 @@ const DECIDERS: &[Decider] = &[
                 "a part walked for the statement in work, bound in front of it from where it began",
             ),
             (
+                "luminus_elaborator/src/front.rs free reserved",
+                "a statement reserved for a part whose walk waits, which hands in the unknown that stands for the part",
+            ),
+            (
                 "luminus_elaborator/src/loops.rs free join_point",
                 "a loop's join point, which hands in no part",
             ),

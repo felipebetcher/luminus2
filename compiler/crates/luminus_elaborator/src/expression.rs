@@ -2295,6 +2295,9 @@ pub(crate) struct Writing<'s> {
     /// Where the statement in work began: what is bound in front of it
     /// stands there (`Check::in_front`).
     pub(crate) statement: luminus_kernel::StatementDepth,
+    /// Which sequence of the definition it is: a statement reserved in
+    /// front in it is settled once its part is walked (`front::settle`).
+    pub(crate) serial: u32,
 }
 
 impl<'s> Writing<'s> {
@@ -2305,11 +2308,15 @@ impl<'s> Writing<'s> {
         names: usize,
         expected: Option<Expected<Unknown>>,
     ) -> Self {
+        let run = check.run_mut();
+        let serial = run.sequences_ended.len() as u32;
+        run.sequences_ended.push(false);
         Self {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
             holds: luminus_kernel::Holds::default(),
             statement: check.statement_depth(),
+            serial,
         }
     }
 
@@ -2432,7 +2439,17 @@ impl<'s> Writing<'s> {
         // which the rules read as they read any statement whose value
         // is a new one: what holds a new value gives one, and what
         // leans on a member not decided yet leans on it too.
-        check.gives(&self.holds);
+        let mut holds = self.holds;
+        let run = check.run_mut();
+        run.sequences_ended[self.serial as usize] = true;
+        let serial = self.serial;
+        run.held_late.retain(|(of, verdict, members)| {
+            if *of == serial {
+                holds.join(*verdict, members);
+            }
+            *of != serial
+        });
+        check.gives(&holds);
         let took = self.sequence.took();
         let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);
         // What a statement that took a value apart learned held to here.

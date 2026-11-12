@@ -12,7 +12,7 @@ use luminus_terms::{Block, Bound, Form, Member, Read as _, Target as Import, Ter
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Made, Typed};
+use crate::rules::typed::{Expected, Made, Typed, Writing as _};
 use crate::rules::typing::Sequence;
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
@@ -449,5 +449,131 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let name = name.map(|name| self.run.writing().builder.name(name));
         self.named_in(sequence, name);
         Ok(binding)
+    }
+
+    /// The rule of a statement reserved in front of the statement in
+    /// work: a statement that binds a name, unnamed in the source, whose
+    /// value is `part`, an unknown of the scope where the statement
+    /// stands, which a part walked later solves (`Check::fill_unknown`).
+    /// The name is bound now, so the statements after it are written over
+    /// it, and its value is a second unknown of the scope inside it:
+    /// whether the name is a binding of the part or a new value is decided
+    /// when the part is walked (`settle_reserved`), and nothing can have
+    /// opened the value of an unknown that has none. `began` is where the
+    /// part's events stand. The answer is the name, whose binder is open
+    /// in the writer, and the reservation. O(1) beside the type written.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the unknown is not of the scope of the statement,
+    /// and what writing the type back refuses.
+    pub fn reserve(
+        &mut self,
+        sequence: &mut Sequence<Unknown>,
+        part: &Typed<Unknown>,
+        began: &crate::rules::count::Began,
+        name: Option<&str>,
+    ) -> Result<(Value<Unknown>, Reserved), Refusal<Unknown>> {
+        let type_ = part.type_();
+        let stated = self.stated_value(type_, Value::sort(None), &[])?;
+        self.room(sequence, 1);
+        let binding = self.state.region.local(type_);
+        self.give_value(sequence.names_mut(), binding)?;
+        self.bound_to(binding, None, began.entry());
+        let Value::Local(local) = binding else {
+            return Err(Wrong::Malformed.into());
+        };
+        let at = sequence.next_at();
+        let stated = self.statement_written(at, stated, Value::sort(None))?;
+        let value = self.statement_part(at, 0, part)?;
+        sequence.push_written(Bound::Bind {
+            type_: stated,
+            mark: None,
+            constant: false,
+            value,
+        });
+        let name = name.map(|name| self.run.writing().builder.name(name));
+        self.named_in(sequence, name);
+        // The value of the name, until the part decides what it is.
+        let (value, term) = self.unknown_here(type_)?;
+        let environment = self.run.writing().environment_now();
+        let read = self.evaluate(term, environment)?;
+        self.state.region.locals[local.0].value = Some(read);
+        Ok((
+            binding,
+            Reserved {
+                part: part.term(),
+                value,
+                local,
+                stays: std::marker::PhantomData,
+            },
+        ))
+    }
+
+    /// Decides what the name of a statement reserved in front is, once
+    /// its part was walked, by the verdict of what was typed in it: a
+    /// binding of the part, a new value, or a binding that leans on
+    /// `members`, not decided yet. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part is of another scope than the statement.
+    pub fn settle_reserved(
+        &mut self,
+        reserved: Reserved,
+        verdict: Verdict,
+        members: &[Member],
+    ) -> Result<(), Wrong> {
+        let local = reserved.local;
+        let depth = self.run.writing().builder.unknown_depth(reserved.value);
+        let detached = self.run.writing().builder.detach(depth);
+        let term = match verdict {
+            // A new value: nothing read the value of the name, which had
+            // none, and the value of the name is the name itself.
+            Verdict::NoTerm => {
+                self.state.region.locals[local.0].value = None;
+                Some(self.run.writing().builder.at(depth - 1))
+            }
+            Verdict::Term | Verdict::Undecided => {
+                let (term, made) = self.run.writing().raise(reserved.part, depth - 1);
+                if let Some(made) = made {
+                    let type_ = self.state.region.locals[local.0].type_;
+                    self.run.made(made, type_);
+                }
+                Some(term)
+            }
+        };
+        self.run.writing().builder.attach(detached);
+        let term = term.ok_or(Wrong::Misplaced)?;
+        if verdict == Verdict::Undecided {
+            let kept = &mut self.state.region.provisional;
+            let start = kept.len() as u32;
+            kept.extend_from_slice(members);
+            let end = kept.len() as u32;
+            self.state.region.locals[local.0].provisional = Some((start, end));
+        }
+        self.solve_unknown(reserved.value, term);
+        Ok(())
+    }
+}
+
+/// A statement reserved in front of the statement in work
+/// (`Check::reserve`): its name, the unknown that stands for its part,
+/// and the one that stands for the value of its name. It is not `Send`,
+/// so a rule's closure does not carry it out of the walk it was made in.
+#[derive(Debug)]
+#[must_use]
+pub struct Reserved {
+    part: Term,
+    value: Unknown,
+    local: crate::rules::value::Local<Unknown>,
+    stays: std::marker::PhantomData<*const ()>,
+}
+
+impl Reserved {
+    /// The name the statement binds.
+    #[must_use]
+    pub fn local(&self) -> crate::rules::value::Local<Unknown> {
+        self.local
     }
 }

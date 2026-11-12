@@ -212,6 +212,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   writes the one in front inside `Check::in_front`: the replay stands
   its events where the statement began, as the kernel walks it among
   the statements of its sequence (`Event::Front`).
+  A statement reserved in front (`Check::reserve`, `writer/writes.rs`)
+  binds its name before its part is walked: its value is an unknown of
+  the scope where it stands, and the name's value is a second unknown,
+  which `settle_reserved` solves to the part, or to the name itself
+  where the part gives a new value. Nothing can have opened the value
+  of an unknown that has none, so deciding late changes no answer.
 - `termination.rs` is termination. A block states for each definition a
   list of parameters and ranks and the position its cycle of calls was
   whole at. The rule of a mention logs a mention, in a body, of a

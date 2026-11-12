@@ -27,6 +27,14 @@
 //! (`resumePostponed` in `Elab/SyntheticMVars.lean`), which here would
 //! walk and count a part twice.
 //!
+//! A call or a `match` that waits where code runs may give a new value
+//! once it is walked, and terms are written around where it stood
+//! meanwhile. So a statement is reserved in front of the statement in
+//! work when it is kept (`front::reserved`, `Check::reserve`), and the
+//! part is the name of that statement: what the name is, a binding of
+//! the part or a new value, is decided when the walk is taken up, and
+//! nothing can have opened the value of an unknown that has none.
+//!
 //! A walk is taken up only between comparisons, never inside one that may
 //! be given up, so nothing undoes a walk.
 //!
@@ -96,6 +104,9 @@ pub(crate) struct Walk<'s> {
     /// The statement whose value it stood in; none at the top of a
     /// definition.
     statement: Option<u32>,
+    /// The statement reserved in front of that one, which the step
+    /// fills where it may give a new value (`front::reserved`).
+    reservation: Option<crate::front::Reservation>,
 }
 
 /// Keeps a step until `on` is solved. The answer is the term that stands
@@ -108,6 +119,7 @@ pub(crate) fn postpone<'s>(
     on: Unknown,
     at: At,
 ) -> Elab<Typed<Unknown>> {
+    let began = check.began();
     let later = check.later();
     let run = check.run_mut();
     let place = run.place(at);
@@ -121,18 +133,34 @@ pub(crate) fn postpone<'s>(
     };
     let type_ = asked.type_();
     let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Role::Part)?;
+    // The walk goes on in the scope it stood in, without the name
+    // reserved for it.
+    let scope = check.run().here();
+    // A call or a `match` may give a new value once it is walked: a
+    // statement is reserved in front of the one in work, and the part
+    // is its name.
+    let (typed, reservation) = match &step {
+        Step::Call { node, .. } | Step::Match { node, .. } => {
+            match crate::front::reserved(check, *node, &began, &typed)? {
+                Some((name, reservation)) => (name, Some(reservation)),
+                None => (typed, None),
+            }
+        }
+        Step::Check { .. } | Step::Project { .. } => (typed, None),
+    };
     let run = check.run_mut();
     let walk = Walk {
         step,
         placeholder,
         type_,
-        scope: run.here(),
+        scope,
         aliases: run.aliases,
         environment,
         self_value: run.self_value,
         self_type: run.self_type,
         later,
         statement: run.statements_open.last().copied(),
+        reservation,
     };
     let refined = run.refined;
     run.waiting.push(Waiting {
@@ -184,8 +212,12 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     // again.
     let under = crate::elaboration::stand_under(check, refined);
     let (outcome, raised) = check.resume(&walk.later, walk.step, |check, step| {
-        crate::front::closed(check, |check| step.go_on(check, forced))
+        let around = check.raised();
+        let outcome = crate::front::closed(check, |check| step.go_on(check, forced));
+        let members = check.undecided_since(around).to_vec();
+        (outcome, members)
     });
+    let (outcome, members) = outcome;
     crate::elaboration::stand_under(check, under);
 
     let run = check.run_mut();
@@ -198,7 +230,14 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.result_parameters = result_parameters;
 
     let (typed, found) = outcome.map_err(|stop| blame(check, stop, at))?;
-    if raised != luminus_kernel::Verdict::Term {
+    // What a statement reserved in front binds is decided now; where its
+    // sequence ended, the statement around the walk is told as where
+    // none was reserved.
+    let open = match walk.reservation {
+        Some(reservation) => crate::front::settle(check, reservation, (raised, members))?,
+        None => false,
+    };
+    if !open && raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         if walk.statement.is_some() && check.run().statements_open.last() == walk.statement.as_ref()

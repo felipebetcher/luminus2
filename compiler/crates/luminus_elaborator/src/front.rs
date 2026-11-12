@@ -24,6 +24,14 @@
 //! part. Such a term is used through `Elaboration::raised`, which costs
 //! O(1) and nothing where no name was bound since the term was written.
 //!
+//! **A part that waits.** A call or a `match` whose walk waits on an
+//! unknown has its statement reserved in front when it is kept, and is
+//! the name of that statement; the walk taken up settles it (`reserved`,
+//! `settle`). Where the sequence it stands in ended before, what holds
+//! the sequence was written as a term: a new value is then refused as
+//! where none was reserved, since the function the sequence is the body
+//! of may have been given to a call whose verdict read it.
+//!
 //! **A member not decided yet.** A call of a member of the cycle in work
 //! whose answer is not known is bound the same way, as a binding that
 //! keeps the call for its value and the members it leans on: that is a
@@ -290,6 +298,77 @@ fn bind<'s>(
     }
     writing.holds.join(verdict, members);
     Ok(local)
+}
+
+/// A statement reserved in front of the statement in work, for a part
+/// whose walk waits on an unknown and that may give a new value once it
+/// is walked: a call or a `match` (`walk.rs`). `placeholder` is the
+/// unknown that stands for the part, of the scope where it stands; the
+/// statement is bound to it now, and the part is the name of the
+/// statement. None where nothing runs or no sequence stands to take the
+/// statement: the part then stays where it is.
+pub(crate) fn reserved(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &Began,
+    placeholder: &Typed<Unknown>,
+) -> Elab<Option<(Typed<Unknown>, Reservation)>> {
+    if matches!(check.standing(), Standing::Erased) {
+        return Ok(None);
+    }
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    writing.reserve(check, 1);
+    let text = as_written(check.run().statement, node);
+    let sequence = &mut writing.sequence;
+    let made = check.in_front(writing.statement, placeholder, |check, placeholder| {
+        check.reserve(sequence, placeholder, began, Some(&text))
+    });
+    let serial = writing.serial;
+    put(check, writing);
+    let (binding, reserved) = made?;
+    check.run_mut().enter(None, binding);
+    let Value::Local(local) = binding else {
+        return Err(Stop::from(luminus_kernel::Wrong::Malformed));
+    };
+    stand_at(check, at_node(node));
+    let name = check.variable(Fresh::NEW, local)?;
+    Ok(Some((
+        name,
+        Reservation { reserved, serial },
+    )))
+}
+
+/// A statement reserved in front, and the sequence it was reserved in.
+pub(crate) struct Reservation {
+    reserved: luminus_kernel::Reserved,
+    serial: u32,
+}
+
+/// Decides what a statement reserved in front binds, once its part was
+/// walked, by the verdict of what was typed in it; the sequence it
+/// stands in holds that verdict when it ends. The answer is whether that
+/// sequence was still open: once it ended, what holds it was written,
+/// and whoever took up the walk says what follows.
+pub(crate) fn settle(
+    check: &mut Ck<'_>,
+    reservation: Reservation,
+    (verdict, members): (Verdict, Vec<luminus_terms::Member>),
+) -> Elab<bool> {
+    let local = reservation.reserved.local();
+    check.settle_reserved(reservation.reserved, verdict, &members)?;
+    if verdict == Verdict::Undecided {
+        check.run_mut().provisional.push(local);
+    }
+    let run = check.run_mut();
+    if run.sequences_ended[reservation.serial as usize] {
+        return Ok(verdict == Verdict::Term);
+    }
+    if verdict != Verdict::Term {
+        run.held_late.push((reservation.serial, verdict, members));
+    }
+    Ok(true)
 }
 
 /// A part of the source as its name is written: its tokens with one space
