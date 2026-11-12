@@ -991,16 +991,6 @@ What the round on one answer for each question leaves:
   because the elaborator does not freeze a block that has an error:
   freezing one, with each part that failed written as what the source
   gave, is the larger change it needs.
-- Two sequences that wait at a statement that takes a value apart, of
-  two terms, do not convert where their statements are one: a type
-  written back over such a sequence is refused by the kernel (LUS7001,
-  Mismatch), and the same type written twice by hand by the elaborator
-  (LUS2001). `external e: Natural; Box = type (n: Natural) { Make };`
-  `f = function () -> Box({ .Successor(m) = e else { .Zero { .Zero } };`
-  `m }) { .Make }; g = function () -> Natural { b = f(); .Zero };`
-  shows it. It is the comparison of two `match`es that wait, for a
-  statement.
-
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many
@@ -1133,7 +1123,7 @@ What the round on one answer for each question leaves:
 13. Done. Literals, numbers in binary, fixed integers and operators.
     `values.md`: Literals, Operators.
 14. Done. Constants and keys. `values.md`: Constants and keys.
-15. Traits and instances. `tokens.md`: Traits and instances.
+15. Done. Traits and instances. `tokens.md`: Traits and instances.
 16. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
