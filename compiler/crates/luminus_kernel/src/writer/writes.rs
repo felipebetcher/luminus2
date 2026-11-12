@@ -332,7 +332,22 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         value: Value<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
-        let term = self.stated_value(value, Value::sort(None), &[])?;
+        self.written_typed_naming(value, &[])
+    }
+
+    /// A type written back as `written_typed` does, where each local of
+    /// `naming` is written as the binder at the level beside it: a
+    /// binder opened since that stands for the local.
+    ///
+    /// # Errors
+    ///
+    /// What writing the type back refuses.
+    pub fn written_typed_naming(
+        &mut self,
+        value: Value<Unknown>,
+        naming: &[(crate::rules::value::Local<Unknown>, u32)],
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let term = self.stated_value(value, Value::sort(None), naming)?;
         let environment = self.run.writing().environment_now();
         // A type stands where nothing is counted.
         self.enter_erased();

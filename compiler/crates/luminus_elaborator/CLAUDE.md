@@ -95,7 +95,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   of its writes on its way out and of its value, opened in front; a
   loop is a join point bound in front (`luminus_kernel`, `join.rs`),
   whose binders are its written variables, what it carries and its
-  invariants. An end of a part is a block checked against that part's
+  invariants. Its types, and what its parts in work are checked
+  against while its body is walked, are written over its binders in
+  place of the locals they stand for, as its body reads them
+  (`Rebinding`). An end of a part is a block checked against that part's
   tuple type, where a jump stands; a jump anywhere else in code that
   runs is LUS5002. A function in a body whose body names `self` or its
   label is a join point called with its binders. A block, `match` or

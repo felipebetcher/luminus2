@@ -65,3 +65,12 @@ forever = function (start: Count) -> Count {
         spin()
     }
 };
+
+// A value of a type parameter is used once, so the loop carries it, and
+// its body reads the binder that stands for it. The type of what the
+// loop gives names the value: inside the body it names the binder.
+Proof = type (T: Type, x: T) { Shown };
+shown = function (T: Type, x: T) -> Proof(T, x) { .Shown };
+through = function (T: Type, x: T) -> Proof(T, x) {
+    loop again { again.break(shown(T, x)) }
+};

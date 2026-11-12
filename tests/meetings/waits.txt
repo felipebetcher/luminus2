@@ -1,4 +1,0 @@
-computation/polymorphic.lus through-loop length_of_append LUS2001 phase 16c
-computation/polymorphic.lus through-loop joined LUS2001 phase 16c
-computation/polymorphic.lus through-loop at_natural LUS2001 phase 16c
-computation/polymorphic.lus through-loop at_lists LUS2001 phase 16c

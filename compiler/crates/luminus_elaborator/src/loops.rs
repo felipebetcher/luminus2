@@ -190,6 +190,57 @@ fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, usize)> {
     Some((run.binders[entry.binder as usize].local, depth))
 }
 
+/// The locals that the binders of a join point, or the fields of a
+/// part's result, stand for, in their order: a type of the scope outside
+/// written under those binders names each binder in place of the local
+/// it stands for, as what is read under them does. It is the one writer
+/// of a join point's types, so that none is written over a local its
+/// binder rebinds: the body of a loop reads the binder, and a type over
+/// the local outside would be another type.
+struct Rebinding {
+    locals: Vec<Option<luminus_kernel::Local<Unknown>>>,
+}
+
+impl Rebinding {
+    /// The locals the names are bound to where the walk stands; none
+    /// for a binder that stands for no local.
+    fn of(check: &Ck<'_>, names: &[Option<&str>]) -> Self {
+        let locals = names
+            .iter()
+            .map(|name| match name.and_then(|name| local_of(check, name)) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            })
+            .collect();
+        Self { locals }
+    }
+
+    /// A type of the scope outside, written where the first `open`
+    /// binders are open from the entry `depth` of the scope on.
+    fn written(
+        &self,
+        check: &mut Ck<'_>,
+        type_: Value<Unknown>,
+        depth: usize,
+        open: usize,
+    ) -> Elab<Typed<Unknown>> {
+        let naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = self.locals
+            [..open.min(self.locals.len())]
+            .iter()
+            .enumerate()
+            .filter_map(|(position, local)| local.map(|local| (local, (depth + position) as u32)))
+            .collect();
+        Ok(check.written_typed_naming(type_, &naming)?)
+    }
+
+    /// A type of the scope outside as it reads where every binder is
+    /// open from the entry `depth` of the scope on.
+    fn read(&self, check: &mut Ck<'_>, type_: Value<Unknown>, depth: usize) -> Elab<Value<Unknown>> {
+        let typed = self.written(check, type_, depth, self.locals.len())?;
+        Ok(check.value(&typed)?)
+    }
+}
+
 /// The value a name has where the walk stands, typed apart, for a rule
 /// that places it.
 fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Unknown>> {
@@ -232,13 +283,20 @@ fn result_type<'s>(
     for name in carried {
         fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
+    let names: Vec<Option<&str>> = written
+        .iter()
+        .map(|name| Some(*name))
+        .chain([None])
+        .chain(carried.iter().map(|name| Some(*name)))
+        .collect();
+    let rebinding = Rebinding::of(check, &names);
     let depth = check.run().scope.len();
     let typed = check.tuple_type(
         Fresh::NEW,
         fields.len(),
         |check, position, _| {
             let (name, type_, mark) = fields[position];
-            let type_ = check.written_typed(type_)?;
+            let type_ = rebinding.written(check, type_, depth, position)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
@@ -690,6 +748,7 @@ fn join_in<'s>(
         .chain(carried)
         .map(|name| Some(*name))
         .collect();
+    let rebinding = Rebinding::of(check, &names);
     let function = check.function(
         Fresh::NEW,
         expected,
@@ -706,12 +765,31 @@ fn join_in<'s>(
             Some(name) => check.run_mut().enter_marked(*name, local, mark),
             None => source.bound(check, position - given, local),
         },
-        // The body is checked against the result of the part in work, so
-        // that its ends are told by that type, which then fits the result
-        // the function's type gives, waiting where an unknown does.
+        // The body reads the binders in place of the locals they stand
+        // for, so the parts in work are seen through them while it is
+        // walked: the result of this one is the result its function's
+        // type gives, by which its ends are told, and the value of each
+        // is read under the binders.
         |check, _, asked| {
-            let walked = front::body(check, result, |check| self::body(check, body, result))?;
-            crate::expression::checked(check, body, walked, asked)
+            let saved: Vec<(Expected<Unknown>, Value<Unknown>)> = check
+                .run()
+                .ends
+                .iter()
+                .map(|end| (end.result, end.value))
+                .collect();
+            let mut seen = Vec::with_capacity(saved.len());
+            for (at, &(result, value)) in saved.iter().enumerate() {
+                let result = if at == ends { asked } else { result };
+                seen.push((result, rebinding.read(check, value, inside)?));
+            }
+            for (end, (result, value)) in check.run_mut().ends.iter_mut().zip(seen) {
+                (end.result, end.value) = (result, value);
+            }
+            let walked = front::body(check, asked, |check| self::body(check, body, asked));
+            for (end, (result, value)) in check.run_mut().ends.iter_mut().zip(saved) {
+                (end.result, end.value) = (result, value);
+            }
+            walked
         },
     );
     check.run_mut().leave(inside);
@@ -759,6 +837,8 @@ fn signature<'s>(
         .chain(carried)
         .map(|name| Ok((*name, type_of(check, name)?, mark_of(check, name))))
         .collect::<Elab<_>>()?;
+    let names: Vec<Option<&str>> = given.iter().map(|(name, _, _)| Some(*name)).collect();
+    let rebinding = Rebinding::of(check, &names);
     let depth = check.run().scope.len();
     let source = SourceBinders::new(check, invariants);
     let typed = check.function_type(
@@ -768,7 +848,7 @@ fn signature<'s>(
         false,
         |check, position, _| match given.get(position) {
             Some(&(name, type_, mark)) => {
-                let type_ = check.written_typed(type_)?;
+                let type_ = rebinding.written(check, type_, depth, position)?;
                 let name = Some(check.run_mut().writer.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
@@ -797,7 +877,7 @@ fn signature<'s>(
             Some(&(name, _, mark)) => check.run_mut().enter_marked(Some(name), local, mark),
             None => source.bound(check, position - given.len(), local),
         },
-        |check, _| Ok(check.written_typed(result)?),
+        |check, _| rebinding.written(check, result, depth, given.len()),
     );
     check.run_mut().leave(depth);
     Ok(typed?.0)
@@ -1169,6 +1249,8 @@ fn label_signature<'s>(
     for name in carried {
         given.push((Some(*name), type_of(check, name)?));
     }
+    let names: Vec<Option<&str>> = given.iter().map(|(name, _)| *name).collect();
+    let rebinding = Rebinding::of(check, &names);
     let depth = check.run().scope.len();
     let typed = check.function_type(
         Fresh::NEW,
@@ -1177,7 +1259,7 @@ fn label_signature<'s>(
         false,
         |check, position, _| {
             let (name, type_) = given[position];
-            let type_ = check.written_typed(type_)?;
+            let type_ = rebinding.written(check, type_, depth, position)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
