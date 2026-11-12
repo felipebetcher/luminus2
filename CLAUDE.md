@@ -37,7 +37,8 @@ is your call, and you will keep building on it.
 
 These are the principles of the project. Each gives its reason, so that
 where two of them pull apart you can weigh them; `README.md` says what
-comes first (every valid program accepted, then speed, then simplicity).
+comes first (every program the theory allows can be written, then speed,
+then simplicity).
 They are for the compiler's own code as much as for the rules of the
 language.
 

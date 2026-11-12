@@ -13,8 +13,12 @@ out of bounds, no overflow, no leak of a linear resource, no double free.
 
 ## What comes first
 
-1. Every program the theory allows is accepted. A valid program the
-   compiler refuses is a defect of the compiler.
+1. Every program the theory allows can be written. What the theory or the
+   language makes impossible to say is a defect. A form may be refused
+   when the same program is written another way at no cost and with
+   nothing implicit, such as naming a part as a local first, which is
+   often the clearer program. The refusal is then a rule of the language,
+   and its error says how to write it.
 2. Speed: of the program that comes out, then of the compiler.
 3. Simplicity.
 
