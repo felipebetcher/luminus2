@@ -349,7 +349,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 continue;
             }
             if let Some((number, field)) = self.integer_constructor(head) {
-                if number == 1 {
+                if number == crate::rules::numbers::NEGATIVE {
                     form.constant = form.constant.plus(&coefficient.negated());
                     waits(&mut work, field, coefficient.negated());
                 } else {

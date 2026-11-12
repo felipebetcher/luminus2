@@ -137,20 +137,11 @@ pub(crate) fn number(
             bits: Some(_),
         } => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
         Numeric::Integer => {
-            // `-n` is `.Negative(n - 1)`: every integer has one
-            // spelling.
-            let field = if negative {
-                natural::difference(&words, &[1]).expect("below zero")
-            } else {
-                words
-            };
-            construct_numbered(
-                check,
-                node,
-                expected,
-                u32::from(negative),
-                |check, asked| Ok(check.number(Fresh::NEW, asked, false, &field)?),
-            )
+            let (constructor, field) = luminus_kernel::integer_spelling(negative, &words)
+                .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
+            construct_numbered(check, node, expected, constructor, |check, asked| {
+                Ok(check.number(Fresh::NEW, asked, false, &field)?)
+            })
         }
         Numeric::Fixed { .. } => Err(not_read(
             check,

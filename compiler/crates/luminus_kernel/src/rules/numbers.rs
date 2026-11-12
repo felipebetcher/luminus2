@@ -787,21 +787,36 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                 };
                 let natural = self.companion(run, former, natural)?;
                 let of = self.bare(natural);
-                let value = if negative {
-                    let before = natural::difference(&words, &[1]).ok_or(Wrong::Malformed)?;
-                    self.number(of, &before)
-                } else {
-                    self.number(of, &words)
-                };
+                let (constructor, field) =
+                    integer_spelling(negative, &words).ok_or(Wrong::Malformed)?;
+                let value = self.number(of, &field);
                 Ok(Some(self.signed(
                     run,
                     call,
                     integer,
-                    usize::from(negative),
+                    constructor as usize,
                     value,
                 )?))
             }
             _ => Ok(None),
         }
+    }
+}
+
+/// The constructor of the `Integer` that holds the integers below zero:
+/// `.Negative(b)` is `-(b + 1)`, and `.NonNegative(a)`, the first, is
+/// `a`, as the equations of `signed_difference` state (`known.rs` checks
+/// them). Every integer has one spelling.
+pub const NEGATIVE: u32 = 1;
+
+/// How an integer is written with the constructors of the `Integer`:
+/// the number of its constructor, and the magnitude of its field. None
+/// for zero below zero, which no integer is. O(the words).
+#[must_use]
+pub fn integer_spelling(negative: bool, words: &[u32]) -> Option<(u32, Vec<u32>)> {
+    if negative {
+        Some((NEGATIVE, natural::difference(words, &[1])?))
+    } else {
+        Some((0, words.to_vec()))
     }
 }

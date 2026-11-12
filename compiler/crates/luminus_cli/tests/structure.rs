@@ -66,6 +66,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          either way finds the same binder",
     ),
     (
+        "luminus_kernel/src/rules/numbers.rs",
+        &["NEGATIVE"],
+        "a mark: the constructor of the Integer below zero, which known.rs checks",
+    ),
+    (
         "luminus_kernel/src/rules/reads.rs",
         &["WHOLE"],
         "a mark: a variable read whole, not a field of it",

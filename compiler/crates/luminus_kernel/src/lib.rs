@@ -16,6 +16,7 @@ pub use rules::count::{
 pub use rules::evaluate::Arm;
 pub use rules::level::{Found, Level};
 pub use rules::matching::{BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking};
+pub use rules::numbers::integer_spelling;
 pub use rules::rules_in_force::{Rule, Rules, Symbol};
 pub use rules::run::{
     Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Shortcuts, Tuning, Wrong,
