@@ -172,6 +172,12 @@ impl Sequence {
     pub fn inside(&self) -> Environment {
         Environment::of(self.outside, self.frame, self.given)
     }
+
+    /// How many names it still takes.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        (self.slots - self.given) as usize
+    }
 }
 
 /// A statement that binds one name, between its type and its value
@@ -1445,6 +1451,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Gives the next name of a sequence what it stands for.
+    /// Makes room for `names` more names in a sequence that is being
+    /// written: where it takes fewer, a frame at least twice as large
+    /// goes on inside it, so n names cost O(n) slots. A sequence read
+    /// from a finished term states its names and is never given room.
+    pub fn room(&mut self, sequence: &mut Sequence, names: usize) {
+        if sequence.left() < names {
+            let slots = (2 * sequence.slots as usize).max(names);
+            *sequence = self.sequence(sequence.inside(), slots);
+        }
+    }
+
     pub(crate) fn give_value(
         &mut self,
         sequence: &mut Sequence,
@@ -2705,6 +2722,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         &own,
                         default,
                         expected,
+                        |_, _, _| {},
                         |_, _, _| fields += 1,
                         |check, hypothesis| {
                             check.stated_hypothesis(term, Some(cursor), &hypothesis)

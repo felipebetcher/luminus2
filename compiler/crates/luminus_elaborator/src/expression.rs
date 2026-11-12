@@ -2087,10 +2087,6 @@ fn reflexivity(
 /// of the kernel's sequence its names fill.
 pub(crate) struct Writing<'s> {
     pub(crate) sequence: Sequence,
-    /// How many names the frame still takes.
-    left: usize,
-    /// How many names the frame was opened for.
-    capacity: usize,
     pub(crate) statements: Vec<Bound>,
     names: Vec<(Variable, Option<Name>)>,
     /// The names the statement in work bound, to refuse one bound twice.
@@ -2107,11 +2103,8 @@ pub(crate) struct Writing<'s> {
 impl<'s> Writing<'s> {
     pub(crate) fn new(check: &mut Ck<'s>, names: usize) -> Self {
         let environment = check.run().environment;
-        let capacity = names.max(1);
         Self {
-            sequence: check.sequence(environment, capacity),
-            left: capacity,
-            capacity,
+            sequence: check.sequence(environment, names.max(1)),
             statements: Vec::new(),
             names: Vec::new(),
             in_statement: Vec::new(),
@@ -2123,12 +2116,7 @@ impl<'s> Writing<'s> {
     /// Makes room for `names` more names: where the frame has none left,
     /// a frame twice as large goes on inside it.
     pub(crate) fn reserve(&mut self, check: &mut Ck<'s>, names: usize) {
-        if self.left < names {
-            self.capacity = (2 * self.capacity).max(names);
-            self.sequence = check.sequence(self.sequence.inside(), self.capacity);
-            self.left = self.capacity;
-        }
-        self.left -= names;
+        check.room(&mut self.sequence, names);
     }
 
     /// A statement that binds a term already written, of the type found

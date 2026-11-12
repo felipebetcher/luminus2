@@ -1183,9 +1183,6 @@ impl Rows {
                         }
                         None => Vec::new(),
                     };
-                    // Whether the statement has hypotheses is known with
-                    // its unification: their names are added as they come.
-                    writing.reserve(check, signs.len());
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let taking = check.take_statement(
                         &mut writing.sequence,
@@ -1196,6 +1193,9 @@ impl Rows {
                         &own,
                         default,
                         expected,
+                        // Whether the statement has hypotheses is known
+                        // with its unification.
+                        |check, sequence, names| check.room(sequence, names),
                         |_, _, binding| bindings.push(binding),
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {

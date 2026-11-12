@@ -46,3 +46,14 @@ both = function (T: ghost Type, n: Natural, a: Vector(T, n), b: Vector(T, n)) ->
     .Prepend(k, g, more) = b;
     k
 };
+
+// A statement binds its hypotheses as names too, and what the rest of
+// the block binds in front of a statement comes after them.
+external Resource: linear Type;
+external make: function (color: Color) -> Resource;
+external spend: function (resource: Resource) -> Color;
+external chosen: Option(Color);
+after_a_hypothesis = function (color: Color) -> Color {
+    .None = chosen else { .Some(value) { value } };
+    { spend(make(color)) }
+};

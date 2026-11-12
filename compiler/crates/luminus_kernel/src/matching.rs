@@ -1064,9 +1064,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the next statement on, then each hypothesis, and what the
     /// unification defines stays in force to the end of the sequence. `own` and `default` say which
     /// other constructors have a branch, as for a `match`; such a branch
-    /// gives the value of the sequence, of the type `expected`. `bound` is
-    /// told each field and then each hypothesis; `hypothesis`, `branch`
-    /// and `missing` are those of `eliminate`.
+    /// gives the value of the sequence, of the type `expected`. `room` is
+    /// told how many names the statement is about to bind, which a driver
+    /// that writes the sequence makes room for (`Check::room`) and one
+    /// that reads a finished term does not; `bound` is told each field
+    /// and then each hypothesis; `hypothesis`, `branch` and `missing` are
+    /// those of `eliminate`.
     /// The driver gives the answer back at the end of the sequence
     /// (`take_ends`), the last taken first.
     ///
@@ -1085,6 +1088,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         own: &[u32],
         default: bool,
         expected: Value<R::Unknown>,
+        room: impl FnOnce(&mut Self, &mut Sequence, usize),
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         mut hypothesis: impl FnMut(
             &mut Self,
@@ -1187,6 +1191,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (local, value) in defined {
             self.refined(local, value);
         }
+        // How many names the statement binds is known here and not
+        // before: its fields, and one for each equation left.
+        room(self, sequence, constructed.fields.len() + left.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
             self.give_value(sequence, *variable).map_err(refusal)?;
             bound(self, field, *variable);

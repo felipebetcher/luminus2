@@ -2267,8 +2267,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 entry.agree += 1;
                 agreed += 1;
             } else {
-                join
-                    .touched
+                join.touched
                     .push((node, (entry.stamp, entry.agree, entry.joined)));
                 entry.stamp = number;
                 entry.agree = returning;
