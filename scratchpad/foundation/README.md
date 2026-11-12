@@ -252,8 +252,8 @@ built yet, and what is open.
   (`luminus_kernel`, `unify.rs`, `matching.rs`).
 - A row of a `match` reached on two paths has one body, a join point
   bound in front before the tree is written (`luminus_elaborator`,
-  `rows.rs`). An or-pattern in a binding with `else` waits for its
-  label (phase 16c). The hypothesis that a row's path is none of the
+  `rows.rs`); an or-pattern in a binding with `else` is a label whose
+  body is the rest of the block. The hypothesis that a row's path is none of the
   earlier rows made only of constructors is phase 19's.
 - A path is not refined as it stands (`language/syntax.md`,
   Refinement): `match pair.first` learns of `pair.first` in the type

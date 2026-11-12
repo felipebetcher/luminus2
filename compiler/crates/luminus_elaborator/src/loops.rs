@@ -953,6 +953,55 @@ pub(crate) fn carried<'s>(check: &mut Ck<'s>, body: Node, written: &[&'s str]) -
     Ok(carried)
 }
 
+/// The values used once around a statement that the rest of its block
+/// reads, but the names `bound` the statement binds: what a label whose
+/// body is that rest is given, since the body reads no value used once
+/// from before it (`luminus_kernel`, `join.rs`). O(the places of the
+/// names of the statement), beside the places read once.
+pub(crate) fn used_once_in_rest<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    bound: &[&'s str],
+) -> Elab<Vec<&'s str>> {
+    let run = check.run_mut();
+    let statement = run.statement;
+    let (places, parents) = run.name_places.get_or_insert_with(|| places_of(statement));
+    let mut at = node;
+    let block = loop {
+        match parents[at.index()] {
+            Some(parent) if statement.kind(parent) == NodeKind::Block => break Some(parent),
+            Some(parent) => at = parent,
+            None => break None,
+        }
+    };
+    let Some(block) = block else {
+        return Ok(Vec::new());
+    };
+    let end =
+        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let (from, to) = (end(node), end(block));
+    let mut read: Vec<&'s str> = places
+        .iter()
+        .filter(|(_, places)| {
+            let first = places.partition_point(|&place| place < from);
+            places.get(first).is_some_and(|&place| place < to)
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    read.sort_unstable();
+    let mut carried = Vec::new();
+    for name in read {
+        if bound.contains(&name) || local_of(check, name).is_none() {
+            continue;
+        }
+        let type_ = type_of(check, name)?;
+        if let Ok(Held::Linear | Held::Tracked) = check.held(mark_of(check, name), type_, Held::Linear) {
+            carried.push(name);
+        }
+    }
+    Ok(carried)
+}
+
 /// The result of a part opened in front of the statement in work: each
 /// name written and carried bound again, and the value. The answer is
 /// the value.

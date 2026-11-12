@@ -268,6 +268,10 @@ const DECIDERS: &[Decider] = &[
                 "a loop's join point, which hands in no part",
             ),
             (
+                "luminus_elaborator/src/rows.rs method sides_with_exits",
+                "the label the sides of a binding with else call, whose entry is walked inside, which hands in no part",
+            ),
+            (
                 "luminus_elaborator/src/rows.rs method join_row",
                 "the join point of a body several leaves take, which hands in no part",
             ),

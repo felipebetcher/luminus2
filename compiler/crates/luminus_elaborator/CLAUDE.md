@@ -45,7 +45,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   by a pattern is the same rows with one that goes on with the block,
   each split a statement that takes the value apart. A binding whose
   pattern has sides is the `match` of its sides, each giving the tuple
-  of the names it bound, and the statement that opens the tuple; a
+  of the names it bound, and the statement that opens the tuple; with
+  `else`, the rest of the block is a label whose entry is the `match`
+  of its sides and of its other branches, each side calling it; a
   pattern as a binder of a lambda is a binding of the binder at the
   head of the body.
 - `literals`: a number and a list, each one node at the type expected
@@ -264,8 +266,7 @@ would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a `type`
-in a block; an or-pattern in a binding with `else`, whose sides and
-exits no statement holds together; a part whose walk waited on an unknown and that then gives a
+in a block; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; an inferred measure (LUS5005),

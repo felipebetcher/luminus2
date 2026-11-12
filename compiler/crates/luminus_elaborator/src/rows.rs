@@ -96,7 +96,7 @@ enum Stands {
 }
 
 /// What a row gives where it is taken.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Gives {
     /// The body of a branch.
     Body(Node),
@@ -142,6 +142,9 @@ pub(crate) struct Rows {
     /// The join point of each body that more than one leaf takes, by the
     /// node of the body (`join_row`).
     joins: HashMap<Node, Join>,
+    /// The label the sides of a binding with `else` call, whose body is
+    /// the rest of the block (`sides_with_exits`).
+    rest: Option<Join>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: a leaf there is no code, and is written in place.
     dead: u32,
@@ -213,6 +216,7 @@ pub(crate) fn match_rows<'s>(
         from: HashMap::new(),
         taken: HashMap::new(),
         joins: HashMap::new(),
+        rest: None,
         dead: 0,
     };
     let written: Vec<Row> = branches
@@ -261,10 +265,14 @@ pub(crate) fn bind_rows<'s>(
         from: HashMap::new(),
         taken: HashMap::new(),
         joins: HashMap::new(),
+        rest: None,
         dead: 0,
     };
-    if others.is_empty() && has_sides(check, pattern) {
-        return rows.bind_sides(check, writing, pattern);
+    if has_sides(check, pattern) {
+        return match others.is_empty() {
+            true => rows.bind_sides(check, writing, pattern),
+            false => rows.sides_with_exits(check, writing, pattern, others),
+        };
     }
     let mut written = vec![Row {
         tests: vec![(0, pattern)],
@@ -912,7 +920,10 @@ impl Rows {
         }
         own.sort_unstable();
         own.dedup();
-        Ok((numbers, own, default))
+        // A default branch stands for the constructors with no row of
+        // their own: where there is none, it is not written.
+        let covered = own.len() + usize::from(but.is_some());
+        Ok((numbers, own, default && covered < constructors.len()))
     }
 
     /// The rows an arm of a split holds: those that name its constructor
@@ -979,9 +990,6 @@ impl Rows {
         row: &Row,
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
-        if row.gives == Gives::Rest {
-            return Err(Wrong::Malformed.into());
-        }
         if self.subject.is_some() && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
@@ -1008,7 +1016,17 @@ impl Rows {
                 }
             },
             Gives::Names => self.names(check, row, expected),
-            Gives::Rest => Err(Wrong::Malformed.into()),
+            // A side of a binding with `else` goes on with the rest of the
+            // block, the label it calls.
+            Gives::Rest => {
+                let Some(join) = &self.rest else {
+                    return Err(Wrong::Malformed.into());
+                };
+                let (local, names, carried) =
+                    (join.local, join.names.clone(), join.carried.clone());
+                let node = self.node;
+                self.called(check, row, node, (local, &names, &carried), expected)
+            }
         }
     }
 
@@ -1059,14 +1077,13 @@ impl Rows {
         if rows.len() < 2 && !has_alternatives(check, rows) {
             return Ok(Vec::new());
         }
-        let mut reached: HashMap<Node, Reached> = HashMap::new();
-        let places = self.places.len();
-        let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
-        self.places.truncate(places);
-        counted?;
-        let mut shared: Vec<(Node, Reached)> = reached
+        let mut shared: Vec<(Node, Reached)> = self
+            .reached(check, rows)?
             .into_iter()
-            .filter(|(_, reached)| reached.live > 1)
+            .filter_map(|(gives, reached)| match gives {
+                Gives::Body(body) if reached.live > 1 => Some((body, reached)),
+                _ => None,
+            })
             .collect();
         shared.sort_by_key(|(body, _)| body.index());
         Ok(shared)
@@ -1127,7 +1144,7 @@ impl Rows {
         let all: Vec<&'s str> = texts.iter().chain(carried).copied().collect();
         writing.reserve(check, 1);
         let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-            Self::join_signature(check, kind, body, (names, carried), expected)
+            Self::join_signature(check, kind, body, (names, carried), (expected, true))
         })?;
         check.run_mut().enter(None, binding.name());
         let inside = check.run().scope.len();
@@ -1164,7 +1181,7 @@ impl Rows {
         kind: luminus_terms::Kind,
         body: Node,
         (names, carried): (&[(Token, Value<Unknown>, Value<Unknown>)], &[&'s str]),
-        expected: Expected<Unknown>,
+        (expected, over_binders): (Expected<Unknown>, bool),
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
         // Each binder stands for the local of a name's place, or of a
@@ -1217,10 +1234,25 @@ impl Rows {
             },
             |_, _, _, _| Ok(DefaultPart::Written),
             |check, position, local| check.run_mut().enter(Some(given[position].0), local),
-            |check, _| Ok(check.written_typed_naming(expected.type_(), &naming(given.len()))?),
+            // A join point gives its type over its binders; a label gives
+            // the type of its sequence.
+            |check, _| {
+                let naming = if over_binders { naming(given.len()) } else { Vec::new() };
+                Ok(check.written_typed_naming(expected.type_(), &naming)?)
+            },
         );
         check.run_mut().leave(depth);
         Ok(typed?.0)
+    }
+
+    /// What each body of the rows is reached by (`reach`).
+    fn reached(&mut self, check: &mut Ck<'_>, rows: &[Row]) -> Elab<HashMap<Gives, Reached>> {
+        let mut reached = HashMap::new();
+        let places = self.places.len();
+        let counted = check.nested(|check| self.reach(check, rows.to_vec(), &mut reached));
+        self.places.truncate(places);
+        counted?;
+        Ok(reached)
     }
 
     /// The tree walked as `tree` writes it, writing nothing: at each
@@ -1233,7 +1265,7 @@ impl Rows {
         &mut self,
         check: &mut Ck<'_>,
         rows: Vec<Row>,
-        reached: &mut HashMap<Node, Reached>,
+        reached: &mut HashMap<Gives, Reached>,
     ) -> Elab<()> {
         let rows = self.read(check, rows)?;
         let (place, pattern) = match rows.first() {
@@ -1241,20 +1273,18 @@ impl Rows {
             Some(first) => match first.tests.first() {
                 Some(test) => *test,
                 None => {
-                    if let Gives::Body(body) = first.gives {
-                        let entry = reached.entry(body).or_insert(Reached {
-                            live: 0,
-                            names: Vec::new(),
-                        });
-                        if entry.live == 0 {
-                            entry.names = first
-                                .names
-                                .iter()
-                                .map(|&(name, at)| (name, self.places[at].type_, self.places[at].value))
-                                .collect();
-                        }
-                        entry.live += 1;
+                    let entry = reached.entry(first.gives).or_insert(Reached {
+                        live: 0,
+                        names: Vec::new(),
+                    });
+                    if entry.live == 0 {
+                        entry.names = first
+                            .names
+                            .iter()
+                            .map(|&(name, at)| (name, self.places[at].type_, self.places[at].value))
+                            .collect();
                     }
+                    entry.live += 1;
                     return Ok(());
                 }
             },
@@ -1410,6 +1440,86 @@ impl Rows {
         crate::expression::checked(check, self.node, typed, expected)
     }
 
+    /// A binding whose pattern has sides and whose `else` has branches,
+    /// `p | q = e else { ... }; rest`, which is `match e { p | q { rest }
+    /// ... }` (`language/syntax.md`, Patterns in a binding): the rest of
+    /// the block is a label bound in front of the statement, whose
+    /// parameters are the names the sides bind, at their types on the
+    /// first side, and the values used once that the rest reads; its
+    /// entry is the `match`, whose sides call it and whose other branches
+    /// give the value of the block. So the rest is read once and the
+    /// block stays flat, as after a part that jumps (`loops.rs`, `label`).
+    fn sides_with_exits<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        pattern: Node,
+        others: &[(Node, Node)],
+    ) -> Elab<()> {
+        let mut rows = vec![Row {
+            tests: vec![(0, pattern)],
+            names: Vec::new(),
+            gives: Gives::Rest,
+        }];
+        rows.extend(others.iter().map(|&(pattern, body)| Row {
+            tests: vec![(0, pattern)],
+            names: Vec::new(),
+            gives: Gives::Body(body),
+        }));
+        let names = self
+            .reached(check, &rows)?
+            .remove(&Gives::Rest)
+            .map(|reached| reached.names)
+            .unwrap_or_default();
+        let statement = check.run().statement;
+        let texts: Vec<&'s str> = names
+            .iter()
+            .map(|(name, _, _)| statement.token_text(*name))
+            .collect();
+        let carried = crate::loops::used_once_in_rest(check, self.node, &texts)?;
+        let all: Vec<&'s str> = texts.iter().chain(&carried).copied().collect();
+        let kind = match check.standing() {
+            luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
+            _ => luminus_terms::Kind::Runs,
+        };
+        let expected = check.sequence_type(&mut writing.sequence)?;
+        let node = self.node;
+        let mark = check.began().raised();
+        let mut bound = Vec::with_capacity(all.len());
+        let at = writing.statement;
+        let made = check.in_front(at, (), |check, ()| {
+            writing.reserve(check, all.len() + 1);
+            let binding =
+                check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
+                    Self::join_signature(check, kind, node, (&names, &carried), (expected, false))
+                })?;
+            check.run_mut().enter(None, binding.name());
+            self.rest = Some(Join {
+                local: binding.name(),
+                names: texts.iter().map(|text| (*text).to_owned()).collect(),
+                carried: carried.iter().map(|text| (*text).to_owned()).collect(),
+                gives: expected.type_(),
+            });
+            let entry = front::body(check, expected, |check| self.tree(check, rows, expected));
+            self.rest = None;
+            check.label_ends(&mut writing.sequence, binding, entry?, |check, position, local| {
+                bound.push((all[position], local));
+                Some(check.run_mut().writer.name(all[position]))
+            })?;
+            Ok::<_, Stop>(())
+        });
+        made?;
+        // The parameters are names of the sequence from here on.
+        for (name, local) in bound {
+            writing.entered(check, Some(name), local);
+        }
+        let verdict = check.verdict_since(mark);
+        let members = check.undecided_since(mark).to_vec();
+        writing.holds.join(verdict, &members);
+        check.bound_since(mark);
+        Ok(())
+    }
+
     /// A binding whose pattern has sides, `p | q = e;`: the `match` of
     /// its sides, each giving the tuple of the names it bound, and the
     /// statement that opens the tuple. The rest of the block is then
@@ -1544,13 +1654,9 @@ impl Rows {
     ) -> Elab<()> {
         loop {
             rows = self.read(check, rows)?;
+            // A pattern with sides is read by its sides (`bind_rows`).
             let Some(first) = rows.first().filter(|row| row.gives == Gives::Rest) else {
-                // The pattern of the statement is one of several sides.
-                return Err(crate::expression::not_read(
-                    check,
-                    self.node,
-                    "an or-pattern in a binding",
-                ));
+                return Err(Wrong::Malformed.into());
             };
             let Some(&(place, pattern)) = first.tests.first() else {
                 let statement = check.run().statement;
