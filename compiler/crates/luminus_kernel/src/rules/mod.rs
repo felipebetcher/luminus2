@@ -13,6 +13,7 @@ pub(crate) mod constant;
 pub(crate) mod convert;
 pub(crate) mod count;
 pub(crate) mod equality;
+pub(crate) mod equation;
 pub(crate) mod evaluate;
 pub(crate) mod known;
 pub(crate) mod level;

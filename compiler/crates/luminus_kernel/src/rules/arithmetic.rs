@@ -172,6 +172,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Some((number, self.state.region.value(arguments.start)?))
     }
 
+    /// A value read as a closed integer: whether it is below zero, and
+    /// its magnitude; none where it is not closed. O(what `linear`
+    /// reads).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn closed_integer(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<(bool, Vec<u32>)>, Wrong> {
+        Ok(match self.linear(value, true)? {
+            Some(form) if form.atoms.is_empty() => {
+                Some((form.constant.negative, form.constant.magnitude))
+            }
+            _ => None,
+        })
+    }
+
     /// Whether a value, as it stands, has a head the arithmetic reads:
     /// a number, a constructor of a number, or a call of the sum, of
     /// the product or of the signed difference. O(1).

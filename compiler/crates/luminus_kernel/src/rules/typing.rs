@@ -435,9 +435,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 from = read;
                 continue;
             }
-            // A cast at the head is opened by the rules of a cast, and a
-            // `match` on a proof by its indices: both compare
-            // (`cast.rs`, `proposition.rs`).
+            // A cast at the head, a `match` on a proof and a call of a
+            // declared function whose result names its value are opened
+            // by rules that compare (`Check::compared_step`).
             let Value::Neutral(neutral) = value else {
                 return Ok(value);
             };
@@ -450,12 +450,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             {
                 return Ok(value);
             }
-            let stepped = match self.cast_step(neutral)? {
-                // It reads the weak head of a type, which may come back
-                // here.
-                None => self.nested(|check| check.match_step(neutral))?,
-                stepped => stepped,
-            };
+            let stepped = self.compared_step(neutral)?;
             match stepped {
                 Some(stepped) => from = stepped,
                 None => {

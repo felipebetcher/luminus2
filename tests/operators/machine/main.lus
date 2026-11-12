@@ -1,35 +1,38 @@
 // Anywhere a number of the checker is not expected, an operator is the
 // machine's, on two integers of one fixed type: the call of an external
-// of `std.fixed_integers`, whose result is its first field.
+// of `std.fixed_integers`, whose result is its first field. What it owes
+// is left out, and a proof in scope gives it.
 
-adds = function (a: u64, b: u64) -> u64 { a + b };
-takes = function (a: i32, b: i32) -> i32 { a - b };
-scales = function (a: u8, b: u8) -> u8 { a * b };
-divides = function (a: u16, b: u16) -> u16 { a / b };
-remains = function (a: i64, b: i64) -> i64 { a % b };
+adds = function (a: u64, b: u64, fits: Fits(.Sum, a, b)) -> u64 { a + b };
+takes = function (a: i32, b: i32, fits: Fits(.Difference, a, b), under: Under(.Difference, a, b)) -> i32 {
+    a - b
+};
+scales = function (a: u8, b: u8, fits: Fits(.Product, a, b)) -> u8 { a * b };
+divides = function (a: u16, b: u16, not_zero: NotZero(b)) -> u16 { a / b };
+remains = function (a: i64, b: i64, not_zero: NotZero(b), divides: Divides(a, b)) -> i64 { a % b };
 
 // A literal takes the type of the other operand, and the type expected
-// reaches the operands.
-more = function (a: u64) -> u64 { a + 1 };
+// reaches the operands. On literals what is owed is a type of one value.
+more = function (a: u64, fits: Fits(.Sum, a, 1)) -> u64 { a + 1 };
 both = function () -> u8 { 2 + 3 };
-chain = function (a: u64) -> u64 { a + 1 + a };
-nested = function (a: u32, b: u32) -> u32 { a * { b + 1 } };
 
 // An operator inside an expression is bound in front of its statement.
-passes = function (a: u64, b: u64) -> u64 { adds(a + b, b) };
-bound = function (a: u64, b: u64) -> u64 {
+passes = function (a: u64, b: u64, fits: Fits(.Sum, a, b), again: Fits(.Sum, a + b, b)) -> u64 {
+    adds(a + b, b, again)
+};
+bound = function (a: u64, b: u64, fits: Fits(.Sum, a, b)) -> u64 {
     sum = a + b;
-    sum * 2
+    sum
 };
 
 // A tuple pattern on an operator names its result and its equation.
-names = function (a: u32, b: u32) -> u32 {
+names = function (a: u32, b: u32, fits: Fits(.Sum, a, b)) -> u32 {
     (sum = s, same = e) = a + b;
     s
 };
-states = function (a: u32, b: u32) -> u32 {
+states = function (a: u32, b: u32, fits: Fits(.Difference, a, b)) -> u32 {
     (difference = d, same = e) = a - b;
-    stated: integer(d) == integer(a) - integer(b) = e;
+    stated: Is(.Difference, d, a, b) = e;
     d
 };
 
@@ -42,7 +45,7 @@ differs = function (a: u64, b: u64) -> Decision(a != b) { a != b };
 against = function (a: u8) -> Decision(a < 10) { a < 10 };
 
 // An operator inside a comparison that decides is the machine's too.
-summed = function (a: u8, b: u8, c: u8) -> u8 {
+summed = function (a: u8, b: u8, c: u8, fits: Fits(.Sum, a, b)) -> u8 {
     answer = a + b < c;
     a
 };
@@ -52,4 +55,10 @@ ordered = function (a: i8, b: i8, proof: a < b) -> integer(a) < integer(b) { pro
 
 // In an erased position an operator of the machine stands in place.
 Holds = type (x: u8) { () };
-erased = function (a: u8, b: u8, value: Holds(a + b)) -> Holds(a + b) { value };
+erased = function (a: u8, b: u8, fits: Fits(.Sum, a, b), value: Holds(a + b)) -> Holds(a + b) { value };
+
+// On literals the operation computes: its result and its equation.
+computed: Equal(T = u64, 4000 + 96, 4096) = .Reflexivity;
+signed: Equal(T = i8, 5 - 7, -2) = .Reflexivity;
+top: u8 = 2 + 3;
+read: Equal(top, 5) = .Reflexivity;

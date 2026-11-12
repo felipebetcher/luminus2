@@ -931,6 +931,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
+    /// The steps that open a neutral by comparing, in their one order:
+    /// a cast by the heads of its two types (`cast.rs`), a `match` on a
+    /// proof by its indices (`proposition.rs`), and a call of a
+    /// declared function whose result names its value (`equation.rs`).
+    /// `Check::weak_head` and conversion both ask here, so the two open
+    /// the same. Each reads the weak head of a type, which may come
+    /// back here.
+    pub(crate) fn compared_step(
+        &mut self,
+        neutral: Neutral<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        if let Some(stepped) = self.cast_step(neutral)? {
+            return Ok(Some(stepped));
+        }
+        if let Some(stepped) = self.nested(|check| check.match_step(neutral))? {
+            return Ok(Some(stepped));
+        }
+        self.nested(|check| check.equation_step(neutral))
+    }
+
     /// A neutral with its head opened; none where its head does not
     /// open. A call that is stuck is read by a rule of computation
     /// before it is opened to what it waits on (`computation.rs`).
@@ -951,10 +971,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(opened) = self.state.stepped(&self.run, neutral)? {
             return Ok(Some(opened));
         }
-        let opened = match self.cast_step(neutral)? {
-            None => self.nested(|check| check.match_step(neutral))?,
-            opened => opened,
-        };
+        let opened = self.compared_step(neutral)?;
         if opened.is_none() && self.state.settled(&self.run) == now {
             self.waits_whole(neutral, now);
         }

@@ -2,7 +2,7 @@
 // `library/fixed_integers.lus` that the compiler reads today, as they
 // are written there. Its `public` names are bare in every program, below
 // those of the prelude. The operations behind the operators have keys,
-// `sign: constant Sign = _`, which the compiler does not read yet.
+// `sign: constant Sign = _`.
 
 
 public Sign = ghost type { public Unsigned, public Signed };
@@ -78,5 +78,351 @@ public external integer_range_low: function (sign: Sign = _, width: Width = _, x
 public external integer_range_high: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
     -> x < range_high(sign, width);
 
-// Two integers of one type with the same value are the same integer. With it
-// the `.No` branch of `==` is a fact about numbers: a hole reads Not(Eq(a, b))
+
+public pattern = function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> Natural {
+    match sign {
+        .Unsigned { x }
+        .Signed { modulo(x, power_of_two(bits(width))) }
+    }
+};
+
+// ---- What an operation owes and gives --------------------------------------
+// Each is a `match` on the sign, of class `ghost` in both branches. The sign and
+// the width of each are found from the type of an operand, so a signature
+// writes `Fits(.Sum, a, b)`. `natural` stands under `.Unsigned` only: in that
+// branch the operands are of an unsigned type.
+
+// The five operations of arithmetic, and what each computes: on the values of
+// an unsigned type, and on those of a signed one.
+public Arithmetic = ghost type { public Sum, public Difference, public Product, public Quotient, public Remainder };
+
+public natural_operation = function (operation: Arithmetic, a: Natural, b: Natural) -> Natural {
+    match operation {
+        .Sum { a + b }
+        .Difference { truncated_difference(a, b) }
+        .Product { a * b }
+        .Quotient { natural_total_quotient(a, b) }
+        .Remainder { natural_total_remainder(a, b) }
+    }
+};
+
+public integer_operation = function (operation: Arithmetic, x: Integer, y: Integer) -> Integer {
+    match operation {
+        .Sum { x + y }
+        .Difference { x - y }
+        .Product { x * y }
+        .Quotient { integer_total_quotient(x, y) }
+        .Remainder { integer_total_remainder(x, y) }
+    }
+};
+
+// The value of `result` is what `operation` computes of the values of `a` and `b`.
+public Is = function (
+    sign: Sign = _,
+    width: Width = _,
+    operation: Arithmetic,
+    result: FixedInteger(sign, width),
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { result == natural_operation(operation, a, b) }
+        .Signed { result == integer_operation(operation, a, b) }
+    }
+};
+
+// That a result fits its type: what a sum, a difference and a product owe. On
+// an unsigned type a difference is not below zero, and any other result is
+// below pow2 of the width. On a signed type the result is not below the lowest
+// value, `Fits`, and is below one past the highest, `Under`.
+public Fits = function (
+    sign: Sign = _,
+    width: Width = _,
+    operation: Arithmetic,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned {
+            match operation {
+                .Difference { natural(b) <= natural(a) }
+                _ { natural_operation(operation, a, b) < power_of_two(bits(width)) }
+            }
+        }
+        .Signed { integer_low(width) <= integer_operation(operation, a, b) }
+    }
+};
+
+public Under = function (
+    sign: Sign = _,
+    width: Width = _,
+    operation: Arithmetic,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { Unit }
+        .Signed { integer_operation(operation, a, b) < integer_high(width) }
+    }
+};
+
+// That it does not: what the `.Error` of a checked form carries. On a signed
+// type, a result that is not below the lowest value is too high.
+public Misses = function (
+    sign: Sign = _,
+    width: Width = _,
+    operation: Arithmetic,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { Not(Fits(operation, a, b)) }
+        .Signed { function (fits: Fits(operation, a, b)) -> Not(Under(operation, a, b)) }
+    }
+};
+
+// The order of two integers of one type: `a < b`, and `a <= b`.
+FixedIntegerLess = function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width))
+    -> proposition Type {
+    match sign {
+        .Unsigned { natural(a) < natural(b) }
+        .Signed { integer(a) < integer(b) }
+    }
+};
+
+FixedIntegerLessOrEqual = function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width))
+    -> proposition Type {
+    match sign {
+        .Unsigned { natural(a) <= natural(b) }
+        .Signed { integer(a) <= integer(b) }
+    }
+};
+
+// What a division owes: the divisor is not zero, `NotZero`, and on a signed
+// type it is not -1 where the dividend is the lowest value, `Divides`. That
+// quotient alone does not fit its type.
+public NotZero = function (sign: Sign = _, width: Width = _, b: FixedInteger(sign, width)) -> ghost Type {
+    match sign {
+        .Unsigned { natural(b) != 0 }
+        .Signed { integer(b) != 0 }
+    }
+};
+
+public Divides = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { Unit }
+        .Signed { function (lowest: a == integer_low(width)) -> integer(b) != -1 }
+    }
+};
+
+// What the `.Error` of a checked division carries. On a signed type, a divisor
+// that is not zero is -1, under the lowest value.
+public DivisionMisses = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { natural(b) == 0 }
+        .Signed {
+            function (not_zero: integer(b) != 0)
+                -> (lowest: a == integer_low(width), minus_one: integer(b) == -1)
+        }
+    }
+};
+
+// A shift is by a count that is not below zero, `Counts`, and is below the
+// width, `Shifts`. shift(b) is that count. On a signed type both are facts of
+// integer(b): the count of a shift has the type of the value that is shifted.
+public Counts = function (sign: Sign = _, width: Width = _, b: FixedInteger(sign, width)) -> ghost Type {
+    match sign {
+        .Unsigned { Unit }
+        .Signed { 0 <= integer(b) }
+    }
+};
+
+public Shifts = function (sign: Sign = _, width: Width = _, b: FixedInteger(sign, width)) -> ghost Type {
+    match sign {
+        .Unsigned { b < bits(width) }
+        .Signed { integer(b) < .NonNegative(bits(width)) }
+    }
+};
+
+public ShiftMisses = function (sign: Sign = _, width: Width = _, b: FixedInteger(sign, width)) -> ghost Type {
+    match sign {
+        .Unsigned { Not(Shifts(b)) }
+        .Signed { function (counts: Counts(b)) -> Not(Shifts(b)) }
+    }
+};
+
+public shift = function (sign: Sign = _, width: Width = _, b: FixedInteger(sign, width)) -> Natural {
+    match sign {
+        .Unsigned { b }
+        .Signed { magnitude(b) }
+    }
+};
+
+// What a shift right gives: the quotient by pow2 of the count, rounded down.
+// On a signed type it keeps the sign.
+public ShiftedRight = function (
+    sign: Sign = _,
+    width: Width = _,
+    result: FixedInteger(sign, width),
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> ghost Type {
+    match sign {
+        .Unsigned { result == natural_total_quotient(a, power_of_two(shift(b))) }
+        .Signed { result == floored_quotient(a, power_of_two(shift(b))) }
+    }
+};
+
+// ---- The operators ---------------------------------------------------------
+
+// a + b, given that it fits.
+public external fixed_integer_sum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    fits: Fits(.Sum, a, b),
+    under: Under(.Sum, a, b),
+) -> (sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b));
+
+// a - b, given that it fits: on an unsigned type, that b is not above a.
+public external fixed_integer_difference: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    fits: Fits(.Difference, a, b),
+    under: Under(.Difference, a, b),
+) -> (difference: FixedInteger(sign, width), same: Is(.Difference, difference, a, b));
+
+// a * b, given that it fits. A product of two values that are not closed is an
+// atom to a hole: it takes a proof in scope that bounds it, or the program
+// calls mul_checked.
+public external fixed_integer_product: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    fits: Fits(.Product, a, b),
+    under: Under(.Product, a, b),
+) -> (product: FixedInteger(sign, width), same: Is(.Product, product, a, b));
+
+// a / b and a % b. On a signed type the quotient is rounded towards zero and
+// the remainder has the sign of `a`.
+public external fixed_integer_quotient: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    not_zero: NotZero(b),
+    divides: Divides(a, b),
+) -> (quotient: FixedInteger(sign, width), same: Is(.Quotient, quotient, a, b));
+
+public external fixed_integer_remainder: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    not_zero: NotZero(b),
+    divides: Divides(a, b),
+) -> (remainder: FixedInteger(sign, width), same: Is(.Remainder, remainder, a, b));
+
+// The and, the or and the exclusive or of the bits of a and b. They owe
+// nothing. Each equation is over `bitwise` of the prelude, which a hole reads
+// as an atom.
+public external and: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> (
+    result: FixedInteger(sign, width),
+    same: pattern(result) == bitwise(.And, bits(width), pattern(a), pattern(b)),
+);
+
+public external or: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> (
+    result: FixedInteger(sign, width),
+    same: pattern(result) == bitwise(.Or, bits(width), pattern(a), pattern(b)),
+);
+
+public external xor: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> (
+    result: FixedInteger(sign, width),
+    same: pattern(result) == bitwise(.Xor, bits(width), pattern(a), pattern(b)),
+);
+
+// a shifted left and right by b bits, given that the count is below the
+// width. The bits that a shift left pushes past the width are lost. A shift right of a signed integer
+// keeps its sign: it is the quotient by pow2 of the count, rounded down.
+public external shift_left: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    counts: Counts(b) = _,
+    shifts: Shifts(b) = _,
+) -> (
+    result: FixedInteger(sign, width),
+    same: pattern(result) == natural_total_remainder(pattern(a) * power_of_two(shift(b)), power_of_two(bits(width))),
+);
+
+public external shift_right: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    counts: Counts(b) = _,
+    shifts: Shifts(b) = _,
+) -> (result: FixedInteger(sign, width), same: ShiftedRight(result, a, b));
+
+// One comparison. The proof or the refutation is free: Dec is a tag. `a > b`
+// is `less` of `b` and `a`, and `a >= b` is `less_or_equal` of them: the operands are
+// bound in the order they are written before the comparison (lang.md 2.12).
+public external decide_fixed_integer_less: function (
+    sign: constant Sign,
+    width: constant Width,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> Decision(a < b);
+
+public external decide_fixed_integer_less_or_equal: function (
+    sign: constant Sign,
+    width: constant Width,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> Decision(a <= b);
+
+public external decide_fixed_integer_equal: function (
+    sign: constant Sign,
+    width: constant Width,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> Decision(a == b);
+
+public external decide_fixed_integer_not_equal: function (
+    sign: constant Sign,
+    width: constant Width,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> Decision(a != b);
+
+// ---- The wrapping forms ----------------------------------------------------

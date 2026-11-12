@@ -29,8 +29,9 @@
 //! tuple, the result and its equation. The call is bound in front of
 //! its statement and the operator is the first field of that name, so
 //! the equation is a field of a name in scope (Hoisting); where nothing
-//! runs it stands in place, and where code runs and no statement stands
-//! to take it, it is LUS2016. A tuple pattern on the operator names
+//! runs, and in what the checker computes, the top level among it, it
+//! stands in place, and where code runs and no statement stands to take
+//! it, it is LUS2016. A tuple pattern on the operator names
 //! both fields.
 //!
 //! Not read yet: the operators on floats and on addresses, an order at
@@ -366,7 +367,13 @@ fn arithmetic(
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
 fn machine_result(check: &mut Ck<'_>, node: Node, typed: Typed<Unknown>) -> Elab<Typed<Unknown>> {
-    let typed = if matches!(check.standing(), Standing::Erased) {
+    // Where nothing runs, and in what the checker computes, the top
+    // level among it, the call stands in place.
+    let in_place = matches!(
+        check.standing(),
+        Standing::Erased | Standing::Constant { .. }
+    ) || check.run().fronts.is_empty();
+    let typed = if in_place {
         typed
     } else {
         match crate::front::bound(check, node, typed)? {
