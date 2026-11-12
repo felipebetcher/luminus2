@@ -47,10 +47,7 @@ use std::collections::HashMap;
 use luminus_structures::{Id, Table, WordBuildHasher};
 
 use crate::form::{ABSOLUTE, Declaration, Term};
-use crate::store::{
-    AP, APPLICATION, BIND, BRANCH, CAST, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION, NUMBER,
-    Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE,
-};
+use crate::store::{BIND, Node, OPEN, Store, Tag};
 
 /// A child of a node: where its word is in the record of the node, the
 /// number of its offset, and whether the word packs it above a mark.
@@ -214,7 +211,7 @@ impl Sharer {
         let start = self.to.site_words.len() as u32;
         let mut sited = false;
         let (children, ordinals) = match node.tag() {
-            MENTION | SORT => {
+            Tag::Mention | Tag::Sort => {
                 if node.payload != 0 {
                     self.to.site_words.push(node.payload);
                     sited = true;
@@ -254,7 +251,7 @@ impl Sharer {
             }
         };
         let ordinals = match node.tag() {
-            APPLICATION => {
+            Tag::Application => {
                 let count = extra[1] as usize;
                 child(0, 0, false);
                 for argument in 0..count {
@@ -262,8 +259,8 @@ impl Sharer {
                 }
                 1 + count
             }
-            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => {
-                let count = (extra[0] >> 2) as usize;
+            Tag::FunctionType | Tag::Function | Tag::TupleType => {
+                let count = crate::store::head_count(extra[0]) as usize;
                 for binder in 0..count {
                     child(2 + 3 * binder, 1 + 2 * binder, false);
                     child(4 + 3 * binder, 2 + 2 * binder, true);
@@ -271,7 +268,7 @@ impl Sharer {
                 child(1, 0, false);
                 1 + 2 * count
             }
-            BRANCH => {
+            Tag::Branch => {
                 let (names, hypotheses) = (extra[0] as usize, extra[1] as usize);
                 for hypothesis in 0..hypotheses {
                     child(3 + names + hypothesis, 1 + hypothesis, false);
@@ -279,7 +276,7 @@ impl Sharer {
                 child(2, 0, false);
                 1 + hypotheses
             }
-            MATCH => {
+            Tag::Match => {
                 let count = extra[4] as usize;
                 for part in 0..4 {
                     child(part, part, false);
@@ -289,13 +286,13 @@ impl Sharer {
                 }
                 4 + count
             }
-            SEQUENCE => {
+            Tag::Sequence => {
                 // A word of the statements at `at` has the offset
                 // `at - 3`: the result has the first.
                 let mut at = 4;
                 for _ in 0..extra[2] {
-                    let names = (extra[at] >> 2) as usize;
-                    match extra[at] & 3 {
+                    let names = crate::store::head_count(extra[at]) as usize;
+                    match crate::store::head_kind(extra[at]) {
                         BIND => {
                             child(at + 1, at - 2, false);
                             child(at + 4, at + 1, false);
@@ -324,23 +321,23 @@ impl Sharer {
                 child(1, 0, false);
                 1 + extra[3] as usize
             }
-            TUPLE => {
+            Tag::Tuple => {
                 let count = extra[0] as usize;
                 for field in 0..count {
                     child(1 + field, field, false);
                 }
                 count
             }
-            PROJECTION | NUMBER => {
+            Tag::Projection | Tag::Number => {
                 child(0, 0, false);
                 1
             }
-            OFFSET => {
+            Tag::Offset => {
                 child(0, 0, false);
                 child(1, 1, false);
                 2
             }
-            LIST => {
+            Tag::List => {
                 let count = extra[1] as usize;
                 child(0, 0, false);
                 for item in 0..count {
@@ -348,13 +345,14 @@ impl Sharer {
                 }
                 1 + count
             }
-            CAST | AP => {
+            Tag::Cast | Tag::Ap => {
                 for part in 0..4 {
                     child(part, part, false);
                 }
                 4
             }
-            _ => 0,
+            // A leaf has no child, and a frozen block holds no unknown.
+            Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
         };
         (children, ordinals as u32)
     }
@@ -363,17 +361,20 @@ impl Sharer {
     fn record_length(&self, node: Node) -> usize {
         let extra = self.from.words(node);
         match node.tag() {
-            APPLICATION => 2 + extra[1] as usize,
-            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => 2 + 3 * (extra[0] >> 2) as usize,
-            BRANCH => 3 + (extra[0] + extra[1]) as usize,
-            MATCH => 5 + 2 * extra[4] as usize,
-            SEQUENCE => 4 + extra[3] as usize,
-            TUPLE => 1 + extra[0] as usize,
-            PROJECTION => 2,
-            NUMBER | OFFSET => 3 + extra[2] as usize,
-            LIST => 2 + extra[1] as usize,
-            CAST | AP => 4,
-            _ => 0,
+            Tag::Application => 2 + extra[1] as usize,
+            Tag::FunctionType | Tag::Function | Tag::TupleType => {
+                2 + 3 * crate::store::head_count(extra[0]) as usize
+            }
+            Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
+            Tag::Match => 5 + 2 * extra[4] as usize,
+            Tag::Sequence => 4 + extra[3] as usize,
+            Tag::Tuple => 1 + extra[0] as usize,
+            Tag::Projection => 2,
+            Tag::Number | Tag::Offset => 3 + extra[2] as usize,
+            Tag::List => 2 + extra[1] as usize,
+            Tag::Cast | Tag::Ap => 4,
+            // A leaf is its head and its payload.
+            Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
         }
     }
 
@@ -385,8 +386,8 @@ impl Sharer {
         let length = self.record_length(node);
         let mut key = vec![node.head];
         match node.tag() {
-            MENTION => key.push(u32::from(node.payload != 0)),
-            SORT => key.push(0),
+            Tag::Mention => key.push(u32::from(node.payload != 0)),
+            Tag::Sort => key.push(0),
             _ if length == 0 => key.push(node.payload),
             _ => {
                 let start = node.payload as usize;
@@ -397,6 +398,7 @@ impl Sharer {
                     let word = &mut key[1 + child.at as usize];
                     *word = if child.packed {
                         crate::store::with_default_word(*word, shared.node.word() + 1)
+                            .expect("a shared block holds no more terms than the copy")
                     } else {
                         shared.node.word()
                     };

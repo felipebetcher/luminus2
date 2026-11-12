@@ -32,11 +32,7 @@ use crate::form::{
     Declaration, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
 };
 use crate::levels::Levels;
-use crate::store::{
-    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION,
-    NUMBER, Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN,
-    VARIABLE, WAITS, pack_kind,
-};
+use crate::store::{BIND, Entry, Node, OPEN, Store, Tag, WAITS, pack_kind};
 
 pub struct Block {
     pub(crate) store: Store,
@@ -546,15 +542,15 @@ impl Freezer<'_> {
             }
         };
         match node.tag() {
-            UNKNOWN => child(self.solution(piece, node)?),
-            APPLICATION => {
+            Tag::Unknown => child(self.solution(piece, node)?),
+            Tag::Application => {
                 word(extra[0], 0);
                 for &argument in &extra[2..2 + extra[1] as usize] {
                     word(argument, 0);
                 }
             }
-            FUNCTION_TYPE | FUNCTION | TUPLE_TYPE => {
-                let count = extra[0] >> 2;
+            Tag::FunctionType | Tag::Function | Tag::TupleType => {
+                let count = crate::store::head_count(extra[0]);
                 for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
                     word(binder[0], position as u32);
                     word(
@@ -564,7 +560,7 @@ impl Freezer<'_> {
                 }
                 word(extra[1], count);
             }
-            BRANCH => {
+            Tag::Branch => {
                 let (names, hypotheses) = (extra[0], extra[1]);
                 let types = 3 + names as usize;
                 for (position, &type_) in
@@ -574,7 +570,7 @@ impl Freezer<'_> {
                 }
                 word(extra[2], names);
             }
-            MATCH => {
+            Tag::Match => {
                 for &part in &extra[..4] {
                     word(part, 0);
                 }
@@ -582,11 +578,11 @@ impl Freezer<'_> {
                     word(pair[1], 0);
                 }
             }
-            SEQUENCE => {
+            Tag::Sequence => {
                 let (mut at, mut before) = (4, 0);
                 for _ in 0..extra[2] {
-                    let names = extra[at] >> 2;
-                    match extra[at] & 3 {
+                    let names = crate::store::head_count(extra[at]);
+                    match crate::store::head_kind(extra[at]) {
                         BIND => {
                             word(extra[at + 1], before);
                             word(extra[at + 4], before);
@@ -616,28 +612,29 @@ impl Freezer<'_> {
                 }
                 word(extra[1], extra[0]);
             }
-            TUPLE => {
+            Tag::Tuple => {
                 for &field in &extra[1..1 + extra[0] as usize] {
                     word(field, 0);
                 }
             }
-            PROJECTION | NUMBER => word(extra[0], 0),
-            OFFSET => {
+            Tag::Projection | Tag::Number => word(extra[0], 0),
+            Tag::Offset => {
                 word(extra[0], 0);
                 word(extra[1], 0);
             }
-            LIST => {
+            Tag::List => {
                 word(extra[0], 0);
                 for &item in &extra[2..2 + extra[1] as usize] {
                     word(item, 0);
                 }
             }
-            CAST | AP => {
+            Tag::Cast | Tag::Ap => {
                 for &part in &extra[..4] {
                     word(part, 0);
                 }
             }
-            _ => {}
+            // A leaf has no child.
+            Tag::Variable | Tag::Mention | Tag::Sort => {}
         }
         Ok(())
     }
@@ -668,11 +665,11 @@ impl Freezer<'_> {
         let mut height = 0;
         let mut range;
         let written = match node.tag() {
-            VARIABLE => {
+            Tag::Variable => {
                 let index = self.shifts.borrow().applied(piece.shift, node.payload);
-                Node::new(VARIABLE, index + 1, index)?
+                Node::new(Tag::Variable, index + 1, index)?
             }
-            MENTION => {
+            Tag::Mention => {
                 let mut field = node.field();
                 if field & 1 == 1 {
                     let slot = (field >> 1) as usize;
@@ -680,17 +677,17 @@ impl Freezer<'_> {
                     height = crate::Read::height(&**block, *member);
                     field = self.import(slot).0 << 1 | 1;
                 }
-                Node::new(MENTION, field, self.site(node.payload))?
+                Node::new(Tag::Mention, field, self.site(node.payload))?
             }
-            SORT => Node::new(SORT, node.field(), self.site(node.payload))?,
-            UNKNOWN => {
+            Tag::Sort => Node::new(Tag::Sort, node.field(), self.site(node.payload))?,
+            Tag::Unknown => {
                 let solution = self
                     .done(self.solution(piece, node)?)
                     .expect("children are copied before parents");
                 self.keep(piece, solution);
                 return Ok(());
             }
-            APPLICATION => {
+            Tag::Application => {
                 let function = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(function), self.range(function, 0));
                 self.to.extra.extend([function, extra[1]]);
@@ -700,18 +697,18 @@ impl Freezer<'_> {
                     range = range.max(self.range(argument, 0));
                     self.to.extra.push(argument);
                 }
-                Node::new(APPLICATION, range, start as u32)?
+                Node::new(Tag::Application, range, start as u32)?
             }
-            tag @ (FUNCTION_TYPE | FUNCTION | TUPLE_TYPE) => {
-                let count = extra[0] >> 2;
+            tag @ (Tag::FunctionType | Tag::Function | Tag::TupleType) => {
+                let count = crate::store::head_count(extra[0]);
                 let inside = self.copied(piece, extra[1], count);
                 (height, range) = (self.height(inside), self.range(inside, count));
                 // A kind that waited is stated as it was found.
-                let head = if extra[0] & 3 == WAITS {
+                let head = if crate::store::head_kind(extra[0]) == WAITS {
                     let unknown = Unknown(extra[2 + 3 * count as usize]);
                     let found = self.kinds.get(unknown.index()).copied().flatten();
                     let kind = found.ok_or(FreezeError::Unsolved(unknown))?;
-                    count << 2 | pack_kind(kind)
+                    crate::store::head_word(count, pack_kind(kind))
                 } else {
                     extra[0]
                 };
@@ -732,12 +729,12 @@ impl Freezer<'_> {
                     self.to.extra.extend([
                         type_,
                         name,
-                        crate::store::with_default_word(binder[2], default),
+                        crate::store::with_default_word(binder[2], default)?,
                     ]);
                 }
                 Node::new(tag, range, start as u32)?
             }
-            BRANCH => {
+            Tag::Branch => {
                 let (names, hypotheses) = (extra[0], extra[1]);
                 let body = self.copied(piece, extra[2], names);
                 (height, range) = (self.height(body), self.range(body, names));
@@ -756,9 +753,9 @@ impl Freezer<'_> {
                     range = range.max(self.range(type_, under));
                     self.to.extra.push(type_);
                 }
-                Node::new(BRANCH, range, start as u32)?
+                Node::new(Tag::Branch, range, start as u32)?
             }
-            MATCH => {
+            Tag::Match => {
                 let scrutinee = self.copied(piece, extra[0], 0);
                 let motive = self.copied(piece, extra[1], 0);
                 height = self.height(scrutinee).max(self.height(motive));
@@ -778,9 +775,9 @@ impl Freezer<'_> {
                     range = range.max(self.range(branch, 0));
                     self.to.extra.extend([pair[0], branch]);
                 }
-                Node::new(MATCH, range, start as u32)?
+                Node::new(Tag::Match, range, start as u32)?
             }
-            SEQUENCE => {
+            Tag::Sequence => {
                 let result = self.copied(piece, extra[1], extra[0]);
                 (height, range) = (self.height(result), self.range(result, extra[0]));
                 self.to.extra.extend([extra[0], result, extra[2], extra[3]]);
@@ -792,8 +789,8 @@ impl Freezer<'_> {
                         range = range.max(freezer.range(copy, before));
                         copy
                     };
-                    let names = extra[at] >> 2;
-                    let (first_name, hypotheses) = match extra[at] & 3 {
+                    let names = crate::store::head_count(extra[at]);
+                    let (first_name, hypotheses) = match crate::store::head_kind(extra[at]) {
                         BIND => {
                             let type_ = part(self, extra[at + 1]);
                             let value = part(self, extra[at + 4]);
@@ -843,9 +840,9 @@ impl Freezer<'_> {
                     }
                     (at, before) = (types + hypotheses as usize, before + names);
                 }
-                Node::new(SEQUENCE, range, start as u32)?
+                Node::new(Tag::Sequence, range, start as u32)?
             }
-            TUPLE => {
+            Tag::Tuple => {
                 range = 0;
                 self.to.extra.push(extra[0]);
                 for &field in &extra[1..1 + extra[0] as usize] {
@@ -854,24 +851,24 @@ impl Freezer<'_> {
                     range = range.max(self.range(field, 0));
                     self.to.extra.push(field);
                 }
-                Node::new(TUPLE, range, start as u32)?
+                Node::new(Tag::Tuple, range, start as u32)?
             }
-            PROJECTION => {
+            Tag::Projection => {
                 let value = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(value), self.range(value, 0));
                 self.to.extra.extend([value, extra[1]]);
-                Node::new(PROJECTION, range, start as u32)?
+                Node::new(Tag::Projection, range, start as u32)?
             }
-            NUMBER => {
+            Tag::Number => {
                 let type_ = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(type_), self.range(type_, 0));
                 self.to.extra.push(type_);
                 self.to
                     .extra
                     .extend_from_slice(&extra[1..3 + extra[2] as usize]);
-                Node::new(NUMBER, range, start as u32)?
+                Node::new(Tag::Number, range, start as u32)?
             }
-            OFFSET => {
+            Tag::Offset => {
                 let type_ = self.copied(piece, extra[0], 0);
                 let rest = self.copied(piece, extra[1], 0);
                 height = self.height(type_).max(self.height(rest));
@@ -880,9 +877,9 @@ impl Freezer<'_> {
                 self.to
                     .extra
                     .extend_from_slice(&extra[2..3 + extra[2] as usize]);
-                Node::new(OFFSET, range, start as u32)?
+                Node::new(Tag::Offset, range, start as u32)?
             }
-            LIST => {
+            Tag::List => {
                 let type_ = self.copied(piece, extra[0], 0);
                 (height, range) = (self.height(type_), self.range(type_, 0));
                 self.to.extra.extend([type_, extra[1]]);
@@ -892,9 +889,9 @@ impl Freezer<'_> {
                     range = range.max(self.range(item, 0));
                     self.to.extra.push(item);
                 }
-                Node::new(LIST, range, start as u32)?
+                Node::new(Tag::List, range, start as u32)?
             }
-            tag @ (CAST | AP) => {
+            tag @ (Tag::Cast | Tag::Ap) => {
                 range = 0;
                 for &part in &extra[..4] {
                     let part = self.copied(piece, part, 0);
@@ -904,7 +901,6 @@ impl Freezer<'_> {
                 }
                 Node::new(tag, range, start as u32)?
             }
-            _ => unreachable!("a node has one of the tags"),
         };
         let to = self.to.nodes.push(written);
         self.heights.push(height);

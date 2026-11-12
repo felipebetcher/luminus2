@@ -27,10 +27,8 @@ use crate::form::{
     Known, Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
-    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION, NUMBER,
-    Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN,
-    VARIABLE, WAITS, pack_class, pack_kind, pack_mark, pack_mark_and_default, pack_target,
-    read_store,
+    Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
+    pack_mark_and_default, pack_target, read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -431,7 +429,7 @@ impl TermBuilder {
         let depth = self.depth();
         assert!(level < depth, "a variable is mentioned under its binder");
         let index = depth - 1 - level;
-        let node = self.node(VARIABLE, index + 1, index);
+        let node = self.node(Tag::Variable, index + 1, index);
         self.small(node)
     }
 
@@ -457,12 +455,12 @@ impl TermBuilder {
         if let (Target::Imported(import), true) = (target, site != 0) {
             self.store.mention_at(site, import);
         }
-        let node = self.node(MENTION, pack_target(target), site);
+        let node = self.node(Tag::Mention, pack_target(target), site);
         self.small(node)
     }
 
     pub fn sort(&mut self, class: Option<Class>, site: Site) -> Term {
-        let node = self.node(SORT, pack_class(class), site.0.word());
+        let node = self.node(Tag::Sort, pack_class(class), site.0.word());
         self.small(node)
     }
 
@@ -487,7 +485,7 @@ impl TermBuilder {
             self.unknown_depth(unknown) <= depth,
             "an unknown is mentioned under the binders it was made under"
         );
-        let node = self.node(UNKNOWN, depth, unknown.0);
+        let node = self.node(Tag::Unknown, depth, unknown.0);
         self.small(node)
     }
 
@@ -530,7 +528,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(argument.0));
             self.store.extra.push(argument.0.word());
         }
-        Term(self.large(APPLICATION, range, start), 0)
+        Term(self.large(Tag::Application, range, start), 0)
     }
 
     /// A function type, which closes its binders.
@@ -546,7 +544,7 @@ impl TermBuilder {
         result: Term,
     ) -> Term {
         Term(
-            self.binding(FUNCTION_TYPE, kind.into(), binders, Some(result)),
+            self.binding(Tag::FunctionType, kind.into(), binders, Some(result)),
             0,
         )
     }
@@ -558,7 +556,10 @@ impl TermBuilder {
         binders: &[(Variable, Binder)],
         body: Term,
     ) -> Term {
-        Term(self.binding(FUNCTION, kind.into(), binders, Some(body)), 0)
+        Term(
+            self.binding(Tag::Function, kind.into(), binders, Some(body)),
+            0,
+        )
     }
 
     /// An unknown that stands for the kind of a function type until it
@@ -584,7 +585,7 @@ impl TermBuilder {
     /// A tuple type, which closes its binders: they are its fields.
     pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Term {
         Term(
-            self.binding(TUPLE_TYPE, Kinded::Is(Kind::Runs), binders, None),
+            self.binding(Tag::TupleType, Kinded::Is(Kind::Runs), binders, None),
             0,
         )
     }
@@ -598,7 +599,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(field.0));
             self.store.extra.push(field.0.word());
         }
-        Term(self.large(TUPLE, range, start), 0)
+        Term(self.large(Tag::Tuple, range, start), 0)
     }
 
     /// A number of a type: a magnitude with no zero word at its high
@@ -616,7 +617,7 @@ impl TermBuilder {
             .extra
             .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
         self.store.extra.extend_from_slice(magnitude);
-        Term(self.large(NUMBER, range, start), 0)
+        Term(self.large(Tag::Number, range, start), 0)
     }
 
     /// A closed number above zero more than a value, at the type of
@@ -639,7 +640,7 @@ impl TermBuilder {
             .extra
             .extend([type_.0.word(), rest.0.word(), count(by.len())]);
         self.store.extra.extend_from_slice(by);
-        Term(self.large(OFFSET, range, start), 0)
+        Term(self.large(Tag::Offset, range, start), 0)
     }
 
     /// The list of some values, at a type.
@@ -653,7 +654,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(item.0));
             self.store.extra.push(item.0.word());
         }
-        Term(self.large(LIST, range, start), 0)
+        Term(self.large(Tag::List, range, start), 0)
     }
 
     /// The field `field`, counted from zero, of a value.
@@ -661,21 +662,21 @@ impl TermBuilder {
         let start = self.store.extra.len();
         let range = self.store.free_range(value.0);
         self.store.extra.extend([value.0.word(), field]);
-        Term(self.large(PROJECTION, range, start), 0)
+        Term(self.large(Tag::Projection, range, start), 0)
     }
 
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two are equal.
     pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {
-        Term(self.four(CAST, [from, to, proof, value]), 0)
+        Term(self.four(Tag::Cast, [from, to, proof, value]), 0)
     }
 
     /// The proof that a family gives equal types at two equal values.
     pub fn ap(&mut self, family: Term, left: Term, right: Term, proof: Term) -> Term {
-        Term(self.four(AP, [family, left, right, proof]), 0)
+        Term(self.four(Tag::Ap, [family, left, right, proof]), 0)
     }
 
-    fn four(&mut self, tag: u32, parts: [Term; 4]) -> Id<Node> {
+    fn four(&mut self, tag: Tag, parts: [Term; 4]) -> Id<Node> {
         let start = self.store.extra.len();
         let mut range = 0;
         for part in parts {
@@ -722,7 +723,7 @@ impl TermBuilder {
                 } => {
                     range = range.max(self.under(value, before));
                     self.store.extra.extend([
-                        fields << 2 | TAKE,
+                        crate::store::head_word(fields, TAKE),
                         value.0.word(),
                         constructor,
                         default.map_or(0, |branch| branch.0.word()),
@@ -753,7 +754,7 @@ impl TermBuilder {
                         .max(self.under(value, before));
                     let name = names[before].1.map_or(0, Id::word);
                     self.store.extra.extend([
-                        0,
+                        crate::store::head_word(0, crate::store::BIND),
                         type_.0.word(),
                         name,
                         pack_mark(mark, constant),
@@ -768,7 +769,7 @@ impl TermBuilder {
                     range = range.max(self.under(value, before));
                     self.store
                         .extra
-                        .extend([fields << 2 | OPEN, value.0.word()]);
+                        .extend([crate::store::head_word(fields, OPEN), value.0.word()]);
                     for (_, name) in &names[before..before + fields as usize] {
                         self.store.extra.push(name.map_or(0, Id::word));
                     }
@@ -778,12 +779,12 @@ impl TermBuilder {
         }
         assert!(before == names.len(), "the statements bind the names given");
         self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
-        Term(self.large(SEQUENCE, range, start), 0)
+        Term(self.large(Tag::Sequence, range, start), 0)
     }
 
     fn binding(
         &mut self,
-        tag: u32,
+        tag: Tag,
         kind: Kinded<Unknown>,
         binders: &[(Variable, Binder)],
         inside: Option<Term>,
@@ -795,7 +796,9 @@ impl TermBuilder {
             Kinded::Is(kind) => pack_kind(kind),
             Kinded::Waits(_) => WAITS,
         };
-        self.store.extra.push(count(binders.len()) << 2 | stated);
+        self.store
+            .extra
+            .push(crate::store::head_word(count(binders.len()), stated));
         self.store
             .extra
             .push(inside.map_or(0, |inside| inside.0.word()));
@@ -853,7 +856,7 @@ impl TermBuilder {
             range = range.max(self.under(*type_, fields + position));
             self.store.extra.push(type_.0.word());
         }
-        Branch(self.large(BRANCH, range, start), 0)
+        Branch(self.large(Tag::Branch, range, start), 0)
     }
 
     /// A `match`: the branch of each constructor that has one, by the
@@ -902,7 +905,7 @@ impl TermBuilder {
             range = range.max(self.store.free_range(branch.0));
         }
         range = range.max(self.branches(branches, 0));
-        Term(self.large(MATCH, range, start), 0)
+        Term(self.large(Tag::Match, range, start), 0)
     }
 
     /// Writes the count of some branches, then each with the number of
@@ -954,7 +957,7 @@ impl TermBuilder {
 
     /// A node, or one with no field where its field is past what a node
     /// holds: the builder is then too large, and `freeze` refuses it.
-    fn node(&mut self, tag: u32, field: u32, payload: u32) -> Node {
+    fn node(&mut self, tag: Tag, field: u32, payload: u32) -> Node {
         Node::new(tag, field, payload).unwrap_or_else(|_| {
             self.too_large = true;
             Node::new(tag, 0, payload).expect("a field of zero fits")
@@ -975,7 +978,7 @@ impl TermBuilder {
     /// Interns the node whose words are the tail of `extra` from `start`.
     /// The words of a form say how many they are, so two nodes of one tag
     /// that agree over the length of one are equal.
-    fn large(&mut self, tag: u32, range: u32, start: usize) -> Id<Node> {
+    fn large(&mut self, tag: Tag, range: u32, start: usize) -> Id<Node> {
         let node = self.node(
             tag,
             range,

@@ -103,6 +103,12 @@ only way to make one, and the block a finished one is frozen into.
   every kind.
 
 A form whose rule the kernel does not have yet is added as a new tag when
-its rule is; `store.rs` lists the layout.
+its rule is; `store.rs` lists the layout. A tag is a `Tag`, and every
+walk of the store (`Form`, freeze, sharing) matches each with no arm for
+the others, so a new tag does not compile until each says what its
+children are. The first word of a statement and of a node that binds
+names packs a count over two bits, written and read by `head_word`,
+`head_count` and `head_kind` alone; the word that holds the default of a
+packed binder refuses past its 28 bits (`with_default_word`).
 
 It depends on `luminus_structures`.

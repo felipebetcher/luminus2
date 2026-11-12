@@ -71,24 +71,72 @@ pub struct Node {
     pub(crate) payload: u32,
 }
 
-pub(crate) const VARIABLE: u32 = 0;
-pub(crate) const MENTION: u32 = 1;
-pub(crate) const SORT: u32 = 2;
-pub(crate) const UNKNOWN: u32 = 3;
-pub(crate) const APPLICATION: u32 = 4;
-pub(crate) const FUNCTION_TYPE: u32 = 5;
-pub(crate) const FUNCTION: u32 = 6;
-pub(crate) const BRANCH: u32 = 7;
-pub(crate) const MATCH: u32 = 8;
-pub(crate) const SEQUENCE: u32 = 9;
-pub(crate) const TUPLE_TYPE: u32 = 10;
-pub(crate) const TUPLE: u32 = 11;
-pub(crate) const PROJECTION: u32 = 12;
-pub(crate) const CAST: u32 = 13;
-pub(crate) const AP: u32 = 14;
-pub(crate) const NUMBER: u32 = 15;
-pub(crate) const LIST: u32 = 16;
-pub(crate) const OFFSET: u32 = 17;
+/// What a node is, in the low byte of its head. Each walk of the store
+/// matches every tag, with no arm for the others, so a tag added is a
+/// case each must say what to do with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum Tag {
+    Variable = 0,
+    Mention = 1,
+    Sort = 2,
+    Unknown = 3,
+    Application = 4,
+    FunctionType = 5,
+    Function = 6,
+    Branch = 7,
+    Match = 8,
+    Sequence = 9,
+    TupleType = 10,
+    Tuple = 11,
+    Projection = 12,
+    Cast = 13,
+    Ap = 14,
+    Number = 15,
+    List = 16,
+    Offset = 17,
+}
+
+impl Tag {
+    /// Every tag, by its number.
+    const ALL: [Self; 18] = [
+        Self::Variable,
+        Self::Mention,
+        Self::Sort,
+        Self::Unknown,
+        Self::Application,
+        Self::FunctionType,
+        Self::Function,
+        Self::Branch,
+        Self::Match,
+        Self::Sequence,
+        Self::TupleType,
+        Self::Tuple,
+        Self::Projection,
+        Self::Cast,
+        Self::Ap,
+        Self::Number,
+        Self::List,
+        Self::Offset,
+    ];
+}
+
+/// The first word of a statement of a sequence and of a node that
+/// binds names: a count above two bits that say what it is, the kind of
+/// a statement (`BIND`, `OPEN`, `TAKE`) or of a function type. These are
+/// the one encoder and the one decoder of that word.
+pub(crate) fn head_word(count: u32, kind: u32) -> u32 {
+    debug_assert!(kind < 4, "two bits say what the node is");
+    count << 2 | kind
+}
+
+pub(crate) fn head_count(word: u32) -> u32 {
+    word >> 2
+}
+
+pub(crate) fn head_kind(word: u32) -> u32 {
+    word & 3
+}
 
 /// The low two bits of the first word of a statement of a sequence.
 pub(crate) const BIND: u32 = 0;
@@ -106,18 +154,18 @@ pub(crate) struct TooLarge;
 
 impl Node {
     /// A node; none where its field is past what a node holds.
-    pub(crate) fn new(tag: u32, field: u32, payload: u32) -> Result<Self, TooLarge> {
+    pub(crate) fn new(tag: Tag, field: u32, payload: u32) -> Result<Self, TooLarge> {
         if field > FIELD_LIMIT {
             return Err(TooLarge);
         }
         Ok(Self {
-            head: tag | field << 8,
+            head: tag as u32 | field << 8,
             payload,
         })
     }
 
-    pub(crate) fn tag(self) -> u32 {
-        self.head & 0xff
+    pub(crate) fn tag(self) -> Tag {
+        Tag::ALL[(self.head & 0xff) as usize]
     }
 
     pub(crate) fn field(self) -> u32 {
@@ -242,8 +290,8 @@ pub(crate) fn pack_mark_and_default(mark: Option<Class>, constant: bool, default
         Default::Found => 1,
         Default::Given(term) => term.0.word() + 1,
     };
-    assert!(default < 1 << 28, "a block holds fewer than 2^28 terms");
     with_default_word(pack_mark(mark, constant), default)
+        .expect("a builder holds fewer terms than a node can name")
 }
 
 /// The word of the default in a packed binder: zero for a written one,
@@ -253,9 +301,14 @@ pub(crate) fn default_word(packed: u32) -> u32 {
     packed >> 4
 }
 
-/// A packed binder whose default is given another word.
-pub(crate) fn with_default_word(packed: u32, default: u32) -> u32 {
-    packed & 15 | default << 4
+/// A packed binder whose default is given another word; none where the
+/// word is past the 28 bits it has, which a block of so many terms is
+/// refused for.
+pub(crate) fn with_default_word(packed: u32, default: u32) -> Result<u32, TooLarge> {
+    if default >= 1 << 28 {
+        return Err(TooLarge);
+    }
+    Ok(packed & 15 | default << 4)
 }
 
 pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, bool, Default) {
@@ -314,7 +367,7 @@ impl Store {
     fn site_word(&self, node: Node, base: u32) -> u32 {
         if !self.shared {
             node.payload
-        } else if node.tag() == SORT || node.payload != 0 {
+        } else if node.tag() == Tag::Sort || node.payload != 0 {
             self.site_words[base as usize]
         } else {
             0
@@ -328,20 +381,20 @@ impl Store {
         let term_at =
             |offset: usize, ordinal: usize| offsets.term(self.extra[start + offset], ordinal);
         match node.tag() {
-            VARIABLE => Form::Variable(node.payload),
-            MENTION => Form::Mention(
+            Tag::Variable => Form::Variable(node.payload),
+            Tag::Mention => Form::Mention(
                 unpack_target(node.field()),
                 Id::from_word(self.site_word(node, term.1)).map(Site),
             ),
-            SORT => Form::Sort(
+            Tag::Sort => Form::Sort(
                 unpack_class(node.field()),
                 Site(Id::from_word(self.site_word(node, term.1)).expect("a sort has a site")),
             ),
-            UNKNOWN => Form::Unknown {
+            Tag::Unknown => Form::Unknown {
                 unknown: Unknown(node.payload),
                 under: node.field() - self.unknowns[node.payload as usize],
             },
-            APPLICATION => {
+            Tag::Application => {
                 let count = self.extra[start + 1] as usize;
                 Form::Application {
                     function: term_at(0, 0),
@@ -351,9 +404,9 @@ impl Store {
                     },
                 }
             }
-            tag @ (FUNCTION_TYPE | FUNCTION) => {
-                let count = (self.extra[start] >> 2) as usize;
-                let kind = match self.extra[start] & 3 {
+            tag @ (Tag::FunctionType | Tag::Function) => {
+                let count = head_count(self.extra[start]) as usize;
+                let kind = match head_kind(self.extra[start]) {
                     WAITS => Kinded::Waits(Unknown(self.extra[start + 2 + 3 * count])),
                     stated => Kinded::Is(unpack_kind(stated)),
                 };
@@ -361,7 +414,7 @@ impl Store {
                     words: &self.extra[start + 2..start + 2 + 3 * count],
                     offsets: offsets.from(1),
                 };
-                if tag == FUNCTION_TYPE {
+                if tag == Tag::FunctionType {
                     Form::FunctionType {
                         kind,
                         binders,
@@ -375,7 +428,7 @@ impl Store {
                     }
                 }
             }
-            MATCH => {
+            Tag::Match => {
                 let count = self.extra[start + 4] as usize;
                 Form::Match {
                     scrutinee: term_at(0, 0),
@@ -391,7 +444,7 @@ impl Store {
                     respects: offsets.branch(self.extra[start + 3], 3),
                 }
             }
-            SEQUENCE => Form::Sequence {
+            Tag::Sequence => Form::Sequence {
                 statements: Statements {
                     words: &self.extra[start + 4..start + 4 + self.extra[start + 3] as usize],
                     count: self.extra[start + 2],
@@ -400,8 +453,8 @@ impl Store {
                 },
                 result: term_at(1, 0),
             },
-            TUPLE_TYPE => {
-                let count = (self.extra[start] >> 2) as usize;
+            Tag::TupleType => {
+                let count = head_count(self.extra[start]) as usize;
                 Form::TupleType {
                     binders: Binders {
                         words: &self.extra[start + 2..start + 2 + 3 * count],
@@ -409,7 +462,7 @@ impl Store {
                     },
                 }
             }
-            TUPLE => {
+            Tag::Tuple => {
                 let count = self.extra[start] as usize;
                 Form::Tuple {
                     fields: Terms {
@@ -418,23 +471,23 @@ impl Store {
                     },
                 }
             }
-            PROJECTION => Form::Projection {
+            Tag::Projection => Form::Projection {
                 value: term_at(0, 0),
                 field: self.extra[start + 1],
             },
-            CAST => Form::Cast {
+            Tag::Cast => Form::Cast {
                 from: term_at(0, 0),
                 to: term_at(1, 1),
                 proof: term_at(2, 2),
                 value: term_at(3, 3),
             },
-            AP => Form::Ap {
+            Tag::Ap => Form::Ap {
                 family: term_at(0, 0),
                 left: term_at(1, 1),
                 right: term_at(2, 2),
                 proof: term_at(3, 3),
             },
-            NUMBER => {
+            Tag::Number => {
                 let count = self.extra[start + 2] as usize;
                 Form::Number {
                     type_: term_at(0, 0),
@@ -442,7 +495,7 @@ impl Store {
                     magnitude: &self.extra[start + 3..start + 3 + count],
                 }
             }
-            OFFSET => {
+            Tag::Offset => {
                 let count = self.extra[start + 2] as usize;
                 Form::Offset {
                     type_: term_at(0, 0),
@@ -450,7 +503,7 @@ impl Store {
                     by: &self.extra[start + 3..start + 3 + count],
                 }
             }
-            LIST => {
+            Tag::List => {
                 let count = self.extra[start + 1] as usize;
                 Form::List {
                     type_: term_at(0, 0),
@@ -485,7 +538,7 @@ impl Store {
     pub(crate) fn free_range(&self, node: Id<Node>) -> u32 {
         let node = self.nodes[node];
         match node.tag() {
-            MENTION | SORT => 0,
+            Tag::Mention | Tag::Sort => 0,
             _ => node.field(),
         }
     }
@@ -494,7 +547,7 @@ impl Store {
     /// that is whole in itself.
     pub(crate) fn words(&self, node: Node) -> &[u32] {
         match node.tag() {
-            VARIABLE | MENTION | SORT | UNKNOWN => &[],
+            Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => &[],
             _ => &self.extra[node.payload as usize..],
         }
     }

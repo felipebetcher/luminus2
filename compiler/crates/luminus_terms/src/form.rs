@@ -992,7 +992,7 @@ impl<'t> Statements<'t> {
         let at = cursor.0 as usize;
         let head = *self.words.get(at)?;
         let term = |at: usize| self.offsets.term(self.words[at], at);
-        match head & 3 {
+        match crate::store::head_kind(head) {
             crate::store::BIND => {
                 let words = &self.words[at..at + 5];
                 Some((
@@ -1007,7 +1007,7 @@ impl<'t> Statements<'t> {
                 ))
             }
             crate::store::OPEN => {
-                let count = (head >> 2) as usize;
+                let count = crate::store::head_count(head) as usize;
                 Some((
                     SequenceStatement::Open {
                         value: term(at + 1),
@@ -1019,7 +1019,7 @@ impl<'t> Statements<'t> {
                 ))
             }
             _ => {
-                let count = (head >> 2) as usize;
+                let count = crate::store::head_count(head) as usize;
                 let hypotheses = self.words[at + 4] as usize;
                 let others = 2 * self.words[at + 5] as usize;
                 let names = at + 6 + others;
