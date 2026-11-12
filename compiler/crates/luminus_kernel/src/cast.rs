@@ -255,7 +255,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let (mut from, mut to) = (self.telescope_of(from)?, self.telescope_of(to)?);
-        if from.count() != to.count() || to.count() != given.count || from.kind() != to.kind() {
+        // A cast between two function types whose kinds are not both
+        // found waits.
+        if from.count() != to.count()
+            || to.count() != given.count
+            || from.kind().is_none()
+            || from.kind() != to.kind()
+        {
             return Ok(None);
         }
         let back = self.state.region.reserve(given.count as usize);

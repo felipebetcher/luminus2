@@ -345,12 +345,12 @@ impl Quote {
             Binders::TupleType => None,
         };
         self.bound.truncate(bound);
+        // A kind that waits is written back as the unknown it waits as.
+        let kind = check.kind_written(&telescope)?;
         let builder = &mut check.run_mut().builder;
         Ok(match (of, inside) {
-            (Binders::FunctionType, Some(result)) => {
-                builder.function_type(telescope.kind(), &binders, result)
-            }
-            (Binders::Function, Some(body)) => builder.function(telescope.kind(), &binders, body),
+            (Binders::FunctionType, Some(result)) => builder.function_type(kind, &binders, result),
+            (Binders::Function, Some(body)) => builder.function(kind, &binders, body),
             _ => builder.tuple_type(&binders),
         })
     }

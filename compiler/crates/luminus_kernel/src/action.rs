@@ -422,7 +422,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match type_ {
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                Ok(self.state.shape(&self.run, node)?.0 == Kind::Runs)
+                Ok(self.kind_read(node)? == Kind::Runs)
             }
             Value::TupleType(closure) => {
                 let telescope = self.telescope_of(closure)?;

@@ -68,7 +68,9 @@ pub fn elaborate<'s>(
 ) -> (Elaborated, Region<Unknown>) {
     let mut proposal = Proposal::default();
     let mut region = region;
+    let mut written = 0;
     loop {
+        written += 1;
         let again;
         (again, region) = match elaborate_once(
             statements,
@@ -80,7 +82,10 @@ pub fn elaborate<'s>(
             proposal.clone(),
             kernel,
         ) {
-            (Ok(elaborated), region) => return (elaborated, region),
+            (Ok(mut elaborated), region) => {
+                elaborated.written = written;
+                return (elaborated, region);
+            }
             (Err(again), region) => (again, region),
         };
         match again {
@@ -93,10 +98,11 @@ pub fn elaborate<'s>(
                 );
                 proposal.acts = Some(acts);
             }
-            // A function type was written with a kind found while a type
-            // of the block lacked constructors, and has another: the
-            // block is written again with the kinds found. A kind only
-            // goes from erased to one that runs, so this ends.
+            // A rule branched on the kind of a function type while a
+            // type of the block lacked constructors, and the kind is
+            // another now: the block is written again with the kinds
+            // found. A kind only goes from erased to one that runs, so
+            // this ends.
             Again::Kinds(kinds) => proposal.kinds.extend(kinds),
         }
     }
@@ -354,6 +360,7 @@ fn elaborate_once<'s>(
         reads,
         names_read,
         rules,
+        written: 1,
     };
     (Ok(elaborated), region)
 }
@@ -441,7 +448,7 @@ pub(crate) fn decide_by_type(check: &mut Ck<'_>, member: Member, type_: Value<Un
     let decided = match check.acts_by_type(type_) {
         Ok(true) => Some(true),
         Ok(false) => match check.telescope(type_) {
-            Ok(telescope) if telescope.kind() == Kind::Erased => Some(false),
+            Ok(telescope) if telescope.kind() == Some(Kind::Erased) => Some(false),
             _ => None,
         },
         Err(_) => None,

@@ -640,10 +640,8 @@ What phase 12a leaves to those after it:
   argument stands for the count, finds the result type under it and
   the verdict of the call, and the elaborator writes the node. A
   literal of n parts as one node is the loop.
-- The region grows with the steps of evaluation and releases nothing
-  before its check ends ("What phase 12c leaves"). A walk that waits on
-  an unknown is still kept by hand (`walk.rs`); the growing stack does
-  not save one.
+- A walk that waits on an unknown is still kept by hand (`walk.rs`);
+  the growing stack does not save one.
 - Phase 31: no thread of a run is sized. A check that nests past a
   megabyte starts threads of its own, parked while not in use and
   ended with the check.
@@ -763,33 +761,51 @@ What phase 12c leaves to those after it:
   key and a function the checker runs their equations at
   `Head::Member`, and phases 17 to 19 a decided proof: each either
   opens through those two places or counts there.
-- For the session that follows this phase, before block 3:
-  - **The space of a check.** It is 28 bytes a step of evaluation, 688
-    bytes a link of a chain of definitions, ten neutrals a link, and
-    nothing is released before the check ends. The design weighed: a
-    collection of what one run of the machine allocated. The roots are
-    exact there: the machine's stack, the cells written into older
-    values, which the trail holds, and the answers kept since; the
-    frames of Rust above hold only values made before the run, since
-    evaluation calls no comparison. It copies the live part in place
-    and remaps the answers kept. What is in the way: a frame does not
-    say how many values it holds (`FrameNode`), and a sequence fills
-    its frame while the machine runs. The value used after the rollback
-    of its checkpoint is typed with it: a value is an index today.
-  - **The kind derived where it is read.** A function type would hold
-    "derived" where the source writes no kind, and the kind be found
-    from `kind_found` where a rule reads it, kept by the value of the
-    function type. The readers are a field read today: the telescope
-    (`typing.rs`, `telescope.kind`), the verdict of a call
-    (`action.rs`), the count's replay of a function (`count.rs`), the
-    class (`class.rs`) and the rule that a function has the kind of its
-    type (`Wrong::Kind`). Each becomes a rule that may wait on an
-    unknown, and a function written against such a type holds no kind
-    of its own. It removes the block written again for kinds
-    (`Again::Kinds`, `owed_kinds`, `Run::kind_proposed`) and accepts a
-    function type in a block whose result is left to be found.
-  - Conversion as a work list, for a value nested through a field that
-    is not its last; the variables a quote gives a sort for a type.
+- What a check holds follows what is reachable (`luminus_kernel`,
+  `collect.rs`; `compiler/architecture.md`, Space). A run of the
+  machine drops what it made and nothing reaches, and what is older
+  than the run never moves. Whoever adds a kind of node to the region,
+  an answer the machine keeps during a run, or a place a run holds a
+  value between two turns, shows it to the collection: the kernel's
+  guide lists the three, a build with assertions checks them after each
+  marking, and the tests run every program again with a collection at
+  every turn. A cell of an older value is written only through
+  `Region::unfold`, `force`, `solve` and `give`.
+- The cell of a neutral holds its weak head once an opening ended at a
+  value that is no neutral, and the steps between are kept nowhere. A
+  rule that wants one step asks `State::stepped`. A rule that opens a
+  neutral by comparing writes its cell with `unfold_compared`. A
+  definition mentioned under one reading is one neutral
+  (`Region::mentions`): phase 14 gives a key and a function the checker
+  runs their equations at `Head::Member`, and what it keeps for them is
+  kept the same way.
+- Phase 13: a number in binary removes the chain of constructors a
+  check holds for a numeral, which is most of what a recursion leaves
+  (about 200 bytes a unit); the depth of a recursion that is no tail
+  call is still held while it runs.
+- Phase 31: `Limits::space` bounds the bytes of one check, asked after
+  a collection, so the memory of a run is that bound times its threads.
+  What a file holds outside its checks is about 2.5 KB a block (a chain
+  of 100,000 definitions holds 200 MB before any is computed), not
+  profiled.
+- The kind of a function type belongs to the type where it is written
+  and the term is its one place (`compiler/architecture.md`, Classes
+  and the count of uses). Where it is not found yet an unknown stands
+  for it in the builder (`luminus_terms`, `Kinded`), and a rule reads
+  it through `Check::kind_read`, which waits, or leans where the kind
+  is the least so far. A new rule that branches on a kind reads it so;
+  a driver asks `Check::kind_waits` before such a rule and keeps its
+  step.
+- Phase 16: a call through a function type whose kind reads a `type`
+  declared ahead leans on the least kind, and the block is written
+  again where it rose (`README.md`, Open). A walk kept across
+  statements, on the statement reserved in front, makes it wait in its
+  place, as it does for a call of a member found to be an action.
+- Still open: conversion as a work list, for a value nested through a
+  field that is not its last; the variables a quote gives a sort for a
+  type; a value used after the rollback of its checkpoint; a cycle of
+  a `type` declared ahead and two functions that the kernel refuses as
+  `Undeclared` (`README.md`, Open).
 - Left as they are, by what was counted on `tests/` and the families of
   `elaborator.rs`: an answer dropped at a member or at the end of a
   refinement and found again by the same key (7% of the types found, 4%

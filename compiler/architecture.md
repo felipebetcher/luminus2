@@ -299,11 +299,25 @@ or not known (`luminus_kernel`, `class.rs`). A binder holds its value as
 its mark and that class say. The backend erases by the same answer.
 
 A `type` of the block in work has its class with its last constructor.
-A class found before that is not final: it is not kept, what a rule owes
-of it is asked when the block ends, and a function type whose kind was
-found from it is asked again then. Where a kind differs the elaborator
-writes the block again under the kinds found, which only rise, so the
-kinds are the least that agree with the classes.
+A class found before that is not final: it is not kept, and what a rule
+owes of it is asked when the block ends.
+
+The kind of a function type that states none is found from the classes
+of its binders and of its result where the type is written, and the
+term holds it: it does not follow what an instance makes of the result,
+since a field of that type holds a code address or none whatever the
+value. Where a class it reads waits on an unknown, or is of a `type`
+that lacks constructors, an unknown of whoever writes the block stands
+for the kind in the term. The first is found when the unknown it waits
+on is solved, and what read the kind meanwhile waited as on any
+unknown; a function written against such a type is walked as one that
+runs, and the replay of the count reads the kind. The second kinds are
+found together when the block ends, from the least up, so they are the
+least that agree with the classes; a rule that had to branch on one
+before then leaned on the least, and the block is written again only
+where a kind leaned on rose. Freezing writes each kind found in its
+term, so a frozen block states every kind and the kernel reads it as
+stated.
 
 The count of uses is a log and its replay (`count.rs`). A rule of typing
 says where each part it asks for stands, erased, given to a binder, the

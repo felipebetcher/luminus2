@@ -23,13 +23,13 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 
 use crate::block::Block;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Known,
-    Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Form, Import, Kind, Kinded,
+    Known, Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
     AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
-    PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, pack_class,
-    pack_kind, pack_mark_and_default, pack_target, read_store,
+    PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, WAITS,
+    pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -79,6 +79,8 @@ pub struct TermBuilder {
     serials: u32,
     /// The solution of each unknown, once it has one.
     pub(crate) solutions: Vec<Option<Term>>,
+    /// The kind each unknown that stands for one was found to be.
+    pub(crate) kinds: Vec<Option<Kind>>,
     slots: HashMap<(usize, Member), Import, WordBuildHasher>,
     paths: HashMap<(u32, u32), Site, WordBuildHasher>,
     /// The clock of the block: it advances at each declaration, at each
@@ -105,6 +107,7 @@ impl TermBuilder {
             base: 0,
             serials: 0,
             solutions: Vec::new(),
+            kinds: Vec::new(),
             slots: HashMap::default(),
             paths: HashMap::default(),
             clock: 0,
@@ -526,21 +529,52 @@ impl TermBuilder {
     /// here and in `function` and `branch`.
     pub fn function_type(
         &mut self,
-        kind: Kind,
+        kind: impl Into<Kinded<Unknown>>,
         binders: &[(Variable, Binder)],
         result: Term,
     ) -> Term {
-        Term(self.binding(FUNCTION_TYPE, kind, binders, Some(result)), 0)
+        Term(
+            self.binding(FUNCTION_TYPE, kind.into(), binders, Some(result)),
+            0,
+        )
     }
 
     /// A function, which closes its binders.
-    pub fn function(&mut self, kind: Kind, binders: &[(Variable, Binder)], body: Term) -> Term {
-        Term(self.binding(FUNCTION, kind, binders, Some(body)), 0)
+    pub fn function(
+        &mut self,
+        kind: impl Into<Kinded<Unknown>>,
+        binders: &[(Variable, Binder)],
+        body: Term,
+    ) -> Term {
+        Term(self.binding(FUNCTION, kind.into(), binders, Some(body)), 0)
+    }
+
+    /// An unknown that stands for the kind of a function type until it
+    /// is found. No term mentions it.
+    pub fn kind_unknown(&mut self) -> Unknown {
+        self.unknown().0
+    }
+
+    /// Says the kind an unknown stands for; none takes it back.
+    pub fn find_kind(&mut self, unknown: Unknown, kind: Option<Kind>) {
+        if self.kinds.len() <= unknown.index() {
+            self.kinds.resize(unknown.index() + 1, None);
+        }
+        self.kinds[unknown.index()] = kind;
+    }
+
+    /// The kind an unknown stands for, once it is found.
+    #[must_use]
+    pub fn kind_found(&self, unknown: Unknown) -> Option<Kind> {
+        self.kinds.get(unknown.index()).copied().flatten()
     }
 
     /// A tuple type, which closes its binders: they are its fields.
     pub fn tuple_type(&mut self, binders: &[(Variable, Binder)]) -> Term {
-        Term(self.binding(TUPLE_TYPE, Kind::Runs, binders, None), 0)
+        Term(
+            self.binding(TUPLE_TYPE, Kinded::Is(Kind::Runs), binders, None),
+            0,
+        )
     }
 
     /// A value of a tuple type, one term for each field.
@@ -678,16 +712,18 @@ impl TermBuilder {
     fn binding(
         &mut self,
         tag: u32,
-        kind: Kind,
+        kind: Kinded<Unknown>,
         binders: &[(Variable, Binder)],
         inside: Option<Term>,
     ) -> Id<Node> {
         self.close(binders.iter().map(|(variable, _)| *variable));
         let start = self.store.extra.len();
         let mut range = inside.map_or(0, |inside| self.under(inside, binders.len()));
-        self.store
-            .extra
-            .push(count(binders.len()) << 2 | pack_kind(kind));
+        let stated = match kind {
+            Kinded::Is(kind) => pack_kind(kind),
+            Kinded::Waits(_) => WAITS,
+        };
+        self.store.extra.push(count(binders.len()) << 2 | stated);
         self.store
             .extra
             .push(inside.map_or(0, |inside| inside.0.word()));
@@ -701,6 +737,9 @@ impl TermBuilder {
             self.store
                 .extra
                 .push(pack_mark_and_default(binder.mark, binder.default));
+        }
+        if let Kinded::Waits(unknown) = kind {
+            self.store.extra.push(unknown.0);
         }
         self.large(tag, range, start)
     }

@@ -38,14 +38,14 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::{
-    Check, Checkpoint, Conversion, Environment, Local, Part, Reason, Refinement, Refusal, Rule,
-    Rules, Run, Symbol, Value, Wrong,
+    Check, Checkpoint, Conversion, Environment, KindQuestion, Local, Part, Reason, Refinement,
+    Refusal, Rule, Rules, Run, Symbol, Value, Wrong,
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{
-    Binder, Block, Branch, Class, Import, Member, Read, Site, Target, Term, TermBuilder, Unknown,
-    Variable,
+    Binder, Block, Branch, Class, Import, Kind, Member, Read, Site, Target, Term, TermBuilder,
+    Unknown, Variable,
 };
 
 use crate::front::Front;
@@ -142,6 +142,10 @@ pub(crate) enum Role {
     Made,
     /// The term of a part of the source whose walk waits (`walk.rs`).
     Part,
+    /// The kind of a function type that is not found yet: no term
+    /// mentions it, and the rule that finds kinds answers for it
+    /// (`luminus_kernel`, `count.rs`, `kind_of`).
+    Kind,
 }
 
 pub(crate) struct UnknownEntry {
@@ -183,10 +187,15 @@ pub(crate) enum Waits<'s> {
     },
     /// A part of the source whose walk goes on once a type is known.
     Walk(Walk<'s>),
+    /// The kind of a function type, asked again once a class it reads
+    /// is known.
+    Kind(KindQuestion<Unknown, Option<Place>>),
 }
 
 enum Undo {
     Solved(Unknown),
+    /// The kind an unknown stood for before it was told another.
+    Kind(Unknown, Option<(Kind, bool)>),
     Woke(Unknown, Option<u32>),
     Made(Unknown),
 }
@@ -310,7 +319,11 @@ pub(crate) struct Elaboration<'s> {
     /// The kind of each function type that was found, when the block was
     /// written before, to have another kind once the types of the block
     /// had their constructors (`luminus_kernel`, `count.rs`, `kind_of`).
-    pub(crate) kinds: HashMap<Place, luminus_terms::Kind, WordBuildHasher>,
+    pub(crate) kinds: HashMap<Place, Kind, WordBuildHasher>,
+    /// The unknowns that stand for a kind which is the least so far: it
+    /// reads a `type` of the block that lacks constructors, and is
+    /// final when the block ends.
+    kinds_least: std::collections::HashSet<Unknown, WordBuildHasher>,
     /// The `type` whose constructors are being written.
     pub(crate) forming: Option<Member>,
     /// The types whose class was asked of a rule while another type of
@@ -400,6 +413,7 @@ impl<'s> Elaboration<'s> {
             proposal: None,
             hypotheses: crate::unify::Hypotheses::default(),
             kinds: HashMap::default(),
+            kinds_least: std::collections::HashSet::default(),
             forming: None,
             formers_owed: Vec::new(),
             decided: HashMap::default(),
@@ -735,6 +749,15 @@ impl<'s> Elaboration<'s> {
                     self.builder.unsolve(unknown);
                     self.solved += 1;
                 }
+                Undo::Kind(unknown, before) => {
+                    self.builder
+                        .find_kind(unknown, before.map(|(kind, _)| kind));
+                    match before {
+                        Some((_, false)) => self.kinds_least.insert(unknown),
+                        _ => self.kinds_least.remove(&unknown),
+                    };
+                    self.solved += 1;
+                }
                 Undo::Woke(unknown, waiting) => self.unknowns[unknown.index()].waiting = waiting,
                 Undo::Made(unknown) => self.unknowns[unknown.index()].dead = true,
             }
@@ -901,8 +924,70 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.forming != Some(member)
     }
 
-    fn kind_proposed(&self, place: Option<Place>) -> Option<luminus_terms::Kind> {
+    fn kind_proposed(&self, place: Option<Place>) -> Option<Kind> {
         self.kinds.get(&place?).copied()
+    }
+
+    fn kind_unknown(&mut self) -> Option<Unknown> {
+        let made = self.tick();
+        let unknown = self.builder.kind_unknown();
+        self.unknowns.push(UnknownEntry {
+            unknown,
+            role: Role::Kind,
+            type_: Value::sort(None),
+            home: self.environment,
+            made,
+            top: self.here(),
+            place: self.place(self.standing_at),
+            waiting: None,
+            dead: false,
+            refined: self.refined,
+        });
+        if self.attempts > 0 {
+            self.trail.push(Undo::Made(unknown));
+        }
+        Some(unknown)
+    }
+
+    fn kind_found(&self, unknown: Unknown) -> Option<(Kind, bool)> {
+        let kind = self.builder.kind_found(unknown)?;
+        Some((kind, !self.kinds_least.contains(&unknown)))
+    }
+
+    fn kind_stands(&mut self, unknown: Unknown, kind: Kind, last: bool) {
+        let before = self.kind_found(unknown);
+        if before == Some((kind, last)) {
+            return;
+        }
+        self.builder.find_kind(unknown, Some(kind));
+        if last {
+            self.kinds_least.remove(&unknown);
+        } else {
+            self.kinds_least.insert(unknown);
+        }
+        // What waited on the kind goes on, as on an unknown solved.
+        self.solved += 1;
+        let mut next = self.unknowns[unknown.index()].waiting.take();
+        if self.attempts > 0 {
+            self.trail.push(Undo::Kind(unknown, before));
+            self.trail.push(Undo::Woke(unknown, next));
+        }
+        while let Some(waiting) = next {
+            self.ready.push(waiting);
+            next = self.waiting[waiting as usize].next;
+        }
+    }
+
+    fn kind_waits(&mut self, question: KindQuestion<Unknown, Option<Place>>, on: Unknown) {
+        let place = self.unknowns[question.unknown().index()].place;
+        self.waiting.push(Waiting {
+            what: Waits::Kind(question),
+            place,
+            refined: self.refined,
+            next: None,
+            done: false,
+        });
+        self.wait(on, self.waiting.len() as u32 - 1);
     }
 
     fn rules(&self, head: Symbol) -> Option<&'s Rules> {

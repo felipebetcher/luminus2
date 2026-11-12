@@ -7,7 +7,7 @@ use std::fmt::Write;
 use luminus_elaborator::{BlockSource, Elaborated, Header, Names, Program, blocks, elaborate};
 use luminus_kernel::{Collection, Kernel, Limits, Part, Region};
 use luminus_syntax::parse;
-use luminus_terms::{Declaration, Form, Read, SequenceStatement, Unknown};
+use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
 
 const NATURALS: &str = "
 Natural = type { Zero, Successor(predecessor: Self) };
@@ -1273,4 +1273,49 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
         };
         elaborated_under(&text, limits);
     }
+}
+
+const KINDS: &str = "external Resource: linear Type;
+external Word: free Type;
+";
+
+/// The kind of a function type that reads a `type` of its own block is
+/// found when the block ends, in place: the block is written once,
+/// though the kind rose from erased to one that runs when the later
+/// constructor made the type used once.
+#[test]
+fn a_kind_that_rises_writes_its_block_once() {
+    let mut text = String::from(KINDS);
+    text.push_str(
+        "Holder = type {
+    First(run: function (word: Word) -> Self),
+    Second(resource: Resource),
+};
+",
+    );
+    let all = elaborated(&text);
+    let holder = all.last().unwrap();
+    assert_eq!(holder.written, 1);
+    let block = holder.block.as_ref().unwrap();
+    let kinds: Vec<Kind> = block
+        .members()
+        .filter_map(|member| match block.declaration(member) {
+            Some(Declaration::Constructor { type_, .. }) => Some(type_),
+            _ => None,
+        })
+        .filter_map(|type_| match block.form(type_) {
+            Form::FunctionType { binders, .. } if binders.len() == 1 => {
+                match block.form(binders.get(0).type_) {
+                    Form::FunctionType { kind, .. } => Some(kind),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .map(|kind| match kind {
+            Kinded::Is(kind) => kind,
+            Kinded::Waits(never) => match never {},
+        })
+        .collect();
+    assert_eq!(kinds, [Kind::Runs]);
 }

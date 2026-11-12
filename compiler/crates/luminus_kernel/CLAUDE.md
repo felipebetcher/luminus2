@@ -54,9 +54,22 @@ could stand here.
   has what to write; the kernel's reads none of it. A default is checked
   against its binder by the rules of a function type and of a tuple
   type.
-- A function type holds its kind, and the rules read it as stated. A
-  function with no `->` is written with the known `Unit` for result and
-  the kind that runs (`known.rs`, `is_the_unit`).
+- A function type holds its kind, and the rules read it as stated: the
+  kind belongs to the function type where it is written, whatever its
+  result becomes at an instance (a field `identity: function (at:
+  Object) -> Arrow(at, at)` holds a code address whatever `Arrow` is in
+  a value). A function with no `->` is written with the known `Unit`
+  for result and the kind that runs (`known.rs`, `is_the_unit`). In a
+  block that is being written the kind may not be found yet, and the
+  term then holds an unknown for it (`luminus_terms`, `Kinded`). There
+  is one read, `State::kind`, behind `kind_read` for a rule that
+  branches on the kind, which waits where the kind does, and
+  `kind_of_class` for the class of the type. The rule of a function
+  does not wait: it walks the body as one that runs and logs the kind
+  as it stands, and the replay reads it, since the result the kind
+  waits on may be what the body gives. Two function types are compared
+  part by part and their kinds after. The kernel's own run has no
+  unknown: every term it reads states its kind.
 - `class.rs` finds the class of a type, on its value and so after
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the
@@ -66,10 +79,12 @@ could stand here.
   types of one known class. A class found from a `type` of the block in
   work that lacks constructors (`Run::former_whole`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
-  (`settle_owed`), and a kind found from it is found from below and
-  asked again then (`kind_of`, `kinds_owed`). The kernel's own run has
-  every constructor from the start, and reads the kind a term holds as
-  stated.
+  (`settle_owed`), and a kind that reads it stands at the least one
+  until then, when all such kinds are found together, in place
+  (`kind_of`, `kinds_owed`). A rule that branched on such a kind
+  leaned on it, and only a kind leaned on that rose writes the block
+  again. The kernel's own run has every constructor from the start,
+  and reads the kind a term holds as stated.
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the

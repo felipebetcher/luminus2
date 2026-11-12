@@ -74,7 +74,7 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Class, Declaration, Default, Form, Kind, Member, Read, SequenceStatement, Site,
+    Binder, Class, Declaration, Default, Form, Kind, Kinded, Member, Read, SequenceStatement, Site,
     StatementCursor, Target, Term,
 };
 
@@ -82,7 +82,7 @@ use crate::action::{Ran, Verdict};
 use crate::check::Check;
 use crate::class::Held;
 use crate::count::{Given, Obligation, Raised, Subject, SubjectKind};
-use crate::evaluate::Arm;
+use crate::evaluate::{Arm, Kinding};
 use crate::level::Found;
 use crate::matching::{Hypothesis, Offer, Respects, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
@@ -94,7 +94,10 @@ use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Va
 pub struct Telescope {
     closure: Closure,
     outside: Environment,
-    kind: Kind,
+    /// The kind, where it is found; none where it waits, or is the
+    /// least so far, and is then asked where a rule reads it
+    /// (`Check::telescope_kind`).
+    kind: Option<Kind>,
     frame: Frame,
     given: u32,
     count: u32,
@@ -116,8 +119,10 @@ impl Telescope {
         self.given
     }
 
+    /// The kind of the function or of the function type, where it is
+    /// found.
     #[must_use]
-    pub fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Option<Kind> {
         self.kind
     }
 
@@ -230,9 +235,13 @@ type SortAndType<U> = (Value<U>, Value<U>);
 /// it gives one.
 type Defaulted<U> = (Option<Class>, Value<U>, bool);
 
+/// The type of a function type and its kind, which is the unknown that
+/// stands for it where it is not found yet.
+type TypeAndKind<U> = (Value<U>, Kinded<U>);
+
 /// The type of a function type, its kind, and the level of the sort of
 /// each of its binders.
-type FunctionTyped<U> = (Value<U>, Kind, Vec<Found>);
+type FunctionTyped<U> = (Value<U>, Kinded<U>, Vec<Found>);
 
 /// A statement of a sequence of a finished term, with nothing borrowed.
 enum Statement {
@@ -438,7 +447,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Telescope {
             closure,
             outside: node.environment,
-            kind,
+            kind: match kind {
+                Kinded::Is(kind) => Some(kind),
+                Kinded::Waits(_) => None,
+            },
             frame: self.state.region.frame(node.environment, count),
             given: 0,
             count: count as u32,
@@ -454,7 +466,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Telescope {
         if matches!(row, crate::value::RowNode::Pointwise { .. }) {
             // A proof of an equality of two functions is erased.
-            telescope.kind = Kind::Erased;
+            telescope.kind = Some(Kind::Erased);
         }
         telescope.row = Some(self.state.region.rows.push(row).index() as u32);
         telescope
@@ -500,7 +512,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let (mut telescope, given) = self.side_telescope(left, constructor)?;
         telescope.count = given + upto;
-        telescope.kind = Kind::Erased;
+        telescope.kind = Some(Kind::Erased);
         telescope.row = Some(over.0.index() as u32);
         Ok(telescope)
     }
@@ -751,8 +763,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
             let node = self.state.region.closures[closure.0];
-            if self.state.shape(&self.run, node)?.0 == Kind::Erased {
-                self.erased_mention();
+            // A declared type is closed before it is mentioned, so its
+            // kind waits on no unknown.
+            match self.kind_read(node) {
+                Ok(Kind::Erased) => self.erased_mention(),
+                Ok(_) | Err(Refusal::Stuck(_)) => {}
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
             }
         }
         // A declared value whose name holds it erased is mentioned where
@@ -841,7 +857,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut telescope: Telescope,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
-        let erased = telescope.kind == Kind::Erased;
+        let erased = self.telescope_kind(&telescope)? == Kind::Erased;
         self.fill(
             &mut telescope,
             erased,
@@ -866,10 +882,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         in_cycle: Option<usize>,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Value<R::Unknown>, E>,
     ) -> Result<Value<R::Unknown>, E> {
-        let erased = telescope.kind == Kind::Erased;
+        let kind = self.telescope_kind(&telescope)?;
+        let erased = kind == Kind::Erased;
         let mut members = Vec::new();
         let (mut verdict, runs_action) =
-            self.callee_verdict(function, function_type, telescope.kind, &mut members)?;
+            self.callee_verdict(function, function_type, kind, &mut members)?;
         let called = if erased {
             Vec::new()
         } else {
@@ -1538,7 +1555,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         default: impl FnMut(&mut Self, usize, Environment, Value<R::Unknown>) -> Result<Default, E>,
         bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         result: impl FnOnce(&mut Self, Environment) -> Result<SortAndType<R::Unknown>, E>,
-    ) -> Result<(Value<R::Unknown>, Kind), E> {
+    ) -> Result<TypeAndKind<R::Unknown>, E> {
         self.function_type_levels(
             environment,
             count,
@@ -1593,9 +1610,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (sort, result) = typed?;
         let result_level = self.is_sort(sort)?;
         let kind = match stated {
-            Some(kind) => kind,
+            Some(kind) => Kinded::Is(kind),
             None => self.kind_of(binders, result)?,
         };
+        // Only a default asks whether the function runs.
+        let runs = !defaults.is_empty() && self.kind_value(kind)? != Kind::Erased;
         for (mark, type_, given) in defaults {
             let owed = if builds {
                 Obligation::DefaultedField {
@@ -1604,7 +1623,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     type_,
                     given,
                 }
-            } else if kind != Kind::Erased {
+            } else if runs {
                 Obligation::Defaulted { mark, type_, given }
             } else {
                 continue;
@@ -1728,7 +1747,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn function<T, E: From<Refusal<R::Unknown>>>(
         &mut self,
         expected: Value<R::Unknown>,
-        kind: Kind,
+        stated: Option<Kind>,
         count: usize,
         environment: Environment,
         mut binder: impl FnMut(
@@ -1740,11 +1759,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value<R::Unknown>,
         ) -> Result<(Option<Class>, Value<R::Unknown>), E>,
         body: impl FnOnce(&mut Self, Environment, Value<R::Unknown>) -> Result<T, E>,
-    ) -> Result<(T, Ran), E> {
+    ) -> Result<(T, Ran, Kinded<R::Unknown>), E> {
         let mut telescope = self.telescope_or(expected, Wrong::FunctionUnexpected)?;
-        if telescope.kind != kind {
-            return Err(refusal(Wrong::Kind));
-        }
+        // A function that states a kind is of the kind of its type. One
+        // that states none takes it, and where it is not found yet the
+        // body is walked as one that runs, the kind is logged as it
+        // stands, and the replay reads it: the result the kind waits on
+        // may be what the body gives.
+        let kind = match (stated, telescope.kind) {
+            (Some(stated), _) => {
+                if self.telescope_kind(&telescope)? != stated {
+                    return Err(refusal(Wrong::Kind));
+                }
+                Kinded::Is(stated)
+            }
+            (None, Some(kind)) => Kinded::Is(kind),
+            (None, None) => {
+                let node = self.state.region.closures[telescope.closure.0];
+                match self.state.kind(&self.run, node).map_err(refusal)? {
+                    Kinding::Is(kind) => Kinded::Is(kind),
+                    Kinding::Least(kind, unknown) => {
+                        self.kind_leaned(unknown);
+                        Kinded::Is(kind)
+                    }
+                    Kinding::Waits(unknown) => Kinded::Waits(unknown),
+                }
+            }
+        };
         if (telescope.count - telescope.given) as usize != count {
             return Err(refusal(Wrong::BinderCount));
         }
@@ -1754,7 +1795,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let called = self.called_through(telescope.closure).map_err(refusal)?;
         let of_caller = self.function_of_caller();
         let begun = self.function_begins(kind);
-        if kind == Kind::Erased {
+        if kind == Kinded::Is(Kind::Erased) {
             self.enter_erased();
         }
         for position in 0..count {
@@ -1783,11 +1824,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.enter_result(result);
         let body = body(self, inside(count), result);
         self.leave();
-        if kind == Kind::Erased {
+        if kind == Kinded::Is(Kind::Erased) {
             self.leave();
         }
         let ran = self.function_ends(kind, begun);
-        Ok((body?, ran))
+        Ok((body?, ran, kind))
     }
 
     /// The type of a term of the block in work, in an environment whose
@@ -2225,6 +2266,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
+        // A finished term states its kind.
+        let Kinded::Is(kind) = kind else {
+            return Err(Wrong::Malformed.into());
+        };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
         let (sort, _, levels) = self.function_type_levels(
             environment,
@@ -2458,10 +2503,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Err(Wrong::Malformed.into());
         };
+        let Kinded::Is(kind) = kind else {
+            return Err(Wrong::Malformed.into());
+        };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
-        let ((), ran) = self.function(
+        let ((), ran, _) = self.function(
             expected,
-            kind,
+            Some(kind),
             binders.len(),
             environment,
             |check, position, inside, _, _, _| {

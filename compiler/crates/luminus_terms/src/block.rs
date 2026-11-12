@@ -28,11 +28,14 @@ use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
 
-use crate::form::{Declaration, Import, Known, Member, Site, Target, Term, Termination, Unknown};
+use crate::form::{
+    Declaration, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
+};
 use crate::levels::Levels;
 use crate::store::{
     AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node,
-    OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE,
+    OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, WAITS,
+    pack_kind,
 };
 
 pub struct Block {
@@ -202,6 +205,7 @@ impl TermBuilder {
         let mut freezer = Freezer {
             from: &self.store,
             solutions: &self.solutions,
+            kinds: &self.kinds,
             to: Store::new(),
             terms: vec![0; self.store.nodes.len()],
             raised: HashMap::default(),
@@ -326,6 +330,7 @@ struct Piece {
 struct Freezer<'b> {
     from: &'b Store,
     solutions: &'b [Option<Term>],
+    kinds: &'b [Option<Kind>],
     to: Store,
     /// For each term of the builder, the word of its plain copy, or zero.
     terms: Vec<u32>,
@@ -568,7 +573,16 @@ impl Freezer<'_> {
                 let count = extra[0] >> 2;
                 let inside = self.copied(piece, extra[1], count);
                 (height, range) = (self.height(inside), self.range(inside, count));
-                self.to.extra.extend([extra[0], inside]);
+                // A kind that waited is stated as it was found.
+                let head = if extra[0] & 3 == WAITS {
+                    let unknown = Unknown(extra[2 + 3 * count as usize]);
+                    let found = self.kinds.get(unknown.index()).copied().flatten();
+                    let kind = found.ok_or(FreezeError::Unsolved(unknown))?;
+                    count << 2 | pack_kind(kind)
+                } else {
+                    extra[0]
+                };
+                self.to.extra.extend([head, inside]);
                 for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
                     let position = position as u32;
                     let type_ = self.copied(piece, binder[0], position);

@@ -47,9 +47,11 @@ language. Where a rule does not serve it, the rule changes in
   be added to: a block, the body of a function, a branch.
 - `definition` writes a block again under what the block found, in two
   cases and no other: a call whose value a rule read turns out a call
-  of an action (`actions`), and a function type written with a kind
-  found before a `type` of the block had its constructors that has
-  another kind with them. A kind only rises, so the second ends.
+  of an action (`actions`), and a rule that branched on the kind of a
+  function type before a `type` of the block had its constructors,
+  where the kind is another with them. A kind only rises, so the second
+  ends. A kind nothing branched on is found in place when the block
+  ends, and `Elaborated::written` counts the writes.
 - `actions`: which definitions of a block are actions, found in one walk
   of the reasons the rules logged, and whether the block is to be written
   a second time under that answer.
@@ -105,8 +107,12 @@ refinement it was made under: a branch entered since does not solve it
 with a variable the branch learned the value of, and a comparison or a
 walk that waits is taken up under the refinement it was left under. It has a role,
 a `_`, a binder left out with its default, a token, the term of a walk
-that waits, which says what fills it when its statement ends and what is
-said where nothing does.
+that waits, the kind of a function type that is not found yet, which
+says what fills it when its statement ends and what is said where
+nothing does. The kind of a function type whose result or binders are
+left to be found waits on them: the question hangs on the unknown it
+waits on (`Waits::Kind`), finding the kind wakes what waited on it, and
+a call through such a type waits as a step of the walk.
 
 The end of a statement fills what the statement left open, in stages
 that each have one place in `unify.rs`: the value of a type that has
@@ -190,8 +196,7 @@ some-type whose former leaves out a parameter with a default.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision or an instance fills; the value unification
-would give, in the message of LUS2021; the kind of a function type in a
-block whose result or binders are left to be found; a write; a path
+would give, in the message of LUS2021; a write; a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a row
 reached on two paths checked once, which is checked on each today; a `type`

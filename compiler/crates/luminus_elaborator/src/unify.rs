@@ -289,6 +289,14 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
                 stand_under(check, from);
                 compared?;
             }
+            Waits::Kind(ref question) => {
+                let (question, place, refined) = (question.clone(), waiting.place, waiting.refined);
+                check.run_mut().waiting[kept as usize].done = true;
+                let from = stand_under(check, refined);
+                let asked = check.kind_asked(question);
+                stand_under(check, from);
+                asked.map_err(|refusal| blame(check, Stop::Refusal(refusal), place.at))?;
+            }
             // A walk taken up may solve what wakes the next, which is
             // then taken up inside it.
             Waits::Walk(_) => check.nested(|check| take_up(check, kept, false))?,
@@ -370,7 +378,10 @@ impl Since {
 /// the other stages answered at the end of its statement.
 fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     let entry = &check.run().unknowns[index];
-    if entry.dead || check.run().builder.solution(entry.unknown).is_some() {
+    if entry.dead
+        || matches!(entry.role, Role::Kind)
+        || check.run().builder.solution(entry.unknown).is_some()
+    {
         return Ok(());
     }
     let (unknown, type_, at, role) = (
@@ -419,7 +430,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         Role::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
         Role::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Role::Made | Role::Part => return Ok(()),
+        Role::Made | Role::Part | Role::Kind => return Ok(()),
     };
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
@@ -649,7 +660,11 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     let run = check.run_mut();
     let unsolved = (first..run.unknowns.len()).find(|index| {
         let entry = &run.unknowns[*index];
-        !entry.dead && run.builder.solution(entry.unknown).is_none()
+        let found = match entry.role {
+            Role::Kind => run.builder.kind_found(entry.unknown).is_some(),
+            _ => run.builder.solution(entry.unknown).is_some(),
+        };
+        !entry.dead && !found
     });
     let Some(index) = unsolved else {
         return Ok(());
@@ -688,6 +703,9 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             Message::new("cannot infer `{name}`; write `{name} = ...`")
                 .with("name", Named::Text(name.clone()))
         }
+        Role::Kind => Message::new(
+            "nothing fixes whether this function runs: write the type its result is left to be",
+        ),
         _ => Message::new("nothing fixes what stands here"),
     };
     Err(run.error(Code::CannotInfer, at, message))

@@ -565,8 +565,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match type_ {
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                let (kind, count, _) = self.state.shape(&self.run, node)?;
-                Some(TypeHead::Function(kind, count))
+                let (_, count, _) = self.state.shape(&self.run, node)?;
+                // Where the kind is not found yet the equality stays as
+                // written.
+                match self.kind_read(node) {
+                    Ok(kind) => Some(TypeHead::Function(kind, count)),
+                    Err(Refusal::Stuck(_)) => None,
+                    Err(Refusal::Wrong(wrong)) => return Err(wrong),
+                }
             }
             Value::TupleType(closure) => {
                 let node = self.state.region.closures[closure.0];
@@ -682,12 +688,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         results: bool,
         compare: &mut Compare<'_, 's, R>,
     ) -> Answer<Conversion<R::Unknown>> {
-        if left.count() - left.given() != right.count() - right.given()
-            || (results && left.kind() != right.kind())
-        {
+        if left.count() - left.given() != right.count() - right.given() {
             return Ok(Conversion::Different);
         }
         let mut answer = Conversion::Equal;
+        if results {
+            let (left, right) = (self.telescope_kind(&left), self.telescope_kind(&right));
+            answer = self.kinds_one(left, right)?;
+            if answer == Conversion::Different {
+                return Ok(answer);
+            }
+        }
         while left.given() < left.count() {
             if self.next_binder(&left)?.mark != self.next_binder(&right)?.mark {
                 return Ok(Conversion::Different);

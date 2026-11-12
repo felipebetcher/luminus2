@@ -80,6 +80,12 @@ only way to make one, and the block a finished one is frozen into.
   block writes the table after freezing and before sharing the block; the
   kernel checks it.
 
+- A function type and a function hold their kind (`Kinded`). In a
+  builder the kind may be an unknown that stands for one not found yet
+  (`TermBuilder::kind_unknown`, `find_kind`); freezing writes the kind
+  found in its place and refuses one with none, so a block states
+  every kind.
+
 A form whose rule the kernel does not have yet is added as a new tag when
 its rule is; `store.rs` lists the layout.
 

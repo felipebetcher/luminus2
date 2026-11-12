@@ -11,7 +11,7 @@ pub use block::{Block, FreezeError};
 pub use builder::{Bound, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default,
-    Form, Import, Kind, Known, Measure, Member, Never, Read, SequenceStatement, Site,
+    Form, Import, Kind, Kinded, Known, Measure, Member, Never, Read, SequenceStatement, Site,
     StatementCursor, Statements, Target, Term, Termination, Terms, Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};

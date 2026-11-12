@@ -157,6 +157,36 @@ pub enum Kind {
     Tracked,
 }
 
+/// The kind of a function or of its type as a term holds it. A builder
+/// may hold a kind that is not found yet: the kind of a function type
+/// that states none rests on the classes of its binders and of its
+/// result, which may wait on an unknown or on a `type` of the block
+/// that lacks constructors. An unknown stands for it until then, and a
+/// function written with no kind against such a type holds the same
+/// one. A frozen block's unknown has no value, so its terms each state
+/// a kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kinded<U> {
+    Is(Kind),
+    Waits(U),
+}
+
+impl<U> Kinded<U> {
+    /// The same kind for a reader to whom an unknown is a `V`.
+    pub fn with_unknown<V>(self, change: impl FnOnce(U) -> V) -> Kinded<V> {
+        match self {
+            Self::Is(kind) => Kinded::Is(kind),
+            Self::Waits(unknown) => Kinded::Waits(change(unknown)),
+        }
+    }
+}
+
+impl<U> From<Kind> for Kinded<U> {
+    fn from(kind: Kind) -> Self {
+        Self::Is(kind)
+    }
+}
+
 /// What a call that leaves a binder out gets for it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Default {
@@ -319,13 +349,13 @@ pub enum Form<'t, U> {
     Mention(Target, Option<Site>),
     Sort(Option<Class>, Site),
     FunctionType {
-        kind: Kind,
+        kind: Kinded<U>,
         binders: Binders<'t>,
         /// Under every binder.
         result: Term,
     },
     Function {
-        kind: Kind,
+        kind: Kinded<U>,
         binders: Binders<'t>,
         /// Under every binder.
         body: Term,
@@ -409,7 +439,7 @@ impl<'t, U> Form<'t, U> {
                 binders,
                 result,
             } => Form::FunctionType {
-                kind,
+                kind: kind.with_unknown(change),
                 binders,
                 result,
             },
@@ -418,7 +448,7 @@ impl<'t, U> Form<'t, U> {
                 binders,
                 body,
             } => Form::Function {
-                kind,
+                kind: kind.with_unknown(change),
                 binders,
                 body,
             },

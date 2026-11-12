@@ -116,7 +116,7 @@
 //! for each elimination: O(the eliminations) the first time, kept for the
 //! neutral, O(1) after.
 
-use luminus_terms::{Declaration, OneKind};
+use luminus_terms::{Declaration, Kinded, OneKind, Term};
 
 use crate::check::Check;
 use crate::evaluate::Arm;
@@ -1739,9 +1739,58 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         let (left_kind, count, left_result) = self.state.shape(&self.run, left)?;
         let (right_kind, right_count, right_result) = self.state.shape(&self.run, right)?;
-        if left_kind != right_kind || count != right_count {
+        if count != right_count {
             return Ok(Conversion::Different);
         }
+        // Two kinds that are stated, or that one unknown stands for,
+        // are compared as they stand. Otherwise the parts are compared
+        // first: a kind that waits may wait on what they solve.
+        let kinds_after = match (left_kind, right_kind) {
+            (Kinded::Is(left), Kinded::Is(right)) if left != right => {
+                return Ok(Conversion::Different);
+            }
+            (left, right) => left != right,
+        };
+        let parts = self.compare_parts(left, right, count, left_result, right_result, mode, fit)?;
+        if !kinds_after || parts == Conversion::Different {
+            return Ok(parts);
+        }
+        let (left, right) = (self.kind_read(left), self.kind_read(right));
+        Ok(parts.and(self.kinds_one(left, right)?))
+    }
+
+    /// Whether two kinds, each found or waited for, are one.
+    pub(crate) fn kinds_one(
+        &mut self,
+        left: Result<luminus_terms::Kind, crate::run::Refusal<R::Unknown>>,
+        right: Result<luminus_terms::Kind, crate::run::Refusal<R::Unknown>>,
+    ) -> Answer<Conversion<R::Unknown>> {
+        match (left, right) {
+            (Err(crate::run::Refusal::Wrong(wrong)), _)
+            | (_, Err(crate::run::Refusal::Wrong(wrong))) => Err(wrong),
+            (Err(crate::run::Refusal::Stuck(unknown)), _)
+            | (_, Err(crate::run::Refusal::Stuck(unknown))) => Ok(Conversion::Stuck(unknown)),
+            (Ok(left), Ok(right)) if left == right => Ok(Conversion::Equal),
+            (Ok(_), Ok(_)) => Ok(Conversion::Different),
+        }
+    }
+
+    /// The binders and the results of two function types or tuple types
+    /// of `count` binders each.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the two types and how they are compared"
+    )]
+    fn compare_parts(
+        &mut self,
+        left: crate::value::ClosureNode,
+        right: crate::value::ClosureNode,
+        count: usize,
+        left_result: Option<Term>,
+        right_result: Option<Term>,
+        mode: Mode,
+        fit: bool,
+    ) -> Answer<Conversion<R::Unknown>> {
         let left_frame = self.state.region.frame(left.environment, count);
         let right_frame = self.state.region.frame(right.environment, count);
         let (left_outside, right_outside) = (left.environment, right.environment);

@@ -83,12 +83,15 @@
 use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
-use luminus_terms::{Class, Kind, Member};
+use luminus_terms::{Class, Kind, Kinded, Member};
 
 use crate::action::{FunctionMark, Ran, Reason, Verdict};
 use crate::check::Check;
 use crate::class::Held;
-use crate::run::{Refusal, Run, Wrong};
+use crate::evaluate::Kinding;
+use crate::run::{KindQuestion, Refusal, Run, Wrong};
+use crate::typing::Telescope;
+use crate::value::ClosureNode;
 use crate::value::{BoundAs, Local, Value};
 
 /// Why the classes or the count refuse.
@@ -375,7 +378,7 @@ enum Event<U, P> {
         place: P,
     },
     Function {
-        kind: Kind,
+        kind: Kinded<U>,
     },
     EndFunction {
         place: P,
@@ -459,6 +462,8 @@ pub(crate) struct Count<U, P> {
     /// lacked constructors, each with the kind it was written with. They
     /// outlive the statement: the block asks them again when it ends.
     owed_kinds: Vec<OwedKind<U, P>>,
+    /// The kinds a rule branched on that were the least so far.
+    kinds_leaned: Vec<U>,
     /// What a rule owes of a class that read a `type` that lacked
     /// constructors, asked again when the block ends.
     owed: Vec<(Obligation<U>, P)>,
@@ -469,10 +474,11 @@ pub(crate) struct Count<U, P> {
 /// kind it was written with and where it stands.
 #[derive(Clone, Debug)]
 pub(crate) struct OwedKind<U, P> {
-    binders: Vec<(Option<Class>, Value<U>)>,
-    result: Value<U>,
+    question: KindQuestion<U, P>,
+    /// The kind the rules read while the block was written.
     written: Kind,
-    place: P,
+    /// The kind found so far, once the block is whole.
+    now: Kind,
 }
 
 impl<U, P: Default> Count<U, P> {
@@ -492,6 +498,7 @@ impl<U, P: Default> Count<U, P> {
             reasons: Vec::new(),
             declaring: false,
             owed_kinds: Vec::new(),
+            kinds_leaned: Vec::new(),
             owed: Vec::new(),
         }
     }
@@ -1201,9 +1208,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.fault(FaultKind::CalledThroughNotKnown, None, None);
     }
 
-    pub(crate) fn function_begins(&mut self, kind: Kind) -> FunctionMark {
+    pub(crate) fn function_begins(&mut self, kind: Kinded<R::Unknown>) -> FunctionMark {
         self.log(Event::Function { kind });
-        if kind == Kind::Tracked {
+        if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked += 1;
         }
         FunctionMark {
@@ -1216,10 +1223,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The end of a function: what its body ran, for a call through it.
     /// The calls of its body are those of the function, not of what
     /// holds it.
-    pub(crate) fn function_ends(&mut self, kind: Kind, begun: FunctionMark) -> Ran {
+    pub(crate) fn function_ends(&mut self, kind: Kinded<R::Unknown>, begun: FunctionMark) -> Ran {
         let place = self.count.place;
         self.log(Event::EndFunction { place });
-        if kind == Kind::Tracked {
+        if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked -= 1;
         }
         self.bound_since(begun.raised);
@@ -1384,61 +1391,230 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The kind of a function type that states none, of these binders
-    /// and this result (`class.rs`, `kind_found`).
+    /// and this result (`class.rs`, `kind_found`), or the unknown that
+    /// stands for it where it is not found yet.
     ///
-    /// Where finding it reads a `type` of the block that lacks
-    /// constructors, the kind is not final: the class of such a type is
-    /// the least its fields allow, and a function type in a field may
-    /// give the type its class and take its kind from it. So the kind is
-    /// found with each such type at the least class, `ghost`, unless
-    /// whoever runs the rules proposes one for this place, and it is
-    /// kept to be asked again when the block ends (`kinds_owed`). The
-    /// kinds only rise from one answer to the next, erased to runs, so a
-    /// block written again under what it found ends at the least kinds
-    /// that agree with the classes: at most once more for each function
-    /// type that changes.
+    /// It is not found yet in two cases, and whoever runs the rules
+    /// then makes an unknown for it (`Run::kind_unknown`); the term
+    /// holds the unknown, so the kind has one place.
+    ///
+    /// - A class it reads waits on an unknown: the question is kept on
+    ///   that unknown and asked again when it is solved (`kind_asked`).
+    ///   A rule that reads the kind meanwhile waits (`kind_read`), but
+    ///   the rule of a function, which logs it for the replay.
+    /// - It reads a `type` of the block that lacks constructors: the
+    ///   class of such a type is the least its fields allow, and a
+    ///   function type in a field may give the type its class and take
+    ///   its kind from it. The kind stands at the least one, erased
+    ///   unless one is proposed, until the block ends, when all such
+    ///   kinds are found together (`kinds_owed`). A rule that branches
+    ///   on it meanwhile leans on the least one, and says so.
     pub(crate) fn kind_of(
         &mut self,
         binders: Vec<(Option<Class>, Value<R::Unknown>)>,
         result: Value<R::Unknown>,
-    ) -> Rule<'s, Kind, R> {
-        let before = (self.class_unwhole, self.class_least);
-        (self.class_unwhole, self.class_least) = (false, true);
-        let found = self.kind_found(&binders, result);
-        let unwhole = self.class_unwhole;
-        (self.class_unwhole, self.class_least) = before;
-        if !unwhole {
-            return found;
+    ) -> Rule<'s, Kinded<R::Unknown>, R> {
+        let (found, unwhole) = self.kind_judged(&binders, result);
+        if let (Ok(kind), false) = (&found, unwhole) {
+            return Ok(Kinded::Is(*kind));
         }
-        let place = self.count.place;
-        let written = match self.run.kind_proposed(place) {
-            Some(kind) => kind,
-            None => found?,
+        let Some(unknown) = self.run.kind_unknown() else {
+            return found.map(Kinded::Is);
         };
-        self.count.owed_kinds.push(OwedKind {
+        let question = KindQuestion {
+            unknown,
             binders,
             result,
-            written,
-            place,
-        });
-        Ok(written)
+            place: self.count.place,
+        };
+        self.kind_kept(question, found, unwhole)?;
+        Ok(Kinded::Waits(unknown))
     }
 
-    /// The function types whose kind was found while a `type` lacked
-    /// constructors and is another now that the block is whole: each
-    /// with where it stands and the kind it has. Empty where the block
-    /// stands as it was written. The list of what is owed is empty after.
+    /// The kind found for binders and a result, each `type` that lacks
+    /// constructors at the least class, and whether one was read.
+    fn kind_judged(
+        &mut self,
+        binders: &[(Option<Class>, Value<R::Unknown>)],
+        result: Value<R::Unknown>,
+    ) -> (Rule<'s, Kind, R>, bool) {
+        let before = (self.class_unwhole, self.class_least);
+        (self.class_unwhole, self.class_least) = (false, true);
+        let found = self.kind_found(binders, result);
+        let unwhole = self.class_unwhole;
+        (self.class_unwhole, self.class_least) = before;
+        (found, unwhole)
+    }
+
+    fn kind_kept(
+        &mut self,
+        question: KindQuestion<R::Unknown, R::Place>,
+        found: Rule<'s, Kind, R>,
+        unwhole: bool,
+    ) -> Rule<'s, (), R> {
+        match found {
+            Err(Refusal::Stuck(on)) => self.run.kind_waits(question, on),
+            Err(wrong) => return Err(wrong),
+            Ok(kind) if unwhole => {
+                let written = self.run.kind_proposed(question.place).unwrap_or(kind);
+                self.run.kind_stands(question.unknown, written, false);
+                self.count.owed_kinds.push(OwedKind {
+                    question,
+                    written,
+                    now: written,
+                });
+            }
+            Ok(kind) => self.run.kind_stands(question.unknown, kind, true),
+        }
+        Ok(())
+    }
+
+    /// Asks a kind again, now that the unknown it waited on is solved.
+    ///
+    /// # Errors
+    ///
+    /// What `kind_found` refuses.
+    pub fn kind_asked(&mut self, question: KindQuestion<R::Unknown, R::Place>) -> Rule<'s, (), R> {
+        let (found, unwhole) = self.kind_judged(&question.binders, question.result);
+        self.kind_kept(question, found, unwhole)
+    }
+
+    /// The kind of a function or of a function type for a rule that
+    /// branches on it: the rule waits where the kind does, and leans
+    /// where the kind is the least so far.
+    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+        match self.state.kind(&self.run, closure)? {
+            Kinding::Is(kind) => Ok(kind),
+            Kinding::Least(kind, unknown) => {
+                self.kind_leaned(unknown);
+                Ok(kind)
+            }
+            Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The kind of a function type for its class: a class read from a
+    /// kind that is the least so far is not final.
+    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+        match self.state.kind(&self.run, closure)? {
+            Kinding::Is(kind) => Ok(kind),
+            Kinding::Least(kind, _) => {
+                self.class_unwhole = true;
+                Ok(kind)
+            }
+            Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The kind a term holds, for a rule that branches on it.
+    pub(crate) fn kind_value(&mut self, kind: Kinded<R::Unknown>) -> Rule<'s, Kind, R> {
+        let unknown = match kind {
+            Kinded::Is(kind) => return Ok(kind),
+            Kinded::Waits(unknown) => unknown,
+        };
+        match self.run.kind_found(unknown) {
+            Some((kind, true)) => Ok(kind),
+            Some((kind, false)) => {
+                self.kind_leaned(unknown);
+                Ok(kind)
+            }
+            None => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The unknown the kind of a function type waits on, if it does: a
+    /// driver asks before a rule that branches on the kind, and keeps
+    /// its step where it waits.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn kind_waits(&mut self, type_: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let closure = self.state.region.closures[closure.0];
+        Ok(match self.state.kind(&self.run, closure)? {
+            Kinding::Waits(unknown) => Some(unknown),
+            Kinding::Is(_) | Kinding::Least(..) => None,
+        })
+    }
+
+    /// The kind of a telescope as a term holds it: stated, or the
+    /// unknown that stands for it.
+    ///
+    /// # Errors
+    ///
+    /// For a telescope of no function and no function type.
+    pub fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<R::Unknown>, Wrong> {
+        match telescope.kind() {
+            Some(kind) => Ok(Kinded::Is(kind)),
+            None => {
+                let closure = self.state.region.closures[telescope.closure().0];
+                Ok(self.state.shape(&self.run, closure)?.0)
+            }
+        }
+    }
+
+    /// The kind of the function type of a telescope, for a rule that
+    /// branches on it.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the kind waits on.
+    pub fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<'s, Kind, R> {
+        match telescope.kind() {
+            Some(kind) => Ok(kind),
+            None => {
+                let closure = self.state.region.closures[telescope.closure().0];
+                self.kind_read(closure)
+            }
+        }
+    }
+
+    /// Notes that a rule branched on a kind that is the least so far:
+    /// the block is written again if the kind rises.
+    pub(crate) fn kind_leaned(&mut self, unknown: R::Unknown) {
+        self.count.kinds_leaned.push(unknown);
+    }
+
+    /// Finds, now that every `type` of the block has its constructors,
+    /// the kinds that read one that lacked them: all together, since
+    /// one may read another, from the kind each stood at and up until
+    /// none rises, which is the least kinds that agree with the
+    /// classes. Answers those a rule leaned on that rose, each with
+    /// where it stands and its kind: the block is written again under
+    /// them. O(the kinds squared) at worst, each a read of its binders.
     ///
     /// # Errors
     ///
     /// What `kind_found` refuses.
     pub fn kinds_owed(&mut self) -> Rule<'s, Vec<(R::Place, Kind)>, R> {
-        let owed = std::mem::take(&mut self.count.owed_kinds);
+        let mut owed = std::mem::take(&mut self.count.owed_kinds);
+        let unwhole = self.class_unwhole;
+        // A kind only rises, so each turn but the last raises one.
+        for _ in 0..=owed.len() {
+            let mut rose = false;
+            for kind in &mut owed {
+                let found = self.kind_found(&kind.question.binders, kind.question.result)?;
+                if found != kind.now {
+                    kind.now = found;
+                    self.run.kind_stands(kind.question.unknown, found, false);
+                    rose = true;
+                }
+            }
+            if !rose {
+                break;
+            }
+        }
+        self.class_unwhole = unwhole;
+        let leaned = std::mem::take(&mut self.count.kinds_leaned);
         let mut changed = Vec::new();
         for kind in owed {
-            let found = self.kind_found(&kind.binders, kind.result)?;
-            if found != kind.written {
-                changed.push((kind.place, found));
+            let unknown = kind.question.unknown;
+            self.run.kind_stands(unknown, kind.now, true);
+            if kind.now != kind.written && leaned.contains(&unknown) {
+                changed.push((kind.question.place, kind.now));
             }
         }
         Ok(changed)
@@ -1729,6 +1905,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             Event::Function { kind } => {
+                let kind = self.kind_value(kind)?;
                 let erased = kind == Kind::Erased || replay.erased();
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,

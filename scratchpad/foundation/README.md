@@ -309,17 +309,6 @@ built yet, and what is open.
   (`luminus_elaborator`, `actions.rs`). A value that waits on the answer,
   as a comparison waits on an unknown, would keep it to one pass; it
   needs statements kept open to the end of their block.
-- The kind of a function type written in a block is found when the type
-  is written, so a result or a binder left to be found there is LUS2002
-  where its class decides the kind. Writing it erased and asking again
-  when the block ends does not accept it: the comparison that would
-  solve what was left out is with a function type of the other kind, and
-  is a mismatch before it reads the result. It asks a kind that is no
-  field of the term: derived from the binders and the result where it
-  is read and kept by the value of the function type, so that two
-  function types are compared part by part and their kinds after
-  (`phases.md`, "What phase 12c leaves", with the block written again
-  for a kind below).
 - The class of a `type` that mentions itself at other arguments that
   are values, as `V(n)` holding `V(.Successor(n))`, is expanded until
   the bound of the check and then refused, never accepted, and reaching
@@ -327,13 +316,17 @@ built yet, and what is open.
   class is not decidable; a finite rule that accepts the chains programs
   write was not looked for. A mention at types of one known class adds
   nothing (`luminus_kernel`, `class.rs`).
-- A block is written again where a function type in it was written with
-  a kind found while a `type` of the block lacked constructors and has
-  another once they are all there: once more for each kind that rises
-  (`luminus_kernel`, `count.rs`, `kind_of`). A kind that is derived
-  where it is read, kept by the value of the function type, would write
-  the block once; the kind is a field of the term today, which the
-  kernel reads as stated.
+- A block is written again where a rule branched on the kind of a
+  function type that read a `type` of the block which lacked
+  constructors, and the kind rose once they were all there: a call
+  through such a function type, or a function written against it, in a
+  cycle with a `type` declared ahead. The rule leans on the least kind
+  (`luminus_kernel`, `count.rs`, `kind_read`); waiting in its place
+  asks a walk kept across statements, which is the statement reserved
+  in front (phase 16). No program of `tests/` has it: the one cycle of
+  that shape tried is refused by the kernel as `Undeclared` (LUS7001),
+  a defect of its own, a `type` declared ahead with two functions the
+  type mentions back through one of them.
 - The count of uses of a body that is of the block of a `type` and is
   written before the type's constructors reads the class the
   constructors so far give. A body the type does not mention back is a

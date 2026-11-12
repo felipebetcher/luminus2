@@ -77,7 +77,8 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Declaration, Form, Kind, Read, SequenceStatement, Site, Target, Term,
+    Binder, Block, BranchForm, Declaration, Form, Kind, Kinded, Read, SequenceStatement, Site,
+    Target, Term,
 };
 
 use std::sync::Arc;
@@ -140,6 +141,18 @@ pub(crate) struct State<'s, U> {
     /// The pairs of equalities whose rows a comparison is inside of, the
     /// outermost first (`convert.rs`, `compare_equalities`).
     pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
+}
+
+/// What is known of the kind of a function type.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kinding<U> {
+    Is(Kind),
+    /// The least kind so far, of a function type that reads a `type` of
+    /// the block that lacks constructors, and the unknown that stands
+    /// for the kind.
+    Least(Kind, U),
+    /// The unknown the kind waits on.
+    Waits(U),
 }
 
 /// An arm of a `match`: its motive, the branch a constructor takes, the
@@ -473,9 +486,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         &self,
         run: &R,
         closure: ClosureNode,
-    ) -> Result<(Kind, usize, Option<Term>), Wrong> {
+    ) -> Result<(Kinded<U>, usize, Option<Term>), Wrong> {
         match self.form(run, closure.instance, closure.term) {
-            Form::TupleType { binders } => Ok((Kind::Runs, binders.len(), None)),
+            Form::TupleType { binders } => Ok((Kinded::Is(Kind::Runs), binders.len(), None)),
             Form::FunctionType {
                 kind,
                 binders,
@@ -488,6 +501,24 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             } => Ok((kind, binders.len(), Some(inside))),
             _ => Err(Wrong::Malformed),
         }
+    }
+
+    /// The kind of a function or of a function type, as far as it is
+    /// found. This is the one read of a kind: every rule that needs one
+    /// comes through it (`count.rs`, `kind_read` and `kind_of_class`).
+    pub(crate) fn kind<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Kinding<U>, Wrong> {
+        Ok(match self.shape(run, closure)?.0 {
+            Kinded::Is(kind) => Kinding::Is(kind),
+            Kinded::Waits(unknown) => match run.kind_found(unknown) {
+                Some((kind, true)) => Kinding::Is(kind),
+                Some((kind, false)) => Kinding::Least(kind, unknown),
+                None => Kinding::Waits(unknown),
+            },
+        })
     }
 
     pub(crate) fn binder<R: Run<'s, Unknown = U>>(

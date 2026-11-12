@@ -1,6 +1,7 @@
 // The kind of a function type that reads a `type` of its own block is
 // found once the type has every constructor, whatever the order they
-// are written in.
+// are written in, and one whose result is left to be found is found
+// with the result.
 
 external Resource: linear Type;
 external Word: free Type;
@@ -48,3 +49,30 @@ Tree = type { Leaf, Fork(left: Self, right: Self) };
 external zero: Word;
 Erased = ghost type { Kept(word: Word = zero) };
 Runs = type { Kept(word: Word = zero) }; //~ ERROR LUS2022
+
+// A function type whose result is left to be found has its kind found
+// with the result: here the body of the function gives a value used
+// once, so the function runs.
+external make: function (word: Word) -> Resource;
+found_to_run = function (word: Word) -> Resource {
+    run: function (w: Word) -> _ = function (w) { make(w) };
+    run(word)
+};
+
+// The same where the result is a type: the function is erased.
+found_erased = function () -> Type {
+    family: function (T: Type) -> _ = function (T) { T };
+    family(Word)
+};
+
+// A function that states a kind is of the kind of its type.
+of_another_kind = function (word: Word) -> Word {
+    same: function (w: Word) -> Word = ghost function (w: Word) -> Word { w }; //~ ERROR LUS2001
+    same(word)
+};
+
+// A result that nothing gives.
+never_found = function (word: Word) -> Word {
+    open: function (w: Word) -> _ = _; //~ ERROR LUS2002
+    word
+};

@@ -65,7 +65,8 @@ use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
 use luminus_terms::{
-    Binder, Bound, Class, Default, Form, Kind, Member, Name, Read, Target, Term, Unknown, Variable,
+    Binder, Bound, Class, Default, Form, Kind, Kinded, Member, Name, Read, Target, Term, Unknown,
+    Variable,
 };
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
@@ -852,12 +853,25 @@ pub(crate) fn call<'s>(
         };
         return postpone(check, step, None, on, at_node(node));
     }
+    // Whether the arguments are counted is the kind of the callee: a
+    // call through a function type whose kind is not found yet waits
+    // for it.
+    if let Some(on) = check.kind_waits(function_type)? {
+        let step = Step::Call {
+            node,
+            function,
+            function_type,
+            subject,
+            entries,
+        };
+        return postpone(check, step, None, on, at_node(node));
+    }
     let telescope = check.telescope(function_type)?;
     // A proof whose type is a row over the fields of a constructor has
     // the parameters of the type given already.
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
-    let callee = match telescope.kind() {
+    let callee = match check.telescope_kind(&telescope)? {
         Kind::Erased => Callee::Erased,
         Kind::Runs | Kind::Tracked => Callee::Counted,
     };
@@ -1394,7 +1408,7 @@ pub(crate) fn binders_to<'s>(
     builds: bool,
     binders: &[Item],
     result: impl FnOnce(&mut Ck<'s>) -> Elab<(Term, Value<Unknown>)>,
-) -> Elab<(Term, Value<Unknown>, Kind)> {
+) -> Elab<(Term, Value<Unknown>, Kinded<Unknown>)> {
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.environment);
     let written = run.written_binders.len();
@@ -2426,36 +2440,30 @@ pub(crate) fn function<'s>(
     };
     let binders: Vec<Node> = binders.collect();
     let binders = of_signature(check, &binders);
-    let (type_term, sort, kind) = binders_to(
-        check,
-        stated,
-        false,
-        &binders,
-        |check| match result {
-            Some(result) => {
-                // A result that is no tuple has no field to add.
-                let mut holes = Vec::new();
-                if !matches!(statement.expression(result), Expression::TupleType { .. }) {
-                    argument_holes(statement, result, &mut holes);
-                }
-                if let Some(&hole) = holes.first() {
-                    return Err(check.run_mut().error(
+    let (type_term, sort, _) = binders_to(check, stated, false, &binders, |check| match result {
+        Some(result) => {
+            // A result that is no tuple has no field to add.
+            let mut holes = Vec::new();
+            if !matches!(statement.expression(result), Expression::TupleType { .. }) {
+                argument_holes(statement, result, &mut holes);
+            }
+            if let Some(&hole) = holes.first() {
+                return Err(check.run_mut().error(
                         Code::CannotInfer,
                         at_node(hole),
                         Message::new(
                             "a result that is no tuple has no field to add for this `_`: write the result as a tuple type, or the argument",
                         ),
                     ));
-                }
-                written_type(check, result)
             }
-            // A function with no `->` gives a `Unit`.
-            None => {
-                let (term, _) = unit_type(check, node)?;
-                Ok((term, Value::sort(None)))
-            }
-        },
-    )?;
+            written_type(check, result)
+        }
+        // A function with no `->` gives a `Unit`.
+        None => {
+            let (term, _) = unit_type(check, node)?;
+            Ok((term, Value::sort(None)))
+        }
+    })?;
     let environment = check.run().environment;
     let type_ = check.evaluate(type_term, environment)?;
     warn_defaults(check, &binders, type_);
@@ -2474,9 +2482,10 @@ pub(crate) fn function<'s>(
         check.run_mut().self_value = None;
     }
     let written = check.run().written_binders.len();
+    // The function is of the kind of the type its signature writes.
     let body = check.function(
         type_,
-        kind,
+        None,
         binders.len(),
         environment,
         |check, position, inside, mark, expected, local| {
@@ -2505,7 +2514,7 @@ pub(crate) fn function<'s>(
             front::body(check, |check| check_against(check, body, result))
         },
     )?;
-    let (body, ran) = body;
+    let (body, ran, kind) = body;
     let run = check.run_mut();
     run.leave(depth);
     run.environment = environment;
@@ -2538,7 +2547,6 @@ fn lambda<'s>(
         }
         other => Stop::Refusal(other),
     })?;
-    let kind = telescope.kind();
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     let patterns = read_entries(
@@ -2573,9 +2581,10 @@ fn lambda<'s>(
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.environment);
     let written = run.written_binders.len();
+    // A lambda states no kind: it takes that of the type expected.
     let body = check.function(
         expected,
-        kind,
+        None,
         names.len(),
         environment,
         |check, position, inside, mark, expected, local| {
@@ -2634,7 +2643,7 @@ fn lambda<'s>(
             })
         },
     )?;
-    let (body, ran) = body;
+    let (body, ran, kind) = body;
     let run = check.run_mut();
     run.leave(depth);
     run.environment = environment;

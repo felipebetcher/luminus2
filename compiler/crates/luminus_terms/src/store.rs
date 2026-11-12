@@ -14,7 +14,7 @@
 //! | sort | class | in a builder its site | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
-//! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder |
+//! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
 //! | `match` | free range | start | scrutinee, motive, default branch or zero, the branch of the proof a quotient asks or zero, count, then the number of a constructor and its branch for each |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
@@ -57,7 +57,7 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Member, Offsets, Site, Statements, Target, Term, Terms, Unknown,
+    Kinded, Member, Offsets, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::{Import, Read};
 
@@ -191,6 +191,10 @@ pub(crate) fn unpack_class(word: u32) -> Option<Class> {
     }
 }
 
+/// The word of a kind that is not found yet: the unknown that stands
+/// for it is the word after the binders. No frozen block holds it.
+pub(crate) const WAITS: u32 = 3;
+
 pub(crate) fn pack_kind(kind: Kind) -> u32 {
     match kind {
         Kind::Runs => 0,
@@ -307,7 +311,10 @@ impl Store {
             }
             tag @ (FUNCTION_TYPE | FUNCTION) => {
                 let count = (self.extra[start] >> 2) as usize;
-                let kind = unpack_kind(self.extra[start] & 3);
+                let kind = match self.extra[start] & 3 {
+                    WAITS => Kinded::Waits(Unknown(self.extra[start + 2 + 3 * count])),
+                    stated => Kinded::Is(unpack_kind(stated)),
+                };
                 let binders = Binders {
                     words: &self.extra[start + 2..start + 2 + 3 * count],
                     offsets: offsets.from(1),

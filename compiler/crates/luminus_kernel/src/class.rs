@@ -326,8 +326,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Sort(..) => Ok(TypeClass::GHOST),
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                let (kind, _, _) = self.state.shape(&self.run, node)?;
-                let class = match kind {
+                let class = match self.kind_of_class(node)? {
                     Kind::Runs => TypeClass::FREE,
                     Kind::Erased | Kind::Tracked => TypeClass::GHOST,
                 };
@@ -814,7 +813,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return self.class_of(type_);
         };
         let node = self.state.region.closures[closure.0];
-        Ok(match self.state.shape(&self.run, node)?.0 {
+        Ok(match self.kind_of_class(node)? {
             Kind::Runs => TypeClass::FREE,
             Kind::Erased | Kind::Tracked => TypeClass::GHOST,
         })
@@ -922,7 +921,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function_type: Value<R::Unknown>,
     ) -> Rule<'s, bool, R> {
         let mut telescope = self.telescope(function_type)?;
-        if telescope.kind() == Kind::Erased {
+        if self.telescope_kind(&telescope)? == Kind::Erased {
             return Ok(false);
         }
         while telescope.given() < telescope.count() {

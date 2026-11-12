@@ -73,10 +73,38 @@ pub trait Run<'s>: Sized {
     }
 
     /// The kind proposed for the function type written at a place, where
-    /// the block is written again under the kinds it found
-    /// (`count.rs`, `kind_of`).
+    /// the block is written again because a rule leaned on a kind that
+    /// rose (`count.rs`, `kind_of`).
     fn kind_proposed(&self, _place: Self::Place) -> Option<luminus_terms::Kind> {
         None
+    }
+
+    /// A new unknown to stand for the kind of a function type that is
+    /// not found yet; none for who has no unknown, to whom every class
+    /// is known where a function type is written.
+    fn kind_unknown(&mut self) -> Option<Self::Unknown> {
+        None
+    }
+
+    /// The kind an unknown stands for, with whether it is final: one
+    /// that is not is the least kind so far of a function type that
+    /// reads a `type` of the block that lacks constructors. None while
+    /// the classes it rests on wait on an unknown.
+    fn kind_found(&self, _unknown: Self::Unknown) -> Option<(luminus_terms::Kind, bool)> {
+        None
+    }
+
+    /// Told the kind an unknown stands for, and whether it is final.
+    fn kind_stands(&mut self, _unknown: Self::Unknown, _kind: luminus_terms::Kind, _last: bool) {}
+
+    /// Told that the kind an unknown stands for waits on `on`: the
+    /// question is asked again (`Check::kind_asked`) once that one is
+    /// solved.
+    fn kind_waits(
+        &mut self,
+        _question: KindQuestion<Self::Unknown, Self::Place>,
+        _on: Self::Unknown,
+    ) {
     }
 
     /// Told that what stands at a place is refused where a member not
@@ -234,6 +262,25 @@ impl<U> Conversion<U> {
             (Self::Equal, other) => other,
             (stuck, _) => stuck,
         }
+    }
+}
+
+/// The question of the kind of a function type that states none
+/// (`count.rs`, `kind_of`), kept while the classes it reads wait: the
+/// unknown that stands for the kind, the mark and the type of each
+/// binder, the result, and where the type stands.
+#[derive(Clone, Debug)]
+pub struct KindQuestion<U, P> {
+    pub(crate) unknown: U,
+    pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value<U>)>,
+    pub(crate) result: Value<U>,
+    pub(crate) place: P,
+}
+
+impl<U: Copy, P> KindQuestion<U, P> {
+    /// The unknown that stands for the kind asked.
+    pub fn unknown(&self) -> U {
+        self.unknown
     }
 }
 
