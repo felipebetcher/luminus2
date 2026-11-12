@@ -385,6 +385,10 @@ enum Event<U, P> {
     },
     Branches,
     Branch,
+    /// The branch in work is of a constructor that does not fit: it is
+    /// walked where code runs, and never returns, since no value reaches
+    /// it. What it leaves owes nothing and joins no other branch.
+    Unreached,
     /// The branch in work is the default branch of the `match` on the
     /// subject of that event: it does not take the value apart, so the
     /// use the `match` made of it is the branch's to make
@@ -1262,6 +1266,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::Branch);
     }
 
+    /// A branch no value reaches: of a constructor that does not fit, or
+    /// a default that stands for none.
+    pub(crate) fn unreached_branch_begins(&mut self) {
+        self.log(Event::Branch);
+        self.log(Event::Unreached);
+    }
+
     /// A variable the branch in work learns the value of, which the
     /// rule has defined: the replay defines it again where the branch
     /// stands, since a class may be asked there.
@@ -1951,6 +1962,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 replay.never_returns = join.never_returns;
                 join.refined = refined;
             }
+            Event::Unreached => replay.never_returns = true,
             Event::Refine { local, value } => {
                 self.state.region.refine(local, value);
             }

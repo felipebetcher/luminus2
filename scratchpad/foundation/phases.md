@@ -929,11 +929,6 @@ What the test of meetings leaves to those after it:
   over every program shows it and the sample does not:
   `cargo test -p luminus_cli --test meetings -- actions/definitions
   pairs=all` (`odd`, under `bound-local` then `tuple-field`).
-- A branch for a constructor that does not fit is no code, so a call
-  that is no term is LUS4021 in it: `match Choice.Left { .Left { give(t)
-  } .Right { give(t) } }` is refused at its second row. `language/` says
-  such a branch "is accepted and is no code", and both readings follow
-  from it. The user decides which programs this accepts.
 - A function written with its whole signature for a field whose type
   calls an earlier field left to its default is LUS2001 where a lambda
   stands: the signature is compared before the default is filled.

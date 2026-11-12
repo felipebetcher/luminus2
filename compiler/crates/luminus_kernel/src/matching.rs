@@ -34,8 +34,11 @@
 //! constructor lacks a branch, so none is asked whether it fits.
 //!
 //! **A branch for a constructor that does not fit** is accepted and is
-//! no code: it is checked where nothing is counted, with its fields as
-//! variables and nothing refined, and is no path of the `match`.
+//! no code: it is checked as a branch where code runs, with its fields as
+//! variables and nothing refined, and it never returns, since no value
+//! reaches it. So a call that is no term stands in it as in any branch,
+//! a value used once is used at most once in it, and what it leaves owes
+//! nothing and joins no other branch (`language/syntax.md`, Match).
 //!
 //! **The hypotheses of a branch.** A branch binds its fields, then one
 //! erased variable for each equation its unification left, of type
@@ -343,8 +346,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Tries a constructor of a split. Where it fits and has a branch,
     /// the variables its unification defined are in force, its fields
     /// and its hypotheses are bound, and a branch of the count is begun.
-    /// Where it does not fit and has a branch, the branch stands where
-    /// nothing is counted, with nothing refined. `subject` is the type of
+    /// Where it does not fit and has a branch, the branch is walked where
+    /// code runs, with nothing refined, and never returns. `subject` is the type of
     /// the value taken apart, the value, and its subject in the count.
     fn enter_constructor<E: From<Refusal<R::Unknown>>>(
         &mut self,
@@ -385,13 +388,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 left_type: scrutinee_type,
                 right_type: constructed.type_,
             });
-            self.enter_erased();
+            self.unreached_branch_begins();
             let bound =
                 self.bind_hypotheses(arm, &constructed, environment, &equations, hypothesis);
             let (inside, hypotheses) = match bound {
                 Ok(bound) => bound,
                 Err(refused) => {
-                    self.leave();
+                    self.branch_ends();
                     return Err(refused);
                 }
             };
@@ -432,12 +435,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The end of the branch of a constructor entered.
     fn leave_constructor(&mut self, entered: &Entered<R::Unknown>) {
-        if entered.dead {
-            self.leave();
-        } else {
-            self.state.region.restore(entered.before);
-            self.branch_ends();
-        }
+        self.state.region.restore(entered.before);
+        self.branch_ends();
     }
 
     /// The branch of every constructor that has none of its own, where
@@ -470,9 +469,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             branch(self, offer(false))?;
             self.branch_ends();
         } else {
-            self.enter_erased();
+            self.unreached_branch_begins();
             let checked = branch(self, offer(true));
-            self.leave();
+            self.branch_ends();
             checked?;
         }
         Ok(others)

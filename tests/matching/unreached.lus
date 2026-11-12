@@ -1,0 +1,41 @@
+// A branch for a constructor that does not fit the scrutinee is no code:
+// it is checked as a branch where code runs, and it never returns, since
+// no value reaches it (`language/syntax.md`, Match). So the rows of a
+// function on any choice stand where the choice is known.
+
+external Token: tracked Type;
+external give: function (token: Token) -> Token;
+external join: function (first: Token, second: Token) -> Token;
+Choice = free type { Left, Right };
+
+on_any = function (choice: Choice, t: Token) -> Token {
+    match choice {
+        .Left { give(t) }
+        .Right { give(t) }
+    }
+};
+
+// The same rows, at a choice that is known: a call that is no term
+// stands in the branch no value reaches, as in any branch.
+on_left = function (t: Token) -> Token {
+    match Choice.Left {
+        .Left { give(t) }
+        .Right { give(t) }
+    }
+};
+
+// What it leaves owes nothing: it need not use what the others use.
+closed = function (t: Token) -> Token {
+    match Choice.Left {
+        .Left { give(t) }
+        .Right { absurd() }
+    }
+};
+
+// A value used once is still used at most once in it.
+twice = function (t: Token) -> Token {
+    match Choice.Left {
+        .Left { give(t) }
+        .Right { join(t, t) } //~ ERROR LUS4001
+    }
+};
