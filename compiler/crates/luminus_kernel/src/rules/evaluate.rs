@@ -269,7 +269,7 @@ const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
 /// Whether a value is the weak head of whatever opens to it under every
 /// refinement: no neutral, no variable and no unknown, which may go on
 /// once a variable is defined or an unknown solved.
-fn is_whole<U>(value: Value<U>) -> bool {
+pub(crate) fn is_whole<U>(value: Value<U>) -> bool {
     !matches!(
         value,
         Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
@@ -2091,12 +2091,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // A cell that a rule which compares filled, or that read a
             // variable a refinement defined, rests on the refinements
             // in force.
-            let rests = node.compared
-                || match node.head {
-                    Head::Local(local) => self.region.locals[local.0].refined,
-                    Head::Cast(_) | Head::Ap(_) | Head::Member(_) => true,
-                    Head::Definition { .. } | Head::Unknown(_) => false,
-                };
+            let rests = node.compared || self.region.rests(node.head);
             if rests {
                 self.region.dependent = self.region.dependent.wrapping_add(1);
             }

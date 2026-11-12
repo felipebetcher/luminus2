@@ -31,7 +31,7 @@ use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::Part;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, Elimination, Global, Head, Neutral, RigidNode, Value};
+use crate::rules::value::{Arguments, Elimination, Global, Neutral, RigidNode, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
@@ -274,10 +274,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some((waiting, closure, node)) = innermost else {
             return Ok(None);
         };
-        let scrutinee = match (node.of, node.head) {
-            (Some(of), _) => Value::Neutral(of),
-            (None, Head::Local(local)) => Value::Local(local),
-            _ => return Ok(None),
+        let Some(scrutinee) = node.eliminated() else {
+            return Ok(None);
         };
         let Some(type_) = self.type_of_waiting(scrutinee)? else {
             return Ok(None);

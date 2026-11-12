@@ -515,6 +515,22 @@ pub(crate) struct NeutralNode<U> {
     pub(crate) plain: bool,
 }
 
+impl<U: Copy> NeutralNode<U> {
+    /// The value it eliminates: the neutral inside it, or its head where
+    /// it is the first elimination, a variable, an unknown or what a
+    /// declared member gives. None for a head that is no value alone,
+    /// which no neutral eliminates first. O(1).
+    pub(crate) fn eliminated(&self) -> Option<Value<U>> {
+        match (self.of, self.head) {
+            (Some(of), _) => Some(Value::Neutral(of)),
+            (None, Head::Local(local)) => Some(Value::Local(local)),
+            (None, Head::Unknown(flexible)) => Some(Value::Unknown(flexible)),
+            (None, Head::Member(rigid)) => Some(Value::Rigid(rigid)),
+            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlexibleNode<U> {
     pub(crate) unknown: U,
@@ -1201,6 +1217,20 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {
         Closure(self.closures.push(closure))
+    }
+
+    /// Whether what a neutral of this head opens to may differ under
+    /// another refinement, or once an unknown is solved or a solution
+    /// rolled back: a variable a refinement defined, an unknown, and a
+    /// cast, an `ap` and what a declared member gives, which rules that
+    /// compare open. A cell that read one is not kept as the weak head
+    /// of the neutral, by evaluation or by a collection. O(1).
+    pub(crate) fn rests(&self, head: Head<U>) -> bool {
+        match head {
+            Head::Local(local) => self.locals[local.0].refined,
+            Head::Unknown(_) | Head::Cast(_) | Head::Ap(_) | Head::Member(_) => true,
+            Head::Definition { .. } => false,
+        }
     }
 
     /// The variable a value is a piece of: a projection or an

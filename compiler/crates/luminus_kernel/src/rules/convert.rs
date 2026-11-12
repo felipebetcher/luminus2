@@ -1610,8 +1610,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         let before = if by_value {
             let (left, right) = (
-                Self::eliminated_value(left)?,
-                Self::eliminated_value(right)?,
+                left.eliminated().ok_or(Wrong::Malformed)?,
+                right.eliminated().ok_or(Wrong::Malformed)?,
             );
             self.compare(left, right, mode)?
         } else {
@@ -1659,7 +1659,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.compare_arguments(given, right, given.count, mode, skipped)?
             }
             (Some(Elimination::Match(closure)), Some(Elimination::Match(other))) => {
-                let waited = Self::eliminated_value(left)?;
+                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
                 self.compare_matches(closure, other, 0, Some(waited), mode)?
             }
             (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at)))
@@ -1749,20 +1749,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             mode,
             keeps: false,
         })
-    }
-
-    /// The value a neutral eliminates: the neutral inside it, or its
-    /// head where it eliminates the head itself.
-    fn eliminated_value(
-        node: crate::rules::value::NeutralNode<R::Unknown>,
-    ) -> Answer<Value<R::Unknown>> {
-        match (node.of, node.head) {
-            (Some(of), _) => Ok(Value::Neutral(of)),
-            (None, Head::Local(local)) => Ok(Value::Local(local)),
-            (None, Head::Unknown(flexible)) => Ok(Value::Unknown(flexible)),
-            (None, Head::Member(rigid)) => Ok(Value::Rigid(rigid)),
-            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => Err(Wrong::Malformed),
-        }
     }
 
     /// Two values that wait on two heads, where each is a `match`, or a

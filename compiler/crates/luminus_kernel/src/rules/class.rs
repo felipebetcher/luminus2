@@ -80,7 +80,7 @@ use luminus_terms::{Class, Declaration, Kind};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, Head, RigidNode, Value};
+use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, RigidNode, Value};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -661,10 +661,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed.into());
         };
         let closure = self.state.region.closures[closure.0];
-        let scrutinee = match (node.of, node.head) {
-            (Some(of), _) => Value::Neutral(of),
-            (None, Head::Local(local)) => Value::Local(local),
-            _ => return self.selected_class(type_),
+        let Some(scrutinee) = node.eliminated() else {
+            return self.selected_class(type_);
         };
         let Some(scrutinee_type) = self.type_of_waiting(scrutinee)? else {
             return self.selected_class(type_);

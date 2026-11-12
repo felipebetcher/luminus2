@@ -373,15 +373,6 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
         }
     }
 
-    /// Whether what a head opens to is the same under every refinement.
-    fn steady(&self, head: Head<U>) -> bool {
-        match head {
-            Head::Definition { .. } => true,
-            Head::Local(local) => !self.region.locals[local.0].refined,
-            Head::Unknown(_) | Head::Cast(_) | Head::Ap(_) | Head::Member(_) => false,
-        }
-    }
-
     /// Follows the steps of a neutral: where they end at a value that
     /// is no neutral, each neutral on the way has that value for its
     /// cell. Each neutral is followed once in a collection.
@@ -396,7 +387,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                 !self.followed_older.insert(index as u32)
             };
             let node = self.region.neutrals[at.0];
-            if node.compared || !self.steady(node.head) {
+            if node.compared || self.region.rests(node.head) {
                 break None;
             }
             let Some(cell) = node.unfolded else {
@@ -407,10 +398,8 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                     self.way.push(at);
                     at = next;
                 }
-                Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_) => {
-                    break None;
-                }
-                weak => break Some(weak),
+                weak if crate::rules::evaluate::is_whole(weak) => break Some(weak),
+                _ => break None,
             }
         };
         let Some(mut weak) = weak else {
