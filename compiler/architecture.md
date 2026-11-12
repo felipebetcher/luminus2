@@ -110,7 +110,10 @@ and conversion has eta for it.
 A loop, a function written in a body that calls itself, and the code a
 jump goes to are one statement: a join point, a function bound by a
 statement of its sequence, typed in the scope around it under its own
-name, whose name is never a value (`luminus_kernel`, `join.rs`). It is
+name, whose name is never a value (`luminus_kernel`, `join.rs`). The
+code after a part that jumps out of itself is a label: a join point
+whose body is the rest of the same sequence, so a body with a jump in
+every statement is one frame, as it is with none. It is
 code of the function around it: it reads the locals around it, refined
 or bound to values, with nothing closed over, and a value used once it
 is given as an argument. Its statement states the binders its calls go

@@ -203,13 +203,15 @@ pub enum StatementShape<U> {
         arms: Arms,
     },
     /// A statement that binds a join point: its name is a variable,
-    /// which its function, read under that name, calls.
+    /// which its function, read under that name, calls. A label's value
+    /// is its entry, and its parameters are variables after its name.
     Join {
         name: Option<String>,
         type_: Value<U>,
         value: Value<U>,
-        order: Option<Vec<u32>>,
+        ends: luminus_terms::JoinEnds,
         binding: Value<U>,
+        parameters: Vec<(Option<String>, Value<U>)>,
     },
     /// A statement that opens a tuple written out, or takes apart a
     /// value written with its constructor: each name is that field
@@ -982,9 +984,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 ends,
             } => {
                 let name = text(self, name);
-                let order = match ends {
-                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
-                    luminus_terms::Ends::Unbounded => None,
+                let (ends, names) = match ends {
+                    luminus_terms::Ends::Order(order) => {
+                        (luminus_terms::JoinEnds::Order(order.to_vec()), None)
+                    }
+                    luminus_terms::Ends::Unbounded => (luminus_terms::JoinEnds::Unbounded, None),
+                    luminus_terms::Ends::Rest(names) => (
+                        luminus_terms::JoinEnds::Rest(names.len() as u32),
+                        Some(
+                            (0..names.len())
+                                .map(|at| text(self, names.get(at)))
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
                 };
                 let type_ = self
                     .state
@@ -997,12 +1009,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     value,
                     reader.sequence.inside(),
                 )?;
+                // A label's parameters are variables of the types its
+                // type gives them.
+                let mut parameters = Vec::new();
+                if let Some(names) = names {
+                    let mut telescope = self.telescope(type_).map_err(|refusal| match refusal {
+                        crate::rules::run::Refusal::Wrong(wrong) => wrong,
+                        crate::rules::run::Refusal::Stuck(_) => Wrong::Malformed,
+                    })?;
+                    for name in names {
+                        let parameter = self.parameter(&telescope)?;
+                        let variable = self.state.region.local(parameter);
+                        self.give(&mut telescope, variable)?;
+                        self.give_value(&mut reader.sequence, variable)?;
+                        parameters.push((name, variable));
+                    }
+                }
                 Ok(Some(StatementShape::Join {
                     name,
                     type_,
                     value,
-                    order,
+                    ends,
                     binding,
+                    parameters,
                 }))
             }
             SequenceStatement::Open { value, names } => {

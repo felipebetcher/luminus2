@@ -926,11 +926,13 @@ pub enum SequenceStatement<'t> {
 
 /// How a join point ends: the positions of its binders that every call
 /// of it inside its body goes down by, in lexicographic order, or not at
-/// all (`unbounded`).
+/// all (`unbounded`); or it is a label, whose body is the rest of its
+/// sequence after the names of its parameters, and its value the entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ends<'t> {
     Order(&'t [u32]),
     Unbounded,
+    Rest(BranchNames<'t>),
 }
 
 impl<'t> SequenceStatement<'t> {
@@ -961,7 +963,11 @@ impl<'t> SequenceStatement<'t> {
     #[must_use]
     pub fn slots(&self) -> u32 {
         match self {
-            Self::Bind { .. } | Self::Join { .. } => 1,
+            Self::Bind { .. } => 1,
+            Self::Join { ends, .. } => match ends {
+                Ends::Rest(parameters) => 1 + parameters.len() as u32,
+                Ends::Order(_) | Ends::Unbounded => 1,
+            },
             Self::Open { names, .. } | Self::Take { names, .. } => names.len() as u32,
         }
     }
@@ -1050,17 +1056,16 @@ impl<'t> Statements<'t> {
             }
             StatementKind::Join => {
                 let count = crate::store::head_count(head) as usize;
-                let unbounded = self.words[at + 3] != 0;
-                let order = &self.words[at + 5..at + 5 + count];
+                let words = &self.words[at + 5..at + 5 + count];
                 Some((
                     SequenceStatement::Join {
                         type_: term(at + 1),
                         name: Id::from_word(self.words[at + 2]),
                         value: term(at + 4),
-                        ends: if unbounded {
-                            Ends::Unbounded
-                        } else {
-                            Ends::Order(order)
+                        ends: match self.words[at + 3] {
+                            crate::store::UNBOUNDED => Ends::Unbounded,
+                            crate::store::LABEL => Ends::Rest(BranchNames { words }),
+                            _ => Ends::Order(words),
                         },
                     },
                     StatementCursor(cursor.0 + 5 + count as u32),
@@ -1197,7 +1202,7 @@ impl Binders<'_> {
 }
 
 /// The names a branch binds.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BranchNames<'t> {
     pub(crate) words: &'t [u32],
 }

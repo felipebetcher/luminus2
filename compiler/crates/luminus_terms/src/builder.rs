@@ -68,14 +68,27 @@ pub enum Bound {
         default: Option<Branch>,
     },
     /// Binds one name to a join point: `value` is a function that stands
-    /// under that name too, and calls itself through it.
+    /// under that name too, and calls itself through it. A label binds
+    /// its parameters after its name, and its `value` is the entry, the
+    /// code that runs where it stands and calls it.
     Join {
         type_: Term,
         value: Term,
-        /// The positions of the binders its calls go down by; none for
-        /// `unbounded`.
-        order: Option<Vec<u32>>,
+        ends: JoinEnds,
     },
+}
+
+/// How a join point a sequence binds ends, and what its body is.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum JoinEnds {
+    /// Its function: each call of it inside it goes down by the
+    /// binders of these positions, in lexicographic order.
+    Order(Vec<u32>),
+    /// Its function, whose calls inside it are not shown to go down.
+    Unbounded,
+    /// A label of so many parameters: its body is the rest of its
+    /// sequence, which never calls it.
+    Rest(u32),
 }
 
 pub struct TermBuilder {
@@ -775,22 +788,37 @@ impl TermBuilder {
                 Bound::Join {
                     type_,
                     value,
-                    ref order,
+                    ref ends,
                 } => {
                     range = range
                         .max(self.under(type_, before))
                         .max(self.under(value, before + 1));
                     let name = names[before].1.map_or(0, Id::word);
-                    let positions = order.as_deref().unwrap_or(&[]);
+                    let (flag, words): (u32, Vec<u32>) = match ends {
+                        JoinEnds::Order(order) => (crate::store::ORDERED, order.clone()),
+                        JoinEnds::Unbounded => (crate::store::UNBOUNDED, Vec::new()),
+                        // The names of its parameters, which follow its
+                        // own.
+                        &JoinEnds::Rest(parameters) => (
+                            crate::store::LABEL,
+                            names[before + 1..before + 1 + parameters as usize]
+                                .iter()
+                                .map(|(_, name)| name.map_or(0, Id::word))
+                                .collect(),
+                        ),
+                    };
                     self.store.extra.extend([
-                        crate::store::head_word(count(positions.len()), crate::store::JOIN),
+                        crate::store::head_word(count(words.len()), crate::store::JOIN),
                         type_.0.word(),
                         name,
-                        u32::from(order.is_none()),
+                        flag,
                         value.0.word(),
                     ]);
-                    self.store.extra.extend(positions);
+                    self.store.extra.extend(words);
                     before += 1;
+                    if let &JoinEnds::Rest(parameters) = ends {
+                        before += parameters as usize;
+                    }
                 }
                 Bound::Open {
                     value,

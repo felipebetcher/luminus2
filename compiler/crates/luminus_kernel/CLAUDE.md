@@ -189,7 +189,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   opens behind the guard of a list and compares as one statement of
   one term. Its function reads what is around it but a value used once
   (`JoinCaptured`), and its name stands only as a callee
-  (`JoinNotCalled`).
+  (`JoinNotCalled`). A label is a join point whose body is the rest of
+  its sequence: its statement binds its name and then its parameters,
+  its value is the entry, which runs where it stands and is the value of
+  the sequence from there, and a call of it opens the sequence from the
+  next statement with the parameters given (`label_called`). The rest is
+  its body for the count and for termination to the end of the
+  sequence (`Opened::Label`), and what a parameter is of the binders of a
+  body is the least of what the calls of the entry gave it.
 - What may not end: a definition states it with its list
   (`Termination::may_not_end`). The rule of a mention of one, and an
   `unbounded` join point, say so of the definition in work and are

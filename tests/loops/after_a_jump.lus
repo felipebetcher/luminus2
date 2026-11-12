@@ -1,0 +1,104 @@
+// A part that jumps out of itself, with code after it: the code after it
+// is a label, the rest of its sequence, called at each end of the part
+// that does not jump (`language/values.md`, `loop`, The translation).
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+
+Token = linear type { Made };
+
+pass = function (token: Token) -> Token { token };
+
+// A `match` whose one branch leaves the loop, with code after it.
+skip = function (start: Count) -> Count {
+    n = start;
+    total: Count = .None;
+    loop walk {
+        less = match n {
+            .None { walk.break(total) }
+            .More(less) { less }
+        };
+        mutable total = .More(total);
+        mutable n = less;
+        walk()
+    }
+};
+
+// A `match` that writes, jumps, and is followed by code that reads what
+// it wrote.
+written = function (start: Count) -> Count {
+    n = start;
+    seen: Count = .None;
+    loop walk {
+        match n {
+            .None { walk.break(seen) }
+            .More(less) { mutable n = less; }
+        };
+        mutable seen = .More(seen);
+        walk()
+    }
+};
+
+// Two parts that jump, one after the other, in one sequence: each is a
+// label of the same sequence, and nothing nests.
+twice = function (start: Count) -> Count {
+    n = start;
+    loop walk {
+        first = match n {
+            .None { walk.break(.None) }
+            .More(less) { less }
+        };
+        second = match first {
+            .None { walk.break(.More(.None)) }
+            .More(less) { less }
+        };
+        mutable n = second;
+        walk()
+    }
+};
+
+// An inner loop that jumps to the outer one, with code after it.
+rows = function (height: Count, width: Count) -> Count {
+    row = height;
+    seen: Count = .None;
+    loop outer {
+        above = match row {
+            .None { outer.break(seen) }
+            .More(above) { above }
+        };
+        column = width;
+        loop inner {
+            match column {
+                .None { }
+                .More(left) {
+                    match seen {
+                        .None { outer.break(.None) }
+                        .More(_) { }
+                    };
+                    mutable seen = .More(seen);
+                    mutable column = left;
+                    inner()
+                }
+            }
+        };
+        mutable row = above;
+        outer()
+    }
+};
+
+// A value used once that the code after the part uses goes to the
+// label as one of its parameters.
+carried = function (start: Count, token: Token) -> Token {
+    n = start;
+    loop walk {
+        less = match n {
+            .None { walk.break(token) }
+            .More(less) { less }
+        };
+        mutable token = pass(token);
+        mutable n = less;
+        walk()
+    }
+};

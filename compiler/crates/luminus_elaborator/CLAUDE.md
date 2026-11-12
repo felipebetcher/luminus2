@@ -98,7 +98,12 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   invariants. An end of a part is a block checked against that part's
   tuple type, where a jump stands; a jump anywhere else in code that
   runs is LUS5002. A function in a body whose body names `self` or its
-  label is a join point called with its binders. What each part writes
+  label is a join point called with its binders. A block, `match` or
+  `loop` that jumps out of itself and is the whole value of its
+  statement is the entry of a label bound in front of the statement:
+  its ends call the label with what it writes, its value and what is
+  used once after it, and the rest of the sequence is the label's body
+  (`label`). What each part writes
   is read once a statement by the walk of `blocks`.
 - `marks`: what the prefixes at the head of a node say, read in one
   place (`marking`), which every reader of a mark goes through.
@@ -257,8 +262,9 @@ reached on two paths checked once, which is checked on each today; a `type`
 in a block; an or-pattern in a binding with `else`, whose sides and
 exits no statement holds together; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
-a call of a loop from a part that code follows, which waits for a join
-point after that part; a loop whose carried token changes its type,
+a block, `match` or `loop` that jumps out of itself inside an
+expression, which is bound in front of its statement before the parts
+of the statement read before it; a loop whose carried token changes its type,
 which waits for the search for tokens; an inferred measure (LUS5005),
 which waits for decided arithmetic; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a

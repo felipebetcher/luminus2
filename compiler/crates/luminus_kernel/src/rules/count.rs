@@ -1787,6 +1787,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The end of the rest of a sequence a label made its body: what it
+    /// runs is what the sequence runs, so its calls stay those of the
+    /// sequence.
+    pub(crate) fn rest_ends(&mut self, kind: Kinded<R::Unknown>, _begun: FunctionMark) {
+        let place = self.count.place;
+        self.log(Event::EndFunction { place });
+        if kind == Kinded::Is(Kind::Tracked) {
+            self.count.tracked -= 1;
+        }
+    }
+
     /// The members not decided yet of a range of those leaned on.
     pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Member] {
         &self.count.leans[start as usize..end as usize]

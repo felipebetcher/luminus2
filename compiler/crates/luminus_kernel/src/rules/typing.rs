@@ -199,7 +199,17 @@ pub struct Sequence<U> {
     /// How many binders were open in the writer where it was opened.
     depth: u32,
     pub(crate) written: Statements,
-    pub(crate) taken: Vec<Taking<U>>,
+    /// What its statements left open to its end, in the order they
+    /// opened it: what a statement that took a value apart learned, and
+    /// the rest of the sequence a label made its body.
+    pub(crate) opened: Vec<Opened<U>>,
+}
+
+/// What a statement of a sequence leaves open to the end of the sequence.
+#[derive(Debug)]
+pub(crate) enum Opened<U> {
+    Taking(Taking<U>),
+    Label(crate::rules::join::LabelFrame),
 }
 
 impl<U: Copy> Sequence<U> {
@@ -225,7 +235,9 @@ impl<U: Copy> Sequence<U> {
     /// holds to its end.
     #[must_use]
     pub fn took(&self) -> bool {
-        !self.taken.is_empty()
+        self.opened
+            .iter()
+            .any(|opened| matches!(opened, Opened::Taking(_)))
     }
 
     pub(crate) fn names_mut(&mut self) -> &mut Names {
@@ -422,6 +434,12 @@ enum Statement {
         type_: Term,
         value: Term,
         order: Option<Vec<u32>>,
+    },
+    /// A join point whose body is the rest of the sequence: its value is
+    /// the entry.
+    Label {
+        type_: Term,
+        entry: Term,
     },
 }
 
@@ -1853,7 +1871,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             writes: <R::Writing as Writing>::WRITES
                 && <R::Writing as Writing>::existing(node).is_none(),
             written: Statements::default(),
-            taken: Vec::new(),
+            opened: Vec::new(),
             depth: self.run.writing().depth(),
         }
     }
@@ -2211,11 +2229,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map(|()| result.type_())
                 .map_err(Refusal::from),
         };
-        for taking in sequence.taken.drain(..).rev() {
-            self.take_ends(taking);
+        let mut closed = Ok(());
+        for opened in sequence.opened.drain(..).rev() {
+            match opened {
+                Opened::Taking(taking) => self.take_ends(taking),
+                Opened::Label(frame) => {
+                    let ended = self.label_frame_ends(frame);
+                    closed = closed.and(ended);
+                }
+            }
         }
         self.run.writing().stand_in(node, sequence.outside);
         let type_ = type_?;
+        closed?;
         if sequence.owes {
             self.gives_a_proof(type_)?;
         }
@@ -3466,12 +3492,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             },
                             SequenceStatement::Join {
                                 type_, value, ends, ..
-                            } => Statement::Join {
-                                type_,
-                                value,
-                                order: match ends {
-                                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
-                                    luminus_terms::Ends::Unbounded => None,
+                            } => match ends {
+                                luminus_terms::Ends::Order(order) => Statement::Join {
+                                    type_,
+                                    value,
+                                    order: Some(order.to_vec()),
+                                },
+                                luminus_terms::Ends::Unbounded => Statement::Join {
+                                    type_,
+                                    value,
+                                    order: None,
+                                },
+                                luminus_terms::Ends::Rest(_) => Statement::Label {
+                                    type_,
+                                    entry: value,
                                 },
                             },
                             SequenceStatement::Take {
@@ -3532,6 +3566,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let inside = sequence.inside();
                     let value = self.check(value, inside, binding.type_())?;
                     self.join_ends(&mut sequence, binding, value, order.as_deref())?;
+                }
+                Statement::Label { type_, entry } => {
+                    let inside = sequence.inside();
+                    let binding = self.label_begins(
+                        Self::read_node(term, inside),
+                        &mut sequence,
+                        None,
+                        |check, inside| check.infer(type_, inside),
+                    )?;
+                    let inside = sequence.inside();
+                    let entry = self.check(entry, inside, binding.expected().type_())?;
+                    self.label_ends(&mut sequence, binding, entry, |_, _, _| None)?;
                 }
                 Statement::Open { value, count } => {
                     let inside = sequence.inside();
@@ -3728,8 +3774,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(result) => result,
             Err(refused) => {
                 let mut sequence = sequence;
-                for taking in sequence.taken.drain(..).rev() {
-                    self.take_ends(taking);
+                for opened in sequence.opened.drain(..).rev() {
+                    match opened {
+                        Opened::Taking(taking) => self.take_ends(taking),
+                        // The member is refused whole: the label's body
+                        // ends as it is.
+                        Opened::Label(frame) => {
+                            let _ = self.label_frame_ends(frame);
+                        }
+                    }
                 }
                 return Err(refused);
             }

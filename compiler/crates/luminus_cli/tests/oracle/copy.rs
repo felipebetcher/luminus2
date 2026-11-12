@@ -885,28 +885,39 @@ impl<'b> Copy<'b> {
                             value,
                             ends,
                         } => {
-                            // The function stands under the name too.
+                            // The function, or a label's entry, stands under
+                            // the name too.
                             let type_ = self.typed(|copy| copy.term(type_));
                             let variable = self.bind();
                             names.push((variable, self.name(name)));
-                            self.join_next = true;
+                            let label = matches!(ends, luminus_terms::Ends::Rest(_));
+                            self.join_next = !label;
                             let value = self.term(value);
-                            let order = match ends {
+                            let ends = match ends {
+                                // The parameters of a label are names
+                                // after its own.
+                                luminus_terms::Ends::Rest(parameters) => {
+                                    for index in 0..parameters.len() {
+                                        let variable = self.bind();
+                                        names.push((variable, self.name(parameters.get(index))));
+                                    }
+                                    luminus_terms::JoinEnds::Rest(parameters.len() as u32)
+                                }
                                 _ if edit
                                     == Some(Edit::JoinOrder {
                                         statement: position,
                                     }) =>
                                 {
-                                    Some(Vec::new())
+                                    luminus_terms::JoinEnds::Order(Vec::new())
                                 }
-                                luminus_terms::Ends::Order(order) => Some(order.to_vec()),
-                                luminus_terms::Ends::Unbounded => None,
+                                luminus_terms::Ends::Order(order) => {
+                                    luminus_terms::JoinEnds::Order(order.to_vec())
+                                }
+                                luminus_terms::Ends::Unbounded => {
+                                    luminus_terms::JoinEnds::Unbounded
+                                }
                             };
-                            bound.push(Bound::Join {
-                                type_,
-                                value,
-                                order,
-                            });
+                            bound.push(Bound::Join { type_, value, ends });
                         }
                         SequenceStatement::Open {
                             value,

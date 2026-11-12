@@ -53,3 +53,19 @@ runs = function (n: Count) -> Count {
         m
     }
 };
+
+wrap = function (n: Count) -> Count { .More(n) };
+
+// A part that jumps out of itself inside an expression is bound in
+// front of its statement (`language/values.md`, `loop`): not read yet.
+in_an_argument = function (n: Count) -> Count {
+    m = n;
+    loop again {
+        wrapped = wrap(match m { //~ ERROR LUS9003
+            .None { again.break(m) }
+            .More(less) { less }
+        });
+        mutable m = wrapped;
+        again()
+    }
+};

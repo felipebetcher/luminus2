@@ -109,6 +109,9 @@ struct Caller<U> {
 }
 
 /// The calls of the bodies in work.
+/// The arguments of a call of a label, in the order of its parameters.
+type LabelCall<U> = Box<[Value<U>]>;
+
 pub(crate) struct Recursion<U, P> {
     callers: Vec<Caller<U>>,
     /// The binders of each body begun since the mentions were last
@@ -121,6 +124,12 @@ pub(crate) struct Recursion<U, P> {
     /// Each definition whose body holds what may not end
     /// (`language/syntax.md`, Termination), once for each such part.
     not_ending: Vec<Member>,
+    /// Each label whose entry is walked, with the arguments of each
+    /// call of it there.
+    labels: Vec<(Local<U>, Vec<LabelCall<U>>)>,
+    /// Each parameter of a label, with what each call of the label gave
+    /// it: what it is of the binders of a body is the least of those.
+    stands_for: Vec<(Local<U>, Vec<Value<U>>)>,
 }
 
 impl<U, P> Recursion<U, P> {
@@ -132,6 +141,8 @@ impl<U, P> Recursion<U, P> {
             calls: Vec::new(),
             callee: None,
             not_ending: Vec::new(),
+            labels: Vec::new(),
+            stands_for: Vec::new(),
         }
     }
 
@@ -237,6 +248,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.recursion.mentions[mention].call = Some(passed);
         }
         self.recursion.parameters.clear();
+        self.recursion.stands_for.clear();
         Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
@@ -354,7 +366,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(())
     }
 
-    /// A call whose function is a join point in work, kept with it.
+    /// Says that the entry of a label is walked until `label_entered`:
+    /// what a call of it gives each parameter is kept.
+    pub(crate) fn label_entry_begins(&mut self, label: Local<R::Unknown>) {
+        self.recursion.labels.push((label, Vec::new()));
+    }
+
+    /// The entry of the label walked last ends: each of its parameters,
+    /// in order, stands for what the calls of the entry gave it. A label
+    /// is called nowhere else, so that is every value it takes.
+    pub(crate) fn label_entered(&mut self, parameters: &[Value<R::Unknown>]) {
+        let Some((_, calls)) = self.recursion.labels.pop() else {
+            return;
+        };
+        for (position, parameter) in parameters.iter().enumerate() {
+            if let Value::Local(local) = *parameter {
+                let given = calls
+                    .iter()
+                    .filter_map(|arguments| arguments.get(position).copied())
+                    .collect();
+                self.recursion.stands_for.push((local, given));
+            }
+        }
+    }
+
+    /// A call whose function is a join point in work, kept with it; or a
+    /// label whose entry is walked, whose arguments are kept for its
+    /// parameters.
     pub(crate) fn join_called(
         &mut self,
         function: Value<R::Unknown>,
@@ -363,6 +401,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Local(local) = function else {
             return Ok(());
         };
+        if let Some(at) = self
+            .recursion
+            .labels
+            .iter()
+            .rposition(|(label, _)| *label == local)
+        {
+            let given = (0..arguments.count)
+                .map(|position| {
+                    self.state
+                        .region
+                        .value(arguments.start + position)
+                        .ok_or(Wrong::Malformed)
+                })
+                .collect::<Result<Box<[_]>, _>>()?;
+            self.recursion.labels[at].1.push(given);
+            return Ok(());
+        }
         let Some(at) = self
             .recursion
             .callers
@@ -431,6 +486,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         value = from;
                     } else if let Some(bound) = self.state.opened_local(local) {
                         value = bound;
+                    } else if let Some(at) = self
+                        .recursion
+                        .stands_for
+                        .iter()
+                        .rposition(|(parameter, _)| *parameter == local)
+                    {
+                        // A parameter of a label is the least of what the
+                        // calls of the label gave it.
+                        let given = self.recursion.stands_for[at].1.clone();
+                        let mut least = None;
+                        for value in given {
+                            let passed = self.nested(|check| check.passed(value, parameters))?;
+                            least = Some(match (least, passed) {
+                                (None, passed) => passed,
+                                (Some(Passed::Piece(one)), Passed::Piece(other))
+                                    if one == other =>
+                                {
+                                    Passed::Piece(one)
+                                }
+                                (
+                                    Some(Passed::Piece(one) | Passed::Same(one)),
+                                    Passed::Piece(other) | Passed::Same(other),
+                                ) if one == other => Passed::Same(one),
+                                _ => Passed::Other,
+                            });
+                        }
+                        return Ok(match (least.unwrap_or(Passed::Other), applied, strict) {
+                            (_, true, _) | (Passed::Other, _, _) => Passed::Other,
+                            (Passed::Same(position) | Passed::Piece(position), false, true) => {
+                                Passed::Piece(position)
+                            }
+                            (passed, false, false) => passed,
+                        });
                     } else {
                         return Ok(Passed::Other);
                     }

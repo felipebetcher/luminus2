@@ -26,5 +26,5 @@ action            p p r p p p p p p r p p p p p . p p p p p p p p
 number            p r r p p r r p r r p r p p p . r p . p p . p p p
 constant          p r r p p r r p r r p r p p p . r . . . p p p p p p
 trait             p r r r p r p p r r p r p p p . r p . . p p p p p p p
-loop              p r r p r p p r r r p r r r r r r r r r r r p p r r r r
-write             p r r p r p p r r r p r r r . . r . . . . . p p . r . . p
+loop              p r r p r p p p r r p r r r r r r r r r r r p p r r r r
+write             p r r p r p p p r r p r r r . . r . . . . . p p . r . . p

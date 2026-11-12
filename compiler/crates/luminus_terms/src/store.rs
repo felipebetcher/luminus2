@@ -147,6 +147,21 @@ pub(crate) const OPEN: u32 = 1;
 pub(crate) const TAKE: u32 = 2;
 pub(crate) const JOIN: u32 = 3;
 
+/// The fourth word of a join point: how it ends. A label's head counts
+/// its parameters, whose names follow, where another's counts its order.
+pub(crate) const ORDERED: u32 = 0;
+pub(crate) const UNBOUNDED: u32 = 1;
+pub(crate) const LABEL: u32 = 2;
+
+/// How many names the join point whose first word is at `at` binds: its
+/// own, and a label's parameters after it.
+pub(crate) fn join_names(words: &[u32], at: usize) -> u32 {
+    1 + match words[at + 3] {
+        LABEL => head_count(words[at]),
+        _ => 0,
+    }
+}
+
 /// What a statement of a sequence is, from its first word: each walk of
 /// the statements matches every kind, with no arm for the others.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -2871,7 +2871,24 @@ fn bind<'s>(
     let run = check.run_mut();
     run.statements_made += 1;
     run.statements_open.push(run.statements_made);
+    // A part that jumps out of itself, with the rest of its sequence
+    // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
+        _ if crate::loops::jumps_out(check, value) => {
+            crate::loops::label(check, value, binding.expected())
+        }
+        // A part that jumps out of itself inside an expression is bound
+        // in front of its statement first; the parts of the statement
+        // before it would then run after it.
+        _ if crate::loops::calls_a_loop(check, value)
+            && crate::loops::holds_a_part(check, value) =>
+        {
+            Err(not_read(
+                check,
+                value,
+                "a block, `match` or `loop` that jumps out of itself, inside an expression",
+            ))
+        }
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),
     };

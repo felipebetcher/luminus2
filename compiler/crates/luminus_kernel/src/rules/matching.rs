@@ -1510,7 +1510,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 default: otherwise,
             });
         }
-        sequence.taken.push(Taking { before });
+        sequence
+            .opened
+            .push(crate::rules::typing::Opened::Taking(Taking { before }));
         Ok(())
     }
 

@@ -56,11 +56,18 @@ pub(crate) struct Ends<'s> {
     carried: Vec<&'s str>,
     /// The type of its value.
     value: Value<Unknown>,
+    /// Where it is a label's entry: the label, which each end that
+    /// does not jump calls, and the part in work at whose end the
+    /// label's sequence stands, so that a jump of that part's stands at
+    /// an end of this one too.
+    label: Option<(luminus_kernel::Local<Unknown>, usize)>,
 }
 
 /// A loop in work.
 pub(crate) struct InWork<'s> {
     name: &'s str,
+    /// The `loop` itself.
+    node: Node,
     /// Its join point.
     join: Value<Unknown>,
     /// The scope where its name came in: a local bound since hides it.
@@ -299,6 +306,47 @@ fn exit<'s>(
         None => None,
     };
     stand_at(check, at_node(node));
+    if let Some((label, _)) = check.run().ends[ends].label {
+        // The end of a label's entry goes on with the rest of its
+        // sequence: a call of the label with what the tuple would hold.
+        let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+        for name in &written {
+            operands.push((
+                None,
+                Operand::Walked {
+                    node,
+                    part: current(check, name)?,
+                },
+            ));
+        }
+        let part = match value {
+            Some(Value::Local(local)) => {
+                check.walked_apart(|check| check.variable(Fresh::NEW, local))?
+            }
+            _ => {
+                let asked = check.run().ends[ends].value;
+                let asked = check.written_typed(asked)?;
+                let asked = check.as_expected(&asked)?;
+                check.walked_apart(|check| {
+                    crate::expression::block_value(check, node, None, Some(asked))
+                })?
+            }
+        };
+        operands.push((None, Operand::Walked { node, part }));
+        for name in &carried {
+            operands.push((
+                None,
+                Operand::Walked {
+                    node,
+                    part: current(check, name)?,
+                },
+            ));
+        }
+        let subject = check.subject();
+        let function = check.variable(Fresh::NEW, label)?;
+        let called = call_with(check, node, function, subject, operands)?;
+        return Ok(check.checked(called, expected)?);
+    }
     check.tuple(
         Fresh::NEW,
         expected,
@@ -396,14 +444,14 @@ fn jumped<'s>(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let gives = check.run().loops[jump.of].ends;
-    if gives != ends {
-        // A jump out of a part with code after it waits for the code
-        // after it to be a join point of its own.
-        return Err(crate::expression::not_read(
-            check,
-            node,
-            "a call of a loop from a part that code follows",
-        ));
+    // An end of a label's entry is an end of the part at whose end the
+    // label's sequence stands.
+    let mut at = ends;
+    while at != gives {
+        let Some((_, outer)) = check.run().ends[at].label else {
+            return Err(not_a_jump(check, node));
+        };
+        at = outer;
     }
     let statement = check.run().statement;
     if jump.breaks {
@@ -419,7 +467,7 @@ fn jumped<'s>(
                 ));
             }
         };
-        return exit(check, node, ends, value, expected);
+        return exit(check, node, gives, value, expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
     Ok(check.checked(typed, expected)?)
@@ -513,6 +561,7 @@ pub(crate) fn loop_<'s>(
                 written: handed.0.clone(),
                 carried: handed.1.clone(),
                 value: value.type_(),
+                label: None,
             });
             (run.ends.len() - 1, true)
         }
@@ -613,6 +662,7 @@ fn join_in<'s>(
     check.run_mut().enter(None, binding.name());
     let in_work = InWork {
         name,
+        node,
         join: binding.name(),
         depth: check.run().scope.len(),
         ends,
@@ -875,6 +925,255 @@ fn opened<'s>(
     Ok(check.variable(Fresh::NEW, value)?)
 }
 
+/// Whether a part is a block, a `match` or a `loop` whose syntax calls a
+/// loop in work around it: a jump out of the part. O(the nodes of the
+/// part).
+pub(crate) fn jumps_out(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    matches!(
+        statement.expression(node),
+        Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
+    ) && calls_a_loop(check, node)
+}
+
+/// Whether an expression holds a block, a `match` or a `loop` below it,
+/// outside every function written in it. O(the nodes of the expression).
+pub(crate) fn holds_a_part(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    let mut work = vec![node];
+    while let Some(at) = work.pop() {
+        match statement.kind(at) {
+            NodeKind::Function | NodeKind::Lambda => continue,
+            NodeKind::Block | NodeKind::Match | NodeKind::Loop if at != node => return true,
+            _ => work.extend(statement.children(at)),
+        }
+    }
+    false
+}
+
+/// Whether the syntax of a part calls a loop in work around it.
+pub(crate) fn calls_a_loop(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    crate::blocks::walk_from(
+        statement,
+        node,
+        &|name| loop_named(check, name).is_some(),
+        &mut |_, _| true,
+    )
+}
+
+/// The locals of the scope a part writes that are read after it, and
+/// those used once that are named after it in the body of the innermost
+/// loop in work or that the loop hands on: what a label after the part
+/// takes, since its body reads nothing used once from before it
+/// (`luminus_kernel`, `join.rs`). Such a name is the loop's, so every
+/// end of the loop hands it on. O(the forms around the part, and the log
+/// of the places of each name).
+fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Vec<&'s str>)> {
+    let mut written = Vec::new();
+    for name in written_by(check, node) {
+        if local_of(check, name).is_some() {
+            written.push(name);
+        }
+    }
+    let written = read_after(check, node, &written);
+    let run = check.run_mut();
+    let statement = run.statement;
+    let Some((until, handed)) = run.loops.last().map(|in_work| {
+        let handed: Vec<&'s str> = in_work
+            .written
+            .iter()
+            .chain(&in_work.carried)
+            .copied()
+            .collect();
+        (in_work.node, handed)
+    }) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let (places, _) = run.name_places.get_or_insert_with(|| places_of(statement));
+    let end =
+        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    let (from, to) = (end(node), end(until));
+    let mut after: Vec<&'s str> = places
+        .iter()
+        .filter(|(_, places)| {
+            let first = places.partition_point(|&place| place < from);
+            places.get(first).is_some_and(|&place| place < to)
+        })
+        .map(|(name, _)| *name)
+        .chain(handed)
+        .collect();
+    after.sort_unstable();
+    after.dedup();
+    let mut carried = Vec::new();
+    for name in after {
+        if written.contains(&name) || local_of(check, name).is_none() {
+            continue;
+        }
+        let type_ = type_of(check, name)?;
+        let mark = check
+            .run()
+            .find(name)
+            .and_then(|entry| check.run().binders[entry.binder as usize].mark);
+        if let Ok(Held::Linear | Held::Tracked) = check.held(mark, type_, Held::Linear) {
+            carried.push(name);
+        }
+    }
+    Ok((written, carried))
+}
+
+/// A part that jumps out of itself, the whole value of its statement,
+/// with code after it (`language/values.md`, `loop`, The translation):
+/// the code after it, to the end of its sequence, is a label bound in
+/// front of the statement, whose entry is the part. An end of the part
+/// that does not jump calls the label with what the part writes, its
+/// value and what is used once after it; the label's parameters are
+/// those names from then on, and the part is its value. So the code
+/// after the part is the rest of the same sequence, and nothing nests
+/// for the number of such parts. `declared` is the type of the value,
+/// where the statement writes one.
+pub(crate) fn label<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    declared: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let (written, carried) = handed_to_label(check, node)?;
+    let value = match declared {
+        Some(declared) => declared,
+        None => {
+            let typed = unknown_type(check, at_node(node))?;
+            check.as_expected(&typed)?
+        }
+    };
+    let Some(mut writing) = front::take(check) else {
+        return Err(not_a_jump(check, node));
+    };
+    // The sequence stands at an end of a part in work, whose jumps stand
+    // at the ends of the part.
+    let at = match writing.sequence.expected() {
+        Some(result) => ends_of(check, Some(result)).map(|at| (at, result)),
+        None => None,
+    };
+    let Some((outer, result)) = at else {
+        front::put(check, writing);
+        return Err(not_a_jump(check, node));
+    };
+    // The entry is checked against a type of its own, which the type of
+    // the sequence solves, so that its ends are told from any other.
+    let own = unknown_type(check, at_node(node))?;
+    let own = check.as_expected(&own)?;
+    let statement = writing.statement;
+    let kind = match check.standing() {
+        Standing::Erased => luminus_terms::Kind::Erased,
+        _ => luminus_terms::Kind::Runs,
+    };
+    let names: Vec<Option<&'s str>> = written
+        .iter()
+        .map(|name| Some(*name))
+        .chain([None])
+        .chain(carried.iter().map(|name| Some(*name)))
+        .collect();
+    let mut bound = Vec::with_capacity(names.len());
+    let mark = check.began().raised();
+    let outcome = check.in_front(statement, (), |check, ()| {
+        let binding = check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
+            label_signature(
+                check,
+                kind,
+                (&written, &carried),
+                value.type_(),
+                result.type_(),
+            )
+        })?;
+        // The label is a name of the sequence with no name of the source.
+        check.run_mut().enter(None, binding.name());
+        crate::unify::fits(check, own.type_(), result.type_(), at_node(node))?;
+        check.run_mut().ends.push(Ends {
+            result: own,
+            written: written.clone(),
+            carried: carried.clone(),
+            value: value.type_(),
+            label: match binding.name() {
+                Value::Local(local) => Some((local, outer)),
+                _ => None,
+            },
+        });
+        // The entry is a body of its own, where what it binds in front
+        // stands.
+        let entry = front::body(check, own, |check| check_against(check, node, own));
+        check.run_mut().ends.pop();
+        let entry = entry?;
+        check.label_ends(
+            &mut writing.sequence,
+            binding,
+            entry,
+            |check, position, local| {
+                let name = names[position];
+                bound.push((name, local));
+                name.map(|name| check.run_mut().writer.name(name))
+            },
+        )?;
+        Ok::<_, Stop>(())
+    });
+    for (name, local) in &bound {
+        writing.entered(check, *name, *local);
+    }
+    // The entry gives the value of the sequence: what its calls give
+    // that is a new value, the sequence gives, and not the statement in
+    // work, which takes the label's parameter.
+    writing.holds_new_value |= check.verdict_since(mark) == luminus_kernel::Verdict::NoTerm;
+    check.bound_since(mark);
+    front::put(check, writing);
+    outcome?;
+    stand_at(check, at_node(node));
+    let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.variable(Fresh::NEW, value)?)
+}
+
+/// The function type of a label: what its part writes and is used once
+/// after it at their types, and its value, to the type of its sequence.
+fn label_signature<'s>(
+    check: &mut Ck<'s>,
+    kind: luminus_terms::Kind,
+    (written, carried): (&[&'s str], &[&'s str]),
+    value: Value<Unknown>,
+    result: Value<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let mut given: Vec<(Option<&'s str>, Value<Unknown>)> = Vec::new();
+    for name in written {
+        given.push((Some(*name), type_of(check, name)?));
+    }
+    given.push((None, value));
+    for name in carried {
+        given.push((Some(*name), type_of(check, name)?));
+    }
+    let depth = check.run().scope.len();
+    let typed = check.function_type(
+        Fresh::NEW,
+        given.len(),
+        Some(kind),
+        false,
+        |check, position, _| {
+            let (name, type_) = given[position];
+            let type_ = check.written_typed(type_)?;
+            let name = name.map(|name| check.run_mut().writer.name(name));
+            Ok::<_, Stop>(BinderPart {
+                name,
+                mark: None,
+                constant: false,
+                type_,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, position, local| check.run_mut().enter(given[position].0, local),
+        |check, _| Ok(check.written_typed(result)?),
+    );
+    check.run_mut().leave(depth);
+    Ok(typed?.0)
+}
+
 /// The body of a function against its result: nothing of the function
 /// follows it, so it gives no names it writes, which are the function's
 /// binders or its own.
@@ -926,6 +1225,7 @@ pub(crate) fn writing_part<'s>(
         written: written.clone(),
         carried: Vec::new(),
         value: value.type_(),
+        label: None,
     });
     let walked = walk(check, asked);
     check.run_mut().ends.pop();

@@ -449,8 +449,13 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     SequenceStatement::Bind { .. } => {
                         term(found, Operator::BindType, at, Edit::BindType { statement });
                     }
+                    // A label's body is the rest of its sequence, which no
+                    // list is stated of.
                     SequenceStatement::Join { ends, .. } => {
-                        if ends != luminus_terms::Ends::Order(&[]) {
+                        if !matches!(
+                            ends,
+                            luminus_terms::Ends::Order(&[]) | luminus_terms::Ends::Rest(_)
+                        ) {
                             term(
                                 found,
                                 Operator::JoinOrder,

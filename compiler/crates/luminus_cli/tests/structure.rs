@@ -271,6 +271,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/loops.rs free local_recursion",
                 "a function's join point, which hands in no part",
             ),
+            (
+                "luminus_elaborator/src/loops.rs free label",
+                "a label, whose entry is walked inside, which hands in no part",
+            ),
         ],
     ),
     (
@@ -392,6 +396,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "luminus_terms/src/store.rs",
         &["BIND", "OPEN", "TAKE", "JOIN", "WAITS"],
         "the kinds of a statement, and the kind that waits in the word of a binding",
+    ),
+    (
+        "luminus_terms/src/store.rs",
+        &["ORDERED", "UNBOUNDED", "LABEL"],
+        "how a join point ends, in its fourth word",
     ),
     (
         "luminus_terms/src/store.rs",

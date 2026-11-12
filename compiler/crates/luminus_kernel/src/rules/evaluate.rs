@@ -1523,8 +1523,10 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 SequenceStatement::Bind { value, .. }
                 | SequenceStatement::Open { value, .. }
                 | SequenceStatement::Take { value, .. } => value,
-                // A join point is its head: nothing of it runs here.
-                SequenceStatement::Join { .. } => {
+                // A join point is its head: nothing of it runs here. A
+                // label's entry is the value of the sequence from here,
+                // and a call of it goes on with the rest.
+                SequenceStatement::Join { value, ends, .. } => {
                     let sequence = self.region.closure(ClosureNode {
                         instance,
                         term,
@@ -1535,6 +1537,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         .neutral(Head::Join(sequence, cursor.word()), None, None);
                     self.region.give(start + given, head);
                     given += 1;
+                    if let luminus_terms::Ends::Rest(_) = ends {
+                        return Ok(Control::Enter(ClosureNode {
+                            instance,
+                            term: value,
+                            environment: Environment::of(environment, frame, given),
+                        }));
+                    }
                     cursor = next;
                     continue;
                 }
@@ -1665,6 +1674,67 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             ..stopped
         };
         self.sequence_from(run, closure, frame, given, Some(cursor), Some(value))
+    }
+
+    /// A call of a label: the rest of its sequence, from the statement
+    /// after it, with the label and its parameters bound to the call's
+    /// arguments. The names bound before it are copied into a frame of
+    /// their own, as for a sequence taken up again, since the label may
+    /// be called on another path. O(those names) beside the statements
+    /// that follow.
+    fn label_called<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        sequence: crate::rules::value::Closure,
+        cursor: u32,
+        label: crate::rules::value::Neutral<U>,
+        arguments: Arguments,
+    ) -> Result<Control<U>, Wrong> {
+        let stopped = self.region.closures[sequence.0];
+        let Form::Sequence { statements, .. } = self.form(run, stopped.instance, stopped.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let (_, next) = statements
+            .read(statements.at(cursor))
+            .ok_or(Wrong::Malformed)?;
+        // The environment of the names bound before the label is the
+        // frame of the sequence with those names visible, or, with none,
+        // the environment around the sequence.
+        let given = self.names_before(run, stopped, cursor)?;
+        let (outside, before) = if given == 0 {
+            (stopped.environment, 0)
+        } else {
+            let frame = stopped.environment.frame.ok_or(Wrong::Malformed)?;
+            let node = self.region.frames[frame.0];
+            (node.parent, node.start)
+        };
+        let frame = self.region.frame(outside, statements.slots() as usize);
+        let start = self.region.frames[frame.0].start;
+        for name in 0..given {
+            let bound = self.region.value(before + name).ok_or(Wrong::Malformed)?;
+            self.region.give(start + name, bound);
+        }
+        self.region.give(start + given, Value::Neutral(label));
+        for position in 0..arguments.count {
+            let argument = self
+                .region
+                .value(arguments.start + position)
+                .ok_or(Wrong::Malformed)?;
+            self.region.give(start + given + 1 + position, argument);
+        }
+        let closure = ClosureNode {
+            environment: outside,
+            ..stopped
+        };
+        self.sequence_from(
+            run,
+            closure,
+            frame,
+            given + 1 + arguments.count,
+            Some(next.word()),
+            None,
+        )
     }
 
     /// How many names the statements of a sequence bind before the
@@ -2164,6 +2234,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
             && let crate::rules::value::NeutralNode {
+                head: Head::Join(sequence, cursor),
+                of: None,
+                elimination: None,
+                ..
+            } = self.region.neutrals[of.0]
+            && let (_, _, Ends::Rest(_)) =
+                self.join_statement(run, self.region.closures[sequence.0], cursor)?
+        {
+            self.pending.push(Pending::Opened(neutral));
+            return self.label_called(run, sequence, cursor, of, arguments);
+        }
+        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+            && let crate::rules::value::NeutralNode {
                 head: head @ (Head::Definition { .. } | Head::Join(..)),
                 of: None,
                 elimination: None,
@@ -2216,7 +2299,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             environment: Environment::of(node.environment, frame, 1),
                         })
                     }
-                    (_, _, Ends::Unbounded) => Control::Kept(neutral),
+                    // A label opens where it is called (`label_called`).
+                    (_, _, Ends::Unbounded | Ends::Rest(_)) => Control::Kept(neutral),
                 }
             }
             // A call of an action never reduces.
@@ -2370,7 +2454,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let node = self.region.closures[sequence.0];
                 match self.join_statement(run, node, cursor)? {
                     (_, _, Ends::Order(order)) => next(&mut order.iter().map(|&at| Some(at))),
-                    (_, _, Ends::Unbounded) => None,
+                    // A label is never called in its body: a call of it
+                    // always opens.
+                    (_, _, Ends::Unbounded | Ends::Rest(_)) => None,
                 }
             }
             _ => None,

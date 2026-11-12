@@ -596,7 +596,8 @@ impl Freezer<'_> {
                         StatementKind::Join => {
                             word(extra[at + 1], before);
                             word(extra[at + 4], before + 1);
-                            (at, before) = (at + 5 + names as usize, before + 1);
+                            let bound = crate::store::join_names(extra, at);
+                            (at, before) = (at + 5 + names as usize, before + bound);
                         }
                         StatementKind::Take => {
                             word(extra[at + 1], before);
@@ -819,9 +820,15 @@ impl Freezer<'_> {
                             self.to
                                 .extra
                                 .extend([extra[at], type_, name, extra[at + 3], value]);
-                            let order = at + 5..at + 5 + names as usize;
-                            self.to.extra.extend_from_slice(&extra[order]);
-                            (at, before) = (at + 5 + names as usize, before + 1);
+                            // An order, or the names of a label's
+                            // parameters.
+                            let label = extra[at + 3] == crate::store::LABEL;
+                            for &word in &extra[at + 5..at + 5 + names as usize] {
+                                let word = if label { self.name(word) } else { word };
+                                self.to.extra.push(word);
+                            }
+                            let bound = crate::store::join_names(extra, at);
+                            (at, before) = (at + 5 + names as usize, before + bound);
                             continue;
                         }
                         StatementKind::Take => {
