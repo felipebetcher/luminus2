@@ -405,7 +405,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
     /// open in the writer, and the scope stands inside it. A `constant`
-    /// is a part the checker computed (`Check::computed`).
+    /// is a part the checker computed (`Check::computed`). `began` is
+    /// where the walk of the part began: the name is closed where what
+    /// was walked since is, as the kernel reads the statement.
     ///
     /// # Errors
     ///
@@ -414,7 +416,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence<Unknown>,
-        part: Typed<Unknown>,
+        (part, began): (Typed<Unknown>, &crate::rules::count::Began),
         verdict: Verdict,
         members: &[Member],
         name: Option<&str>,
@@ -427,7 +429,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.room(sequence, 1);
         let binding = self.name_value(
             sequence.names_mut(),
-            (None, constant, crate::rules::count::Entry::BEFORE),
+            (None, constant, began.entry()),
             type_,
             value,
             verdict,

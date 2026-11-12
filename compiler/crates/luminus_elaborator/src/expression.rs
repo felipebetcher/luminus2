@@ -421,6 +421,7 @@ fn computed(
     operand: Node,
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
+    let began = check.began();
     let walk = |check: &mut Ck<'_>| match expected {
         Some(expected) => check_against(check, operand, expected),
         None => infer(check, operand),
@@ -446,7 +447,7 @@ fn computed(
     if !runs {
         return Ok(typed);
     }
-    match front::constant(check, node, typed)? {
+    match front::constant(check, node, &began, typed)? {
         Ok(name) => Ok(name),
         Err(_) => Err(not_read(
             check,
@@ -779,7 +780,6 @@ fn operand<'s>(
     // outermost is announced first, so that each holds those inside it.
     let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
     let mut postfixes = postfixes.into_iter().peekable();
-    let raised = check.raised();
     let mut typed = match reached {
         Some((block, member)) => crate::resolve::member(check, block, member)?,
         None => infer(check, primary)?,
@@ -788,7 +788,7 @@ fn operand<'s>(
         let subject = subjects.pop().expect("one subject for each postfix");
         // What stands before a postfix has a name where it gives a new
         // value.
-        typed = named(check, node, raised, typed)?;
+        typed = named(check, node, &subject.began(), typed)?;
         let (name, entries) = match postfix {
             Postfix::Call(entries) => {
                 typed = call(check, node, typed, subject, entries)?;
@@ -822,8 +822,13 @@ fn operand<'s>(
 /// A term whose type the kernel finds. A function and a tuple are checked
 /// against a type and never have theirs found, so where one stands as the
 /// value a field is read of, a pattern opens or a `match` looks at, a
-/// sequence binds it with its type and gives its name.
-fn with_its_type(check: &mut Ck<'_>, typed: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+/// sequence binds it with its type and gives its name. `began` is where
+/// its walk began.
+fn with_its_type(
+    check: &mut Ck<'_>,
+    typed: Typed<Unknown>,
+    began: &luminus_kernel::Began,
+) -> Elab<Typed<Unknown>> {
     if !matches!(
         check.run().writer.form(typed.term()),
         Form::Function { .. } | Form::Tuple { .. }
@@ -834,7 +839,7 @@ fn with_its_type(check: &mut Ck<'_>, typed: Typed<Unknown>) -> Elab<Typed<Unknow
     let mut writing = Writing::new(check, 1, None);
     let binding = check.bind_in_front(
         &mut writing.sequence,
-        typed,
+        (typed, began),
         luminus_kernel::Verdict::Term,
         &[],
         None,
@@ -932,7 +937,7 @@ pub(crate) fn project<'s>(
         let Some(position) = position else {
             // A path goes through some value of a type to the value.
             if let Some(count) = crate::some::fields(check, value.type_())? {
-                let whole = with_its_type(check, value)?;
+                let whole = with_its_type(check, value, &subject.began())?;
                 value = check.projection(Fresh::NEW, whole, &subject, count as u32 - 1)?;
                 subject = check.subject();
                 continue;
@@ -943,7 +948,7 @@ pub(crate) fn project<'s>(
                 Message::new("this value has no field `{name}`").with("name", text(written)),
             ));
         };
-        let whole = with_its_type(check, value)?;
+        let whole = with_its_type(check, value, &subject.began())?;
         let whole_type = whole.type_();
         let projected = check.projection(Fresh::NEW, whole, &subject, position as u32)?;
         taken_out(check, whole_type, projected.type_(), name)?;
@@ -1776,11 +1781,11 @@ pub(crate) fn tuple_of_its_fields<'s>(
                 ),
             ));
         };
-        let raised = check.raised();
+        let began = check.began();
         // The field stands in the tuple once its type is made: what its
         // walk uses is counted there.
         let walked = check.walked_apart(|check| infer(check, form.value))?;
-        let typed = named(check, form.value, raised, walked)?;
+        let typed = named(check, form.value, &began, walked)?;
         let value = check.value(&typed)?;
         let held = match (bare, check.force(value)?) {
             (Some(_), Value::Local(local)) => Some(local),
@@ -2374,7 +2379,6 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 Pattern::Hole if others.is_empty() => bind(check, None, None, value).map(|_| ()),
                 _ => {
                     let subject = check.subject();
-                    let raised = check.raised();
                     // A tuple pattern on an operator names its result
                     // and its equation.
                     let typed = match (source.pattern(pattern), source.expression(value)) {
@@ -2393,8 +2397,9 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         _ => infer(check, value)?,
                     };
                     // A value a pattern opens has a name.
-                    let typed = named(check, value, raised, typed)?;
-                    let typed = with_its_type(check, typed)?;
+                    let began = subject.began();
+                    let typed = named(check, value, &began, typed)?;
+                    let typed = with_its_type(check, typed, &began)?;
                     let type_ = typed.type_();
                     let mut writing = writing(check)?;
                     writing.new_statement();
@@ -2984,6 +2989,7 @@ fn family_of(
     whole: Value<Unknown>,
     leaf: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    let began = check.began();
     let depth = check.run().scope.len();
     let family_type = check.function_type(
         Fresh::NEW,
@@ -3021,7 +3027,7 @@ fn family_of(
         },
     );
     check.run_mut().leave(depth);
-    with_its_type(check, family?)
+    with_its_type(check, family?, &began)
 }
 
 /// A proof in scope, by the rule of a variable where it is one, and
@@ -3210,11 +3216,11 @@ fn match_<'s>(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let subject = check.subject();
-    let raised = check.raised();
     let typed = infer(check, scrutinee)?;
     // A scrutinee that gives a new value is bound first.
-    let typed = named(check, scrutinee, raised, typed)?;
-    let typed = with_its_type(check, typed)?;
+    let began = subject.began();
+    let typed = named(check, scrutinee, &began, typed)?;
+    let typed = with_its_type(check, typed, &began)?;
     let value = check.value(&typed)?;
     match_on(
         check,

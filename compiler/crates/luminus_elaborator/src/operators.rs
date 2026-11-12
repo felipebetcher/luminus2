@@ -286,6 +286,7 @@ fn arithmetic(
     expected: Option<Value<Unknown>>,
     whole: bool,
 ) -> Elab<Typed<Unknown>> {
+    let began = check.began();
     // The type expected says which operation it is.
     let mut domain = None;
     let mut tuple_expected = whole;
@@ -361,12 +362,17 @@ fn arithmetic(
     if domain != Domain::Machine || tuple_expected {
         return Ok(typed);
     }
-    machine_result(check, node, typed)
+    machine_result(check, node, &began, typed)
 }
 
 /// The result of an operator of the machine: the first field of its
 /// call, which is bound in front of its statement where code runs.
-fn machine_result(check: &mut Ck<'_>, node: Node, typed: Typed<Unknown>) -> Elab<Typed<Unknown>> {
+fn machine_result(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    typed: Typed<Unknown>,
+) -> Elab<Typed<Unknown>> {
     // Where nothing runs, and in what the checker computes, the top
     // level among it, the call stands in place.
     let in_place = matches!(
@@ -376,7 +382,7 @@ fn machine_result(check: &mut Ck<'_>, node: Node, typed: Typed<Unknown>) -> Elab
     let typed = if in_place {
         typed
     } else {
-        match crate::front::bound(check, node, typed)? {
+        match crate::front::bound(check, node, began, typed)? {
             Ok(name) => name,
             Err(_) => {
                 return Err(check.run_mut().error(

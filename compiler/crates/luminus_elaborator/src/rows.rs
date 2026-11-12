@@ -112,6 +112,9 @@ pub(crate) struct Rows {
     scrutinee: Node,
     /// The scrutinee as the subject its walk was, until a split takes it.
     subject: Option<Subject>,
+    /// Where the walk of the scrutinee began, which a statement that
+    /// binds it in front reads its walk from.
+    began: luminus_kernel::Began,
     /// The scrutinee, until a split or a name takes it; one that stood
     /// where nothing is counted stands again.
     root: Option<Typed<Unknown>>,
@@ -166,6 +169,7 @@ pub(crate) fn match_rows<'s>(
         node,
         scrutinee,
         subject: Some(subject),
+        began: subject.began(),
         root: Some(root),
         order: None,
         from: HashMap::new(),
@@ -205,6 +209,7 @@ pub(crate) fn bind_rows<'s>(
         node,
         scrutinee,
         subject: Some(subject),
+        began: subject.began(),
         root: Some(root),
         order: None,
         from: HashMap::new(),
@@ -317,8 +322,14 @@ impl Rows {
         let written = writing.written(check, name)?;
         let root = self.root(check)?;
         let verdict = luminus_kernel::Verdict::Term;
-        let binding =
-            check.bind_in_front(&mut writing.sequence, root, verdict, &[], written, false)?;
+        let binding = check.bind_in_front(
+            &mut writing.sequence,
+            (root, &self.began),
+            verdict,
+            &[],
+            written,
+            false,
+        )?;
         writing.entered(check, written, binding);
         Ok(())
     }

@@ -34,7 +34,7 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Expected, Fresh, Raised, Standing, Typed, Value, Verdict};
+use luminus_kernel::{Began, Expected, Fresh, Standing, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
 
@@ -101,14 +101,16 @@ pub(crate) fn put<'s>(check: &mut Ck<'s>, writing: Writing<'s>) {
 }
 
 /// The term of a part a rule looks at or gives to a binder, walked since
-/// `mark`: the part itself where it is a term, and otherwise the name of
-/// a statement that binds it in front of the statement in work.
+/// it `began`: the part itself where it is a term, and otherwise
+/// the name of a statement that binds it in front of the statement in
+/// work.
 pub(crate) fn named(
     check: &mut Ck<'_>,
     node: Node,
-    mark: Raised,
+    began: &Began,
     typed: Typed<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    let mark = began.raised();
     let verdict = check.verdict_since(mark);
     if verdict == Verdict::Term || matches!(check.standing(), Standing::Erased) {
         return Ok(typed);
@@ -144,7 +146,14 @@ pub(crate) fn named(
             )
         });
     };
-    let bound = bind(check, &mut writing, node, typed, (verdict, false), &members);
+    let bound = bind(
+        check,
+        &mut writing,
+        (node, began),
+        typed,
+        (verdict, false),
+        &members,
+    );
     put(check, writing);
     let local = bound?;
     check.bound_since(mark);
@@ -160,6 +169,7 @@ pub(crate) fn named(
 pub(crate) fn bound(
     check: &mut Ck<'_>,
     node: Node,
+    began: &Began,
     typed: Typed<Unknown>,
 ) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
     let Some(mut writing) = take(check) else {
@@ -168,7 +178,7 @@ pub(crate) fn bound(
     let bound = bind(
         check,
         &mut writing,
-        node,
+        (node, began),
         typed,
         (Verdict::Term, false),
         &[],
@@ -186,12 +196,20 @@ pub(crate) fn bound(
 pub(crate) fn constant(
     check: &mut Ck<'_>,
     node: Node,
+    began: &Began,
     typed: Typed<Unknown>,
 ) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
-    let bound = bind(check, &mut writing, node, typed, (Verdict::Term, true), &[]);
+    let bound = bind(
+        check,
+        &mut writing,
+        (node, began),
+        typed,
+        (Verdict::Term, true),
+        &[],
+    );
     put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
@@ -203,7 +221,7 @@ pub(crate) fn constant(
 fn bind<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
-    node: Node,
+    (node, began): (Node, &Began),
     typed: Typed<Unknown>,
     (verdict, constant): (Verdict, bool),
     members: &[luminus_terms::Member],
@@ -212,7 +230,7 @@ fn bind<'s>(
     let text = as_written(check.run().statement, node);
     let binding = check.bind_in_front(
         &mut writing.sequence,
-        typed,
+        (typed, began),
         verdict,
         members,
         Some(&text),

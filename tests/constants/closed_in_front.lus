@@ -1,0 +1,34 @@
+// A name bound to a closed value is closed, whatever the elaborator
+// bound in front of its statement to write that value: a tuple a field
+// is read of, a tuple a pattern or a `match` opens, and an operator of
+// the machine.
+
+Flag = free type { Yes, No };
+pick = function (flag: constant Flag) -> Flag { flag };
+pick8 = function (n: constant u8) -> u8 { n };
+
+field = function () -> Flag {
+    x = (left = Flag.Yes, right = Flag.No).left;
+    pick(x)
+};
+
+pattern = function () -> Flag {
+    (a, b) = (left = Flag.Yes, right = Flag.No);
+    pick(a)
+};
+
+matched = function () -> Flag {
+    x = match (left = Flag.Yes, right = Flag.No) { (l, r) { l } };
+    pick(x)
+};
+
+operator = function () -> u8 {
+    x: u8 = 1 + 2;
+    pick8(x)
+};
+
+// A value that is a variable of the program stays one through the name.
+open = function (flag: Flag) -> Flag {
+    x = (left = flag, right = Flag.No).left;
+    pick(x) //~ ERROR LUS2030
+};

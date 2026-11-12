@@ -11,7 +11,7 @@ pub use rules::action::{Ran, Reason, Verdict};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::count::{
-    Apart, Fault, FaultKind, Faults, Later, Raised, Standing, StuckAt, Subject,
+    Apart, Began, Fault, FaultKind, Faults, Later, Raised, Standing, StuckAt, Subject,
 };
 pub use rules::evaluate::Arm;
 pub use rules::level::{Found, Level};

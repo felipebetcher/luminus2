@@ -173,11 +173,11 @@ pub(crate) fn argument(
 ) -> Elab<Typed<Unknown>> {
     match entry {
         Some(entry) => {
-            let raised = check.raised();
+            let began = check.began();
             let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
-            crate::front::named(check, entry, raised, typed)
+            crate::front::named(check, entry, &began, typed)
         }
         None => left_out(check, call, parameter, sign),
     }

@@ -763,7 +763,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let frame = environment.frame.ok_or(Wrong::Malformed)?;
         let start = self.state.region.frames[frame.0].start;
         (fields..fields + hypotheses)
-            .map(|at| self.state.region.value(start + at as u32).ok_or(Wrong::Malformed))
+            .map(|at| {
+                self.state
+                    .region
+                    .value(start + at as u32)
+                    .ok_or(Wrong::Malformed)
+            })
             .collect()
     }
 

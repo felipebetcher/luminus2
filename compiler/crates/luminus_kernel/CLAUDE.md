@@ -143,7 +143,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   is counted there, and a use of a local bound outside it that is a
   variable of the program is `NotClosed`, read off the closed bit each
   slot of the replay carries (`Slot::closed`, derived from `Origin` and
-  `Holding` with no rest, a binding closed where its value is). At the
+  `Holding` with no rest, a binding closed where its value is: from the
+  first event of its value's walk, which a statement bound in front of
+  the one in work takes from where its part `Began`). At the
   end of the outermost standing the value is read to a normal form that
   must be a value form or stuck only at a constant of the definition in
   work (`Holding::Constant`), `Stuck` otherwise (`stuck_at`). A body of

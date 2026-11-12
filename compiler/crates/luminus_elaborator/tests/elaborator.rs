@@ -1239,7 +1239,9 @@ left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
         if let Form::Match { .. } = form {
             matches += 1;
         }
-        form.parts(|branch| block.branch_form(branch), &mut |part, _| work.push(part));
+        form.parts(|branch| block.branch_form(branch), &mut |part, _| {
+            work.push(part)
+        });
     }
     assert_eq!(matches, 1);
 }

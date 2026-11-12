@@ -207,6 +207,33 @@ pub enum StuckAt<U> {
 #[must_use]
 pub struct Subject(Option<u32>, Raised);
 
+impl Subject {
+    /// Where the walk of the part began: the subject was asked before it.
+    pub fn began(&self) -> Began {
+        Began(Entry(self.0), self.1)
+    }
+}
+
+/// Where the walk of a part began in the log, and the calls that are no
+/// term typed before it, asked before the part is walked
+/// (`Check::began`, `Subject::began`): a statement that binds the part
+/// in front of the one in work is closed where what was walked since is
+/// (`Writes::bind_in_front`), as the kernel reads that statement.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Began(Entry, Raised);
+
+impl Began {
+    /// The calls that are no term typed before the part was walked.
+    pub fn raised(&self) -> Raised {
+        self.1
+    }
+
+    pub(crate) fn entry(&self) -> Entry {
+        self.0
+    }
+}
+
 /// How many calls that are no term were typed and are not bound yet, and
 /// how many members not decided yet the calls typed lean on: a mark to
 /// compare with later.
@@ -486,18 +513,13 @@ enum Event<U, P> {
     },
 }
 
-/// Where an event stands in the log, where one was logged: a statement
-/// takes it before the position of its value, and a constant standing
-/// gives it back.
+/// The first event of the walk of the value of a statement, where one is
+/// logged: the position the statement entered for its value, or where a
+/// part walked before its statement was known began (`Began`). The name
+/// is closed where the events from there are.
 #[derive(Clone, Copy, Debug)]
 #[must_use]
 pub struct Entry(Option<u32>);
-
-impl Entry {
-    /// For a value walked before its statement was known: a part bound
-    /// in front of its statement.
-    pub(crate) const BEFORE: Self = Self(None);
-}
 
 /// The events of a part that was walked before its place was known
 /// (`Check::apart`, `Check::stands`).
@@ -744,6 +766,9 @@ struct Replay<U, P> {
     /// Whether the part entered at an event was closed, for the
     /// statements that bind its value or its fields.
     closed_parts: HashMap<u32, bool, WordBuildHasher>,
+    /// How many open parts were met before each event replayed: a part
+    /// whose walk began at an event is closed where none was met since.
+    opens_at: Vec<u32>,
     /// The outermost constant standing in work.
     constant: Option<Computing>,
     /// How many calls that are no term were met.
@@ -768,7 +793,7 @@ struct Replay<U, P> {
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
-    fn new() -> Self {
+    fn new(events: usize) -> Self {
         Self {
             slots: Vec::new(),
             of_local: HashMap::default(),
@@ -776,6 +801,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             positions: Vec::new(),
             opens: 0,
             closed_parts: HashMap::default(),
+            opens_at: vec![0; events],
             constant: None,
             new_values: 0,
             decided: std::collections::HashSet::default(),
@@ -810,17 +836,23 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
         });
     }
 
-    /// Whether the part entered at an event was closed: where it is
-    /// still walked, so far.
+    /// Whether the part entered at an event, or whose walk began there,
+    /// was closed: where it is still walked, so far.
     fn closed(&self, event: u32) -> bool {
-        match self.closed_parts.get(&event) {
-            Some(closed) => *closed,
+        if let Some(closed) = self.closed_parts.get(&event) {
+            return *closed;
+        }
+        match self
+            .positions
+            .iter()
+            .rev()
+            .find(|entered| entered.event == event)
+        {
+            Some(entered) => entered.opens == self.opens,
             None => self
-                .positions
-                .iter()
-                .rev()
-                .find(|entered| entered.event == event)
-                .is_some_and(|entered| entered.opens == self.opens),
+                .opens_at
+                .get(event as usize)
+                .is_some_and(|opens| *opens == self.opens),
         }
     }
 
@@ -1361,6 +1393,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// value takes it before it enters the position of the value.
     pub(crate) fn entry(&self) -> Entry {
         Entry((self.count.erased == 0).then_some(self.count.events.len() as u32))
+    }
+
+    /// Where the walk of a part begins, asked before it is walked: a
+    /// statement that binds it in front of the one in work reads its
+    /// walk from there. O(1), and nothing is logged.
+    pub fn began(&self) -> Began {
+        Began(self.entry(), self.raised())
     }
 
     /// Enters the position of a part the checker computes, of a type.
@@ -2078,7 +2117,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.count.new_values = 0;
         self.count.undecided.clear();
         self.count.tracked = 0;
-        let mut replay = Replay::new();
+        let mut replay = Replay::new(events.len());
         let mut outcome = Ok(());
         let refined = self.state.region.refined();
         // The events of a part walked later are replayed where the part
@@ -2094,6 +2133,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 continue;
             }
+            replay.opens_at[index] = replay.opens;
             match events[index] {
                 Event::Splice { start, end: last } => {
                     returns.push((index + 1, end));

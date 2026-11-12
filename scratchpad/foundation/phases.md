@@ -978,18 +978,6 @@ What phase 14 leaves to those after it:
   the program (LUS2018), and a `Type` binder on a lambda that runs.
 - Phases 31 and 32: the record of a computed constant is keyed by the
   structure of its closed term.
-- A part bound in front of its statement (`Writes::bind_in_front`)
-  holds no event of its value where it is bound, so the elaborator
-  reads its name as no closed one (`Entry::BEFORE`): such a name given
-  to a key is LUS2030 where the kernel, which reads the block as
-  written, would accept it. No program writes one today.
-- `tests/meetings/recursion_through_unknowns.lus` is still refused
-  (LUS7001, `FieldCount`), traced as far as this: the hypothesis the
-  kernel does not find is in a `match` on `rest`, the weak head of
-  `has(rest)`, which is what a binder the call leaves out was solved
-  with; the elaborator's unification leaves no equation there, so it is
-  written by quote, which writes the solution as the opened `match`
-  and not as the call.
 
 ### Block 2: the whole theory
 

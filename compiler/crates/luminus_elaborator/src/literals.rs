@@ -171,9 +171,9 @@ pub(crate) fn list<'s>(
     let items: Vec<Node> = items.collect();
     let count = items.len();
     check.list(Fresh::NEW, expected, count, |check, position, asked| {
-        let raised = check.raised();
+        let began = check.began();
         let typed = check_against(check, items[position], asked)?;
-        crate::front::named(check, items[position], raised, typed)
+        crate::front::named(check, items[position], &began, typed)
     })
 }
 
