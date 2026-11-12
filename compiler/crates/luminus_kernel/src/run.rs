@@ -411,16 +411,20 @@ pub struct Limits {
 }
 
 /// When what a run of the machine made and nothing reaches is dropped
-/// (`collect.rs`). Neither number changes an answer: with both at zero
-/// a collection runs at every turn of the machine, which is how the
-/// tests show that no rule holds a value a collection moves.
+/// (`collect.rs`). With both numbers at zero a collection runs at every
+/// turn of the machine, which is how the tests show that no rule holds
+/// a value a collection moves. `during` changes no answer, the bound of
+/// space included: that bound is asked at fixed turns and after a
+/// collection. `after` says how much a run may leave that nothing
+/// reaches, which the check then holds to its end, so the bound of
+/// space is said for one `after`.
 #[derive(Clone, Copy, Debug)]
 pub struct Collection {
     /// During a run: once the run made this many nodes, and four times
     /// what the collection before left, so the passes of a run that
     /// frees little cost a part of what it made.
     pub during: usize,
-    /// At the end of a run: where it leaves more nodes than this.
+    /// At the end of a run: where the run made more nodes than this.
     pub after: usize,
 }
 

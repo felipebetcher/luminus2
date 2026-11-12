@@ -1319,3 +1319,50 @@ fn a_kind_that_rises_writes_its_block_once() {
         .collect();
     assert_eq!(kinds, [Kind::Runs]);
 }
+
+/// What the bound of space refuses does not depend on when a collection
+/// runs during a run of the machine: the bound is asked at fixed turns
+/// and after a collection, so a check is refused or accepted the same
+/// with one at every turn, at every turn it may run at, at the usual
+/// threshold and with none before the bound asks.
+#[test]
+fn the_bound_of_space_refuses_the_same_whenever_a_collection_runs() {
+    const LENGTH: usize = 300;
+    let mut text = String::from(COMPUTING);
+    text.push_str("size: Natural = ");
+    text.push_str(&".Successor(".repeat(LENGTH));
+    text.push_str(".Zero");
+    text.push_str(&")".repeat(LENGTH));
+    text.push_str(
+        ";
+is_even = function (n: Natural) -> Bool {
+    match n { .Zero { .Yes } .Successor(p) { not(self(p)) } }
+};
+proved: Equal(is_even(size), .Yes) = .Reflexivity;
+",
+    );
+    let usual = Collection::default();
+    let settings = [0, 1, usual.during, usize::MAX].map(|during| (during, usual.after));
+    let mut verdicts = Vec::new();
+    for space in [60, 120, 240, 480, 960] {
+        let stands: Vec<bool> = settings
+            .iter()
+            .map(|&(during, after)| {
+                let limits = Limits {
+                    space: space * LENGTH,
+                    collection: Collection { during, after },
+                    ..Limits::default()
+                };
+                let text = text.clone();
+                std::panic::catch_unwind(move || elaborated_under(&text, limits).0.len()).is_ok()
+            })
+            .collect();
+        assert!(
+            stands.iter().all(|stand| *stand == stands[0]),
+            "{space}: {stands:?}"
+        );
+        verdicts.push(stands[0]);
+    }
+    // The least bound refuses and the greatest accepts.
+    assert_eq!((verdicts[0], verdicts[4]), (false, true));
+}

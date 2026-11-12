@@ -119,6 +119,9 @@ pub(crate) struct State<'s, U> {
     /// How many young nodes the last collection of the run in work
     /// left.
     alive: usize,
+    /// How many nodes the collections of the run in work dropped: with
+    /// those it still holds, what the run made.
+    dropped: usize,
     /// Whether a run of the machine is in work: a run that begins then
     /// is inside a turn of it, whatever its stack holds.
     running: bool,
@@ -332,6 +335,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             space: limits.space,
             collection: limits.collection,
             alive: 0,
+            dropped: 0,
             running: false,
             at_last: false,
             solving: true,
@@ -895,6 +899,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             self.running = true;
             self.region.run_begins();
             self.alive = 0;
+            self.dropped = 0;
         }
         self.pending.extend(first);
         let mut result = self.turns(run, base, outermost, control);
@@ -903,8 +908,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         if outermost {
             self.running = false;
+            // What the run made decides, and not what it still holds:
+            // what is left for the checks after it is then the same
+            // however often it collected on the way.
             if let Ok(value) = &mut result
-                && self.region.young_nodes() > self.collection.after
+                && self.region.young_nodes() + self.dropped > self.collection.after
             {
                 let mut control = Control::Deliver(*value);
                 self.collect(&mut control);
@@ -922,6 +930,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// a run holds between two turns.
     fn collect(&mut self, control: &mut Control<U>) {
         let mut pending = std::mem::take(&mut self.pending);
+        let made = self.region.young_nodes();
         self.region.collect(&mut |visitor| {
             control.each(visitor);
             for waiting in &mut pending {
@@ -930,6 +939,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         });
         self.pending = pending;
         self.alive = self.region.young_nodes();
+        self.dropped += made - self.alive;
     }
 
     /// The bytes the check holds in its region and on the stack of the
