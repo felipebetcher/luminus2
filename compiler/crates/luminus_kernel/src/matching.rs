@@ -72,7 +72,7 @@ use crate::count::{Subject, SubjectKind};
 use crate::evaluate::Arm;
 use crate::mentions::{Mentions, Met, Walk};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::typing::{Sequence, Telescope};
+use crate::typing::Telescope;
 use crate::unify::{Equation, Fit};
 use crate::value::{Arguments, Environment, Global, Refinement, RigidNode, Value};
 
@@ -1081,15 +1081,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
     pub fn take_statement<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        sequence: &mut Sequence,
-        value_type: Value<R::Unknown>,
-        value: Value<R::Unknown>,
+        sequence: &mut crate::typing::Sequence<R::Unknown>,
+        value: crate::typed::Typed<R::Unknown>,
         subject: &Subject,
         constructor: u32,
         own: &[u32],
         default: bool,
-        expected: Value<R::Unknown>,
-        room: impl FnOnce(&mut Self, &mut Sequence, usize),
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
         mut hypothesis: impl FnMut(
             &mut Self,
@@ -1097,7 +1094,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) -> Result<Value<R::Unknown>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<(), E>,
         mut missing: impl FnMut(&mut Self, u32) -> E,
-    ) -> Result<Taking<R::Unknown>, E> {
+    ) -> Result<(), E> {
+        // The other branches give the value of the sequence, which has a
+        // type only where one is expected.
+        let expected = sequence
+            .expected()
+            .ok_or(Wrong::SequenceUnexpected)
+            .map_err(refusal)?
+            .type_();
+        self.take(&value).map_err(refusal)?;
+        let value_type = value.type_();
+        let value = self.value(&value).map_err(refusal)?;
         let (former, constructors) = self.taken_apart(value_type)?;
         if !own.is_sorted_by(|one, other| one < other)
             || own.binary_search(&constructor).is_ok()
@@ -1194,9 +1201,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // How many names the statement binds is known here and not
         // before: its fields, and one for each equation left.
-        room(self, sequence, constructed.fields.len() + left.len());
+        self.room(sequence, constructed.fields.len() + left.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-            self.give_value(sequence, *variable).map_err(refusal)?;
+            self.give_value(sequence.names_mut(), *variable)
+                .map_err(refusal)?;
             bound(self, field, *variable);
             self.bound(*variable, *mark, taken, field as u32);
             self.taken_from(*variable, value);
@@ -1211,10 +1219,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 inside,
                 &mut hypothesis,
             )?;
-            self.give_value(sequence, variable).map_err(refusal)?;
+            self.give_value(sequence.names_mut(), variable)
+                .map_err(refusal)?;
             bound(self, fields + position, variable);
         }
-        Ok(Taking { before })
+        sequence.taken.push(Taking { before });
+        Ok(())
     }
 
     /// The refinement in force, the innermost: what the branches around

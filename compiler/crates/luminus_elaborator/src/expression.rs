@@ -61,13 +61,13 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{
     Asked, BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Sequence, Shape, Sign,
-    Statements, Subject, Taking, Typed, Value, Writing as _,
+    Subject, Typed, Value,
 };
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
 use luminus_terms::{
-    Binder, Bound, Class, Default, Form, Kind, Kinded, Member, Read, Target, Term, Unknown,
+    Binder, Class, Default, Form, Kind, Kinded, Member, Read, Target, Term, Unknown,
 };
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
@@ -775,13 +775,14 @@ fn with_its_type(check: &mut Ck<'_>, typed: Typed<Unknown>) -> Elab<Typed<Unknow
         return Ok(typed);
     }
     let (term, type_) = parts(&typed);
-    let run = check.run();
-    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
-    let mut writing = Writing::new(check, 1);
-    let level = writing.bind_term(check, term, type_, None)?;
-    let name = check.run_mut().writer.raw().at(level);
-    let term = writing.finish(check, depth, environment, name);
-    Ok(door(check, (term, type_)))
+    let depth = check.run().scope.len();
+    let mut writing = Writing::new(check, 1, None);
+    writing.bind_term(check, term, type_, None)?;
+    let Some(Value::Local(local)) = check.run().scope.last().map(|entry| entry.local) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let name = check.variable(Fresh::NEW, local)?;
+    writing.finish(check, depth, name)
 }
 
 /// Whether what stands before a dot is a type, so that the dot names a
@@ -1991,18 +1992,9 @@ fn reflexivity(
 /// The statements of a block being written as one sequence, and the frame
 /// of the kernel's sequence its names fill.
 pub(crate) struct Writing<'s> {
-    pub(crate) sequence: Sequence,
-    /// The statements written, with the binder of each name.
-    pub(crate) written: Statements,
+    pub(crate) sequence: Sequence<Unknown>,
     /// The names the statement in work bound, to refuse one bound twice.
     in_statement: Vec<&'s str>,
-    /// The statements that took a value apart, which end with the
-    /// sequence, the last first.
-    pub(crate) taken: Vec<Taking<Unknown>>,
-    /// Whether a statement opened a proof with a field of data before
-    /// the type of the sequence was known: the type is then to be a
-    /// proposition (`luminus_kernel`, `gives_a_proof`).
-    pub(crate) owes_proof: bool,
     /// Whether a part that gives a new value was bound in front of a
     /// statement of the sequence: the sequence then holds a new value,
     /// and gives one to whatever it stands in.
@@ -2010,14 +2002,13 @@ pub(crate) struct Writing<'s> {
 }
 
 impl<'s> Writing<'s> {
-    pub(crate) fn new(check: &mut Ck<'s>, names: usize) -> Self {
-        let environment = check.run().writer.environment_now();
+    /// A sequence of `names` names or more, of the type expected of it
+    /// where one is.
+    pub(crate) fn new(check: &mut Ck<'s>, names: usize, expected: Option<Value<Unknown>>) -> Self {
+        let expected = expected.map(|expected| check.expecting(expected));
         Self {
-            sequence: check.sequence(environment, names.max(1)),
-            written: Statements::default(),
+            sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
-            taken: Vec::new(),
-            owes_proof: false,
             holds_new_value: false,
         }
     }
@@ -2038,8 +2029,9 @@ impl<'s> Writing<'s> {
         type_: Value<Unknown>,
         name: Option<Token>,
     ) -> Elab<u32> {
-        let binding = self.bound_term(check, term, type_, None, None)?;
-        self.name(check, name, binding)
+        let written = self.written(check, name)?;
+        let binding = self.bound_term(check, term, type_, None, None, written)?;
+        Ok(self.entered(check, written, binding))
     }
 
     /// The same of a term that is a local: the statement uses the local
@@ -2052,8 +2044,9 @@ impl<'s> Writing<'s> {
         name: Option<Token>,
         local: Option<luminus_kernel::Local<Unknown>>,
     ) -> Elab<u32> {
-        let binding = self.bound_term(check, term, type_, None, local)?;
-        self.name(check, name, binding)
+        let written = self.written(check, name)?;
+        let binding = self.bound_term(check, term, type_, None, local, written)?;
+        Ok(self.entered(check, written, binding))
     }
 
     /// A statement that binds a term already written to a name of the
@@ -2068,14 +2061,8 @@ impl<'s> Writing<'s> {
         written: &'s str,
         mark: Option<Class>,
     ) -> Elab<()> {
-        let binding = self.bound_term(check, term, type_, mark, None)?;
-        let run = check.run_mut();
-        let variable = run.writer.raw().bind();
-        let name = run.writer.name(written);
-        self.written.push_name(variable, Some(name));
-        run.enter(Some(written), binding);
-        run.writer
-            .stand_in(luminus_kernel::Fresh::NEW, self.sequence.inside());
+        let binding = self.bound_term(check, term, type_, mark, None, Some(written))?;
+        check.run_mut().enter(Some(written), binding);
         Ok(())
     }
 
@@ -2089,37 +2076,28 @@ impl<'s> Writing<'s> {
         type_: Value<Unknown>,
         mark: Option<Class>,
         local: Option<luminus_kernel::Local<Unknown>>,
+        written: Option<&'s str>,
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
-        let type_term = write_back(check, type_)?;
-        let binding = check.bind_statement(
-            &mut self.sequence,
-            mark,
-            |_, _| Ok::<_, Stop>(Some((Value::sort(None), type_))),
-            |check, inside, _| {
-                if let Some(local) = local {
-                    check.mention_local(local);
-                }
-                Ok((check.argument(term, inside)?, type_))
-            },
-        )?;
-        self.written.push_written(Bound::Bind {
-            type_: type_term,
-            mark,
-            value: term,
-        });
-        Ok(binding)
+        let binding = check.bind_type(Fresh::NEW, mark, |check, _| {
+            let sort = check.expecting(Value::sort(None));
+            Ok::<_, Stop>(Some(check.written_back(type_, sort)?))
+        })?;
+        if let Some(local) = local {
+            check.mention_local(local);
+        }
+        let value = door(check, (term, type_));
+        let name = written.map(|written| check.run_mut().writer.name(written));
+        Ok(check.bind_value(&mut self.sequence, binding, value, name)?)
     }
 
-    /// Brings a name the rule of a statement bound into scope, and opens
-    /// its binder. The answer is the level of the binder, by which it is
-    /// mentioned.
-    pub(crate) fn name(
+    /// The text of a name a pattern binds, refused where the pattern binds
+    /// it twice.
+    pub(crate) fn written(
         &mut self,
         check: &mut Ck<'s>,
         name: Option<Token>,
-        binding: Value<Unknown>,
-    ) -> Elab<u32> {
+    ) -> Elab<Option<&'s str>> {
         let run = check.run_mut();
         let written = name.map(|name| run.statement.token_text(name));
         if let (Some(name), Some(written)) = (name, written) {
@@ -2133,14 +2111,22 @@ impl<'s> Writing<'s> {
             }
             self.in_statement.push(written);
         }
-        let variable = run.writer.raw().bind();
-        let name = written.map(|written| run.writer.name(written));
-        self.written.push_name(variable, name);
+        Ok(written)
+    }
+
+    /// Brings into scope a name the rule of a statement bound, whose
+    /// binder the rule opened. The answer is the level of the binder, by
+    /// which it is mentioned.
+    pub(crate) fn entered(
+        &mut self,
+        check: &mut Ck<'s>,
+        written: Option<&'s str>,
+        binding: Value<Unknown>,
+    ) -> u32 {
+        let run = check.run_mut();
         let level = run.scope.len() as u32;
         run.enter(written, binding);
-        run.writer
-            .stand_in(luminus_kernel::Fresh::NEW, self.sequence.inside());
-        Ok(level)
+        level
     }
 
     /// The sequence of the statements over a result, and the scope as it
@@ -2149,17 +2135,8 @@ impl<'s> Writing<'s> {
         self,
         check: &mut Ck<'s>,
         depth: usize,
-        environment: luminus_kernel::Environment,
-        result: Term,
-    ) -> Term {
-        // What a statement that took a value apart learned holds to here.
-        let took = !self.taken.is_empty();
-        for taking in self.taken.into_iter().rev() {
-            check.take_ends(taking);
-        }
-        if took {
-            crate::elaboration::sync_refinement(check);
-        }
+        result: Typed<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
         // A part bound in front was counted as bound for the statement
         // it stood in. The statement that names it is of this sequence,
         // which the rules read as they read any statement whose value
@@ -2167,11 +2144,14 @@ impl<'s> Writing<'s> {
         if self.holds_new_value {
             check.gives_new_value();
         }
-        let run = check.run_mut();
-        run.leave(depth);
-        run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
-        let (statements, names) = self.written.parts();
-        run.writer.raw().sequence(statements, names, result)
+        let took = self.sequence.took();
+        let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);
+        // What a statement that took a value apart learned held to here.
+        if took {
+            crate::elaboration::sync_refinement(check);
+        }
+        check.run_mut().leave(depth);
+        Ok(ended?)
     }
 
     /// Starts a new statement: a name may be bound once in each.
@@ -2203,15 +2183,14 @@ fn block<'s>(
         return Ok(written);
     }
     let run = check.run();
-    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
+    let depth = run.scope.len();
     // A name the block binds to a module is bound to the end of the
     // block.
     let aliases = run.aliases;
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
-    let writing = Writing::new(check, items.len());
+    let writing = Writing::new(check, items.len(), expected);
     check.run_mut().fronts.push(Front::Writing(writing));
-    check.run_mut().block_types.push(expected);
     let mut walked = Ok(());
     for item in items {
         let since = Since::begin(check);
@@ -2224,19 +2203,25 @@ fn block<'s>(
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
-    let expected = check.run_mut().block_types.pop().flatten();
-    walked?;
-    let since = Since::begin(check);
-    let (term, type_) = block_value(check, node, value, expected)?;
-    crate::unify::settle_hypotheses(check, since)?;
-    if matches!(check.run().fronts.last(), Some(Front::Writing(writing)) if writing.owes_proof) {
-        check.gives_a_proof(type_)?;
-    }
+    let expected = match check.run().fronts.last() {
+        Some(Front::Writing(writing)) => {
+            writing.sequence.expected().map(|expected| expected.type_())
+        }
+        _ => None,
+    };
+    let walked = walked.and_then(|()| {
+        let since = Since::begin(check);
+        let written = block_value(check, node, value, expected)?;
+        crate::unify::settle_hypotheses(check, since)?;
+        Ok(written)
+    });
     check.run_mut().aliases = aliases;
     let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok((writing.finish(check, depth, environment, term), type_))
+    let (term, type_) = walked?;
+    let result = door(check, (term, type_));
+    Ok(parts(&writing.finish(check, depth, result)?))
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
@@ -2405,15 +2390,22 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     let typed = with_its_type(check, typed)?;
                     let (term, type_) = parts(&typed);
                     let environment = check.run().writer.environment_now();
+                    let mut writing = writing(check)?;
+                    writing.new_statement();
                     // The other branches give the value of the block, and
                     // a proof is taken apart for what the block gives.
                     let of_proof = matches!(check.is_proposition(type_), Ok(true));
                     let expected = match others.is_empty() && !of_proof {
-                        true => type_,
-                        false => block_type(check, item)?,
+                        true => Ok(type_),
+                        false => block_type(check, &mut writing),
                     };
-                    let mut writing = writing(check)?;
-                    writing.new_statement();
+                    let expected = match expected {
+                        Ok(expected) => expected,
+                        Err(stop) => {
+                            front::put(check, writing);
+                            return Err(stop);
+                        }
+                    };
                     let written = value;
                     let value = check.argument(term, environment)?;
                     let bound = crate::rows::bind_rows(
@@ -2514,50 +2506,29 @@ fn bind<'s>(
         }
         None => (None, None),
     };
-    let run = check.run();
-    let (inside, depth) = (run.writer.environment_now(), run.writer.depth());
-    let mut type_term = None;
-    let binding = check.bind_type(inside, mark, |check, inside| match declared_type {
-        Some(type_node) => {
-            let typed = written_type(check, type_node)?;
-            type_term = Some(typed.term());
-            Ok::<_, Stop>(Some((typed.type_(), check.evaluate(typed.term(), inside)?)))
-        }
+    let binding = check.bind_type(Fresh::NEW, mark, |check, _| match declared_type {
+        Some(type_node) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
         None => Ok(None),
     })?;
     let run = check.run_mut();
     run.statements_made += 1;
     run.statements_open.push(run.statements_made);
-    let (term, type_) = match binding.declared() {
-        Some(expected) => (check_against(check, value, expected)?.term(), expected),
-        None => parts(&infer(check, value)?),
+    let typed = match binding.declared() {
+        Some(expected) => check_against(check, value, expected),
+        None => infer(check, value),
     };
-    let run = check.run_mut();
-    run.statements_open.pop();
-    // The type stands under the names bound in front of the statement
-    // while its value was walked.
-    let type_term = match type_term {
-        Some(written) => run.raised(written, depth),
-        None => write_back(check, type_)?,
-    };
+    check.run_mut().statements_open.pop();
+    let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_token));
-    let environment = check.run().writer.environment_now();
-    let bound = check.argument(term, environment)?;
     let mut writing = writing(check)?;
     writing.in_statement.clear();
     writing.reserve(check, 1);
-    let named = check
-        .bind_value(&mut writing.sequence, binding, bound, type_)
-        .map_err(Stop::from)
-        .and_then(|binding| {
-            writing.written.push_written(Bound::Bind {
-                type_: type_term,
-                mark,
-                value: term,
-            });
-            Ok((writing.name(check, name, binding)?, binding))
-        });
+    let named = writing.written(check, name).and_then(|written| {
+        let name = written.map(|written| check.run_mut().writer.name(written));
+        let binding = check.bind_value(&mut writing.sequence, binding, typed, name)?;
+        Ok((writing.entered(check, written, binding), binding))
+    });
     front::put(check, writing);
     let (level, binding) = named?;
     if let Value::Local(local) = binding
@@ -2571,15 +2542,8 @@ fn bind<'s>(
 /// The type of the block in work, which the other branches of a statement
 /// that takes a value apart give: the type expected of the block, or one
 /// left to be found.
-fn block_type(check: &mut Ck<'_>, node: Node) -> Elab<Value<Unknown>> {
-    if let Some(Some(expected)) = check.run().block_types.last() {
-        return Ok(*expected);
-    }
-    let (_, found) = unknown(check, Value::sort(None), node)?;
-    if let Some(expected) = check.run_mut().block_types.last_mut() {
-        *expected = Some(found);
-    }
-    Ok(found)
+fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<Value<Unknown>> {
+    Ok(check.sequence_type(&mut writing.sequence)?.type_())
 }
 
 /// What is told the type of a function before its body is read.
@@ -2675,7 +2639,11 @@ pub(crate) fn function<'s>(
             run.enter_marked(name, local, mark);
             stand_at(check, at_node(binders[position].node()));
         },
-        |check, _, result| front::body(check, |check| check_against(check, body, result.type_())),
+        |check, _, result| {
+            front::body(check, result.type_(), |check| {
+                check_against(check, body, result.type_())
+            })
+        },
     );
     check.run_mut().leave(depth);
     let function = function?;
@@ -2764,7 +2732,7 @@ fn lambda<'s>(
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
-            front::body(check, |check| {
+            front::body(check, result.type_(), |check| {
                 // Each pattern is a binding of its binder, in order, in
                 // front of the body.
                 for (pattern, level, type_, local) in opened.take() {
@@ -2917,7 +2885,7 @@ fn transport<'s>(
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
             let run = check.run();
-            let (depth, environment) = (run.scope.len(), run.writer.environment_now());
+            let (depth, _environment) = (run.scope.len(), run.writer.environment_now());
             let named = run
                 .scope
                 .iter()
@@ -2928,16 +2896,16 @@ fn transport<'s>(
                 return Ok(check_against(check, *body, expected)?.term());
             };
             // The binding is held as the variable is.
-            let mut writing = Writing::new(check, 1);
+            let mut writing = Writing::new(check, 1, Some(expected));
             let other_term = write_back(check, other)?;
             writing.bind_in_place_of(check, other_term, of, name, mark)?;
             check.run_mut().fronts.push(Front::Writing(writing));
-            let walked = check_against(check, *body, expected).map(|typed| typed.term());
+            let walked = check_against(check, *body, expected);
             let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
             let walked = walked?;
-            Ok(writing.finish(check, depth, environment, walked))
+            Ok(writing.finish(check, depth, walked)?.term())
         },
     )?;
     Ok(Some(cast))
@@ -2992,7 +2960,11 @@ fn cast_over<'s>(
         .function_type(Kind::Erased, &[(bound, binder)], any_sort);
     let family_type = check.evaluate(family_type, environment)?;
     let family = door(check, (family, family_type));
-    let family = with_its_type(check, family)?.term();
+    // The family stands where nothing is counted, in the cast: its walk
+    // is kept apart, and the rule of the cast places nothing of it.
+    let family = check
+        .walked_apart(|check| with_its_type(check, family))?
+        .term();
     let run = check.run_mut();
     let from = run.writer.raw().application(family, &[from_term]);
     let to = run.writer.raw().application(family, &[to_term]);

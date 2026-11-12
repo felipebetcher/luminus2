@@ -20,7 +20,7 @@ use luminus_terms::{
 use crate::check::Check;
 use crate::evaluate::Arm;
 use crate::run::{Part, Refusal, Run, Wrong};
-use crate::typing::{Sequence, Telescope};
+use crate::typing::{Names, Telescope};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
     Literal, LiteralNode, Local, Neutral, Value,
@@ -159,7 +159,7 @@ pub enum BodyShape<U> {
 #[derive(Clone, Copy, Debug)]
 pub struct SequenceReader {
     closure: ClosureNode,
-    sequence: Sequence,
+    sequence: Names,
     cursor: StatementCursor,
 }
 
@@ -838,7 +838,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (slots, at) = (statements.slots() as usize, statements.at(cursor));
         let before = self.state.names_before(&self.run, stopped, cursor)?;
         let outside = self.state.outside(stopped.environment, before)?;
-        let mut sequence = self.sequence(outside, slots);
+        let mut sequence = self.names(outside, slots);
         for name in (0..before).rev() {
             let bound = self.state.lookup(stopped.environment, name)?;
             self.give_value(&mut sequence, bound)?;
@@ -865,7 +865,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let (slots, cursor) = (statements.slots() as usize, statements.start());
                 Ok(BodyShape::Sequence(SequenceReader {
                     closure,
-                    sequence: self.sequence(closure.environment, slots),
+                    sequence: self.names(closure.environment, slots),
                     cursor,
                 }))
             }
@@ -1093,7 +1093,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         instance: Instance,
         types: &[luminus_terms::Term],
-        sequence: &mut crate::typing::Sequence,
+        sequence: &mut crate::typing::Names,
     ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
         let mut variables = Vec::with_capacity(types.len());
         for &type_ in types {

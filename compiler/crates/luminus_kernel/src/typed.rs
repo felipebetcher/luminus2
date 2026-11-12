@@ -80,6 +80,10 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn environment(&self, node: Self::Node) -> Environment;
 
+    /// A node to write, for a run that writes; none for one that reads.
+    #[doc(hidden)]
+    fn fresh() -> Option<Self::Node>;
+
     /// The term and the environment of a node that exists: the one the
     /// kernel's driver read. None for a node to write.
     #[doc(hidden)]
@@ -125,6 +129,10 @@ impl sealed::Sealed for Reads {}
 impl Writing for Reads {
     type Unknown = Never;
     type Node = (Term, Environment);
+
+    fn fresh() -> Option<Self::Node> {
+        None
+    }
 
     fn existing(node: Self::Node) -> Option<(Term, Environment)> {
         Some(node)
@@ -196,6 +204,10 @@ impl Fresh {
 impl Writing for Writer {
     type Unknown = Unknown;
     type Node = Fresh;
+
+    fn fresh() -> Option<Fresh> {
+        Some(Fresh::NEW)
+    }
 
     fn existing(node: Fresh) -> Option<(Term, Environment)> {
         node.0

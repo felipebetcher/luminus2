@@ -11,7 +11,7 @@ use crate::action::Verdict;
 use crate::check::Check;
 use crate::quote::{Escape, Target, quote};
 use crate::run::{Refusal, Wrong};
-use crate::typed::{Expected, Typed, Writes, Writing};
+use crate::typed::{Expected, Typed, Writes};
 use crate::typing::Sequence;
 use crate::value::Value;
 
@@ -87,6 +87,29 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
+    /// The type of a sequence, which the other branches of a statement
+    /// that takes a value apart give: the type expected of it, or, where
+    /// none is, an unknown type it then has. The rule of a hole, for the
+    /// type of a sequence.
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn sequence_type(
+        &mut self,
+        sequence: &mut Sequence<Unknown>,
+    ) -> Result<Expected<Unknown>, Refusal<Unknown>> {
+        if let Some(expected) = sequence.expected() {
+            return Ok(expected);
+        }
+        let (_, term) = self.unknown_here(Value::sort(None))?;
+        let environment = self.run.writing().environment_now();
+        let type_ = self.evaluate(term, environment)?;
+        let expected = self.expected(type_);
+        sequence.set_expected(expected);
+        Ok(expected)
+    }
+
     /// A value written back as the part a rule asked for at a type: a
     /// parameter a constructor takes from the type expected, a side of a
     /// cast. The term is the value written, by quote; that the value has
@@ -119,8 +142,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
     pub fn bind_in_front(
         &mut self,
-        sequence: &mut Sequence,
-        statements: &mut Statements,
+        sequence: &mut Sequence<Unknown>,
         part: Typed<Unknown>,
         verdict: Verdict,
         members: &[Member],
@@ -130,18 +152,17 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None))?;
         let value = self.value(&part)?;
-        let binding = self.name_value(sequence, None, type_, value, verdict, members)?;
+        self.room(sequence, 1);
+        let binding =
+            self.name_value(sequence.names_mut(), None, type_, value, verdict, members)?;
         let value = self.here(&part);
-        statements.statements.push(Bound::Bind {
+        sequence.written_mut().statements.push(Bound::Bind {
             type_: stated,
             mark: None,
             value,
         });
-        let writer = self.run.writing();
-        let variable = writer.builder.bind();
-        let name = writer.builder.name(name);
-        statements.names.push((variable, Some(name)));
-        writer.stand_in(crate::typed::Fresh::NEW, sequence.inside());
+        let name = self.run.writing().builder.name(name);
+        self.named_in(sequence, Some(name));
         Ok(binding)
     }
 }

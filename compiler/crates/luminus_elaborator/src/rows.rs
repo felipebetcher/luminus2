@@ -51,7 +51,9 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::Writing as _;
-use luminus_kernel::{Arm, Equation, Hypothesis, Offer, Respects, Shape, Subject, Value, Wrong};
+use luminus_kernel::{
+    Arm, Equation, Fresh, Hypothesis, Offer, Respects, Shape, Subject, Typed, Value, Wrong,
+};
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::{Bound, Branch, Term, Unknown};
 
@@ -174,7 +176,7 @@ pub(crate) fn match_rows<'s>(
             gives: Gives::Body(body),
         })
         .collect();
-    let typed = front::body(check, |check| {
+    let typed = front::body(check, expected, |check| {
         let term = rows.tree(check, written, expected)?;
         Ok(crate::expression::door(check, (term, expected)))
     })?;
@@ -229,23 +231,73 @@ pub(crate) fn bind_rows<'s>(
 impl Rows {
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
-    fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> (Term, Subject) {
-        let Place { at, type_, .. } = self.places[place];
+    fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<(Typed<Unknown>, Subject)> {
+        let Place { at, type_, value } = self.places[place];
         match at {
             Stands::Root(term, depth) => {
                 let term = check.run_mut().raised(term, depth);
                 let subject = self.subject.take().unwrap_or_else(|| check.subject());
-                (term, subject)
+                Ok((crate::expression::door(check, (term, type_)), subject))
             }
-            Stands::Level(level) => {
+            Stands::Level(_) => {
                 let subject = check.subject();
-                if let Value::Local(local) = self.places[place].value {
-                    check.mention_local(local);
-                }
-                let _ = type_;
-                (check.run_mut().writer.raw().at(level), subject)
+                let Value::Local(local) = value else {
+                    return Err(Wrong::Malformed.into());
+                };
+                Ok((check.variable(Fresh::NEW, local)?, subject))
             }
         }
+    }
+
+    /// A name a statement that takes a value apart binds, whose binder
+    /// the elaborator opens itself until the rule of that statement
+    /// writes it. It goes with the door.
+    fn door_name<'s>(
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        name: Option<Token>,
+        binding: Value<Unknown>,
+    ) -> Elab<u32> {
+        let written = writing.written(check, name)?;
+        let interned = written.map(|written| check.run_mut().writer.name(written));
+        check.named_in(&mut writing.sequence, interned);
+        Ok(writing.entered(check, written, binding))
+    }
+
+    /// The statement that opens a place, by its rule: a name for each
+    /// field, those `names` gives named. The answer is the level and the
+    /// binding of each name.
+    fn opened<'s>(
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        value: Typed<Unknown>,
+        subject: &Subject,
+        names: &[Option<Token>],
+    ) -> Elab<Vec<(u32, Value<Unknown>)>> {
+        let mut written = Vec::with_capacity(names.len());
+        for name in names {
+            written.push(writing.written(check, *name)?);
+        }
+        let interned: Vec<Option<luminus_terms::Name>> = written
+            .iter()
+            .map(|written| written.map(|written| check.run_mut().writer.name(written)))
+            .collect();
+        let mut bindings = Vec::with_capacity(names.len());
+        check.open_statement(
+            &mut writing.sequence,
+            value,
+            subject,
+            names.len(),
+            |_, field, binding| {
+                bindings.push(binding);
+                interned[field]
+            },
+        )?;
+        Ok(bindings
+            .into_iter()
+            .zip(written)
+            .map(|(binding, written)| (writing.entered(check, written, binding), binding))
+            .collect())
     }
 
     /// The term of a place and the local it is, where it is one, for a
@@ -460,9 +512,11 @@ impl Rows {
         rows: &[Row],
         place: usize,
         pattern: Node,
-        expected: Value<Unknown>,
+        _expected: Value<Unknown>,
     ) -> Elab<Vec<Row>> {
-        let Place { type_, value, .. } = self.places[place];
+        let Place {
+            type_, value: _, ..
+        } = self.places[place];
         let Some((fields, signs)) = field_signs(check, type_)? else {
             return Err(Wrong::Malformed.into());
         };
@@ -473,25 +527,9 @@ impl Rows {
         })?;
         // The name of each field is that of the first row that names it.
         let names = Self::field_names(check, &split, first, fields.count);
-        let (term, subject) = self.mention(check, place);
-        writing.reserve(check, fields.count);
-        let mut bindings = Vec::with_capacity(fields.count);
+        let (typed, subject) = self.mention(check, place)?;
         stand_at(check, at_node(self.blamed(place, pattern)));
-        // A type expected that is not known yet is asked when it is.
-        let known = check.waits_on(expected)?.is_none();
-        writing.owes_proof |= check.open_statement(
-            &mut writing.sequence,
-            type_,
-            value,
-            &subject,
-            fields.count,
-            known.then_some(expected),
-            |_, _, binding| bindings.push(binding),
-        )?;
-        writing.written.push_written(Bound::Open {
-            value: term,
-            count: fields.count as u32,
-        });
+        let bindings = Self::opened(check, writing, typed, &subject, &names)?;
         self.taken.insert(
             place,
             match fields.of_tuple {
@@ -499,8 +537,7 @@ impl Rows {
                 false => Taken::Record,
             },
         );
-        for ((binding, name), sign) in bindings.into_iter().zip(names).zip(&signs) {
-            let level = writing.name(check, name, binding)?;
+        for ((level, binding), sign) in bindings.into_iter().zip(&signs) {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
                 _ => return Err(Wrong::Malformed.into()),
@@ -528,27 +565,11 @@ impl Rows {
         pattern: Node,
         count: usize,
     ) -> Elab<Vec<Row>> {
-        let Place { type_, value, .. } = self.places[place];
-        let (term, subject) = self.mention(check, place);
+        let (typed, subject) = self.mention(check, place)?;
         let first = self.places.len();
-        writing.reserve(check, count);
-        let mut bindings = Vec::with_capacity(count);
         stand_at(check, at_node(self.blamed(place, pattern)));
-        check.open_statement(
-            &mut writing.sequence,
-            type_,
-            value,
-            &subject,
-            count,
-            None,
-            |_, _, binding| bindings.push(binding),
-        )?;
-        writing.written.push_written(Bound::Open {
-            value: term,
-            count: count as u32,
-        });
-        for binding in bindings {
-            let level = writing.name(check, None, binding)?;
+        let bindings = Self::opened(check, writing, typed, &subject, &vec![None; count])?;
+        for (level, binding) in bindings {
             let type_ = match binding {
                 Value::Local(local) => check.local_type(local),
                 _ => return Err(Wrong::Malformed.into()),
@@ -661,9 +682,8 @@ impl Rows {
                 Message::new("the constructor of the type has no branch"),
             )),
             kind @ (Kind::Record | Kind::Through(_)) => {
-                let run = check.run();
-                let (depth, environment) = (run.scope.len(), run.writer.environment_now());
-                let mut writing = Writing::new(check, 1);
+                let depth = check.run().scope.len();
+                let mut writing = Writing::new(check, 1, Some(expected));
                 let split = match kind {
                     Kind::Through(count) => {
                         self.through(check, &mut writing, &rows, place, pattern, count)?
@@ -671,20 +691,19 @@ impl Rows {
                     _ => self.open(check, &mut writing, &rows, place, pattern, expected)?,
                 };
                 check.run_mut().fronts.push(Front::Writing(writing));
-                let body = check.nested(|check| self.tree(check, split, expected))?;
+                let body = check.nested(|check| self.tree(check, split, expected));
                 let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
                     return Err(Wrong::Malformed.into());
                 };
-                if writing.owes_proof {
-                    check.gives_a_proof(expected)?;
-                }
-                Ok(writing.finish(check, depth, environment, body))
+                let body = crate::expression::door(check, (body?, expected));
+                Ok(writing.finish(check, depth, body)?.term())
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) =
                     Self::arms(check, &rows, place, None, of, &constructors)?;
                 let Place { type_, value, .. } = self.places[place];
-                let (term, subject) = self.mention(check, place);
+                let (typed, subject) = self.mention(check, place)?;
+                let term = typed.term();
                 let variable = check.run_mut().writer.raw().bind();
                 let motive = write_back(check, expected)?;
                 let run = check.run_mut();
@@ -920,7 +939,7 @@ impl Rows {
             run.enter(None, *hypothesis);
         }
         let expected = offer.expected;
-        let body = front::body(check, |check| {
+        let body = front::body(check, expected, |check| {
             let term = check.nested(|check| self.tree(check, inner, expected))?;
             Ok(crate::expression::door(check, (term, expected)))
         })?
@@ -1014,7 +1033,7 @@ impl Rows {
             names: Vec::new(),
             gives: Gives::Names,
         }];
-        let term = front::body(check, |check| {
+        let term = front::body(check, motive, |check| {
             let term = self.tree(check, written, motive)?;
             Ok(crate::expression::door(check, (term, motive)))
         })?
@@ -1023,35 +1042,23 @@ impl Rows {
         let Some((fields, signs)) = field_signs(check, motive)? else {
             return Err(Wrong::Malformed.into());
         };
-        let environment = check.run().writer.environment_now();
-        let value = check.argument(term, environment)?;
+        let typed = crate::expression::door(check, (term, motive));
         let subject = check.subject();
-        writing.reserve(check, fields.count);
-        let mut bindings = Vec::with_capacity(fields.count);
         stand_at(check, at_node(pattern));
-        check.open_statement(
-            &mut writing.sequence,
-            motive,
-            value,
-            &subject,
-            fields.count,
-            Some(expected),
-            |_, _, binding| bindings.push(binding),
-        )?;
-        writing.written.push_written(Bound::Open {
-            value: term,
-            count: fields.count as u32,
-        });
         let statement = check.run().statement;
-        for (binding, sign) in bindings.into_iter().zip(signs) {
-            let name = sign.name.as_deref().and_then(|written| {
-                order
-                    .iter()
-                    .copied()
-                    .find(|name| statement.token_text(*name) == written)
-            });
-            writing.name(check, name, binding)?;
-        }
+        let names: Vec<Option<Token>> = signs
+            .iter()
+            .map(|sign| {
+                sign.name.as_deref().and_then(|written| {
+                    order
+                        .iter()
+                        .copied()
+                        .find(|name| statement.token_text(*name) == written)
+                })
+            })
+            .collect();
+        let _ = (fields, expected);
+        Self::opened(check, writing, typed, &subject, &names)?;
         Ok(())
     }
 
@@ -1193,8 +1200,9 @@ impl Rows {
                     let others = &rows[1..];
                     let (numbers, own, default) =
                         Self::arms(check, others, place, Some(taken), of, &constructors)?;
-                    let Place { type_, value, .. } = self.places[place];
-                    let (term, subject) = self.mention(check, place);
+                    let Place { type_, .. } = self.places[place];
+                    let (typed, subject) = self.mention(check, place)?;
+                    let term = typed.term();
                     let run = check.run();
                     let (depth, environment) = (run.scope.len(), run.writer.environment_now());
                     let mut written: Vec<(u32, Branch)> = Vec::new();
@@ -1213,16 +1221,11 @@ impl Rows {
                     stand_at(check, at_node(self.blamed(place, pattern)));
                     let taking = check.take_statement(
                         &mut writing.sequence,
-                        type_,
-                        value,
+                        typed,
                         &subject,
                         taken,
                         &own,
                         default,
-                        expected,
-                        // Whether the statement has hypotheses is known
-                        // with its unification.
-                        |check, sequence, names| check.room(sequence, names),
                         |_, _, binding| bindings.push(binding),
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
@@ -1253,8 +1256,7 @@ impl Rows {
                         let name = constructors[number as usize].name.as_deref();
                         return Err(self.no_branch(check, place, name));
                     }
-                    let taking = taking?;
-                    writing.taken.push(taking);
+                    taking?;
                     // What the statement learned holds for the rest of
                     // the block.
                     sync_refinement(check);
@@ -1271,7 +1273,7 @@ impl Rows {
                         Taken::Constructor(constructors[taken as usize].name.clone()),
                     );
                     for ((binding, name), sign) in bindings.into_iter().zip(names).zip(&signs) {
-                        let level = writing.name(check, name, binding)?;
+                        let level = Self::door_name(check, writing, name, binding)?;
                         let type_ = match binding {
                             Value::Local(local) => check.local_type(local),
                             _ => return Err(Wrong::Malformed.into()),
@@ -1287,9 +1289,9 @@ impl Rows {
                     let mut types = Vec::with_capacity(hypotheses.len());
                     for hypothesis in hypotheses {
                         types.push(hypothesis_type(check, hypothesis)?);
-                        writing.name(check, None, hypothesis)?;
+                        Self::door_name(check, writing, None, hypothesis)?;
                     }
-                    writing.written.push_written(Bound::Take {
+                    writing.sequence.push_written(Bound::Take {
                         value: term,
                         constructor: taken,
                         count,

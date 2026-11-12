@@ -46,8 +46,8 @@ pub(crate) enum Front<'s> {
     /// A sequence being written.
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
-    /// yet.
-    Body,
+    /// yet, and the type expected of it.
+    Body(Value<Unknown>),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -59,22 +59,19 @@ pub(crate) enum Front<'s> {
 /// its value.
 pub(crate) fn body<'s>(
     check: &mut Ck<'s>,
+    expected: Value<Unknown>,
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
-    let (depth, environment) = (run.scope.len(), run.writer.environment_now());
-    run.fronts.push(Front::Body);
+    let depth = run.scope.len();
+    run.fronts.push(Front::Body(expected));
     let walked = walk(check);
     let front = check.run_mut().fronts.pop();
     let typed = walked?;
-    Ok(match front {
-        Some(Front::Writing(writing)) => {
-            let type_ = typed.type_();
-            let term = writing.finish(check, depth, environment, typed.term());
-            crate::expression::door(check, (term, type_))
-        }
-        _ => typed,
-    })
+    match front {
+        Some(Front::Writing(writing)) => writing.finish(check, depth, typed),
+        _ => Ok(typed),
+    }
 }
 
 /// Walks a part with no front around it: one whose walk is taken up
@@ -92,7 +89,7 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
     let front = check.run_mut().fronts.last_mut()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
-        Front::Body => Some(Writing::new(check, 1)),
+        Front::Body(expected) => Some(Writing::new(check, 1, Some(expected))),
         Front::Closed => None,
     }
 }
@@ -187,14 +184,7 @@ fn bind<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let binding = check.bind_in_front(
-        &mut writing.sequence,
-        &mut writing.written,
-        typed,
-        verdict,
-        members,
-        &text,
-    )?;
+    let binding = check.bind_in_front(&mut writing.sequence, typed, verdict, members, &text)?;
     check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
