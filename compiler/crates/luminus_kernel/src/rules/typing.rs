@@ -82,7 +82,7 @@ use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
-use crate::rules::evaluate::{Arm, Kinding};
+use crate::rules::evaluate::Arm;
 use crate::rules::level::Found;
 use crate::rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking,
@@ -2646,13 +2646,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (None, Some(kind)) => Kinded::Is(kind),
             (None, None) => {
                 let closure = self.state.region.closures[telescope.closure.0];
-                match self.state.kind(&self.run, closure).map_err(refusal)? {
-                    Kinding::Is(kind) => Kinded::Is(kind),
-                    Kinding::Least(kind, unknown) => {
-                        self.kind_leaned(unknown);
-                        Kinded::Is(kind)
-                    }
-                    Kinding::Waits(unknown) => Kinded::Waits(unknown),
+                // The rule logs the kind as it stands: the replay reads
+                // one that waits.
+                match self.kind_read(closure) {
+                    Ok(kind) => Kinded::Is(kind),
+                    Err(Refusal::Stuck(unknown)) => Kinded::Waits(unknown),
+                    Err(Refusal::Wrong(wrong)) => return Err(refusal(wrong)),
                 }
             }
         };

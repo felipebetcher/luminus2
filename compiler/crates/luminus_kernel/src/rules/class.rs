@@ -354,10 +354,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Sort(..) => Ok(TypeClass::GHOST),
             Value::FunctionType(closure) => {
                 let node = self.state.region.closures[closure.0];
-                let class = match self.kind_of_class(node)? {
-                    Kind::Runs => TypeClass::FREE,
-                    Kind::Erased | Kind::Tracked => TypeClass::GHOST,
-                };
+                let class = kind_class(self.kind_of_class(node)?);
                 // A function type to a proposition is a proposition.
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {
@@ -839,10 +836,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return self.class_of(type_);
         };
         let node = self.state.region.closures[closure.0];
-        Ok(match self.kind_of_class(node)? {
-            Kind::Runs => TypeClass::FREE,
-            Kind::Erased | Kind::Tracked => TypeClass::GHOST,
-        })
+        Ok(kind_class(self.kind_of_class(node)?))
     }
 
     /// The kind of a function type that states none: erased where its
@@ -962,5 +956,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let result = self.result(&telescope)?;
         Ok(self.class_of(result)?.known_used_once())
+    }
+}
+
+/// The class of a function type of a kind: one that runs is a value of
+/// the program held `free`, an erased or tracked one is `ghost`.
+fn kind_class(kind: Kind) -> TypeClass {
+    match kind {
+        Kind::Runs => TypeClass::FREE,
+        Kind::Erased | Kind::Tracked => TypeClass::GHOST,
     }
 }
