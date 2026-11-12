@@ -33,7 +33,7 @@ use luminus_terms::{Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, known_name, not_read, parts, unknown,
+    Operand, call_written, check_against, construct_numbered, known_name, not_read, parts,
 };
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
@@ -94,7 +94,7 @@ pub(crate) fn number(
 ) -> Elab<(Term, Value<Unknown>)> {
     let expected = match expected {
         Some(expected) => expected,
-        None => unknown(check, Value::sort(None), node)?.1,
+        None => crate::expression::unknown_value(check, node)?,
     };
     let (negative, words) = read(check, token);
     // A number waits on the type expected of it, and at an integer

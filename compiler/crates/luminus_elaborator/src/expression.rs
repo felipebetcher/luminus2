@@ -71,11 +71,12 @@ use luminus_terms::{Class, Form, Kind, Kinded, Member, Read, Target, Term, Unkno
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
+use crate::names::At;
 use crate::names::{Constructor, Stands};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::unify::{Since, fits, settle_statement};
 use crate::walk::{Step, postpone};
-use luminus_kernel::{Escape, QuoteTarget, quote, quote_naming};
+use luminus_kernel::{Escape, QuoteTarget, quote_naming};
 
 pub(crate) fn text(name: &str) -> Named {
     Named::Text(name.to_owned())
@@ -100,31 +101,11 @@ pub(crate) fn class_of(mark: Mark) -> Class {
     }
 }
 
-/// Writes a type as a term of the scope as it is now.
+/// Writes a type as a term of the scope as it is now: where it holds an
+/// unknown that is not written yet, an unknown stands for it, solved to
+/// it once it can be written (`luminus_kernel`, `stated_value`).
 pub(crate) fn write_back(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Term> {
-    write_back_of(check, value, Value::sort(None))
-}
-
-/// Writes a value of a type as a term of the scope as it is now. Where
-/// the value holds an unknown that is not written yet, an unknown stands
-/// for the term, and is solved to the value once it can be written.
-pub(crate) fn write_back_of(
-    check: &mut Ck<'_>,
-    value: Value<Unknown>,
-    type_: Value<Unknown>,
-) -> Elab<Term> {
-    match quote(check, value, QuoteTarget::Here) {
-        Err(Escape::Waits(_)) => {
-            let run = check.run_mut();
-            let place = run.place(run.standing_at);
-            let (_, term) = run.unknown(type_, place, Role::Made);
-            let environment = run.writer.environment_now();
-            let written = check.evaluate(term, environment)?;
-            fits(check, written, value, place.at)?;
-            Ok(term)
-        }
-        written => written.map_err(escaped),
-    }
+    Ok(check.stated_value(value, Value::sort(None), &[])?)
 }
 
 fn escaped(escape: Escape) -> Stop {
@@ -135,17 +116,35 @@ fn escaped(escape: Escape) -> Stop {
     }
 }
 
-/// A new unknown of a type, as a term and as its value.
-pub(crate) fn unknown<'s>(
-    check: &mut Ck<'s>,
-    type_: Value<Unknown>,
-    node: Node,
-) -> Elab<(Term, Value<Unknown>)> {
+/// The rule of a hole at a type a rule asked, and what the unknown
+/// stands for: its role, and where it is blamed.
+pub(crate) fn unknown_at(
+    check: &mut Ck<'_>,
+    expected: Expected<Unknown>,
+    at: At,
+    role: Role,
+) -> Elab<(Unknown, Typed<Unknown>)> {
+    let (unknown, typed) = check.hole(expected)?;
     let run = check.run_mut();
-    let place = run.place(at_node(node));
-    let (_, term) = run.unknown(type_, place, Role::Made);
-    let environment = run.writer.environment_now();
-    Ok((term, check.evaluate(term, environment)?))
+    let place = run.place(at);
+    let entry = &mut run.unknowns[unknown.index()];
+    (entry.role, entry.place) = (role, place);
+    Ok((unknown, typed))
+}
+
+/// A type left to be found, at a node: an unknown that is some type.
+pub(crate) fn unknown_type(check: &mut Ck<'_>, at: At) -> Elab<Typed<Unknown>> {
+    let (unknown, typed) = check.type_hole()?;
+    let run = check.run_mut();
+    let place = run.place(at);
+    run.unknowns[unknown.index()].place = place;
+    Ok(typed)
+}
+
+/// A type left to be found, as a value.
+pub(crate) fn unknown_value(check: &mut Ck<'_>, node: Node) -> Elab<Value<Unknown>> {
+    let typed = unknown_type(check, at_node(node))?;
+    Ok(check.value(&typed)?)
 }
 
 /// Says where what is walked next stands, for the count of uses.
@@ -199,8 +198,7 @@ pub(crate) fn check_against<'s>(
 fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
     if let Expression::Hole = check.run().statement.expression(node) {
         stand_at(check, at_node(node));
-        let written = hole(check, node, Some(Value::sort(None)))?;
-        return Ok(door(check, written));
+        return unknown_type(check, at_node(node));
     }
     // A `type` that leaves a value parameter out is the type of some
     // value of it.
@@ -294,7 +292,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             )),
             _ => Err(not_read(check, node, "`constant` here")),
         },
-        Expression::Hole => hole(check, node, None),
+        Expression::Hole => hole(check, node, None).map(|typed| parts(&typed)),
         Expression::SelfType => Err(not_read(
             check,
             node,
@@ -312,7 +310,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             scrutinee,
             branches,
         } => {
-            let (_, motive) = unknown(check, Value::sort(None), node)?;
+            let motive = unknown_value(check, node)?;
             let term = match_(check, node, scrutinee, branches, motive)?;
             Ok((term, motive))
         }
@@ -326,7 +324,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
-            let (_, type_) = unknown(check, Value::sort(None), node)?;
+            let type_ = unknown_value(check, node)?;
             Ok((check_against(check, node, type_)?.term(), type_))
         }
         Expression::Lambda { .. } => Err(check.run_mut().error(
@@ -403,7 +401,7 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             scrutinee,
             branches,
         } => match_(check, node, scrutinee, branches, expected),
-        Expression::Hole => Ok(hole(check, node, Some(expected))?.0),
+        Expression::Hole => Ok(hole(check, node, Some(expected))?.term()),
         Expression::Block { items, has_value } => {
             Ok(block(check, node, items, has_value, Some(expected))?.0)
         }
@@ -773,11 +771,17 @@ fn with_its_type(check: &mut Ck<'_>, typed: Typed<Unknown>) -> Elab<Typed<Unknow
     ) {
         return Ok(typed);
     }
-    let (term, type_) = parts(&typed);
     let depth = check.run().scope.len();
     let mut writing = Writing::new(check, 1, None);
-    writing.bind_term(check, term, type_, None)?;
-    let Some(Value::Local(local)) = check.run().scope.last().map(|entry| entry.local) else {
+    let binding = check.bind_in_front(
+        &mut writing.sequence,
+        typed,
+        luminus_kernel::Verdict::Term,
+        &[],
+        None,
+    )?;
+    writing.entered(check, None, binding);
+    let Value::Local(local) = binding else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let name = check.variable(Fresh::NEW, local)?;
@@ -1471,8 +1475,7 @@ impl<'a> SourceBinders<'a> {
             Item::Hole(hole) => {
                 // Its type is what the walk of the binder after it asks of
                 // the `_`.
-                let (type_term, _) = unknown(check, Value::sort(None), hole)?;
-                let type_ = door(check, (type_term, Value::sort(None)));
+                let type_ = unknown_type(check, at_node(hole))?;
                 return Ok(BinderPart {
                     name,
                     mark: None,
@@ -1755,11 +1758,10 @@ pub(crate) struct TupleField<'s> {
 }
 
 /// What a field of a tuple that makes its own type holds: a part walked
-/// apart, or the term of a place a pattern bound, used where the field
-/// stands.
+/// apart. A field with none is the place a pattern bound, used where the
+/// field stands.
 pub(crate) enum FieldPart {
     Walked(Typed<Unknown>),
-    Place(Term),
 }
 
 /// The tuple of these fields, with the type it makes of them. `uses`
@@ -1901,15 +1903,13 @@ pub(crate) fn tuple_of<'s>(
     let typed = check.tuple(Fresh::NEW, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
         let (part, held, type_) = (field.part.take(), field.held, field.type_);
-        let typed = match part.ok_or(luminus_kernel::Wrong::Malformed)? {
-            FieldPart::Walked(typed) => typed,
-            FieldPart::Place(term) => {
-                if let (true, Some(local)) = (uses, held) {
-                    check.mention_local(local);
-                }
-                door(check, (term, type_))
-            }
+        // A field a pattern bound is its place, used where it stands.
+        let typed = match (part, uses, held) {
+            (Some(FieldPart::Walked(typed)), _, _) => typed,
+            (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
+            _ => return Err(luminus_kernel::Wrong::Malformed.into()),
         };
+        let _ = type_;
         fits(
             check,
             typed.type_(),
@@ -2017,73 +2017,60 @@ impl<'s> Writing<'s> {
         check.room(&mut self.sequence, names);
     }
 
-    /// A statement that binds a term already written, of the type found
-    /// for it, to a name or to none. The answer is the level of its
-    /// binder.
-    pub(crate) fn bind_term(
+    /// A statement that binds a part the walk makes in its value, of a
+    /// type found for it, to a name or to none: a place a pattern took.
+    /// The answer is the level of its binder.
+    pub(crate) fn bind_place(
         &mut self,
         check: &mut Ck<'s>,
-        term: Term,
+        value: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
         type_: Value<Unknown>,
         name: Option<Token>,
     ) -> Elab<u32> {
         let written = self.written(check, name)?;
-        let binding = self.bound_term(check, term, type_, None, None, written)?;
+        let binding = self.bound(check, value, type_, None, written)?;
         Ok(self.entered(check, written, binding))
     }
 
-    /// The same of a term that is a local: the statement uses the local
-    /// where its value stands, as the walk of the term would say.
-    pub(crate) fn bind_local(
-        &mut self,
-        check: &mut Ck<'s>,
-        term: Term,
-        type_: Value<Unknown>,
-        name: Option<Token>,
-        local: Option<luminus_kernel::Local<Unknown>>,
-    ) -> Elab<u32> {
-        let written = self.written(check, name)?;
-        let binding = self.bound_term(check, term, type_, None, local, written)?;
-        Ok(self.entered(check, written, binding))
-    }
-
-    /// A statement that binds a term already written to a name of the
+    /// A statement that binds a value written back to a name of the
     /// scope, which it hides from here on: where a branch learns that a
     /// variable is a value and the term cannot say so, the name of the
     /// variable is bound to the value.
     pub(crate) fn bind_in_place_of(
         &mut self,
         check: &mut Ck<'s>,
-        term: Term,
+        value: Value<Unknown>,
         type_: Value<Unknown>,
         written: &'s str,
         mark: Option<Class>,
     ) -> Elab<()> {
-        let binding = self.bound_term(check, term, type_, mark, None, Some(written))?;
+        let binding = self.bound(
+            check,
+            |check| Ok(check.written_typed(value)?),
+            type_,
+            mark,
+            Some(written),
+        )?;
         check.run_mut().enter(Some(written), binding);
         Ok(())
     }
 
-    /// The statement that binds a term already written, of the type
-    /// found for it, held as a mark says, and the binding the rule gives
-    /// it.
-    fn bound_term(
+    /// The statement that binds what `value` makes where the statement
+    /// stands, of a type, held as a mark says, and the binding the rule
+    /// gives it.
+    fn bound(
         &mut self,
         check: &mut Ck<'s>,
-        term: Term,
+        value: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
         type_: Value<Unknown>,
         mark: Option<Class>,
-        local: Option<luminus_kernel::Local<Unknown>>,
         written: Option<&'s str>,
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
         let binding = check.bind_type(Fresh::NEW, mark, |check, _| {
             Ok::<_, Stop>(Some(check.written_typed(type_)?))
         })?;
-        if let Some(local) = local {
-            check.mention_local(local);
-        }
-        let value = door(check, (term, type_));
+        let value = value(check)?;
         let name = written.map(|written| check.run_mut().writer.name(written));
         Ok(check.bind_value(&mut self.sequence, binding, value, name)?)
     }
@@ -2895,8 +2882,7 @@ fn transport<'s>(
             };
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
-            let other_term = write_back(check, other)?;
-            writing.bind_in_place_of(check, other_term, of, name, mark)?;
+            writing.bind_in_place_of(check, other, of, name, mark)?;
             check.run_mut().fronts.push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
             let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {

@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Asked, DefaultShape, Held, Parameter, Refusal, Sign, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
-use luminus_terms::{Class, Term, Unknown};
+use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::{Ck, Elab, Role, node as at_node, token as at_token};
 use crate::expression::check_against;
@@ -178,13 +178,7 @@ pub(crate) fn argument(
             // statement, and its name is given.
             crate::front::named(check, entry, raised, typed)
         }
-        None => {
-            let term = left_out(check, call, parameter, sign)?;
-            Ok(crate::expression::door(
-                check,
-                (term, parameter.expected.type_()),
-            ))
-        }
+        None => left_out(check, call, parameter, sign),
     }
 }
 
@@ -196,7 +190,7 @@ fn left_out(
     call: Node,
     parameter: Parameter<Unknown>,
     sign: &Sign,
-) -> Elab<Term> {
+) -> Elab<Typed<Unknown>> {
     let held = if parameter.erased {
         Ok(Held::Ghost)
     } else {
@@ -232,9 +226,7 @@ fn left_out(
         },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    let run = check.run_mut();
-    let place = run.place(at_node(call));
-    Ok(run.unknown(parameter.expected.type_(), place, role).1)
+    Ok(crate::expression::unknown_at(check, parameter.expected, at_node(call), role)?.1)
 }
 
 /// A `_` in the place of an expression: an unknown, where it stands in an
@@ -246,7 +238,7 @@ pub(crate) fn hole(
     check: &mut Ck<'_>,
     node: Node,
     expected: Option<Value<Unknown>>,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     // A `_` of a signature is the binder made for it.
     let run = check.run_mut();
     let of_signature = run
@@ -255,13 +247,12 @@ pub(crate) fn hole(
         .rev()
         .find(|(hole, _, _)| *hole == node)
         .copied();
-    if let Some((_, level, local)) = of_signature {
-        let term = run.writer.raw().at(level);
-        let type_ = check.mention_local(local);
+    if let Some((_, _, local)) = of_signature {
+        let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
         if let Some(expected) = expected {
-            fits(check, type_, expected, at_node(node))?;
+            fits(check, typed.type_(), expected, at_node(node))?;
         }
-        return Ok((term, type_));
+        return Ok(typed);
     }
     let held = match check.standing() {
         Standing::Erased => Ok(Held::Ghost),
@@ -289,16 +280,12 @@ pub(crate) fn hole(
         Err(Refusal::Stuck(_)) => Role::Hole { owed: owed(check) },
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    let run = check.run_mut();
-    let place = run.place(at_node(node));
-    let environment = run.writer.environment_now();
-    let type_ = match expected {
-        Some(expected) => expected,
+    let expected = match expected {
+        Some(expected) => check.expecting(expected),
         None => {
-            let (_, term) = run.unknown(Value::sort(None), place, Role::Made);
-            check.evaluate(term, environment)?
+            let type_ = crate::expression::unknown_type(check, at_node(node))?;
+            check.as_expected(&type_)?
         }
     };
-    let (_, term) = check.run_mut().unknown(type_, place, role);
-    Ok((term, type_))
+    Ok(crate::expression::unknown_at(check, expected, at_node(node), role)?.1)
 }

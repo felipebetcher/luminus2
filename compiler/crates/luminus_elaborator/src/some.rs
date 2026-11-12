@@ -19,8 +19,9 @@ use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Class, Term, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
+use crate::elaboration::Role;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{check_against, door, infer, parts, unknown, write_back};
+use crate::expression::{check_against, door, infer, parts, unknown_at, write_back};
 use crate::unify::fits;
 
 /// How many fields a type has where it is a some-type: a tuple type
@@ -156,7 +157,12 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
                     // `= _` is found as a binder left out is.
                     None => match check.binder_shape(&forming.telescope)?.default {
                         luminus_kernel::DefaultShape::Given(default) => write_back(check, default)?,
-                        _ => unknown(check, expected, node)?.0,
+                        _ => {
+                            let asked = check.expecting(expected);
+                            unknown_at(check, asked, at_node(node), Role::Made)?
+                                .1
+                                .term()
+                        }
                     },
                 };
                 let value = check.argument(term, inside)?;
@@ -247,11 +253,12 @@ pub(crate) fn through<'s>(
     let asked = check.expecting(expected);
     let typed = check.tuple(Fresh::NEW, asked, count, |check, parameter| {
         let type_ = parameter.expected.type_();
-        let term = if parameter.position + 1 < count {
-            unknown(check, type_, node)?.0
-        } else {
-            value(check, type_)?
-        };
+        if parameter.position + 1 < count {
+            return Ok::<_, Stop>(
+                unknown_at(check, parameter.expected, at_node(node), Role::Made)?.1,
+            );
+        }
+        let term = value(check, type_)?;
         Ok::<_, Stop>(door(check, (term, type_)))
     })?;
     Ok(typed.term())

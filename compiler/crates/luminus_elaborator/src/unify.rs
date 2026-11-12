@@ -43,7 +43,7 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
 use luminus_syntax::Expression;
-use luminus_terms::{Bound, Form, Known, Read as _, Term, Unknown};
+use luminus_terms::{Form, Known, Read as _, Term, Unknown};
 
 use crate::elaboration::{
     Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
@@ -196,19 +196,7 @@ fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
         return term;
     };
     keep(check, trial);
-    let builder = check.run_mut().writer.raw();
-    let depth = builder.unknown_depth(unknown);
-    let detached = builder.detach(depth);
-    let variable = builder.bind();
-    let name = builder.at(depth);
-    let statement = Bound::Bind {
-        type_: type_term,
-        mark: None,
-        value: term,
-    };
-    let bound = builder.sequence(&[statement], &[(variable, None)], name);
-    builder.attach(detached);
-    bound
+    check.bound_with_type(unknown, term, type_term)
 }
 
 /// Solves an unknown to a value, where the value is written in its scope.

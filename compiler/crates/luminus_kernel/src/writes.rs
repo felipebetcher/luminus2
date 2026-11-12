@@ -88,6 +88,76 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
+    /// The rule of a hole: a new unknown of the scope now, a term of the
+    /// type a rule asked of it, whose solution unification or the end of
+    /// its statement gives. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn hole(
+        &mut self,
+        expected: Expected<Unknown>,
+    ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+        let (unknown, term) = self.unknown_here(expected.type_())?;
+        let environment = self.run.writing().environment_now();
+        Ok((unknown, self.assumed(term, expected.type_(), environment)))
+    }
+
+    /// The rule of a hole where a type is asked: a new unknown that is
+    /// some type. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn type_hole(&mut self) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+        let any = self.expected(Value::sort(None));
+        self.hole(any)
+    }
+
+    /// Fills an unknown that stood for a part whose walk waited: the
+    /// part, walked in the unknown's scope, is its solution. The type of
+    /// the part is the driver's to compare with the unknown's.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was not written in the unknown's scope.
+    pub fn fill_unknown(
+        &mut self,
+        unknown: Unknown,
+        part: Typed<Unknown>,
+    ) -> Result<(), Refusal<Unknown>> {
+        if part.depth() != self.run.writing().builder.unknown_depth(unknown) {
+            return Err(Wrong::Misplaced.into());
+        }
+        self.solve_unknown(unknown, part.term());
+        Ok(())
+    }
+
+    /// A function or a tuple that solves an unknown, as the name of a
+    /// sequence that binds it with the type of the unknown, written in
+    /// the unknown's scope: an unknown stands wherever a term does, and a
+    /// function and a tuple have no type of their own. The type is
+    /// written by quote in that scope; where it cannot be, the term is
+    /// as it was. O(the type) for a function or a tuple, and nothing
+    /// otherwise.
+    #[doc(hidden)]
+    pub fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
+        let builder = &mut self.run.writing().builder;
+        let depth = builder.unknown_depth(unknown);
+        let detached = builder.detach(depth);
+        let variable = builder.bind();
+        let name = builder.at(depth);
+        let statement = Bound::Bind {
+            type_: type_term,
+            mark: None,
+            value: term,
+        };
+        let bound = builder.sequence(&[statement], &[(variable, None)], name);
+        builder.attach(detached);
+        bound
+    }
+
     /// A value that is a type, written back and typed by the rules over
     /// the term written: what a node needs where a value is all a driver
     /// has, as the type of a binder a result names by its parameter. The
@@ -166,7 +236,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         part: Typed<Unknown>,
         verdict: Verdict,
         members: &[Member],
-        name: &str,
+        name: Option<&str>,
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
         self.take(&part)?;
         let type_ = part.type_();
@@ -181,8 +251,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             mark: None,
             value,
         });
-        let name = self.run.writing().builder.name(name);
-        self.named_in(sequence, Some(name));
+        let name = name.map(|name| self.run.writing().builder.name(name));
+        self.named_in(sequence, name);
         Ok(binding)
     }
 }

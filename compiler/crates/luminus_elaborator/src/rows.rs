@@ -287,20 +287,18 @@ impl Rows {
 
     /// The term of a place and the local it is, where it is one, for a
     /// statement that binds a name to it: the statement says the use.
-    fn named(
-        &self,
-        check: &mut Ck<'_>,
-        place: usize,
-    ) -> (Term, Option<luminus_kernel::Local<Unknown>>) {
-        let local = match self.places[place].value {
-            Value::Local(local) => Some(local),
-            _ => None,
+    fn placed(&self, check: &mut Ck<'_>, place: usize) -> Elab<Typed<Unknown>> {
+        let Place { at, type_, value } = self.places[place];
+        if let Value::Local(local) = value
+            && check.run().locals.contains_key(&local)
+        {
+            return Ok(check.variable(Fresh::NEW, local)?);
+        }
+        let Stands::Root(term, depth) = at else {
+            return Err(Wrong::Malformed.into());
         };
-        let term = match self.places[place].at {
-            Stands::Root(term, depth) => check.run_mut().raised(term, depth),
-            Stands::Level(level) => check.run_mut().writer.raw().at(level),
-        };
-        (term, local)
+        let term = check.run_mut().raised(term, depth);
+        Ok(crate::expression::door(check, (term, type_)))
     }
 
     /// Where a split of a place is blamed: the scrutinee as written, or
@@ -874,11 +872,10 @@ impl Rows {
             // what is written, with no name.
             let type_ = self.places[0].type_;
             self.subject = None;
-            let (term, local) = self.named(check, 0);
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound = writing.bind_local(check, term, type_, None, local);
+            let bound = writing.bind_place(check, |check| self.placed(check, 0), type_, None);
             front::put(check, writing);
             bound?;
         }
@@ -911,14 +908,17 @@ impl Rows {
             else {
                 return Err(Wrong::Malformed.into());
             };
-            let (term, local) = self.named(check, place);
             let Place { type_, value, .. } = self.places[place];
+            let held = match value {
+                Value::Local(local) => Some(local),
+                _ => None,
+            };
             fields.push(crate::expression::TupleField {
                 name: written,
-                part: Some(crate::expression::FieldPart::Place(term)),
+                part: None,
                 type_,
                 value,
-                held: local,
+                held,
             });
         }
         let (term, found) = crate::expression::tuple_of(check, self.node, fields, true)?;
@@ -939,7 +939,7 @@ impl Rows {
         expected: Value<Unknown>,
     ) -> Elab<()> {
         let node = self.node;
-        let (_, motive) = crate::expression::unknown(check, Value::sort(None), node)?;
+        let motive = crate::expression::unknown_value(check, node)?;
         let written = vec![Row {
             tests: vec![(0, pattern)],
             names: Vec::new(),
@@ -1048,11 +1048,11 @@ impl Rows {
             }
             let type_ = self.places[place].type_;
             stand_at(check, at_token(name));
-            let (term, local) = self.named(check, place);
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound = writing.bind_local(check, term, type_, Some(name), local);
+            let bound =
+                writing.bind_place(check, |check| self.placed(check, place), type_, Some(name));
             front::put(check, writing);
             bound?;
         }
@@ -1092,8 +1092,12 @@ impl Rows {
                     }
                     let type_ = self.places[place].type_;
                     stand_at(check, at_token(name));
-                    let (term, local) = self.named(check, place);
-                    writing.bind_local(check, term, type_, Some(name), local)?;
+                    writing.bind_place(
+                        check,
+                        |check| self.placed(check, place),
+                        type_,
+                        Some(name),
+                    )?;
                 }
                 return Ok(());
             };

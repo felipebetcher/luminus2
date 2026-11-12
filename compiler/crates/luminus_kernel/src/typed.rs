@@ -318,7 +318,8 @@ impl Writer {
         }
     }
 
-    /// Solves an unknown to a term under the binders it was made under.
+    /// Solves an unknown to a term under the binders it was made under,
+    /// in a block written by hand.
     pub fn solve(&mut self, unknown: Unknown, solution: Term) {
         self.builder.solve(unknown, solution);
     }
@@ -332,6 +333,34 @@ impl Writer {
     #[doc(hidden)]
     pub fn raw(&mut self) -> &mut TermBuilder {
         &mut self.builder
+    }
+
+    /// A new unknown that stands for the kind of a function type not
+    /// found yet: no term, a number the kind is found for.
+    pub fn kind_unknown(&mut self) -> Unknown {
+        self.builder.kind_unknown()
+    }
+
+    /// The kind an unknown stands for, found.
+    pub fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
+        self.builder.find_kind(unknown, kind);
+    }
+
+    /// Sets the binders open aside, and stands under `depth` binders no
+    /// variable names: a walk taken up stands where it stood. O(1).
+    pub fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+        self.builder.detach(depth)
+    }
+
+    /// Brings back the binders `detach` set aside. O(1).
+    pub fn attach(&mut self, detached: luminus_terms::Detached) {
+        self.builder.attach(detached);
+    }
+
+    /// Closes, with no term, every binder opened past `depth`: what was
+    /// being written under them is given up.
+    pub fn abandon(&mut self, depth: u32) {
+        self.builder.abandon(depth);
     }
 
     /// The environment of the scope the next node stands in.

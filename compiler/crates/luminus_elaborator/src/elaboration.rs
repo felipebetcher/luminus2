@@ -448,7 +448,7 @@ impl<'s> Elaboration<'s> {
         self.statement_index = index;
         self.forming = None;
         // The binders a failed statement left open are given up.
-        drop(self.writer.raw().detach(0));
+        drop(self.writer.detach(0));
         self.leave(0);
         self.alias_versions.truncate(1);
         self.aliases = 0;
@@ -583,19 +583,6 @@ impl<'s> Elaboration<'s> {
         self.innermost.get(name).copied()
     }
 
-    /// A new unknown of the scope as it is now, read in the environment
-    /// as it is now. O(1).
-    pub(crate) fn unknown(
-        &mut self,
-        type_: Value<Unknown>,
-        place: Place,
-        role: Role,
-    ) -> (Unknown, Term) {
-        let (unknown, term) = self.writer.raw().unknown();
-        self.noted(unknown, type_, place, role);
-        (unknown, term)
-    }
-
     /// Notes an unknown the writer made in the scope now: it is to be
     /// filled before its statement ends.
     fn noted(&mut self, unknown: Unknown, type_: Value<Unknown>, place: Place, role: Role) {
@@ -686,13 +673,11 @@ impl<'s> Elaboration<'s> {
         for undo in self.trail.drain(attempt.trail..).rev() {
             match undo {
                 Undo::Solved(unknown) => {
-                    self.writer.raw().unsolve(unknown);
+                    self.writer.unsolve(unknown);
                     self.solved += 1;
                 }
                 Undo::Kind(unknown, before) => {
-                    self.writer
-                        .raw()
-                        .find_kind(unknown, before.map(|(kind, _)| kind));
+                    self.writer.find_kind(unknown, before.map(|(kind, _)| kind));
                     match before {
                         Some((_, false)) => self.kinds_least.insert(unknown),
                         _ => self.kinds_least.remove(&unknown),
@@ -934,7 +919,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let made = self.tick();
-        let unknown = self.writer.raw().kind_unknown();
+        let unknown = self.writer.kind_unknown();
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Kind,
@@ -963,7 +948,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if before == Some((kind, last)) {
             return;
         }
-        self.writer.raw().find_kind(unknown, Some(kind));
+        self.writer.find_kind(unknown, Some(kind));
         if last {
             self.kinds_least.remove(&unknown);
         } else {

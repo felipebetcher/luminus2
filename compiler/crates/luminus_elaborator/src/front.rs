@@ -184,7 +184,8 @@ fn bind<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let binding = check.bind_in_front(&mut writing.sequence, typed, verdict, members, &text)?;
+    let binding =
+        check.bind_in_front(&mut writing.sequence, typed, verdict, members, Some(&text))?;
     check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));

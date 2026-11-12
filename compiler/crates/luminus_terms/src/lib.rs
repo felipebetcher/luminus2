@@ -8,7 +8,7 @@ mod share;
 mod store;
 
 pub use block::{Block, FreezeError};
-pub use builder::{Bound, TermBuilder, Variable};
+pub use builder::{Bound, Detached, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Computed, Declaration,
     Default, Form, Import, Kind, Kinded, Known, Measure, Member, Never, Read, SequenceStatement,
