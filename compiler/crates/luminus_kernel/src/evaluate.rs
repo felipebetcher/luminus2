@@ -77,8 +77,8 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Declaration, Form, Kind, Kinded, Read, SequenceStatement, Site,
-    Target, Term,
+    Binder, Block, BranchForm, Computed, Declaration, Form, Kind, Kinded, Known, Read,
+    SequenceStatement, Site, Target, Term,
 };
 
 use std::sync::Arc;
@@ -89,8 +89,8 @@ use crate::collect::Visitor;
 use crate::run::{Collection, Limits, Part, Run, Wrong};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, Neutral, Region, RigidNode, Source, Suspended,
-    SuspensionNode, Value,
+    Global, Head, Instance, InstanceNode, LiteralNode, Neutral, Region, RigidNode, Source,
+    Suspended, SuspensionNode, Value,
 };
 
 struct SourceNode<'s> {
@@ -114,7 +114,12 @@ pub(crate) struct State<'s, U> {
     pending: Vec<Pending<U>>,
     /// The bytes the region and the stack of the machine may hold after
     /// a collection, and when a collection runs.
-    space: usize,
+    pub(crate) space: usize,
+    /// Whether a call of a function the rules compute is computed in
+    /// binary. The check of the equations that define such a function
+    /// turns it off, so that the definition alone answers
+    /// (`known.rs`, `stated_computed`).
+    pub(crate) computing: bool,
     collection: Collection,
     /// How many young nodes the last collection of the run in work
     /// left.
@@ -241,6 +246,18 @@ enum Pending<U> {
     /// piece that waits, and the measures from `measure` on are asked
     /// otherwise.
     Piece { neutral: Neutral<U>, measure: u32 },
+    /// The value is an operand of the call a neutral is, of a function
+    /// the rules compute on closed numbers (`numbers.rs`), opened: it
+    /// is kept in its slot of `opened`, and once the operands the
+    /// function reads are there the call is computed, or opened by its
+    /// definition where its equations say nothing of them. `seen` is
+    /// `Region::dependent` when the first operand began to open.
+    Operand {
+        neutral: Neutral<U>,
+        opened: Arguments,
+        position: u32,
+        seen: u32,
+    },
     /// Gives the value forced.
     Forcing,
 }
@@ -295,6 +312,12 @@ impl<U> Pending<U> {
                     visitor.neutral(first);
                 }
             }
+            Self::Operand {
+                neutral, opened, ..
+            } => {
+                visitor.neutral(neutral);
+                visitor.arguments(opened);
+            }
             Self::Forcing => {}
         }
     }
@@ -310,7 +333,8 @@ impl<U> Pending<U> {
             | Self::Weak { .. }
             | Self::Through { .. }
             | Self::Unfolded(_)
-            | Self::Piece { .. } => false,
+            | Self::Piece { .. }
+            | Self::Operand { .. } => false,
         }
     }
 }
@@ -333,6 +357,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             stack: GrowingStack::new(limits.stack),
             pending: Vec::new(),
             space: limits.space,
+            computing: true,
             collection: limits.collection,
             alive: 0,
             dropped: 0,
@@ -988,7 +1013,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             control = match control {
                 Control::Enter(closure) => self.enter(run, closure)?,
-                Control::Unfold(neutral) => self.unfold(run, neutral, 0)?,
+                Control::Unfold(neutral) => self.unfold(run, neutral, 0, true)?,
                 Control::Return(value) => match self.pending.last() {
                     Some(top) if self.pending.len() > base && top.reads() => {
                         self.forced(run, value)?
@@ -1057,6 +1082,101 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Sequence { statements, .. } => {
                 let frame = self.region.frame(environment, statements.slots() as usize);
                 return self.sequence_from(run, closure, frame, 0, None, None);
+            }
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => {
+                let magnitude = self.region.magnitude(magnitude);
+                // A number whose type is the `Natural` itself is of it;
+                // any other is an integer of a fixed type, which its
+                // rule checked.
+                let natural = match self.form(run, instance, type_) {
+                    Form::Mention(target, site) => {
+                        let global = self.resolve(run, instance, target);
+                        (self.known(run, global) == Some(Known::Natural)).then_some((global, site))
+                    }
+                    _ => None,
+                };
+                match natural {
+                    Some((global, site)) => {
+                        let Value::Rigid(of) = self.region.rigid(RigidNode {
+                            global,
+                            at: instance,
+                            site,
+                            arguments: None,
+                        }) else {
+                            return Err(Wrong::Malformed);
+                        };
+                        self.region.literal(LiteralNode::Natural { of, magnitude })
+                    }
+                    None => {
+                        let of = self.argument(run, instance, type_, environment)?;
+                        self.region.literal(LiteralNode::Word {
+                            of,
+                            negative,
+                            magnitude,
+                        })
+                    }
+                }
+            }
+            Form::Offset { type_, by, rest } => {
+                let Form::Mention(target, site) = self.form(run, instance, type_) else {
+                    return Err(Wrong::Malformed);
+                };
+                let global = self.resolve(run, instance, target);
+                if self.known(run, global) != Some(Known::Natural) {
+                    return Err(Wrong::Malformed);
+                }
+                let Value::Rigid(of) = self.region.rigid(RigidNode {
+                    global,
+                    at: instance,
+                    site,
+                    arguments: None,
+                }) else {
+                    return Err(Wrong::Malformed);
+                };
+                let by = self.region.magnitude(by);
+                let rest = self.argument(run, instance, rest, environment)?;
+                self.region.literal(LiteralNode::Offset { of, by, rest })
+            }
+            Form::List { type_, items } => {
+                // The type of a list is its `type` at the type of its
+                // values, written out.
+                let Form::Application {
+                    function,
+                    arguments,
+                } = self.form(run, instance, type_)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let Form::Mention(target, site) = self.form(run, instance, function) else {
+                    return Err(Wrong::Malformed);
+                };
+                let global = self.resolve(run, instance, target);
+                if self.known(run, global) != Some(Known::List) {
+                    return Err(Wrong::Malformed);
+                }
+                let parameters = self.region.reserve(arguments.len());
+                for (position, argument) in arguments.iter().enumerate() {
+                    let value = self.argument(run, instance, argument, environment)?;
+                    self.region.give(parameters.start + position as u32, value);
+                }
+                let Value::Rigid(of) = self.region.rigid(RigidNode {
+                    global,
+                    at: instance,
+                    site,
+                    arguments: Some(parameters),
+                }) else {
+                    return Err(Wrong::Malformed);
+                };
+                let given = self.region.reserve(items.len());
+                for (position, item) in items.iter().enumerate() {
+                    let value = self.argument(run, instance, item, environment)?;
+                    self.region.give(given.start + position as u32, value);
+                }
+                self.region.literal(LiteralNode::List { of, items: given })
             }
             Form::Cast {
                 from,
@@ -1289,7 +1409,39 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 };
                 match waits {
                     true => Control::Kept(neutral),
-                    false => self.unfold(run, neutral, measure)?,
+                    false => self.unfold(run, neutral, measure, false)?,
+                }
+            }
+            Pending::Operand {
+                neutral,
+                opened,
+                position,
+                seen,
+            } => {
+                self.region.give(opened.start + position, value);
+                let call = self.computed_call(run, neutral).ok_or(Wrong::Malformed)?;
+                if position + 1 < Self::operands_read(&call) {
+                    self.pending.push(Pending::Operand {
+                        neutral,
+                        opened,
+                        position: position + 1,
+                        seen,
+                    });
+                    self.pending.push(self.opening());
+                    Control::Return(self.operand(&call, position + 1)?)
+                } else {
+                    match self.operate(run, &call, opened)? {
+                        Some(computed) => {
+                            self.step()?;
+                            // What the operands read of a refinement
+                            // the answer rests on: it is then no cell.
+                            if self.region.dependent == seen {
+                                self.region.unfold(neutral, computed);
+                            }
+                            Control::Return(computed)
+                        }
+                        None => self.unfold(run, neutral, 0, false)?,
+                    }
                 }
             }
             Pending::Forcing => Control::Deliver(value),
@@ -1370,7 +1522,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     ..
                 } => {
                     let fields = (names.len() - hypotheses.len()) as u32;
-                    let rigid = match value {
+                    let rigid = match self.constructor_form(run, value)? {
                         Value::Rigid(rigid) => self.region.rigids[rigid.0],
                         stuck => {
                             let stopped = self.region.closure(ClosureNode {
@@ -1558,7 +1710,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             // A tuple holds its fields as arguments, so one written
             // inside another nests, as the term does.
-            Form::Tuple { .. } => {
+            Form::Tuple { .. } | Form::List { .. } => {
                 self.nested(|state| state.evaluate(run, instance, term, environment))
             }
             _ => self.evaluate(run, instance, term, environment),
@@ -1647,6 +1799,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     if !self.has_no_body(run, node.global) {
                         return Err(Wrong::Malformed);
                     }
+                    let called = Elimination::Apply(arguments);
+                    return Ok(Control::Return(self.eliminated(function, called)?));
+                }
+                // The number of an integer of a fixed type computes on
+                // a literal, so its call is a neutral that may open.
+                if matches!(
+                    self.known(run, node.global),
+                    Some(Known::Computed(
+                        Computed::NaturalOf { .. } | Computed::IntegerOf { .. }
+                    ))
+                ) {
                     let called = Elimination::Apply(arguments);
                     return Ok(Control::Return(self.eliminated(function, called)?));
                 }
@@ -1773,6 +1936,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 return Err(Wrong::Malformed);
             }
         }
+        // A number and a list are the constructor they stand for.
+        if let Some((number, fields)) = self.constructor_parts(scrutinee) {
+            let branch = self.branch(run, closure, Arm::Constructor(number))?;
+            return Ok(Control::Enter(self.under_fields(
+                run,
+                closure.instance,
+                branch,
+                closure.environment,
+                fields,
+            )?));
+        }
         let made = made.unwrap_or_else(|| self.region.closure(closure));
         Ok(Control::Return(
             self.eliminated(scrutinee, Elimination::Match(made))?,
@@ -1878,6 +2052,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         run: &R,
         neutral: Neutral<U>,
         measure: u32,
+        computed: bool,
     ) -> Result<Control<U>, Wrong> {
         let node = self.region.neutrals[neutral.0];
         if let Some(unfolded) = node.unfolded {
@@ -1894,6 +2069,19 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.region.dependent = self.region.dependent.wrapping_add(1);
             }
             return Ok(Control::Return(unfolded));
+        }
+        // A call of a function the rules compute: its operands are
+        // opened first, each on the stack of the machine.
+        if computed && let Some(call) = self.computed_call(run, neutral) {
+            let opened = self.region.reserve(call.operands as usize);
+            self.pending.push(Pending::Operand {
+                neutral,
+                opened,
+                position: 0,
+                seen: self.region.dependent,
+            });
+            self.pending.push(self.opening());
+            return Ok(Control::Return(self.operand(&call, 0)?));
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
             && let crate::value::NeutralNode {

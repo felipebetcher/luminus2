@@ -13,21 +13,18 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use luminus_terms::{Class, Declaration, Known, Member, Read, Target};
+use luminus_terms::{Class, Computed, Declaration, Known, Member, Read, Target};
 
 use crate::check::Check;
 use crate::run::{Part, Refusal, Run, Wrong};
-use crate::value::{Global, Instance, RigidNode, Value};
+use crate::value::{Arguments, Global, Instance, RigidNode, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The known name a member is stated to be. O(1).
     pub(crate) fn known_name(&self, global: Global) -> Option<Known> {
-        match self.state.block_of(global) {
-            None => self.run.root().known(global.member),
-            Some(block) => block.known(global.member),
-        }
+        self.state.known(&self.run, global)
     }
 
     /// Whether a type is the `Unit` the rules know: what a function with
@@ -75,17 +72,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The member a known name names beside itself: `target` is written
     /// in the block of `of`.
     pub(crate) fn companion(&mut self, of: Global, target: Target) -> Result<Global, Wrong> {
-        match target {
-            Target::Own(member) => Ok(Global {
-                source: of.source,
-                member,
-            }),
-            Target::Imported(_) => {
-                let root = self.state.root;
-                let instance = self.state.instance_of(&self.run, of, root, None)?;
-                Ok(self.state.resolve(&self.run, instance, target))
-            }
-        }
+        self.state.companion(&self.run, of, target)
     }
 
     /// A known former alone, as a value: the mention of it by a rule,
@@ -143,7 +130,413 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
                     && self.is_computes(global, equal)?
             }
+            Known::Natural => self.is_natural(global)?,
+            Known::Integer { natural } => {
+                let natural = self.companion(global, natural)?;
+                self.is_known(natural, |known| known == Known::Natural)
+                    && self.is_integer(global, natural)?
+            }
+            Known::List => self.is_list(global)?,
+            Known::Sign => self.is_enumeration(global, 2)?,
+            Known::Width => self.is_enumeration(global, 4)?,
+            Known::FixedInteger { sign, width } => {
+                let sign = self.companion(global, sign)?;
+                let width = self.companion(global, width)?;
+                self.is_known(sign, |known| known == Known::Sign)
+                    && self.is_known(width, |known| known == Known::Width)
+                    && self.is_fixed_integer(global, sign, width)?
+            }
+            Known::Computed(computed) => {
+                // The definition alone answers for its equations.
+                let computing = std::mem::replace(&mut self.state.computing, false);
+                let holds = self.stated_computed(global, computed);
+                self.state.computing = computing;
+                holds?
+            }
         })
+    }
+
+    /// Whether a member stated to be a function the rules compute is
+    /// that function: its type, and the equations that define it on
+    /// `.Zero` and `.Successor` (`numbers.rs`), each compared on
+    /// variables by conversion while nothing is computed in binary.
+    fn stated_computed(&mut self, global: Global, computed: Computed) -> Rule<'s, bool, R> {
+        let root = self.state.root;
+        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        if let Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. } = computed {
+            // Declared, from an integer of a fixed type to its number.
+            let (result, of) = match computed {
+                Computed::NaturalOf { natural, .. } => {
+                    let natural = self.companion(global, natural)?;
+                    (
+                        natural,
+                        self.is_known(natural, |known| known == Known::Natural),
+                    )
+                }
+                Computed::IntegerOf { integer, .. } => {
+                    let integer = self.companion(global, integer)?;
+                    (
+                        integer,
+                        self.is_known(integer, |known| matches!(known, Known::Integer { .. })),
+                    )
+                }
+                _ => return Ok(false),
+            };
+            let fixed = self.companion(global, fixed)?;
+            if !(of
+                && self.is_known(fixed, |known| matches!(known, Known::FixedInteger { .. }))
+                && matches!(
+                    self.state.declaration(&self.run, global, Part::Kind),
+                    Some(Declaration::External { .. })
+                ))
+            {
+                return Ok(false);
+            }
+            let Value::FunctionType(_) = self.weak_head(type_)? else {
+                return Ok(false);
+            };
+            let count = self.telescope(type_)?.count();
+            let Some((types, _, to)) = self.opened_binders(type_, count)? else {
+                return Ok(false);
+            };
+            let Some(&last) = types.last() else {
+                return Ok(false);
+            };
+            let Value::Rigid(last) = self.weak_head(last)? else {
+                return Ok(false);
+            };
+            let last = self.state.region.rigids[last.0].global;
+            return Ok(self.state.same_global(last, fixed) && self.is_bare(to, result)?);
+        }
+        let Some(natural) = computed.natural() else {
+            return Ok(false);
+        };
+        let natural = self.companion(global, natural)?;
+        if !self.is_known(natural, |known| known == Known::Natural)
+            || !matches!(
+                self.state.declaration(&self.run, global, Part::Body),
+                Some(Declaration::Definition { .. })
+            )
+        {
+            return Ok(false);
+        }
+        let operands = match computed {
+            Computed::Half { .. } | Computed::PowerOfTwo { .. } => 1,
+            Computed::RemainderCount { .. } => 3,
+            Computed::QuotientCount { .. } => 4,
+            _ => 2,
+        };
+        let Some((types, _, result)) = self.opened_binders(type_, operands)? else {
+            return Ok(false);
+        };
+        for type_ in types {
+            if !self.is_bare(type_, natural)? {
+                return Ok(false);
+            }
+        }
+        // The sum a product and a power of two go by is itself the sum
+        // of this `Natural`.
+        let sum_of = |check: &mut Self, sum: Target| -> Rule<'s, Option<Global>, R> {
+            let sum = check.companion(global, sum)?;
+            let Some(Known::Computed(Computed::Sum { natural: of })) = check.known_name(sum) else {
+                return Ok(None);
+            };
+            let of = check.companion(sum, of)?;
+            Ok(check.state.same_global(of, natural).then_some(sum))
+        };
+        let of = self.state.bare(natural);
+        let type_ = Value::Rigid(of);
+        let function = self.state.defined(global);
+        let zero = self.state.constructed(&self.run, of, 0, Arguments::NONE)?;
+        let next = |check: &mut Self, value| {
+            let arguments = check.state.run_of(&[value]);
+            check.state.constructed(&check.run, of, 1, arguments)
+        };
+        let at = |check: &mut Self, function, values: &[Value<R::Unknown>]| {
+            let arguments = check.state.run_of(values);
+            check.state.applied(&check.run, function, arguments)
+        };
+        let [a, b, c, d] = [(); 4].map(|()| self.state.region.local(type_));
+        let (after_a, after_b) = (next(self, a)?, next(self, b)?);
+        // Each equation is a pair of values that must convert.
+        let mut equations = Vec::new();
+        match computed {
+            Computed::Sum { .. } => {
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                equations.push((at(self, function, &[zero, b])?, b));
+                let inner = at(self, function, &[a, b])?;
+                equations.push((at(self, function, &[after_a, b])?, next(self, inner)?));
+            }
+            Computed::TruncatedDifference { .. } => {
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                equations.push((at(self, function, &[a, zero])?, a));
+                equations.push((at(self, function, &[zero, after_b])?, zero));
+                equations.push((
+                    at(self, function, &[after_a, after_b])?,
+                    at(self, function, &[a, b])?,
+                ));
+            }
+            Computed::Half { .. } => {
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                let one = next(self, zero)?;
+                let two_more = next(self, after_a)?;
+                equations.push((at(self, function, &[zero])?, zero));
+                equations.push((at(self, function, &[one])?, zero));
+                let inner = at(self, function, &[a])?;
+                equations.push((at(self, function, &[two_more])?, next(self, inner)?));
+            }
+            Computed::Product { sum, .. } => {
+                let Some(sum) = sum_of(self, sum)? else {
+                    return Ok(false);
+                };
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                let sum = self.state.defined(sum);
+                equations.push((at(self, function, &[zero, b])?, zero));
+                let inner = at(self, function, &[a, b])?;
+                equations.push((
+                    at(self, function, &[after_a, b])?,
+                    at(self, sum, &[b, inner])?,
+                ));
+            }
+            Computed::PowerOfTwo { sum, .. } => {
+                let Some(sum) = sum_of(self, sum)? else {
+                    return Ok(false);
+                };
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                let sum = self.state.defined(sum);
+                equations.push((at(self, function, &[zero])?, next(self, zero)?));
+                let inner = at(self, function, &[a])?;
+                equations.push((
+                    at(self, function, &[after_a])?,
+                    at(self, sum, &[inner, inner])?,
+                ));
+            }
+            Computed::QuotientCount { .. } => {
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                // `b` is the divisor less one, `c` the count, `d` the
+                // countdown.
+                let (after_c, after_d) = (next(self, c)?, next(self, d)?);
+                equations.push((at(self, function, &[zero, b, c, d])?, c));
+                equations.push((
+                    at(self, function, &[after_a, b, c, zero])?,
+                    at(self, function, &[a, b, after_c, b])?,
+                ));
+                equations.push((
+                    at(self, function, &[after_a, b, c, after_d])?,
+                    at(self, function, &[a, b, c, d])?,
+                ));
+            }
+            Computed::RemainderCount { .. } => {
+                if !self.is_bare(result, natural)? {
+                    return Ok(false);
+                }
+                let after_c = next(self, c)?;
+                equations.push((at(self, function, &[zero, b, c])?, c));
+                equations.push((
+                    at(self, function, &[after_a, b, zero])?,
+                    at(self, function, &[a, b, b])?,
+                ));
+                equations.push((
+                    at(self, function, &[after_a, b, after_c])?,
+                    at(self, function, &[a, b, c])?,
+                ));
+            }
+            Computed::LessOrEqual { unit, empty, .. } => {
+                let (unit, empty) = (
+                    self.companion(global, unit)?,
+                    self.companion(global, empty)?,
+                );
+                if !(self.is_known(unit, |known| known == Known::Unit)
+                    && self.is_known(empty, |known| known == Known::Empty)
+                    && self.is_proposition_sort(result)?)
+                {
+                    return Ok(false);
+                }
+                let (unit, empty) = (self.bare_type(unit), self.bare_type(empty));
+                equations.push((at(self, function, &[zero, b])?, unit));
+                equations.push((at(self, function, &[after_a, zero])?, empty));
+                equations.push((
+                    at(self, function, &[after_a, after_b])?,
+                    at(self, function, &[a, b])?,
+                ));
+            }
+            Computed::SignedDifference { integer, .. } => {
+                let integer = self.companion(global, integer)?;
+                let Some(Known::Integer {
+                    natural: of_integer,
+                }) = self.known_name(integer)
+                else {
+                    return Ok(false);
+                };
+                let of_integer = self.companion(integer, of_integer)?;
+                if !(self.state.same_global(of_integer, natural)
+                    && self.is_bare(result, integer)?)
+                {
+                    return Ok(false);
+                }
+                let integer = self.state.bare(integer);
+                let signed = |check: &mut Self, constructor, value| {
+                    let arguments = check.state.run_of(&[value]);
+                    check
+                        .state
+                        .constructed(&check.run, integer, constructor, arguments)
+                };
+                equations.push((at(self, function, &[a, zero])?, signed(self, 0, a)?));
+                equations.push((at(self, function, &[zero, after_b])?, signed(self, 1, b)?));
+                equations.push((
+                    at(self, function, &[after_a, after_b])?,
+                    at(self, function, &[a, b])?,
+                ));
+            }
+            Computed::NaturalOf { .. } | Computed::IntegerOf { .. } => return Ok(false),
+        }
+        for (left, right) in equations {
+            if !self.same(left, right)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// A `type` of no binder as a value, mentioned by a rule.
+    fn bare_type(&mut self, global: Global) -> Value<R::Unknown> {
+        let root = self.state.root;
+        self.known_value(global, root)
+    }
+
+    /// Whether a type is a member alone.
+    fn is_bare(&mut self, type_: Value<R::Unknown>, global: Global) -> Result<bool, Wrong> {
+        self.is_at(type_, global, &[])
+    }
+
+    /// A `type` of no binder and two constructors, the first of no
+    /// field and the second of one field of the type itself.
+    fn is_natural(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some((type_, 0)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let [zero, successor] = self.constructor_types(global)?[..] else {
+            return Ok(false);
+        };
+        if !self.is_bare(zero, global)? {
+            return Ok(false);
+        }
+        let Some((types, _, result)) = self.opened_binders(successor, 1)? else {
+            return Ok(false);
+        };
+        Ok(self.is_bare(types[0], global)? && self.is_bare(result, global)?)
+    }
+
+    /// A `type` of no binder and two constructors, each of one field of
+    /// `natural`.
+    fn is_integer(&mut self, global: Global, natural: Global) -> Rule<'s, bool, R> {
+        let Some((type_, 0)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let constructors = self.constructor_types(global)?;
+        if constructors.len() != 2 {
+            return Ok(false);
+        }
+        for constructor in constructors {
+            let Some((types, _, result)) = self.opened_binders(constructor, 1)? else {
+                return Ok(false);
+            };
+            if !(self.is_bare(types[0], natural)? && self.is_bare(result, global)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// A `type` of one parameter, a type, and two constructors: the
+    /// first of no field, the second of a value of the parameter and of
+    /// a value of the type at it.
+    fn is_list(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some((type_, 1)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && matches!(self.weak_head(result)?, Value::Sort(..)))
+        {
+            return Ok(false);
+        }
+        let [empty, prepend] = self.constructor_types(global)?[..] else {
+            return Ok(false);
+        };
+        let Some((_, own, result)) = self.opened_binders(empty, 1)? else {
+            return Ok(false);
+        };
+        if !self.is_at(result, global, &[own[0]])? {
+            return Ok(false);
+        }
+        let Some((types, own, result)) = self.opened_binders(prepend, 3)? else {
+            return Ok(false);
+        };
+        Ok(self.same(types[1], own[0])?
+            && self.is_at(types[2], global, &[own[0]])?
+            && self.is_at(result, global, &[own[0]])?)
+    }
+
+    /// A `type` of no binder whose constructors, that many, have no
+    /// field.
+    fn is_enumeration(&mut self, global: Global, count: usize) -> Rule<'s, bool, R> {
+        let Some((_, 0)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        let constructors = self.constructor_types(global)?;
+        if constructors.len() != count {
+            return Ok(false);
+        }
+        for constructor in constructors {
+            if !self.is_bare(constructor, global)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// A declared former of a `sign` and a `width`.
+    fn is_fixed_integer(
+        &mut self,
+        global: Global,
+        sign: Global,
+        width: Global,
+    ) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let root = self.state.root;
+        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        Ok(self.is_bare(types[0], sign)?
+            && self.is_bare(types[1], width)?
+            && matches!(self.weak_head(result)?, Value::Sort(..)))
     }
 
     #[expect(

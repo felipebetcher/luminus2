@@ -27,9 +27,9 @@ use crate::form::{
     Known, Measure, Member, Read, Site, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
-    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
-    PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, WAITS,
-    pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
+    AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION, NUMBER,
+    Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN,
+    VARIABLE, WAITS, pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -587,6 +587,61 @@ impl TermBuilder {
             self.store.extra.push(field.0.word());
         }
         Term(self.large(TUPLE, range, start), 0)
+    }
+
+    /// A number of a type: a magnitude with no zero word at its high
+    /// end, and whether it is below zero.
+    ///
+    /// # Panics
+    ///
+    /// Where the magnitude ends in a zero word, or zero is negative.
+    pub fn number(&mut self, type_: Term, negative: bool, magnitude: &[u32]) -> Term {
+        assert!(magnitude.last() != Some(&0), "a number has one spelling");
+        assert!(!negative || !magnitude.is_empty(), "zero has no sign");
+        let start = self.store.extra.len();
+        let range = self.store.free_range(type_.0);
+        self.store
+            .extra
+            .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
+        self.store.extra.extend_from_slice(magnitude);
+        Term(self.large(NUMBER, range, start), 0)
+    }
+
+    /// A closed number above zero more than a value, at the type of
+    /// both.
+    ///
+    /// # Panics
+    ///
+    /// Where the number is zero or ends in a zero word.
+    pub fn offset(&mut self, type_: Term, by: &[u32], rest: Term) -> Term {
+        assert!(
+            by.last().is_some_and(|&high| high != 0),
+            "a number above zero, in its one spelling"
+        );
+        let start = self.store.extra.len();
+        let range = self
+            .store
+            .free_range(type_.0)
+            .max(self.store.free_range(rest.0));
+        self.store
+            .extra
+            .extend([type_.0.word(), rest.0.word(), count(by.len())]);
+        self.store.extra.extend_from_slice(by);
+        Term(self.large(OFFSET, range, start), 0)
+    }
+
+    /// The list of some values, at a type.
+    pub fn list(&mut self, type_: Term, items: &[Term]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self.store.free_range(type_.0);
+        self.store
+            .extra
+            .extend([type_.0.word(), count(items.len())]);
+        for item in items {
+            range = range.max(self.store.free_range(item.0));
+            self.store.extra.push(item.0.word());
+        }
+        Term(self.large(LIST, range, start), 0)
     }
 
     /// The field `field`, counted from zero, of a value.

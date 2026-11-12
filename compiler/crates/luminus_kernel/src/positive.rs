@@ -290,9 +290,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 check.strictly_applied(reading, type_, node)
             }
             Value::Neutral(neutral) => check.strictly_waiting(reading, neutral),
-            Value::Function(_) | Value::Tuple(_) | Value::Suspended(_) | Value::Over(_) => {
-                Ok(!check.occurs(reading, type_, false)?)
-            }
+            Value::Function(_)
+            | Value::Tuple(_)
+            | Value::Suspended(_)
+            | Value::Over(_)
+            | Value::Literal(_) => Ok(!check.occurs(reading, type_, false)?),
         })
     }
 

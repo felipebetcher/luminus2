@@ -33,9 +33,9 @@ use crate::form::{
 };
 use crate::levels::Levels;
 use crate::store::{
-    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node,
-    OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN, VARIABLE, WAITS,
-    pack_kind,
+    AP, APPLICATION, BIND, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION,
+    NUMBER, Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE, UNKNOWN,
+    VARIABLE, WAITS, pack_kind,
 };
 
 pub struct Block {
@@ -494,7 +494,17 @@ impl Freezer<'_> {
                     word(field, 0);
                 }
             }
-            PROJECTION => word(extra[0], 0),
+            PROJECTION | NUMBER => word(extra[0], 0),
+            OFFSET => {
+                word(extra[0], 0);
+                word(extra[1], 0);
+            }
+            LIST => {
+                word(extra[0], 0);
+                for &item in &extra[2..2 + extra[1] as usize] {
+                    word(item, 0);
+                }
+            }
             CAST | AP => {
                 for &part in &extra[..4] {
                     word(part, 0);
@@ -727,6 +737,38 @@ impl Freezer<'_> {
                 self.to.extra.extend([value, extra[1]]);
                 Node::new(PROJECTION, range, start as u32)
             }
+            NUMBER => {
+                let type_ = self.copied(piece, extra[0], 0);
+                (height, range) = (self.height(type_), self.range(type_, 0));
+                self.to.extra.push(type_);
+                self.to
+                    .extra
+                    .extend_from_slice(&extra[1..3 + extra[2] as usize]);
+                Node::new(NUMBER, range, start as u32)
+            }
+            OFFSET => {
+                let type_ = self.copied(piece, extra[0], 0);
+                let rest = self.copied(piece, extra[1], 0);
+                height = self.height(type_).max(self.height(rest));
+                range = self.range(type_, 0).max(self.range(rest, 0));
+                self.to.extra.extend([type_, rest]);
+                self.to
+                    .extra
+                    .extend_from_slice(&extra[2..3 + extra[2] as usize]);
+                Node::new(OFFSET, range, start as u32)
+            }
+            LIST => {
+                let type_ = self.copied(piece, extra[0], 0);
+                (height, range) = (self.height(type_), self.range(type_, 0));
+                self.to.extra.extend([type_, extra[1]]);
+                for &item in &extra[2..2 + extra[1] as usize] {
+                    let item = self.copied(piece, item, 0);
+                    height = height.max(self.height(item));
+                    range = range.max(self.range(item, 0));
+                    self.to.extra.push(item);
+                }
+                Node::new(LIST, range, start as u32)
+            }
             tag @ (CAST | AP) => {
                 range = 0;
                 for &part in &extra[..4] {
@@ -801,7 +843,22 @@ impl Freezer<'_> {
             Known::Computes { equal } => Known::Computes {
                 equal: target(equal),
             },
-            other => other,
+            Known::Integer { natural } => Known::Integer {
+                natural: target(natural),
+            },
+            Known::FixedInteger { sign, width } => Known::FixedInteger {
+                sign: target(sign),
+                width: target(width),
+            },
+            Known::Computed(computed) => Known::Computed(computed.renamed(target)),
+            other @ (Known::Unit
+            | Known::Empty
+            | Known::Equivalent
+            | Known::Objective
+            | Known::Natural
+            | Known::List
+            | Known::Sign
+            | Known::Width) => other,
         }
     }
 

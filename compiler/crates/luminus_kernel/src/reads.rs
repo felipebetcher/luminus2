@@ -135,6 +135,17 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
             Form::Projection { value, .. } => part(value, 0),
+            Form::Number { type_, .. } => part(type_, 0),
+            Form::Offset { type_, rest, .. } => {
+                part(type_, 0);
+                part(rest, 0);
+            }
+            Form::List { type_, items } => {
+                part(type_, 0);
+                for item in items.iter() {
+                    part(item, 0);
+                }
+            }
             Form::Cast {
                 from,
                 to,

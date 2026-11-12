@@ -48,8 +48,8 @@ use luminus_structures::{Id, Table, WordBuildHasher};
 
 use crate::form::{ABSOLUTE, Declaration, Term};
 use crate::store::{
-    AP, APPLICATION, BIND, BRANCH, CAST, FUNCTION, FUNCTION_TYPE, MATCH, MENTION, Node, OPEN,
-    PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE,
+    AP, APPLICATION, BIND, BRANCH, CAST, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION, NUMBER,
+    Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TUPLE, TUPLE_TYPE,
 };
 
 /// A child of a node: where its word is in the record of the node, the
@@ -327,9 +327,22 @@ impl Sharer {
                 }
                 count
             }
-            PROJECTION => {
+            PROJECTION | NUMBER => {
                 child(0, 0, false);
                 1
+            }
+            OFFSET => {
+                child(0, 0, false);
+                child(1, 1, false);
+                2
+            }
+            LIST => {
+                let count = extra[1] as usize;
+                child(0, 0, false);
+                for item in 0..count {
+                    child(2 + item, 1 + item, false);
+                }
+                1 + count
             }
             CAST | AP => {
                 for part in 0..4 {
@@ -353,6 +366,8 @@ impl Sharer {
             SEQUENCE => 4 + extra[3] as usize,
             TUPLE => 1 + extra[0] as usize,
             PROJECTION => 2,
+            NUMBER | OFFSET => 3 + extra[2] as usize,
+            LIST => 2 + extra[1] as usize,
             CAST | AP => 4,
             _ => 0,
         }

@@ -177,7 +177,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        let Value::Rigid(written) = self.weak_head(value)? else {
+        let value = self.weak_head(value)?;
+        let Value::Rigid(written) = self.state.constructor_form(&self.run, value)? else {
             return Ok(None);
         };
         let written = self.state.region.rigids[written.0];

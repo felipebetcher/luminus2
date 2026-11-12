@@ -1158,6 +1158,15 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             ),
             Wrong::SequenceUnexpected => (Code::CannotInfer, "declare the type of the block"),
             Wrong::Positivity => (Code::NotStrictlyPositive, ""),
+            Wrong::DoesNotFit => (Code::IntegerLiteralDoesNotFit, ""),
+            Wrong::NoNumber => (
+                Code::TypeMismatch,
+                "a number stands where no number is expected",
+            ),
+            Wrong::ListUnexpected => (
+                Code::TypeMismatch,
+                "a list stands where no list is expected",
+            ),
             Wrong::Fault(kind) => (crate::usage::code(kind), crate::usage::text(kind)),
             Wrong::Malformed
             | Wrong::HypothesisType

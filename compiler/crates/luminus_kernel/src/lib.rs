@@ -2,6 +2,7 @@
 
 mod action;
 mod admit;
+mod arithmetic;
 mod cast;
 mod check;
 mod class;
@@ -16,6 +17,7 @@ mod known;
 mod level;
 mod matching;
 mod mentions;
+mod numbers;
 mod positive;
 mod proposition;
 mod ranks;
@@ -44,10 +46,10 @@ pub use rules::{Rule, Rules, Symbol};
 pub use run::{Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Wrong};
 pub use shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,
-    Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
+    LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,
 };
 pub use termination::{CycleMention, Passed, goes_down};
-pub use typing::{Binding, Fields, Parameter, Sequence, Telescope};
+pub use typing::{Binding, Fields, Numeric, Parameter, Sequence, Telescope};
 pub use unify::Equation;
 pub use value::{
     Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement,

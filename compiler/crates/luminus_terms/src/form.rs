@@ -292,6 +292,135 @@ pub enum Known {
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
     Computes { equal: Target },
+    /// `Natural`: a `type` of two constructors, the first of no field
+    /// and the second of one field of the type itself. A closed value of
+    /// it is held in binary (`language/values.md`, Literals).
+    Natural,
+    /// `Integer`: a `type` of two constructors, each of one field of
+    /// `natural`.
+    Integer { natural: Target },
+    /// `List(T)`: a `type` of one parameter and two constructors, the
+    /// first of no field and the second of a `T` and a list.
+    List,
+    /// `Sign`: a `type` of two constructors of no field, unsigned then
+    /// signed.
+    Sign,
+    /// `Width`: a `type` of four constructors of no field, of 8, 16, 32
+    /// and 64 bits.
+    Width,
+    /// `FixedInteger(sign, width)`, a declared former.
+    FixedInteger { sign: Target, width: Target },
+    /// A function the rules compute in binary on closed numbers.
+    Computed(Computed),
+}
+
+/// A function of the library that the rules compute in binary. A member
+/// stated to be one is checked to satisfy the equations that define the
+/// function on `.Zero` and `.Successor`, so what is computed is what its
+/// definition gives (`luminus_kernel`, `numbers.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Computed {
+    /// `a + b` of two `natural`.
+    Sum { natural: Target },
+    /// `a - b`, zero where `b` is above `a`.
+    TruncatedDifference { natural: Target },
+    /// `n / 2`, rounded down.
+    Half { natural: Target },
+    /// `a * b`, by `sum`.
+    Product { natural: Target, sum: Target },
+    /// Two to the power `w`, by `sum`.
+    PowerOfTwo { natural: Target, sum: Target },
+    /// The quotients counted by a division that takes one unit of its
+    /// dividend a step (`library/prelude.lus`, `quotient_count`).
+    QuotientCount { natural: Target },
+    /// What is left of the countdown of that division.
+    RemainderCount { natural: Target },
+    /// `m <= n`, which is `unit` or `empty`.
+    LessOrEqual {
+        natural: Target,
+        unit: Target,
+        empty: Target,
+    },
+    /// `a - b` of two `natural`, an `integer`.
+    SignedDifference { natural: Target, integer: Target },
+    /// The number of an unsigned integer of a fixed width, a declared
+    /// function to `natural`.
+    NaturalOf { natural: Target, fixed: Target },
+    /// The number of an integer of a fixed sign and width, a declared
+    /// function to `integer`.
+    IntegerOf { integer: Target, fixed: Target },
+}
+
+impl Computed {
+    /// The same function with each member it names renamed.
+    #[must_use]
+    pub fn renamed(self, mut target: impl FnMut(Target) -> Target) -> Self {
+        match self {
+            Self::Sum { natural } => Self::Sum {
+                natural: target(natural),
+            },
+            Self::TruncatedDifference { natural } => Self::TruncatedDifference {
+                natural: target(natural),
+            },
+            Self::Half { natural } => Self::Half {
+                natural: target(natural),
+            },
+            Self::Product { natural, sum } => Self::Product {
+                natural: target(natural),
+                sum: target(sum),
+            },
+            Self::PowerOfTwo { natural, sum } => Self::PowerOfTwo {
+                natural: target(natural),
+                sum: target(sum),
+            },
+            Self::QuotientCount { natural } => Self::QuotientCount {
+                natural: target(natural),
+            },
+            Self::RemainderCount { natural } => Self::RemainderCount {
+                natural: target(natural),
+            },
+            Self::LessOrEqual {
+                natural,
+                unit,
+                empty,
+            } => Self::LessOrEqual {
+                natural: target(natural),
+                unit: target(unit),
+                empty: target(empty),
+            },
+            Self::SignedDifference { natural, integer } => Self::SignedDifference {
+                natural: target(natural),
+                integer: target(integer),
+            },
+            Self::NaturalOf { natural, fixed } => Self::NaturalOf {
+                natural: target(natural),
+                fixed: target(fixed),
+            },
+            Self::IntegerOf { integer, fixed } => Self::IntegerOf {
+                integer: target(integer),
+                fixed: target(fixed),
+            },
+        }
+    }
+
+    /// The `Natural` the function is of; none for the number of an
+    /// integer of either sign.
+    #[must_use]
+    pub fn natural(self) -> Option<Target> {
+        match self {
+            Self::Sum { natural }
+            | Self::TruncatedDifference { natural }
+            | Self::Half { natural }
+            | Self::Product { natural, .. }
+            | Self::PowerOfTwo { natural, .. }
+            | Self::QuotientCount { natural }
+            | Self::RemainderCount { natural }
+            | Self::LessOrEqual { natural, .. }
+            | Self::SignedDifference { natural, .. }
+            | Self::NaturalOf { natural, .. } => Some(natural),
+            Self::IntegerOf { .. } => None,
+        }
+    }
 }
 
 /// What a member of a block is. Each term is closed.
@@ -419,6 +548,28 @@ pub enum Form<'t, U> {
         right: Term,
         proof: Term,
     },
+    /// A number, in binary: a `Natural`, or an integer of a fixed sign
+    /// and width, as its type says (`language/values.md`, Literals).
+    /// The magnitude is words of 32 bits, the lowest first, with no
+    /// zero word at its high end (`luminus_structures::natural`).
+    Number {
+        type_: Term,
+        negative: bool,
+        magnitude: &'t [u32],
+    },
+    /// A closed number, above zero, more than a value of the `Natural`
+    /// the term states: `.Successor` that many times over it, in one
+    /// node.
+    Offset {
+        type_: Term,
+        by: &'t [u32],
+        rest: Term,
+    },
+    /// The values of a list, in order, at the type the term states.
+    List {
+        type_: Term,
+        items: Terms<'t>,
+    },
     /// An unknown, read in the scope it was made in: `under` binders were
     /// opened since, and stand between that scope and this mention.
     Unknown {
@@ -476,6 +627,17 @@ impl<'t, U> Form<'t, U> {
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
+            Self::Number {
+                type_,
+                negative,
+                magnitude,
+            } => Form::Number {
+                type_,
+                negative,
+                magnitude,
+            },
+            Self::List { type_, items } => Form::List { type_, items },
+            Self::Offset { type_, by, rest } => Form::Offset { type_, by, rest },
             Self::Cast {
                 from,
                 to,

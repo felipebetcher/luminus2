@@ -74,8 +74,8 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Class, Declaration, Default, Form, Kind, Kinded, Member, Read, SequenceStatement, Site,
-    StatementCursor, Target, Term,
+    Binder, Class, Declaration, Default, Form, Kind, Kinded, Known, Member, Read,
+    SequenceStatement, Site, StatementCursor, Target, Term,
 };
 
 use crate::action::{Ran, Verdict};
@@ -88,6 +88,31 @@ use crate::matching::{Hypothesis, Offer, Respects, Taking};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::shape::DefaultShape;
 use crate::value::{Arguments, Closure, Environment, Frame, Global, RigidNode, Value};
+
+/// What a type is to a number written at it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Numeric {
+    /// The `Natural`.
+    Natural,
+    /// The `Integer`, whose values are written with its constructors.
+    Integer,
+    /// An integer type of a closed sign and a closed width.
+    Fixed {
+        signed: bool,
+        bits: u32,
+    },
+    /// An integer type whose sign or width is not closed.
+    FixedOpen,
+    Other,
+}
+
+/// How the term of the type of a literal is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Mention,
+    Applied,
+    Other,
+}
 
 /// The binders of a function type, or of a function, some given.
 #[derive(Clone, Copy, Debug)]
@@ -1078,6 +1103,175 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
+    /// What a type is to a number written at it
+    /// (`language/values.md`, Literals). O(1) past the head of the type.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the type waits on, and the bound of the check.
+    pub fn numeric(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Numeric, R> {
+        let head = self.weak_head(type_)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown));
+        }
+        let Value::Rigid(rigid) = head else {
+            return Ok(Numeric::Other);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let arguments = node.arguments.unwrap_or(Arguments::NONE);
+        Ok(match self.known_name(node.global) {
+            Some(Known::Natural) => Numeric::Natural,
+            Some(Known::Integer { .. }) => Numeric::Integer,
+            Some(Known::FixedInteger { sign, width }) if arguments.count == 2 => {
+                let mut numbers = [None; 2];
+                for (position, of) in [(0, sign), (1, width)] {
+                    let of = self.companion(node.global, of)?;
+                    let argument = self
+                        .state
+                        .region
+                        .value(arguments.start + position)
+                        .ok_or(Wrong::Malformed)?;
+                    let argument = self.weak_head(argument)?;
+                    if let Some(unknown) = self.state.flexible(argument) {
+                        return Err(Refusal::Stuck(unknown));
+                    }
+                    if let Value::Rigid(written) = argument {
+                        let written = self.state.region.rigids[written.0];
+                        if let Some(Declaration::Constructor { former, number, .. }) = self
+                            .state
+                            .declaration(&self.run, written.global, Part::Kind)
+                            && self.state.same_global(
+                                Global {
+                                    source: written.global.source,
+                                    member: former,
+                                },
+                                of,
+                            )
+                        {
+                            numbers[position as usize] = Some(number);
+                        }
+                    }
+                }
+                match numbers {
+                    [Some(sign), Some(width)] => Numeric::Fixed {
+                        signed: sign == 1,
+                        bits: 8 << width,
+                    },
+                    _ => Numeric::FixedOpen,
+                }
+            }
+            _ => Numeric::Other,
+        })
+    }
+
+    /// The rule of a number: its type is the `Natural` and it is not
+    /// below zero, or an integer type of a closed sign and width that
+    /// it fits. O(the words of the number).
+    ///
+    /// # Errors
+    ///
+    /// `NoNumber` where the type is none of those, `Mismatch` for a
+    /// number below zero at the `Natural`, `DoesNotFit`, and the
+    /// unknown the type waits on.
+    pub fn number(
+        &mut self,
+        type_: Value<R::Unknown>,
+        negative: bool,
+        magnitude: &[u32],
+    ) -> Rule<'s, (), R> {
+        use luminus_structures::natural;
+        match self.numeric(type_)? {
+            Numeric::Natural if negative => Err(Wrong::Mismatch.into()),
+            Numeric::Natural => Ok(()),
+            Numeric::Fixed { signed, bits } => {
+                let fits = match (signed, negative) {
+                    (false, false) => natural::bits(magnitude) <= u64::from(bits),
+                    (false, true) => false,
+                    (true, false) => natural::bits(magnitude) < u64::from(bits),
+                    // The lowest value is one further from zero than
+                    // the highest.
+                    (true, true) => {
+                        let before =
+                            natural::difference(magnitude, &[1]).ok_or(Wrong::Malformed)?;
+                        natural::bits(&before) < u64::from(bits)
+                    }
+                };
+                if fits {
+                    Ok(())
+                } else {
+                    Err(Wrong::DoesNotFit.into())
+                }
+            }
+            Numeric::Integer | Numeric::FixedOpen | Numeric::Other => Err(Wrong::NoNumber.into()),
+        }
+    }
+
+    /// The rule of a list: its type is the `List` at a type, and each
+    /// value has that type, standing where the first field of the
+    /// constructor that prepends holds it. `item` is given a position
+    /// and the type expected there. O(the values), in a loop.
+    ///
+    /// # Errors
+    ///
+    /// `ListUnexpected` where the type is no `List`, the unknown it
+    /// waits on, and what `item` refuses.
+    pub fn list<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        type_: Value<R::Unknown>,
+        count: usize,
+        mut item: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let head = self.weak_head(type_).map_err(refusal)?;
+        if let Some(unknown) = self.state.flexible(head) {
+            return Err(Refusal::Stuck(unknown).into());
+        }
+        let node = match head {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
+            other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
+        };
+        let (Some(Known::List), Some(parameters)) = (self.known_name(node.global), node.arguments)
+        else {
+            return Err(self.refuse(head, Wrong::ListUnexpected).into());
+        };
+        let prepend = *self
+            .state
+            .constructors(&self.run, node.global)
+            .get(1)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        let prepend = Global {
+            source: node.global.source,
+            member: prepend,
+        };
+        let declared = self
+            .state
+            .declared_type(&self.run, prepend, node.at, node.site)
+            .map_err(refusal)?;
+        let mut telescope = self.telescope(declared)?;
+        let of = self
+            .state
+            .region
+            .value(parameters.start)
+            .ok_or(Wrong::Malformed)
+            .map_err(refusal)?;
+        self.give(&mut telescope, of).map_err(refusal)?;
+        let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
+        let expected = self.parameter(&telescope).map_err(refusal)?;
+        for position in 0..count {
+            self.enter_held(expected, mark, Given::Built)
+                .map_err(refusal)?;
+            self.given_starts(true);
+            let raised = self.raised();
+            item(self, position, expected)?;
+            self.argument_ends(raised).map_err(refusal)?;
+            if mark == Some(Class::Linear) {
+                self.oblige(Obligation::InProgram { type_: expected })
+                    .map_err(refusal)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The rule of a projection: the type of the value is a record with
     /// that field, and the projection has the type of the field under the
     /// fields before it, each the projection of the value. The answer is
@@ -1880,11 +2074,86 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Tuple { .. } => Err(Wrong::TupleUnexpected.into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Projection { .. } => self.infer_projection(term, environment),
+            Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
+                self.infer_literal(term, environment)
+            }
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
             Form::Application { .. } => self.infer_application(term, environment),
             Form::Match { .. } => self.infer_match(term, environment),
         }
+    }
+
+    /// The type of a number or of a list of a finished term: the type it
+    /// states, which its rule checks it against. Evaluation reads the
+    /// type as it is written, so the term of the type of a `Natural`
+    /// is the mention of the `type`, and that of a list the `type`
+    /// applied.
+    #[inline(never)]
+    fn infer_literal(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Value<R::Unknown>, R> {
+        let (stated, number, items) = match self.run.root().form(term) {
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => (type_, Some((negative, magnitude.to_vec())), Vec::new()),
+            // More than a value: both are of the `Natural`.
+            Form::Offset { type_, rest, .. } => (type_, Some((false, Vec::new())), vec![rest]),
+            Form::List { type_, items } => (type_, None, items.iter().collect()),
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        self.enter_erased();
+        let sort = self.infer(stated, environment);
+        self.leave();
+        self.is_sort(sort?)?;
+        let type_ = self.evaluate(stated, environment)?;
+        let root = self.state.root;
+        let known = |check: &mut Self, term: Term| match check.run.root().form(term) {
+            Form::Mention(target, _) => {
+                let global = check.state.resolve(&check.run, root, target);
+                check.known_name(global)
+            }
+            _ => None,
+        };
+        let function = match self.run.root().form(stated) {
+            Form::Application { function, .. } => Some(function),
+            _ => None,
+        };
+        let written = if known(self, stated) == Some(Known::Natural) {
+            Written::Mention
+        } else if function.is_some_and(|function| known(self, function) == Some(Known::List)) {
+            Written::Applied
+        } else {
+            Written::Other
+        };
+        match number {
+            Some((negative, magnitude)) => {
+                self.number(type_, negative, &magnitude)?;
+                let natural = self.numeric(type_)? == Numeric::Natural;
+                if natural && written != Written::Mention {
+                    return Err(Wrong::Malformed.into());
+                }
+                if let [rest] = items[..] {
+                    if !natural {
+                        return Err(Wrong::Malformed.into());
+                    }
+                    self.check(rest, environment, type_)?;
+                }
+            }
+            None => {
+                if written != Written::Applied {
+                    return Err(Wrong::Malformed.into());
+                }
+                self.list(type_, items.len(), |check, position, expected| {
+                    check.check(items[position], environment, expected)
+                })?;
+            }
+        }
+        Ok(type_)
     }
 
     /// The type of a tuple type of a finished term. Each form that holds

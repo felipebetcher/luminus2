@@ -58,7 +58,9 @@ use crate::check::Check;
 use crate::mentions::{Mentions, Met, Walk};
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::typing::Telescope;
-use crate::value::{Arguments, Global, Local, Value};
+use luminus_structures::natural;
+
+use crate::value::{Arguments, Global, LiteralNode, Local, Value};
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]
@@ -209,6 +211,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => Ok(Step::Waits),
             };
         }
+        if let Some(step) = self.unify_numbers(equation, left, right)? {
+            return Ok(step);
+        }
+        // A list is the constructor it stands for.
+        let left = self.state.constructor_form(&self.run, left)?;
+        let right = self.state.constructor_form(&self.run, right)?;
         match (left, right) {
             (Value::Rigid(one), Value::Rigid(other)) => {
                 let (one, other) = (
@@ -263,6 +271,58 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => Ok(Step::Waits),
         }
+    }
+
+    /// An equation one of whose sides is a number in binary
+    /// (`numbers.rs`); none for any other. The two sides differ. The
+    /// lesser of their closed parts is dropped from both, which is
+    /// injectivity of `.Successor` that many times: two closed numbers
+    /// then conflict, as does zero against more than a value, and what
+    /// is left otherwise is one equation. O(the words of the numbers).
+    fn unify_numbers(
+        &mut self,
+        equation: Equation<R::Unknown>,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Rule<'s, Option<Step<R::Unknown>>, R> {
+        let number = |check: &Self, value| match value {
+            Value::Literal(literal) => matches!(
+                check.state.region.literals[literal.0],
+                LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
+            ),
+            _ => false,
+        };
+        if !number(self, left) && !number(self, right) {
+            return Ok(None);
+        }
+        let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
+        let Some(of) = one.of.or(other.of) else {
+            return Ok(None);
+        };
+        let lesser = match natural::compare(&one.closed, &other.closed) {
+            std::cmp::Ordering::Greater => other.closed.clone(),
+            _ => one.closed.clone(),
+        };
+        for form in [&mut one, &mut other] {
+            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
+        }
+        Ok(Some(match (one.rest, other.rest) {
+            (None, None) => Step::Never,
+            (None, Some(_)) if !other.closed.is_empty() => Step::Never,
+            (Some(_), None) if !one.closed.is_empty() => Step::Never,
+            _ if lesser.is_empty() => Step::Waits,
+            (left_rest, right_rest) => {
+                let mut side = |form: &crate::numbers::Layer<R::Unknown>, rest| match rest {
+                    Some(rest) => self.state.more(of, &form.closed, rest),
+                    None => self.state.number(of, &form.closed),
+                };
+                Step::Split(vec![Equation {
+                    left: side(&one, left_rest),
+                    right: side(&other, right_rest),
+                    ..equation
+                }])
+            }
+        }))
     }
 
     /// An equation for each pair of fields of two runs of arguments, the

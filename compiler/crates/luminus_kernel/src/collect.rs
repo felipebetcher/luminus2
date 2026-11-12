@@ -68,8 +68,9 @@ use luminus_structures::{Id, Marks};
 
 use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Elimination, Environment,
-    Flexible, FlexibleNode, Frame, FrameNode, Head, Local, LocalNode, Neutral, NeutralNode, Region,
-    Rigid, RigidNode, Suspended, SuspensionNode, TupleNode, Value,
+    Flexible, FlexibleNode, Frame, FrameNode, Head, Literal, LiteralNode, Local, LocalNode,
+    Magnitude, Neutral, NeutralNode, Region, Rigid, RigidNode, Suspended, SuspensionNode,
+    TupleNode, Value,
 };
 
 /// Where the region stood when the run of the machine in work began.
@@ -78,6 +79,8 @@ pub(crate) struct Young {
     closures: usize,
     rigids: usize,
     tuples: usize,
+    literals: usize,
+    words: usize,
     locals: usize,
     neutrals: usize,
     suspensions: usize,
@@ -156,6 +159,32 @@ impl TupleNode {
     }
 }
 
+impl<U> LiteralNode<U> {
+    fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
+        match self {
+            Self::Natural { of, .. } => visitor.rigid(of),
+            Self::Offset { of, rest, .. } => {
+                visitor.rigid(of);
+                visitor.value(rest);
+            }
+            Self::Word { of, .. } => visitor.value(of),
+            Self::List { of, items } => {
+                visitor.rigid(of);
+                visitor.arguments(items);
+            }
+        }
+    }
+
+    /// The magnitude the node holds, where it holds one.
+    fn magnitude(&mut self) -> Option<&mut Magnitude> {
+        match self {
+            Self::Natural { magnitude, .. } | Self::Word { magnitude, .. } => Some(magnitude),
+            Self::Offset { by, .. } => Some(by),
+            Self::List { .. } => None,
+        }
+    }
+}
+
 impl<U> LocalNode<U> {
     fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
         visitor.value(&mut self.type_);
@@ -231,6 +260,7 @@ struct Marked {
     closures: Marks,
     rigids: Marks,
     tuples: Marks,
+    literals: Marks,
     locals: Marks,
     neutrals: Marks,
     suspensions: Marks,
@@ -247,6 +277,7 @@ impl Marked {
             &mut self.closures,
             &mut self.rigids,
             &mut self.tuples,
+            &mut self.literals,
             &mut self.locals,
             &mut self.neutrals,
             &mut self.suspensions,
@@ -266,6 +297,7 @@ enum Work<U> {
     Closure(Closure),
     Rigid(Rigid),
     Tuple(crate::value::Tuple),
+    Literal(Literal<U>),
     Local(Local<U>),
     Neutral(Neutral<U>),
     Suspended(Suspended<U>),
@@ -411,6 +443,11 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
                     node.each(self);
                     self.region.tuples[tuple.0] = node;
                 }
+                Work::Literal(literal) => {
+                    let mut node = self.region.literals[literal.0];
+                    node.each(self);
+                    self.region.literals[literal.0] = node;
+                }
                 Work::Local(local) => {
                     let mut node = self.region.locals[local.0];
                     node.each(self);
@@ -496,6 +533,7 @@ impl<U: Copy + Eq + std::hash::Hash> Visitor<U> for Marker<'_, U> {
             }
             Value::Rigid(rigid) => keep!(self, rigids, Rigid, rigid),
             Value::Tuple(tuple) => keep!(self, tuples, Tuple, tuple),
+            Value::Literal(literal) => keep!(self, literals, Literal, literal),
             Value::Local(local) => keep!(self, locals, Local, local),
             Value::Unknown(flexible) => keep!(self, flexibles, Flexible, flexible),
             Value::Neutral(neutral) => keep!(self, neutrals, Neutral, neutral),
@@ -574,6 +612,7 @@ impl<U> Visitor<U> for Kept<'_> {
             }
             Value::Rigid(rigid) => Self::holds(&self.0.rigids, rigid.0),
             Value::Tuple(tuple) => Self::holds(&self.0.tuples, tuple.0),
+            Value::Literal(literal) => Self::holds(&self.0.literals, literal.0),
             Value::Local(local) => Self::holds(&self.0.locals, local.0),
             Value::Unknown(flexible) => Self::holds(&self.0.flexibles, flexible.0),
             Value::Neutral(neutral) => Self::holds(&self.0.neutrals, neutral.0),
@@ -650,6 +689,7 @@ impl<U> Visitor<U> for Mover<'_> {
             }
             Value::Rigid(rigid) => moved(&self.0.rigids, &mut rigid.0),
             Value::Tuple(tuple) => moved(&self.0.tuples, &mut tuple.0),
+            Value::Literal(literal) => moved(&self.0.literals, &mut literal.0),
             Value::Local(local) => moved(&self.0.locals, &mut local.0),
             Value::Unknown(flexible) => moved(&self.0.flexibles, &mut flexible.0),
             Value::Neutral(neutral) => moved(&self.0.neutrals, &mut neutral.0),
@@ -714,6 +754,8 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             closures: self.closures.len(),
             rigids: self.rigids.len(),
             tuples: self.tuples.len(),
+            literals: self.literals.len(),
+            words: self.words.len(),
             locals: self.locals.len(),
             neutrals: self.neutrals.len(),
             suspensions: self.suspensions.len(),
@@ -744,6 +786,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         (self.closures.len() - young.closures)
             + (self.rigids.len() - young.rigids)
             + (self.tuples.len() - young.tuples)
+            + (self.literals.len() - young.literals)
             + (self.locals.len() - young.locals)
             + (self.neutrals.len() - young.neutrals)
             + (self.suspensions.len() - young.suspensions)
@@ -760,6 +803,8 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         self.closures.len() * size_of::<ClosureNode>()
             + self.rigids.len() * size_of::<RigidNode>()
             + self.tuples.len() * size_of::<TupleNode>()
+            + self.literals.len() * size_of::<LiteralNode<U>>()
+            + self.words.len() * size_of::<u32>()
             + self.locals.len() * size_of::<LocalNode<U>>()
             + self.neutrals.len() * size_of::<NeutralNode<U>>()
             + self.suspensions.len() * size_of::<SuspensionNode<U>>()
@@ -814,6 +859,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
                 }
             };
         }
+        of_unknowns!(literals);
         of_unknowns!(locals);
         of_unknowns!(neutrals);
         of_unknowns!(suspensions);
@@ -850,6 +896,7 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             closures: Marks::new(young.closures, self.closures.len()),
             rigids: Marks::new(young.rigids, self.rigids.len()),
             tuples: Marks::new(young.tuples, self.tuples.len()),
+            literals: Marks::new(young.literals, self.literals.len()),
             locals: Marks::new(young.locals, self.locals.len()),
             neutrals: Marks::new(young.neutrals, self.neutrals.len()),
             suspensions: Marks::new(young.suspensions, self.suspensions.len()),
@@ -982,6 +1029,22 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             .keep(&marked.rigids, |node| node.each::<U, _>(mover));
         self.tuples
             .keep(&marked.tuples, |node| node.each::<U, _>(mover));
+        // The words of a young number follow its node: no two nodes
+        // share words and each wrote its own after those before it, so
+        // the kept ones slide down in the order of their nodes.
+        let (words, mut to) = (&mut self.words, young.words);
+        self.literals.keep(&marked.literals, |node| {
+            node.each(mover);
+            if let Some(Magnitude::Large { start, length }) = node.magnitude() {
+                let from = *start as usize;
+                if from >= young.words {
+                    words.copy_within(from..from + *length as usize, to);
+                    *start = to as u32;
+                    to += *length as usize;
+                }
+            }
+        });
+        words.truncate(to);
         self.locals.keep(&marked.locals, |node| node.each(mover));
         self.neutrals
             .keep(&marked.neutrals, |node| node.each(mover));

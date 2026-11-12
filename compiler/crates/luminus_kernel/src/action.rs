@@ -54,7 +54,9 @@ use crate::check::Check;
 use crate::class::Held;
 use crate::count::Raised;
 use crate::run::{Part, Refusal, Run, Wrong};
-use crate::value::{BoundAs, Closure, Elimination, Global, Head, Local, Neutral, Value};
+use crate::value::{
+    BoundAs, Closure, Elimination, Global, Head, LiteralNode, Local, Neutral, Value,
+};
 
 /// What the rule of a call answers of the call.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -228,6 +230,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Value::Tuple(tuple) => {
                     let fields = self.state.region.tuples[tuple.0].fields;
                     return self.all_known(fields.start, fields.count, members);
+                }
+                // A number holds no function; a list holds its values.
+                Value::Literal(literal) => {
+                    return match self.state.region.literals[literal.0] {
+                        LiteralNode::List { items, .. } => {
+                            self.all_known(items.start, items.count, members)
+                        }
+                        _ => Ok(Verdict::Term),
+                    };
                 }
                 Value::Local(local) => match self.state.opened_local(local) {
                     Some(bound) => {
@@ -683,6 +694,17 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
                 }
             }
             Form::Projection { value, .. } => part(value, 0),
+            Form::Number { type_, .. } => part(type_, 0),
+            Form::Offset { type_, rest, .. } => {
+                part(type_, 0);
+                part(rest, 0);
+            }
+            Form::List { type_, items } => {
+                part(type_, 0);
+                for item in items.iter() {
+                    part(item, 0);
+                }
+            }
             Form::Cast {
                 from,
                 to,

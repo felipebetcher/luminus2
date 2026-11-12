@@ -76,7 +76,7 @@ use luminus_terms::{Binder, Block, Declaration, Default, Kind, Known, Read, Term
 use crate::check::Check;
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::typing::Telescope;
-use crate::value::{Arguments, Environment, Global, RigidNode, RowNode, Value};
+use crate::value::{Arguments, Environment, Global, LiteralNode, RigidNode, RowNode, Value};
 
 type Answer<T> = Result<T, Wrong>;
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
@@ -302,7 +302,49 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                self.row_at_type(equality, node, &known, empty)
+                // Two closed numbers, and two integers of a fixed type
+                // written out, are equal or not at once: nothing is
+                // taken apart a `.Successor` at a time.
+                let closed = match self.known_name(node.global) {
+                    Some(Known::Natural) => {
+                        let left = self.natural_form(equality.left)?;
+                        let right = self.natural_form(equality.right)?;
+                        (left.rest.is_none() && right.rest.is_none())
+                            .then(|| left.closed == right.closed)
+                    }
+                    Some(Known::FixedInteger { .. }) => {
+                        let word = |check: &mut Self, side| -> Answer<_> {
+                            Ok(match check.weak_head(side)? {
+                                Value::Literal(literal) => {
+                                    match check.state.region.literals[literal.0] {
+                                        LiteralNode::Word {
+                                            negative,
+                                            magnitude,
+                                            ..
+                                        } => Some((
+                                            negative,
+                                            check.state.region.words(magnitude).to_vec(),
+                                        )),
+                                        _ => None,
+                                    }
+                                }
+                                _ => None,
+                            })
+                        };
+                        match (word(self, equality.left)?, word(self, equality.right)?) {
+                            (Some(left), Some(right)) => Some(left == right),
+                            // What the two numbers of two integers that
+                            // are not written out say is not read here.
+                            _ => return Ok(None),
+                        }
+                    }
+                    _ => None,
+                };
+                match closed {
+                    Some(true) => Ok(Some(Row::Type(known(self, unit)?))),
+                    Some(false) => Ok(Some(Row::Type(known(self, empty)?))),
+                    None => self.row_at_type(equality, node, &known, empty),
+                }
             }
             _ => Ok(None),
         }
@@ -410,7 +452,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let written = |check: &mut Self, side| -> Answer<Option<(Global, Arguments)>> {
-            let Value::Rigid(rigid) = check.weak_head(side)? else {
+            let side = check.weak_head(side)?;
+            let Value::Rigid(rigid) = check.state.constructor_form(&check.run, side)? else {
                 return Ok(None);
             };
             let node = check.state.region.rigids[rigid.0];

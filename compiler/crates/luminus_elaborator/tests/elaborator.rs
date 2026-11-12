@@ -851,6 +851,12 @@ fn mentions(block: &luminus_terms::Block) -> (usize, usize) {
             Form::TupleType { binders: written } => binders(written, &mut work),
             Form::Tuple { fields } => work.extend(fields.iter()),
             Form::Projection { value, .. } => work.push(value),
+            Form::Number { type_, .. } => work.push(type_),
+            Form::Offset { type_, rest, .. } => work.extend([type_, rest]),
+            Form::List { type_, items } => {
+                work.push(type_);
+                work.extend(items.iter());
+            }
             Form::Cast {
                 from,
                 to,

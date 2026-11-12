@@ -186,6 +186,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(unknown) = self.state.flexible(value) {
             return Written::Unknown(unknown);
         }
+        // A number and a list are written with the constructor they
+        // stand for.
+        let Ok(value) = self.state.constructor_form(&self.run, value) else {
+            return Written::Other;
+        };
         match value {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];

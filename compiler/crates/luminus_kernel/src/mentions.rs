@@ -32,7 +32,8 @@ use luminus_terms::{Declaration, Form, Term};
 use crate::check::Check;
 use crate::run::{Part, Run, Wrong};
 use crate::value::{
-    Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, Local, Value,
+    Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, LiteralNode, Local,
+    Value,
 };
 
 /// What a walk met that it may be looking for.
@@ -221,6 +222,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let fields = check.state.region.tuples[tuple.0].fields;
                 check.mentions_arguments(walk, fields, 0, 0, under_constructors)
             }
+            // A literal mentions its type, and what it holds stands
+            // under the constructors it is read as.
+            Value::Literal(literal) => match check.state.region.literals[literal.0] {
+                LiteralNode::Natural { of, .. } => check.mentions(walk, Value::Rigid(of), false),
+                LiteralNode::Word { of, .. } => check.mentions(walk, of, false),
+                LiteralNode::Offset { of, rest, .. } => {
+                    let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                    Ok(type_.and(check.mentions(walk, rest, under_constructors)?))
+                }
+                LiteralNode::List { of, items } => {
+                    let type_ = check.mentions(walk, Value::Rigid(of), false)?;
+                    Ok(type_.and(check.mentions_arguments(
+                        walk,
+                        items,
+                        0,
+                        0,
+                        under_constructors,
+                    )?))
+                }
+            },
             // A row type mentions what its two types mention.
             Value::Over(over) => {
                 let crate::value::RowNode::Over { left, right, .. } =

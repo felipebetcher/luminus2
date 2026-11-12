@@ -23,7 +23,7 @@ use crate::run::{Part, Refusal, Run, Wrong};
 use crate::typing::{Sequence, Telescope};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
-    Local, Neutral, Value,
+    Literal, LiteralNode, Local, Neutral, Value,
 };
 
 /// A member mentioned at a site of a reading of a block.
@@ -61,6 +61,29 @@ pub enum Shape<'s, U> {
         environment: Environment,
     },
     Neutral(Neutral<U>),
+    /// A number or a list, read through `Check::literal`.
+    Literal(Literal<U>),
+}
+
+/// A number or a list, with its type.
+#[derive(Clone, Debug)]
+pub enum LiteralShape<U> {
+    /// A closed number of the `Natural`, `of`.
+    Natural { of: Value<U>, words: Vec<u32> },
+    /// `by` more than `rest`.
+    Offset {
+        of: Value<U>,
+        by: Vec<u32>,
+        rest: Value<U>,
+    },
+    /// An integer of the fixed type `of`.
+    Word {
+        of: Value<U>,
+        negative: bool,
+        words: Vec<u32>,
+    },
+    /// The values of a list of the type `of`.
+    List { of: Value<U>, items: Arguments },
 }
 
 /// A shape and the value it is of, forced.
@@ -289,9 +312,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
             Value::Neutral(neutral) => Shape::Neutral(neutral),
+            Value::Literal(literal) => Shape::Literal(literal),
             Value::Suspended(_) => return Err(Wrong::Malformed),
         };
         Ok((shape, value))
+    }
+
+    /// A number or a list, one level deep. O(the words of a number).
+    #[must_use]
+    pub fn literal(&self, literal: Literal<R::Unknown>) -> LiteralShape<R::Unknown> {
+        let region = &self.state.region;
+        match region.literals[literal.0] {
+            LiteralNode::Natural { of, magnitude } => LiteralShape::Natural {
+                of: Value::Rigid(of),
+                words: region.words(magnitude).to_vec(),
+            },
+            LiteralNode::Offset { of, by, rest } => LiteralShape::Offset {
+                of: Value::Rigid(of),
+                by: region.words(by).to_vec(),
+                rest,
+            },
+            LiteralNode::Word {
+                of,
+                negative,
+                magnitude,
+            } => LiteralShape::Word {
+                of,
+                negative,
+                words: region.words(magnitude).to_vec(),
+            },
+            LiteralNode::List { of, items } => LiteralShape::List {
+                of: Value::Rigid(of),
+                items,
+            },
+        }
     }
 
     #[must_use]

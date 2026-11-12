@@ -121,7 +121,11 @@ use luminus_terms::{Declaration, Kinded, OneKind, Term};
 use crate::check::Check;
 use crate::evaluate::Arm;
 use crate::run::{Conversion, Part, Run, Wrong};
-use crate::value::{Arguments, Closure, Elimination, Environment, Global, Head, Neutral, Value};
+use luminus_structures::natural;
+
+use crate::value::{
+    Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -266,6 +270,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let waited_before = self.rule_waits.take();
         // A pair that fits is not kept as a pair that is equal.
         let keeps_pairs = !fit && self.state.levels_aside == 0;
+        // The arithmetic is asked of the first pair with a head it
+        // reads, and not again of the pairs that come of it.
+        let mut linear_asked = false;
         loop {
             self.state.step()?;
             left = self.state.force(&self.run, left)?;
@@ -292,6 +299,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             if kept && keeps_pairs && first.is_none() {
                 first = Some(pair);
+            }
+            if mode != Mode::AsWritten
+                && !linear_asked
+                && (self.is_arithmetic(left) || self.is_arithmetic(right))
+            {
+                linear_asked = true;
+                if self.linear_one(left, right)? == Some(true) {
+                    break;
+                }
             }
             match self.compare_heads(left, right, mode, fit)? {
                 Next::Answer(found) => {
@@ -361,6 +377,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     keeps: true,
                 });
             }
+        }
+        if mode != Mode::AsWritten
+            && let Some(next) = self.compare_literals(left, right, mode)?
+        {
+            return Ok(next);
         }
         let waits = |value| matches!(value, Value::Local(_) | Value::Neutral(_));
         match (waits(left), waits(right)) {
@@ -458,6 +479,123 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => Conversion::Different,
         };
         Ok(Next::Answer(answer))
+    }
+
+    /// A pair one of whose values is a number in binary or a list
+    /// (`numbers.rs`); none where the pair is compared as any other.
+    ///
+    /// Two closed numbers are one where their words are. Otherwise the
+    /// lesser of the two closed parts is dropped from both, which is
+    /// taking `.Successor` off both that many times, and what is left
+    /// is compared: so `k + x` against `j + y` costs the words of `k`
+    /// and `j`. Two lists are compared value by value, and a list
+    /// against a value written with a constructor as that constructor.
+    fn compare_literals(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Option<Next<R::Unknown>>> {
+        let node = |check: &Self, value| match value {
+            Value::Literal(literal) => Some(check.state.region.literals[literal.0]),
+            _ => None,
+        };
+        let pair = |left, right| Next::Pair {
+            before: Conversion::Equal,
+            left,
+            right,
+            mode,
+            keeps: false,
+        };
+        let number = |node| {
+            matches!(
+                node,
+                Some(LiteralNode::Natural { .. } | LiteralNode::Offset { .. })
+            )
+        };
+        let (left_node, right_node) = (node(self, left), node(self, right));
+        if !number(left_node) && !number(right_node) {
+            return Ok(match (left_node, right_node) {
+                (
+                    Some(LiteralNode::Word {
+                        negative: left_negative,
+                        magnitude: left_magnitude,
+                        ..
+                    }),
+                    Some(LiteralNode::Word {
+                        negative: right_negative,
+                        magnitude: right_magnitude,
+                        ..
+                    }),
+                ) => {
+                    let same = left_negative == right_negative
+                        && *self.state.region.words(left_magnitude)
+                            == *self.state.region.words(right_magnitude);
+                    Some(Next::Answer(equal_if(same)))
+                }
+                (
+                    Some(LiteralNode::List { items: left, .. }),
+                    Some(LiteralNode::List { items: right, .. }),
+                ) => Some(if left.count == right.count {
+                    self.compare_calls(left, right, mode, None)?
+                } else {
+                    Next::Answer(Conversion::Different)
+                }),
+                (Some(LiteralNode::List { .. }), None) if matches!(right, Value::Rigid(_)) => {
+                    Some(pair(self.state.constructor_form(&self.run, left)?, right))
+                }
+                (None, Some(LiteralNode::List { .. })) if matches!(left, Value::Rigid(_)) => {
+                    Some(pair(left, self.state.constructor_form(&self.run, right)?))
+                }
+                _ => None,
+            });
+        }
+        let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
+        if one.rest.is_none() && other.rest.is_none() {
+            return Ok(Some(Next::Answer(equal_if(one.closed == other.closed))));
+        }
+        let lesser = match natural::compare(&one.closed, &other.closed) {
+            std::cmp::Ordering::Greater => other.closed.clone(),
+            _ => one.closed.clone(),
+        };
+        for form in [&mut one, &mut other] {
+            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
+        }
+        let Some(of) = one.of.or(other.of) else {
+            return Ok(None);
+        };
+        Ok(Some(match (one.rest, other.rest) {
+            // What is left of a closed number against more than a
+            // value: zero is never more than anything.
+            (None, Some(_)) if !other.closed.is_empty() => Next::Answer(Conversion::Different),
+            (Some(_), None) if !one.closed.is_empty() => Next::Answer(Conversion::Different),
+            (left_rest, right_rest) => {
+                let left_now = match left_rest {
+                    Some(rest) => self.state.more(of, &one.closed, rest),
+                    None => self.state.number(of, &one.closed),
+                };
+                let right_now = match right_rest {
+                    Some(rest) => self.state.more(of, &other.closed, rest),
+                    None => self.state.number(of, &other.closed),
+                };
+                // A value that waits against a number above it, with
+                // nothing dropped and no unknown to solve, is another
+                // value.
+                let waits = |check: &Self, value| {
+                    !matches!(value, Value::Literal(_)) && check.state.flexible(value).is_none()
+                };
+                if lesser.is_empty()
+                    && ((waits(self, left_now) && !other.closed.is_empty())
+                        || (waits(self, right_now) && !one.closed.is_empty())
+                        || (waits(self, left_now) && right_rest.is_none())
+                        || (waits(self, right_now) && left_rest.is_none()))
+                {
+                    Next::Answer(Conversion::Different)
+                } else {
+                    pair(left_now, right_now)
+                }
+            }
+        }))
     }
 
     /// Whether a value is known, with no type found, to be of a type

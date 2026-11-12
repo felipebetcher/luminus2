@@ -1152,6 +1152,15 @@ pub fn places(block: &Block) -> Vec<Place> {
                 work.extend(fields.iter().map(|field| (field, inside, false)));
             }
             Form::Projection { value, .. } => work.push((value, inside, false)),
+            Form::Number { type_, .. } => work.push((type_, inside, false)),
+            Form::Offset { type_, rest, .. } => {
+                work.push((type_, inside, false));
+                work.push((rest, inside, false));
+            }
+            Form::List { type_, items } => {
+                work.push((type_, inside, false));
+                work.extend(items.iter().map(|item| (item, inside, false)));
+            }
             Form::Match {
                 scrutinee,
                 motive,

@@ -24,9 +24,21 @@
 //! | unknown | flexible | the unknown, the environment it is read in, and a cell for its value once it is solved |
 //! | neutral | neutral | a head, the neutral it eliminates, the elimination (a call, a `match`, a sequence stopped at a statement that takes it apart, or a projection), and a cell for the value once the head is opened: one step, or its weak head once that is a value |
 //! | suspended | suspension | a closure and a cell for its value |
+//! | literal | literal | a closed `Natural`, a closed number more than a value, an integer of a fixed type, or the values of a list |
 //!
 //! A `cast` and an `ap` are neutrals whose head is the cast or the proof:
 //! a table of each holds their parts.
+//!
+//! **Literals.** A closed `Natural` is its magnitude in binary, and
+//! `k + x` with `k` closed is one node whatever `k` is: a tower of
+//! `.Successor` is never built. An integer of a fixed type is a sign and
+//! a magnitude. A list is a run of values, and its tail is the same run
+//! one further. Each of the first two and the last is a value of a
+//! `type` the rules know (`numbers.rs`), and is read as the constructor
+//! it stands for where a rule looks at one, by one function
+//! (`constructor_form`). A magnitude a word of 64 bits holds is in its
+//! node; a longer one is words of the region, which no two nodes share,
+//! so a collection slides them down with their nodes.
 //!
 //! A local is made once and never used again for another variable, which
 //! is what lets an answer about two values be kept (`convert`).
@@ -110,6 +122,8 @@ pub enum Value<U> {
     /// A type no term wrote: the binders a row of an `Equal` is over,
     /// then an equality (`equality.rs`, `RowNode::Over`).
     Over(Over<U>),
+    /// A number in binary or the values of a list (Literals).
+    Literal(Literal<U>),
 }
 
 const _: () = assert!(size_of::<Value<luminus_terms::Unknown>>() == 8);
@@ -127,6 +141,7 @@ impl<U> Value<U> {
                 | Self::Tuple(_)
                 | Self::Neutral(_)
                 | Self::Over(_)
+                | Self::Literal(_)
         )
     }
 }
@@ -183,6 +198,10 @@ handle!(
 handle!(
     /// The proof that a family gives equal types at two equal values.
     Ap<U>, ApNode
+);
+handle!(
+    /// A number in binary or the values of a list.
+    Literal<U>, LiteralNode
 );
 handle!(Frame, FrameNode);
 handle!(
@@ -273,6 +292,55 @@ pub(crate) struct RigidNode {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TupleNode {
     pub(crate) fields: Arguments,
+}
+
+/// A natural number: in place where a word of 64 bits holds it, or a
+/// run of the words of the region, the lowest first, that no other
+/// node names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Magnitude {
+    Small(u64),
+    Large { start: u32, length: u32 },
+}
+
+/// A magnitude as the words `luminus_structures::natural` reads.
+pub(crate) enum Words<'r> {
+    Small([u32; 2], usize),
+    Large(&'r [u32]),
+}
+
+impl std::ops::Deref for Words<'_> {
+    type Target = [u32];
+
+    fn deref(&self) -> &[u32] {
+        match self {
+            Self::Small(words, length) => &words[..*length],
+            Self::Large(words) => words,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LiteralNode<U> {
+    /// A closed number of a `type` stated to be `Natural`: `of` is that
+    /// type as a value.
+    Natural { of: Rigid, magnitude: Magnitude },
+    /// `by` more than `rest`, with `by` above zero: `.Successor` that
+    /// many times over `rest`, which may be opened to a number.
+    Offset {
+        of: Rigid,
+        by: Magnitude,
+        rest: Value<U>,
+    },
+    /// An integer of the fixed sign and width of its type, `of`.
+    Word {
+        of: Value<U>,
+        negative: bool,
+        magnitude: Magnitude,
+    },
+    /// The values of a list of the type `of`, a `type` stated to be
+    /// `List` at its argument.
+    List { of: Rigid, items: Arguments },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -491,6 +559,9 @@ pub struct Region<U> {
     pub(crate) closures: Table<ClosureNode>,
     pub(crate) rigids: Table<RigidNode>,
     pub(crate) tuples: Table<TupleNode>,
+    pub(crate) literals: Table<LiteralNode<U>>,
+    /// The words of the magnitudes too long for their node.
+    pub(crate) words: Vec<u32>,
     pub(crate) locals: Table<LocalNode<U>>,
     pub(crate) neutrals: Table<NeutralNode<U>>,
     pub(crate) suspensions: Table<SuspensionNode<U>>,
@@ -599,7 +670,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 24],
+    lengths: [usize; 26],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -614,6 +685,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             closures: Table::new(),
             rigids: Table::new(),
             tuples: Table::new(),
+            literals: Table::new(),
+            words: Vec::new(),
             locals: Table::new(),
             neutrals: Table::new(),
             suspensions: Table::new(),
@@ -660,7 +733,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
 
     /// Drops every value and keeps the memory.
     pub(crate) fn clear(&mut self) {
-        self.release(&[0; 24]);
+        self.release(&[0; 26]);
         self.settled = 0;
         self.maxes.clear();
         self.atoms.clear();
@@ -683,7 +756,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 24] {
+    fn lengths(&self) -> [usize; 26] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -709,10 +782,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.through.len(),
             self.stuck.len(),
             self.mentions.len(),
+            self.literals.len(),
+            self.words.len(),
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 24]) {
+    fn release(&mut self, lengths: &[usize; 26]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -737,6 +812,8 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.through.truncate(lengths[21]);
         self.stuck.truncate(lengths[22]);
         self.mentions.truncate(lengths[23]);
+        self.literals.truncate(lengths[24]);
+        self.words.truncate(lengths[25]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -1054,6 +1131,42 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// A tuple over a run of values.
     pub(crate) fn tuple(&mut self, fields: Arguments) -> Value<U> {
         Value::Tuple(Tuple(self.tuples.push(TupleNode { fields })))
+    }
+
+    pub(crate) fn literal(&mut self, literal: LiteralNode<U>) -> Value<U> {
+        Value::Literal(Literal(self.literals.push(literal)))
+    }
+
+    /// The magnitude of a number written as words. O(the words).
+    pub(crate) fn magnitude(&mut self, words: &[u32]) -> Magnitude {
+        match luminus_structures::natural::to_word(words) {
+            Some(small) => Magnitude::Small(small),
+            None => {
+                let start = u32::try_from(self.words.len()).expect("the words of a check fit");
+                self.words.extend_from_slice(words);
+                Magnitude::Large {
+                    start,
+                    length: words.len() as u32,
+                }
+            }
+        }
+    }
+
+    /// The words of a magnitude. O(1).
+    pub(crate) fn words(&self, magnitude: Magnitude) -> Words<'_> {
+        match magnitude {
+            Magnitude::Small(value) => {
+                #[allow(clippy::cast_possible_truncation)]
+                let words = [value as u32, (value >> 32) as u32];
+                Words::Small(
+                    words,
+                    2 - words.iter().rev().take_while(|&&w| w == 0).count(),
+                )
+            }
+            Magnitude::Large { start, length } => {
+                Words::Large(&self.words[start as usize..(start + length) as usize])
+            }
+        }
     }
 
     pub(crate) fn closure(&mut self, closure: ClosureNode) -> Closure {

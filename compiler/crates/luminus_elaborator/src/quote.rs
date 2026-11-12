@@ -28,8 +28,8 @@
 
 use luminus_kernel::{
     Arguments, Arm, Body, BodyShape, DefaultShape, EliminationShape, Environment, HeadShape,
-    Instance, Local, Mentioned, Neutral, Refusal, SequenceReader, Shape, StatementShape, Value,
-    Wrong,
+    Instance, LiteralShape, Local, Mentioned, Neutral, Refusal, SequenceReader, Shape,
+    StatementShape, Value, Wrong,
 };
 use luminus_terms::{Binder, Bound, Default, Site, Target as Mention, Term, Unknown};
 
@@ -263,6 +263,32 @@ impl Quote {
                 let terms = self.arguments(check, fields)?;
                 Ok(check.run_mut().builder.tuple(&terms))
             }
+            // A number is one node whatever its size, and a list is
+            // written in a loop over its values.
+            Shape::Literal(literal) => match check.literal(literal) {
+                LiteralShape::Natural { of, words } => {
+                    let type_ = self.value(check, of)?;
+                    Ok(check.run_mut().builder.number(type_, false, &words))
+                }
+                LiteralShape::Offset { of, by, rest } => {
+                    let type_ = self.value(check, of)?;
+                    let rest = self.value(check, rest)?;
+                    Ok(check.run_mut().builder.offset(type_, &by, rest))
+                }
+                LiteralShape::Word {
+                    of,
+                    negative,
+                    words,
+                } => {
+                    let type_ = self.value(check, of)?;
+                    Ok(check.run_mut().builder.number(type_, negative, &words))
+                }
+                LiteralShape::List { of, items } => {
+                    let type_ = self.value(check, of)?;
+                    let terms = self.arguments(check, items)?;
+                    Ok(check.run_mut().builder.list(type_, &terms))
+                }
+            },
             Shape::Rigid(mentioned, arguments) => {
                 let head = self.mention(check, mentioned);
                 match arguments {

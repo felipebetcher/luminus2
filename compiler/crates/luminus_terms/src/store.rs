@@ -23,6 +23,9 @@
 //! | projection | free range | start | value, field |
 //! | cast | free range | start | from, to, proof, value |
 //! | ap | free range | start | family, left, right, proof |
+//! | number | free range | start | type, whether it is negative, count, the words of its magnitude |
+//! | list | free range | start | type, count, items |
+//! | offset | free range | start | type, the value it is more than, count, the words of how much |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -47,8 +50,9 @@
 //! where the sites of each child start beside the words of a node that
 //! has a site below it (`share.rs`): a term is a node and a start.
 //!
-//! A literal and the forms of memory are new tags, and change none of
-//! these.
+//! A number and a list are one node whatever their size: a numeral of n
+//! bits is n/32 words, and a list of n items n words, read in a loop.
+//! The forms of memory are new tags, and change none of these.
 
 use std::sync::Arc;
 
@@ -82,6 +86,9 @@ pub(crate) const TUPLE: u32 = 11;
 pub(crate) const PROJECTION: u32 = 12;
 pub(crate) const CAST: u32 = 13;
 pub(crate) const AP: u32 = 14;
+pub(crate) const NUMBER: u32 = 15;
+pub(crate) const LIST: u32 = 16;
+pub(crate) const OFFSET: u32 = 17;
 
 /// The low two bits of the first word of a statement of a sequence.
 pub(crate) const BIND: u32 = 0;
@@ -392,6 +399,32 @@ impl Store {
                 right: term_at(2, 2),
                 proof: term_at(3, 3),
             },
+            NUMBER => {
+                let count = self.extra[start + 2] as usize;
+                Form::Number {
+                    type_: term_at(0, 0),
+                    negative: self.extra[start + 1] != 0,
+                    magnitude: &self.extra[start + 3..start + 3 + count],
+                }
+            }
+            OFFSET => {
+                let count = self.extra[start + 2] as usize;
+                Form::Offset {
+                    type_: term_at(0, 0),
+                    rest: term_at(1, 1),
+                    by: &self.extra[start + 3..start + 3 + count],
+                }
+            }
+            LIST => {
+                let count = self.extra[start + 1] as usize;
+                Form::List {
+                    type_: term_at(0, 0),
+                    items: Terms {
+                        words: &self.extra[start + 2..start + 2 + count],
+                        offsets: offsets.from(1),
+                    },
+                }
+            }
             _ => unreachable!("a branch is no term"),
         }
     }

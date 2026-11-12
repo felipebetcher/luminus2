@@ -358,6 +358,13 @@ pub enum Wrong {
     /// A member stated to be a name the rules know has not the shape
     /// the rule reads (`known.rs`).
     KnownShape,
+    /// A number stands at a type that is neither the `Natural` nor an
+    /// integer type of a closed sign and width.
+    NoNumber,
+    /// A number is not a value of its integer type.
+    DoesNotFit,
+    /// A list stands where no `List` is expected.
+    ListUnexpected,
     /// A lemma a block states it reads a rule of computation from
     /// states none, or is no member of another block (`computation.rs`).
     NoRule,
