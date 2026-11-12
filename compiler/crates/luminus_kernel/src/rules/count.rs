@@ -85,7 +85,7 @@ use std::collections::HashMap;
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{Class, Kind, Kinded, Member};
 
-use crate::rules::action::{FunctionMark, Ran, Reason, Verdict};
+use crate::rules::action::{FunctionMark, Leaned, Ran, Reason, Verdict};
 use crate::rules::check::Check;
 use crate::rules::class::{Answered, Held};
 use crate::rules::evaluate::Kinding;
@@ -281,12 +281,12 @@ impl Began {
 /// one verdict joined over them, and the members not decided yet it
 /// leans on.
 #[derive(Clone, Debug)]
-pub struct Holds {
+pub struct Holds<U> {
     verdict: Verdict,
-    members: Vec<Member>,
+    members: Vec<Leaned<U>>,
 }
 
-impl Default for Holds {
+impl<U> Default for Holds<U> {
     fn default() -> Self {
         Self {
             verdict: Verdict::Term,
@@ -295,9 +295,9 @@ impl Default for Holds {
     }
 }
 
-impl Holds {
+impl<U: Copy> Holds<U> {
     /// Joins what one more part bound in front holds.
-    pub fn join(&mut self, verdict: Verdict, members: &[Member]) {
+    pub fn join(&mut self, verdict: Verdict, members: &[Leaned<U>]) {
         self.verdict = self.verdict.max(verdict);
         if verdict == Verdict::Undecided {
             self.members.extend_from_slice(members);
@@ -665,10 +665,10 @@ pub(crate) struct Count<U, P> {
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
     /// lean on.
-    pub(crate) undecided: Vec<Member>,
+    pub(crate) undecided: Vec<Leaned<U>>,
     /// The members not decided yet that a call or a mention leaned on,
     /// for the events and the functions that name a range of them.
-    pub(crate) leans: Vec<Member>,
+    pub(crate) leans: Vec<Leaned<U>>,
     /// How many reasons that hold whatever is decided were logged.
     pub(crate) acted: u32,
     /// How many tracked functions stand around what is typed now.
@@ -1185,7 +1185,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The members not decided yet that the calls typed since a mark
     /// lean on.
     #[must_use]
-    pub fn undecided_since(&self, mark: Raised) -> &[Member] {
+    pub fn undecided_since(&self, mark: Raised) -> &[Leaned<R::Unknown>] {
         &self.count.undecided[mark.undecided as usize..]
     }
 
@@ -1557,7 +1557,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// part bound in front of a statement of it was counted as bound
     /// there, and the sequence, as a part of what holds it, gives a new
     /// value, or one where a member not decided yet is an action.
-    pub fn gives(&mut self, holds: &Holds) {
+    pub fn gives(&mut self, holds: &Holds<R::Unknown>) {
         match holds.verdict {
             Verdict::NoTerm => self.count.new_values += 1,
             Verdict::Undecided => self.count.undecided.extend_from_slice(&holds.members),
@@ -1817,7 +1817,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         erased: bool,
         verdict: Verdict,
-        members: &[Member],
+        members: &[Leaned<R::Unknown>],
         runs_action: bool,
     ) {
         let place = self.count.place;
@@ -1860,7 +1860,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match (reason, decided) {
             (_, Some(false)) => {}
             (_, Some(true)) => self.count.acted += 1,
-            (Reason::Member(member), None) => self.count.leans.push(member),
+            (Reason::Member(member), None) => self.count.leans.push(Leaned::Member(member)),
             (Reason::Own, None) => self.count.acted += 1,
         }
         self.count.events.push(Event::Reason(reason));
@@ -1884,9 +1884,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Tells whoever runs the rules that what stands here is refused
     /// where a member not decided yet is an action.
-    pub(crate) fn lean_here(&mut self, member: Member) {
+    pub(crate) fn lean_here(&mut self, leaned: Leaned<R::Unknown>) {
         let place = self.count.place;
-        self.run.leans(member, place);
+        self.run.leans(leaned, place);
     }
 
     pub(crate) fn called_through_not_known(&mut self) {
@@ -1941,7 +1941,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The members not decided yet of a range of those leaned on.
-    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Member] {
+    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Leaned<R::Unknown>] {
         &self.count.leans[start as usize..end as usize]
     }
 

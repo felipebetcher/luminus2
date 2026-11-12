@@ -217,14 +217,13 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let (outcome, members) = outcome;
 
     let (typed, found) = outcome.map_err(|stop| blame(check, stop, at))?;
-    // What a statement reserved in front binds is decided now; where its
-    // sequence ended, the statement around the walk is told as where
-    // none was reserved.
-    let open = match walk.reservation {
-        Some(reservation) => crate::front::settle(check, reservation, (raised, members))?,
-        None => false,
-    };
-    if !open && raised != luminus_kernel::Verdict::Term {
+    // What a statement reserved in front binds is decided now: its
+    // sequence, and the functions around it, leaned on it until then.
+    let reserved = walk.reservation.is_some();
+    if let Some(reservation) = walk.reservation {
+        crate::front::settle(check, reservation, (raised, members))?;
+    }
+    if !reserved && raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
         if walk.statement.is_some() && check.run().statements_open.last() == walk.statement.as_ref()

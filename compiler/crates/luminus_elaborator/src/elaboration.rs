@@ -416,7 +416,16 @@ pub(crate) struct Elaboration<'s> {
     /// The binders `Self` is applied to first, inside a `type` a block
     /// binds.
     pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
-    pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<luminus_terms::Member>)>,
+    pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<crate::front::Leaned>)>,
+    /// The statements reserved in front whose part is not walked yet,
+    /// each with the serial of its sequence and the unknown that names
+    /// it: a sequence that ends before one is settled leans on it.
+    pub(crate) reservations_open: Vec<(u32, Unknown)>,
+    /// What the part of each statement reserved in front gave once it
+    /// was walked, for whatever leaned on the statement
+    /// (`front::decided`).
+    pub(crate) reserved:
+        HashMap<Unknown, (luminus_kernel::Verdict, Vec<crate::front::Leaned>), WordBuildHasher>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
     pub(crate) writes: Option<std::collections::HashMap<Node, Vec<&'s str>>>,
@@ -465,7 +474,7 @@ pub(crate) struct Elaboration<'s> {
     /// (`definition.rs`, `state_known`).
     pub(crate) known_owed: Vec<(&'s str, Member)>,
     /// The places that are refused where a member is an action.
-    pub(crate) leans: Vec<(Member, Place)>,
+    pub(crate) leans: Vec<(crate::front::Leaned, Place)>,
     /// The bindings that stand for a call only where the members they
     /// lean on are no actions.
     /// The bindings whose values wait for the end of the block, which
@@ -539,6 +548,8 @@ impl<'s> Elaboration<'s> {
             local_members: Vec::new(),
             self_closed: None,
             held_late: Vec::new(),
+            reservations_open: Vec::new(),
+            reserved: HashMap::default(),
             writes: None,
             ends: Vec::new(),
             loops: Vec::new(),
@@ -1202,9 +1213,13 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(mention)
     }
 
-    fn leans(&mut self, member: Member, place: Option<Place>) {
+    fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {
+        crate::front::decided(&self.reserved, leaned, |member| self.acts(member))
+    }
+
+    fn leans(&mut self, leaned: crate::front::Leaned, place: Option<Place>) {
         let place = place.unwrap_or_else(|| self.place(self.standing_at));
-        self.leans.push((member, place));
+        self.leans.push((leaned, place));
     }
 
     fn read(&self, block: &'s Arc<Block>, member: Member, part: Part) {

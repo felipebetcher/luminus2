@@ -5,6 +5,7 @@
 //!
 //! Time: each is O(1) beside the quote of the value it writes back.
 
+use crate::rules::action::Leaned;
 use std::sync::Arc;
 
 use luminus_terms::{Block, Bound, Form, Member, Read as _, Target as Import, Term, Unknown};
@@ -408,7 +409,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         sequence: &mut Sequence<Unknown>,
         (mut part, began): (Typed<Unknown>, &crate::rules::count::Began),
         verdict: Verdict,
-        members: &[Member],
+        members: &[Leaned<Unknown>],
         name: Option<&str>,
         constant: bool,
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
@@ -489,6 +490,10 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let environment = self.run.writing().environment_now();
         let read = self.evaluate(term, environment)?;
         self.state.region.locals[local.0].value = Some(read);
+        // A function whose body holds the statement leans on it until it
+        // is settled: a call through the function asks then whether the
+        // part gave a new value (`Run::decided`).
+        self.count.leans.push(Leaned::Reserved(value));
         Ok((
             binding,
             Reserved {
@@ -512,7 +517,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         reserved: Reserved,
         verdict: Verdict,
-        members: &[Member],
+        members: &[Leaned<Unknown>],
     ) -> Result<(), Wrong> {
         let local = reserved.local;
         let depth = self.run.writing().builder.unknown_depth(reserved.value);
@@ -595,8 +600,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// leans on are: the call it binds gives a new value where one of
     /// them is an action, and the name has no value; otherwise its value
     /// is the call. Solving the unknown wakes what waited on it. O(1).
-    pub fn settle_late(&mut self, late: Late, acts: impl Fn(Member) -> bool) {
-        let term = match late.members.iter().any(|member| acts(*member)) {
+    pub fn settle_late(&mut self, late: Late, acts: impl Fn(Leaned<Unknown>) -> bool) {
+        let term = match late.members.iter().any(|leaned| acts(*leaned)) {
             true => {
                 self.state.region.locals[late.local.0].value = None;
                 late.name
@@ -615,7 +620,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
 #[must_use]
 pub struct Late {
     local: crate::rules::value::Local<Unknown>,
-    members: Vec<Member>,
+    members: Vec<Leaned<Unknown>>,
     value: Term,
     name: Term,
     unknown: Unknown,
@@ -643,6 +648,13 @@ pub struct Reserved {
 }
 
 impl Reserved {
+    /// The unknown that stands for the value of the name, by which a
+    /// verdict that leans on the statement names it (`Leaned::Reserved`).
+    #[must_use]
+    pub fn unknown(&self) -> Unknown {
+        self.value
+    }
+
     /// The name the statement binds.
     #[must_use]
     pub fn local(&self) -> crate::rules::value::Local<Unknown> {

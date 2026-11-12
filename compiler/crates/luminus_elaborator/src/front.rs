@@ -44,7 +44,9 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
+use luminus_structures::WordBuildHasher;
 use luminus_terms::Unknown;
+use std::collections::HashMap;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{Writing, stand_at};
@@ -298,7 +300,7 @@ fn bind<'s>(
     (node, began, name): (Node, &Began, Option<&'s str>),
     typed: Typed<Unknown>,
     (verdict, constant): (Verdict, bool),
-    members: &[luminus_terms::Member],
+    members: &[Leaned],
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
@@ -363,6 +365,10 @@ pub(crate) fn reserved(
     let serial = writing.serial;
     put(check, writing);
     let (binding, reserved) = made?;
+    check
+        .run_mut()
+        .reservations_open
+        .push((serial, reserved.unknown()));
     check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
@@ -379,26 +385,60 @@ pub(crate) struct Reservation {
 }
 
 /// Decides what a statement reserved in front binds, once its part was
-/// walked, by the verdict of what was typed in it; the sequence it
-/// stands in holds that verdict when it ends. The answer is whether that
-/// sequence was still open: once it ended, what holds it was written,
-/// and whoever took up the walk says what follows.
+/// walked, by the verdict of what was typed in it, and keeps that
+/// verdict for whatever leaned on the statement (`Leaned::Reserved`).
+/// The sequence it stands in holds the verdict when it ends; where it
+/// ended first, it leaned on the statement there (`Writing::finish`),
+/// and so did each function whose body holds it.
 pub(crate) fn settle(
     check: &mut Ck<'_>,
     reservation: Reservation,
-    (verdict, members): (Verdict, Vec<luminus_terms::Member>),
-) -> Elab<bool> {
+    (verdict, members): (Verdict, Vec<Leaned>),
+) -> Elab<()> {
     let local = reservation.reserved.local();
+    let unknown = reservation.reserved.unknown();
     check.settle_reserved(reservation.reserved, verdict, &members)?;
     decided_late(check, Value::Local(local))?;
     let run = check.run_mut();
-    if run.sequences_ended[reservation.serial as usize] {
-        return Ok(verdict == Verdict::Term);
+    run.reservations_open.retain(|(_, open)| *open != unknown);
+    if !run.sequences_ended[reservation.serial as usize] && verdict != Verdict::Term {
+        run.held_late
+            .push((reservation.serial, verdict, members.clone()));
     }
-    if verdict != Verdict::Term {
-        run.held_late.push((reservation.serial, verdict, members));
+    run.reserved.insert(unknown, (verdict, members));
+    Ok(())
+}
+
+/// What a verdict leaned on, for the call that leaned on it.
+pub(crate) type Leaned = luminus_kernel::Leaned<Unknown>;
+
+/// Whether what a verdict leaned on makes the call a new value, where
+/// each member is as `acts` says: none where something is not decided
+/// yet. A statement reserved in front is what its part gave, which may
+/// lean on others in turn: a walk of those, O(what it reaches).
+pub(crate) fn decided(
+    reserved: &HashMap<Unknown, (Verdict, Vec<Leaned>), WordBuildHasher>,
+    leaned: Leaned,
+    acts: impl Fn(luminus_terms::Member) -> Option<bool>,
+) -> Option<bool> {
+    let mut open = false;
+    let mut next = vec![leaned];
+    while let Some(leaned) = next.pop() {
+        match leaned {
+            Leaned::Member(member) => match acts(member) {
+                Some(true) => return Some(true),
+                Some(false) => {}
+                None => open = true,
+            },
+            Leaned::Reserved(unknown) => match reserved.get(&unknown) {
+                Some((Verdict::NoTerm, _)) => return Some(true),
+                Some((Verdict::Term, _)) => {}
+                Some((Verdict::Undecided, members)) => next.extend_from_slice(members),
+                None => open = true,
+            },
+        }
     }
-    Ok(true)
+    (!open).then_some(false)
 }
 
 /// A part of the source as its name is written: its tokens with one space

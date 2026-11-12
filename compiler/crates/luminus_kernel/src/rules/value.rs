@@ -706,7 +706,7 @@ pub struct Region<U> {
     /// The variables those terms read, each with a field or `WHOLE`.
     pub(crate) read_entries: Vec<(u32, u32)>,
     /// The members the provisional bindings lean on.
-    pub(crate) provisional: Vec<Member>,
+    pub(crate) provisional: Vec<crate::rules::action::Leaned<U>>,
     pub(crate) trail: Vec<Cell<U>>,
     checkpoints: u32,
     /// Where the region stood when the run of the machine in work

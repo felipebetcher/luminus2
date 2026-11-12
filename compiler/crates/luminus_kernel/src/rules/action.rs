@@ -69,6 +69,16 @@ pub enum Verdict {
     NoTerm,
 }
 
+/// What a verdict not decided yet leans on: a member of the block in
+/// work whose answer is not known yet, or a statement reserved in front
+/// whose part is not walked yet (`Check::reserve`), which gives a new
+/// value or a term once it is. The kernel's own run has neither.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Leaned<U> {
+    Member(Member),
+    Reserved(U),
+}
+
 /// A reason for the member in work to be an action.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Reason {
@@ -177,7 +187,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: Value<R::Unknown>,
         function_type: Value<R::Unknown>,
         kind: Kind,
-        members: &mut Vec<Member>,
+        members: &mut Vec<Leaned<R::Unknown>>,
     ) -> Rule<'s, (Verdict, bool), R> {
         match kind {
             // An erased function runs nothing: its call is what it
@@ -213,7 +223,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn known(
         &mut self,
         value: Value<R::Unknown>,
-        members: &mut Vec<Member>,
+        members: &mut Vec<Leaned<R::Unknown>>,
     ) -> Rule<'s, Verdict, R> {
         let mut value = self.state.force(&self.run, value)?;
         loop {
@@ -255,7 +265,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             Some(true) => Verdict::NoTerm,
                             Some(false) => Verdict::Term,
                             None => {
-                                members.push(global.member);
+                                members.push(Leaned::Member(global.member));
                                 Verdict::Undecided
                             }
                         });
@@ -280,7 +290,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         start: u32,
         count: u32,
-        members: &mut Vec<Member>,
+        members: &mut Vec<Leaned<R::Unknown>>,
     ) -> Rule<'s, Verdict, R> {
         let mut verdict = Verdict::Term;
         for position in 0..count {
@@ -295,7 +305,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a call through a function written in place runs.
-    fn ran_by(&mut self, closure: Closure, members: &mut Vec<Member>) -> Verdict {
+    fn ran_by(&mut self, closure: Closure, members: &mut Vec<Leaned<R::Unknown>>) -> Verdict {
         let node = self.state.region.closures[closure.0];
         // A function of another block is reached only through a
         // definition that is no action, whose body runs none.
@@ -306,19 +316,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// What a call through a function of the block in work runs.
-    fn ran_of(&mut self, term: Term, members: &mut Vec<Member>) -> Verdict {
+    fn ran_of(&mut self, term: Term, members: &mut Vec<Leaned<R::Unknown>>) -> Verdict {
         match self.state.region.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
                 let mut verdict = Verdict::Term;
                 for at in start..end {
-                    let member = self.leaned(at, at + 1)[0];
-                    match self.run.acts(member) {
+                    let leaned = self.leaned(at, at + 1)[0];
+                    match self.run.decided(leaned) {
                         Some(true) => return Verdict::NoTerm,
                         Some(false) => {}
                         None => {
-                            members.push(member);
+                            members.push(leaned);
                             verdict = Verdict::Undecided;
                         }
                     }

@@ -74,7 +74,7 @@
 //! of a binder.
 
 use luminus_terms::{
-    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Member, Name, Read,
+    Binder, Bound, Class, Declaration, Default, Form, Kind, Kinded, Known, Name, Read,
     SequenceStatement, Site, StatementCursor, Target, Term, Variable,
 };
 
@@ -2155,7 +2155,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         type_: Value<R::Unknown>,
         value: Value<R::Unknown>,
         verdict: Verdict,
-        members: &[Member],
+        members: &[crate::rules::action::Leaned<R::Unknown>],
     ) -> Result<Value<R::Unknown>, Wrong> {
         let name = match verdict {
             Verdict::NoTerm => {

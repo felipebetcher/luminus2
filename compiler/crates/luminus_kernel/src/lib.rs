@@ -7,7 +7,7 @@ mod writer;
 pub use luminus_structures::Stacks;
 pub use oracle::admit::{Admitted, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks};
-pub use rules::action::{Ran, Reason, Verdict};
+pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::check::Check;
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::count::{

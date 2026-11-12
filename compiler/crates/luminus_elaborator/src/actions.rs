@@ -79,11 +79,18 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     }
     let acts: Vec<bool> = rank.iter().map(|rank| *rank > 0).collect();
     let rank = rank;
+    // A statement reserved in front whose part was never walked stands in
+    // a statement that failed, which says why.
+    let reserved = std::mem::take(&mut run.reserved);
+    let gives_new_value = |leaned| {
+        crate::front::decided(&reserved, leaned, |member: Member| Some(acts[member.index()]))
+            .unwrap_or(false)
+    };
     for late in std::mem::take(&mut run.late) {
         // What waited on the value in its statement was kept apart
         // (`late_comparisons`): its statement's list of waits is gone.
         check.run_mut().unknowns[late.unknown().index()].waiting = None;
-        check.settle_late(late, |member| acts[member.index()]);
+        check.settle_late(late, gives_new_value);
     }
     check.run_mut().ready.clear();
     for kept in std::mem::take(&mut check.run_mut().late_comparisons) {
@@ -100,8 +107,8 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     }
 
     let run = check.run_mut();
-    for (member, place) in std::mem::take(&mut run.leans) {
-        if acts[member.index()] {
+    for (leaned, place) in std::mem::take(&mut run.leans) {
+        if gives_new_value(leaned) {
             run.diagnostics.push(Diagnostic::new(
                 Code::CallIsNoTerm,
                 place,

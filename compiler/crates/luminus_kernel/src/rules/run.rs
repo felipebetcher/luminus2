@@ -111,6 +111,17 @@ pub trait Run<'s>: Sized {
         Some(self.root().acts(member).is_action())
     }
 
+    /// Whether what a verdict leaned on makes the call a new value; none
+    /// where it is not decided yet. A statement reserved in front is one
+    /// once its part was walked and found to give a new value, or to lean
+    /// on what is decided so. The kernel's run reserves none.
+    fn decided(&self, leaned: crate::rules::action::Leaned<Self::Unknown>) -> Option<bool> {
+        match leaned {
+            crate::rules::action::Leaned::Member(member) => self.acts(member),
+            crate::rules::action::Leaned::Reserved(_) => None,
+        }
+    }
+
     /// Whether the cycle of calls of a definition of the block in work
     /// is whole where the rules stand: its body and the bodies of all it
     /// mentions are written and seen to end (`termination.rs`). Only
@@ -181,7 +192,7 @@ pub trait Run<'s>: Sized {
     /// Told that what stands at a place is refused where a member not
     /// decided yet is an action: a call of it where nothing runs. Only
     /// who answers `acts` with none is told.
-    fn leans(&mut self, _member: Member, _place: Self::Place) {}
+    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Self::Place) {}
 
     /// Told each time a rule reads a part of a member of another block.
     /// Every such read goes through here, so whoever keeps what a block

@@ -2377,7 +2377,7 @@ pub(crate) struct Writing<'s> {
     /// What the parts bound in front of its statements hold: where one
     /// gives a new value, or leans on a member not decided yet, the
     /// sequence does, to whatever it stands in.
-    pub(crate) holds: luminus_kernel::Holds,
+    pub(crate) holds: luminus_kernel::Holds<Unknown>,
     /// Where the statement in work began: what is bound in front of it
     /// stands there (`Check::in_front`).
     pub(crate) statement: luminus_kernel::StatementDepth,
@@ -2535,6 +2535,16 @@ impl<'s> Writing<'s> {
             }
             *of != serial
         });
+        // A statement reserved in it whose part is not walked yet is a
+        // call whose verdict is not known: the sequence leans on it.
+        for &(of, unknown) in &run.reservations_open {
+            if of == serial {
+                holds.join(
+                    luminus_kernel::Verdict::Undecided,
+                    &[luminus_kernel::Leaned::Reserved(unknown)],
+                );
+            }
+        }
         check.gives(&holds);
         let took = self.sequence.took();
         let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);

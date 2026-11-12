@@ -72,17 +72,17 @@ no_constructor = function (word: Word) -> Word {
     word
 };
 
-// A call whose callee has no type yet when its statement ends, and which
-// then turns out to give a value used once, is refused: the statement
-// bound its name as the value of the call, and such a call gives a new
-// value each time.
+// A call whose callee has no type yet when its sequence ends, and which
+// then turns out to give a value used once: the statement reserved for
+// it binds a new value, and the lambda, with the call it is given to,
+// leaned on that statement until its callee was known.
 both = function (A: Type = _, B: Type = _, C: Type = _, f: function (a: A, b: B) -> C, a: A, b: B) -> C {
     f(a, b)
 };
-too_late = function (resource: Resource) -> Resource {
+named_late = function (resource: Resource) -> Resource {
     both(
         function (g, taken) {
-            held = g(taken); //~ ERROR LUS2002
+            held = g(taken);
             held
         },
         eat,
