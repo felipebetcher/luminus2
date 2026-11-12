@@ -1,0 +1,14 @@
+// Two sequences of two terms that stop at a statement taking apart one
+// value that waits are one where their statements are: the type of a call
+// written back by the checker, and the type written by hand again, convert
+// with the type the definition states.
+external e: Natural;
+Box = type (n: Natural) { Make };
+made = function () -> Box({ .Successor(m) = e else { .Zero { .Zero } }; m }) { .Make };
+bound = function () -> Natural { b = made(); .Zero };
+again = function () -> Box({ .Successor(m) = e else { .Zero { .Zero } }; m }) { made() };
+
+// Their statements are one; what an arm gives differs.
+other = function () -> Box({ .Successor(m) = e else { .Zero { .Successor(.Zero) } }; m }) {
+    made() //~ ERROR LUS2001
+};

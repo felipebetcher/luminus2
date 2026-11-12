@@ -1463,6 +1463,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The type of a value that waits: that of its head, then one step
     /// for each elimination. None where the head is an unknown. O(the
     /// eliminations) the first time for a neutral, O(1) after.
+    /// The type a declared member gives at its arguments; none where
+    /// it is applied and its type is no function type.
+    fn member_gives(
+        &mut self,
+        rigid: crate::rules::value::Rigid,
+    ) -> Answer<Option<Value<R::Unknown>>> {
+        let member = self.state.region.rigids[rigid.0];
+        let declared =
+            self.state
+                .declared_type(&self.run, member.global, member.at, member.site)?;
+        let Some(given) = member.arguments else {
+            return Ok(Some(declared));
+        };
+        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for position in 0..given.count {
+            let argument = self.state.region.value(given.start + position);
+            self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
+        }
+        Ok(Some(self.result(&telescope)?))
+    }
+
     pub(crate) fn type_of_waiting(
         &mut self,
         waiting: Value<R::Unknown>,
@@ -1470,6 +1494,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let neutral = match waiting {
             Value::Local(local) => return Ok(Some(self.state.region.locals[local.0].type_)),
             Value::Neutral(neutral) => neutral,
+            // What a declared member gives, with no elimination after it.
+            Value::Rigid(rigid)
+                if self
+                    .state
+                    .has_no_body(&self.run, self.state.region.rigids[rigid.0].global) =>
+            {
+                return self.member_gives(rigid);
+            }
             _ => return Ok(None),
         };
         // The eliminations from the neutral in to its head, or to one
@@ -1504,26 +1536,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                     // What a declared member gives at its arguments.
                     Head::Member(rigid) => {
-                        let member = self.state.region.rigids[rigid.0];
-                        let declared = self.state.declared_type(
-                            &self.run,
-                            member.global,
-                            member.at,
-                            member.site,
-                        )?;
-                        let gives = match member.arguments {
-                            None => declared,
-                            Some(given) => {
-                                let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                                    return Ok(None);
-                                };
-                                let mut telescope = self.telescope_of(closure)?;
-                                for position in 0..given.count {
-                                    let argument = self.state.region.value(given.start + position);
-                                    self.give(&mut telescope, argument.ok_or(Wrong::Malformed)?)?;
-                                }
-                                self.result(&telescope)?
-                            }
+                        let Some(gives) = self.member_gives(rigid)? else {
+                            return Ok(None);
                         };
                         (gives, Value::Rigid(rigid))
                     }
@@ -1662,14 +1676,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let waited = left.eliminated().ok_or(Wrong::Malformed)?;
                 self.compare_matches(closure, other, 0, Some(waited), mode)?
             }
-            (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at)))
-                if stopped == at =>
-            {
-                // The names bound before the statement stand in front of
-                // what the sequence reads of its scope.
-                let node = self.state.region.closures[closure.0];
-                let before = self.state.names_before(&self.run, node, stopped)?;
-                self.compare_matches(closure, other, before, None, mode)?
+            (Some(Elimination::Take(closure, stopped)), Some(Elimination::Take(other, at))) => {
+                let waited = left.eliminated().ok_or(Wrong::Malformed)?;
+                self.compare_takes((closure, stopped), (other, at), waited, mode)?
             }
             (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
                 equal_if(left == right)
@@ -1828,6 +1837,83 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 one = self.state.project(&self.run, one, field)?;
                 other = self.state.project(&self.run, other, field)?;
             }
+            answer = answer.and(self.compare(one, other, mode)?);
+            if answer == Conversion::Different {
+                break;
+            }
+        }
+        Ok(answer)
+    }
+
+    /// Two sequences stopped at a statement that takes apart one value
+    /// that waits. Of one term at one statement, they are one where what
+    /// the term reads of their scopes is, the names bound before the
+    /// statement among it. Of two terms, as two `match`es of two terms:
+    /// one where their statements are for the same constructors, and the
+    /// two sequences taken up at each of those constructors over the same
+    /// new variables, and at one their branches leave to the default, are
+    /// one. O(the branches) comparisons.
+    fn compare_takes(
+        &mut self,
+        (left, stopped): (Closure, u32),
+        (right, at): (Closure, u32),
+        waited: Value<R::Unknown>,
+        mode: Mode,
+    ) -> Answer<Conversion<R::Unknown>> {
+        let (one, other) = (
+            self.state.region.closures[left.0],
+            self.state.region.closures[right.0],
+        );
+        if stopped == at && self.state.same_term(one, other) {
+            // The names bound before the statement stand in front of
+            // what the sequence reads of its scope.
+            let before = self.state.names_before(&self.run, one, stopped)?;
+            return self.compare_matches(left, right, before, None, mode);
+        }
+        let (constructor, mut others, default) = self.state.take_arms(&self.run, one, stopped)?;
+        let (other_constructor, mut other_others, other_default) =
+            self.state.take_arms(&self.run, other, at)?;
+        others.sort_unstable();
+        other_others.sort_unstable();
+        if (constructor, &others, default) != (other_constructor, &other_others, other_default) {
+            return Ok(Conversion::Different);
+        }
+        let Some(type_) = self.type_of_waiting(waited)? else {
+            return Ok(Conversion::Different);
+        };
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            return Ok(Conversion::Different);
+        };
+        let former = self.state.region.rigids[former.0];
+        let constructors = self.state.constructors(&self.run, former.global);
+        let mut arms = vec![constructor];
+        arms.extend(&others);
+        // The default stands for every other constructor alike: one is
+        // enough to take both up at.
+        if default
+            && let Some(left_out) =
+                (0..constructors.len() as u32).find(|number| !arms.contains(number))
+        {
+            arms.push(left_out);
+        }
+        let mut answer = Conversion::Equal;
+        for number in arms {
+            let Some(&member) = constructors.get(number as usize) else {
+                return Err(Wrong::Malformed);
+            };
+            let constructor = Global {
+                source: former.global.source,
+                member,
+            };
+            let built = self.constructed(former, constructor, Environment::EMPTY)?;
+            let one = self.state.eliminate_value(
+                &self.run,
+                built.value,
+                Elimination::Take(left, stopped),
+            )?;
+            let other =
+                self.state
+                    .eliminate_value(&self.run, built.value, Elimination::Take(right, at))?;
             answer = answer.and(self.compare(one, other, mode)?);
             if answer == Conversion::Different {
                 break;

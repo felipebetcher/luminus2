@@ -616,6 +616,38 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok((written, default.is_some()))
     }
 
+    /// The arms of a statement that takes a value apart, at a cursor of
+    /// the sequence of a closure: the constructor it is for, those its
+    /// other branches are for, and whether it has a default branch.
+    /// O(the branches).
+    pub(crate) fn take_arms<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+        cursor: u32,
+    ) -> Result<(u32, Vec<u32>, bool), Wrong> {
+        let Form::Sequence { statements, .. } = self.form(run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        match statements.read(statements.at(cursor)) {
+            Some((
+                SequenceStatement::Take {
+                    constructor,
+                    others,
+                    default,
+                    ..
+                },
+                _,
+            )) => Ok((
+                constructor,
+                others.iter().map(|(number, _)| number).collect(),
+                default.is_some(),
+            )),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
     /// The body of an arm of the `match` of a closure at values for the
     /// names it binds.
     pub(crate) fn enter_branch<R: Run<'s, Unknown = U>>(

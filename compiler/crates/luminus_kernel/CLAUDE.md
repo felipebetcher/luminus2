@@ -304,7 +304,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - Two `match`es that wait are compared by the value each waits on and by
   what the term reads of its environment (`reads.rs`): a variable read
   only through fields at those fields; two of two terms by their motives
-  and branches.
+  and branches. Two sequences stopped at a statement that takes one value
+  apart are compared the same way: of one term at one statement by what
+  it reads, the names bound before among it; of two terms by the
+  constructors their statements are for, each sequence taken up at each
+  of those over the same new variables.
 - `equality.rs` is `Equal`, `cast` and `ap`. An `Equal` stays its former
   as a value and `row` opens it by the head of the type of its sides. A
   row over binders or fields is a telescope that gives the types of the
