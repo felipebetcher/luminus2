@@ -311,10 +311,12 @@ impl TermBuilder {
             .known = known;
     }
 
-    /// States that the check of the block reads a rule of computation:
-    /// `lemma` is a mention of the lemma of the rule, at a site of its
-    /// own where the block of the lemma has levels. The kernel reads the
-    /// rules stated and no other.
+    /// States that the check of the block reads a member no term of it
+    /// need mention: the lemma of a rule of computation, or the member
+    /// that reads the number of an integer of a fixed type, by which two
+    /// such integers are equal. `lemma` is a mention of it, at a site of
+    /// its own where its block has levels. The kernel reads those
+    /// stated and no other.
     pub fn state_rule(&mut self, lemma: Term) {
         self.rules.push(lemma);
     }

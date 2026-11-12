@@ -147,6 +147,21 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// Asked for the mention, in the block in work, of the member that
+    /// reads the number of an integer of a fixed type: the one stated
+    /// `NaturalOf` of that former, or `IntegerOf` where `signed`. The
+    /// equality of two such integers is the equality of what it gives
+    /// of each (`equality.rs`). None where the block states no such
+    /// mention, and that equality then stays as it is written.
+    fn number_read(
+        &mut self,
+        _fixed: &'s Arc<Block>,
+        _former: Member,
+        _signed: bool,
+    ) -> Option<Term> {
+        None
+    }
+
     /// Asked whether `lower + steps <= upper` holds between two levels,
     /// none being the lowest level (`level.rs`). The kernel looks the fact
     /// up in what the block states; whoever records the levels of a block

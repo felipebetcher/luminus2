@@ -192,21 +192,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             {
                 return Ok(false);
             }
-            let Value::FunctionType(_) = self.weak_head(type_)? else {
+            // `function (width: Width, x: FixedInteger(.Unsigned, width))
+            // -> Natural`, or `function (sign: Sign, width: Width, x:
+            // FixedInteger(sign, width)) -> Integer`: the row of two
+            // such integers calls it at the arguments of their type
+            // (`equality.rs`).
+            let Some(Known::FixedInteger { sign, width }) = self.known_name(fixed) else {
                 return Ok(false);
             };
-            let count = self.telescope(type_)?.count();
-            let Some((types, _, to)) = self.opened_binders(type_, count)? else {
+            let (sign, width) = (self.companion(fixed, sign)?, self.companion(fixed, width)?);
+            let signed = matches!(computed, Computed::IntegerOf { .. });
+            let Some((types, variables, to)) = self.opened_binders(type_, 2 + u32::from(signed))?
+            else {
                 return Ok(false);
             };
-            let Some(&last) = types.last() else {
-                return Ok(false);
+            let keys = match signed {
+                true => {
+                    if !(self.is_bare(types[0], sign)? && self.is_bare(types[1], width)?) {
+                        return Ok(false);
+                    }
+                    [variables[0], variables[1]]
+                }
+                false => {
+                    if !self.is_bare(types[0], width)? {
+                        return Ok(false);
+                    }
+                    // The first constructor of the sign, with no argument.
+                    let Some(&unsigned) = self.state.constructors(&self.run, sign).first() else {
+                        return Ok(false);
+                    };
+                    let unsigned = self.state.bare(Global {
+                        source: sign.source,
+                        member: unsigned,
+                    });
+                    [Value::Rigid(unsigned), variables[0]]
+                }
             };
-            let Value::Rigid(last) = self.weak_head(last)? else {
-                return Ok(false);
-            };
-            let last = self.state.region.rigids[last.0].global;
-            return Ok(self.state.same_global(last, fixed) && self.is_bare(to, result)?);
+            let last = types[types.len() - 1];
+            return Ok(self.is_at(last, fixed, &keys)? && self.is_bare(to, result)?);
         }
         let Some(natural) = computed.natural() else {
             return Ok(false);

@@ -48,7 +48,8 @@ use std::sync::{Arc, Mutex};
 
 use luminus_structures::WordBuildHasher;
 use luminus_terms::{
-    Block, Class, Declaration, Form, Import, Member, Never, OneKind, Read, Site, Target, Term,
+    Block, Class, Computed, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Site,
+    Target, Term,
 };
 
 use crate::action::Reason;
@@ -417,11 +418,15 @@ pub(crate) struct Admission<'s> {
     stated: Option<&'s Stated>,
 }
 
-/// The rules of computation a block states it reads: the rules, and the
-/// mention of the lemma of each, by the lemma.
+/// What a block states it reads beside what its terms mention: the
+/// rules of computation, with the mention of the lemma of each, by the
+/// lemma; and the members that read the number of an integer of a fixed
+/// type, by the former of that type and by whether the number has a
+/// sign.
 pub(crate) struct Stated {
     rules: Rules,
     mentions: HashMap<Symbol, Term>,
+    numbers: HashMap<(Symbol, bool), Term>,
 }
 
 impl Stated {
@@ -433,17 +438,29 @@ impl Stated {
     /// # Errors
     ///
     /// `NoRule` where a mention stated is of a member of the block, or
-    /// of one that states no rule.
+    /// of one that states no rule and is stated to read no number.
     pub(crate) fn of(block: &Block) -> Result<Self, Wrong> {
         let mut stated = Self {
             rules: Rules::new(),
             mentions: HashMap::new(),
+            numbers: HashMap::new(),
         };
         for &mention in block.rules() {
             let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
                 return Err(Wrong::NoRule);
             };
             let (lemma, member) = block.imported(import);
+            if let Some(Known::Computed(
+                computed @ (Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. }),
+            )) = lemma.known(member)
+            {
+                let (of, former) = crate::rules::named(lemma, fixed);
+                let signed = matches!(computed, Computed::IntegerOf { .. });
+                stated
+                    .numbers
+                    .insert((Symbol::of(of, former), signed), mention);
+                continue;
+            }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
             stated.rules = stated.rules.with(Arc::new(rule));
             stated.mentions.insert(Symbol::of(lemma, member), mention);
@@ -521,6 +538,12 @@ impl<'s> Run<'s> for Admission<'s> {
         let (lemma, member) = rule.lemma();
         let stated = self.stated?;
         stated.mentions.get(&Symbol::of(lemma, member)).copied()
+    }
+
+    fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
+        let stated = self.stated?;
+        let key = (Symbol::of(fixed, former), signed);
+        stated.numbers.get(&key).copied()
     }
 
     fn fact(

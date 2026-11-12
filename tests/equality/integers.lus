@@ -1,0 +1,24 @@
+// Two integers of a fixed type are equal where their numbers are: the
+// number each has as a `Natural` where the type is unsigned, and as an
+// `Integer` where it is signed or its sign is not known.
+
+unsigned = function (a: u8, b: u8, same: Equal(a, b)) -> Equal(natural(a), natural(b)) { same };
+back = function (a: u64, b: u64, same: Equal(natural(a), natural(b))) -> Equal(a, b) { same };
+signed = function (a: i8, b: i8, same: Equal(a, b)) -> Equal(integer(a), integer(b)) { same };
+signed_back = function (a: i32, b: i32, same: Equal(integer(a), integer(b))) -> Equal(a, b) { same };
+any_sign = function (
+    sign: Sign,
+    a: FixedInteger(sign, .Bits16),
+    b: FixedInteger(sign, .Bits16),
+    same: Equal(integer(a), integer(b)),
+) -> Equal(a, b) {
+    same
+};
+
+// A literal is its number.
+written = function (a: u8, same: Equal(a, 7)) -> Equal(natural(a), 7) { same };
+low = function (a: i8, same: Equal(integer(a), -128)) -> Equal(a, -128) { same };
+
+// Two literals are equal or not at once.
+one: Equal(7, 7, T = u8) = .Reflexivity;
+never = function (same: Equal(7, 8, T = u8)) -> Empty { same };

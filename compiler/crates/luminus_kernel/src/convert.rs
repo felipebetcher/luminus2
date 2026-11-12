@@ -737,8 +737,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(equality) => check.row(equality),
             None => Ok(Some(crate::equality::Row::Type(value))),
         };
-        let (Some(one), Some(other)) = (row(self, one, left)?, row(self, other, right)?) else {
-            return Ok(Some(Conversion::Different));
+        // Of two equalities, one that stands for nothing else is compared
+        // as it is with what the other stands for:
+        // `Equal(natural(a), natural(b))` beside the `Equal(a, b)` of two
+        // integers of a fixed type.
+        let both = one.is_some() && other.is_some();
+        let (one, other) = match (row(self, one, left)?, row(self, other, right)?) {
+            (Some(one), Some(other)) => (one, other),
+            (Some(one), None) if both => (one, crate::equality::Row::Type(right)),
+            (None, Some(other)) if both => (crate::equality::Row::Type(left), other),
+            _ => return Ok(Some(Conversion::Different)),
         };
         // The row of the equality of two applications of a `type` that
         // holds itself holds that equality again. The rows are

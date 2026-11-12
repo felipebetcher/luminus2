@@ -1,0 +1,10 @@
+// The equality of two integers of a fixed type is the equality of their
+// two numbers and of no others.
+
+other = function (a: i8, b: i8, same: Equal(a, b)) -> Equal(integer(a), integer(a)) {
+    same //~ ERROR LUS2001
+};
+unsigned_as_signed = function (a: u8, b: u8, c: u8, same: Equal(a, b)) -> Equal(natural(a), natural(c)) {
+    same //~ ERROR LUS2001
+};
+differ: Equal(7, 8, T = u8) = .Reflexivity; //~ ERROR LUS2001

@@ -1045,6 +1045,58 @@ impl<'s> Run<'s> for Elaboration<'s> {
         Some(mention)
     }
 
+    fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
+        // `natural` or `integer` of the library: of the file where it is
+        // the one that declares them, of the modules always in scope
+        // otherwise, whatever they export.
+        let name = if signed { "integer" } else { "natural" };
+        let names: &'s Names = self.names;
+        let own = names
+            .header
+            .knows
+            .then(|| names.entries.get(name).map(|named| &named.stands))
+            .flatten();
+        let stands = match own {
+            Some(stands) => Some(stands),
+            None => names
+                .header
+                .bare
+                .iter()
+                .filter(|module| module.knows())
+                .find_map(|module| self.known_field(module, name)),
+        };
+        let Stands::Member(block, member) = stands? else {
+            return None;
+        };
+        // It is the member stated to read the number of this type.
+        let stated = match block.known(*member)? {
+            luminus_terms::Known::Computed(luminus_terms::Computed::NaturalOf {
+                fixed, ..
+            }) if !signed => fixed,
+            luminus_terms::Known::Computed(luminus_terms::Computed::IntegerOf {
+                fixed, ..
+            }) if signed => fixed,
+            _ => return None,
+        };
+        let (of, stated) = match stated {
+            Target::Own(stated) => (block, stated),
+            Target::Imported(import) => block.imported(import),
+        };
+        if !Arc::ptr_eq(of, fixed) || stated != former {
+            return None;
+        }
+        let key = (Arc::as_ptr(block) as usize, *member);
+        if let Some(mention) = self.rule_mentions.get(&key) {
+            return Some(*mention);
+        }
+        let target = self.import(block, *member);
+        let site = block.has_levels().then(|| self.site());
+        let mention = self.builder.mention(target, site);
+        self.builder.state_rule(mention);
+        self.rule_mentions.insert(key, mention);
+        Some(mention)
+    }
+
     fn leans(&mut self, member: Member, place: Option<Place>) {
         let place = place.unwrap_or_else(|| self.place(self.standing_at));
         self.leans.push((member, place));

@@ -71,7 +71,9 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use luminus_terms::{Binder, Block, Declaration, Default, Kind, Known, Read, Term, TermBuilder};
+use luminus_terms::{
+    Binder, Block, Computed, Declaration, Default, Kind, Known, Read, Term, TermBuilder,
+};
 
 use crate::check::Check;
 use crate::run::{Conversion, Part, Refusal, Run, Wrong};
@@ -333,9 +335,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         };
                         match (word(self, equality.left)?, word(self, equality.right)?) {
                             (Some(left), Some(right)) => Some(left == right),
-                            // What the two numbers of two integers that
-                            // are not written out say is not read here.
-                            _ => return Ok(None),
+                            // Any other two are equal where their
+                            // numbers are.
+                            _ => return self.row_of_numbers(equality, of),
                         }
                     }
                     _ => None,
@@ -631,6 +633,88 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => None,
         })
+    }
+
+    /// The row of two integers of a fixed type: the equality of their
+    /// numbers, `natural` of each where the type is unsigned and
+    /// `integer` of each where it is signed or its sign is not known
+    /// (`language/theory.md`, Conversion and equality). The member that
+    /// reads the number is one the block in work states it reads
+    /// (`Run::number_read`), checked here to be stated so of this
+    /// former, where its block was admitted with that shape
+    /// (`known.rs`). None where the block states none.
+    fn row_of_numbers(
+        &mut self,
+        equality: Equality<R::Unknown>,
+        of: Value<R::Unknown>,
+    ) -> Answer<Option<Row<R::Unknown>>> {
+        let Value::Rigid(rigid) = of else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(fixed) = self.state.block_of(node.global) else {
+            return Ok(None);
+        };
+        let signed = match self.numeric(of) {
+            Ok(crate::typing::Numeric::Fixed {
+                signed: Some(false),
+                ..
+            }) => false,
+            Ok(_) | Err(Refusal::Stuck(_)) => true,
+            Err(Refusal::Wrong(wrong)) => return Err(wrong),
+        };
+        let Some(mention) = self.run.number_read(fixed, node.global.member, signed) else {
+            return Ok(None);
+        };
+        let reads = self.evaluate(mention, Environment::EMPTY)?;
+        let read = match reads {
+            Value::Rigid(read) => self.state.region.rigids[read.0].global,
+            Value::Neutral(read) => match self.state.region.neutrals[read.0] {
+                crate::value::NeutralNode {
+                    head: crate::value::Head::Member(read),
+                    elimination: None,
+                    ..
+                } => self.state.region.rigids[read.0].global,
+                _ => return Err(Wrong::NoRule),
+            },
+            _ => return Err(Wrong::NoRule),
+        };
+        let (stated, to) = match self.known_name(read) {
+            Some(Known::Computed(Computed::NaturalOf { natural, fixed })) if !signed => {
+                (fixed, natural)
+            }
+            Some(Known::Computed(Computed::IntegerOf { integer, fixed })) if signed => {
+                (fixed, integer)
+            }
+            _ => return Err(Wrong::NoRule),
+        };
+        let stated = self.companion(read, stated)?;
+        if !self.state.same_global(stated, node.global) {
+            return Err(Wrong::NoRule);
+        }
+        let to = self.companion(read, to)?;
+        let to = self.known_value(to, equality.former.at);
+        // `natural(width, x)` and `integer(sign, width, x)`: the
+        // arguments of the type, the sign aside where it is unsigned.
+        let given = node.arguments.ok_or(Wrong::Malformed)?;
+        let mut keys = Vec::with_capacity(3);
+        for position in u32::from(!signed)..given.count {
+            let key = self.state.region.value(given.start + position);
+            keys.push(key.ok_or(Wrong::Malformed)?);
+        }
+        let mut number = |check: &mut Self, side| {
+            keys.push(side);
+            let arguments = check.values(&keys);
+            keys.pop();
+            check.state.applied(&check.run, reads, arguments)
+        };
+        let (left, right) = (number(self, equality.left)?, number(self, equality.right)?);
+        Ok(Some(Row::Type(self.equal_at(
+            equality.former,
+            to,
+            left,
+            right,
+        ))))
     }
 
     /// `(to: function (p: left) -> right, back: function (q: right) ->
