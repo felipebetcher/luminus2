@@ -221,6 +221,7 @@ impl TermBuilder {
             to: Store::new(),
             terms: vec![0; self.store.nodes.len()],
             raised: HashMap::default(),
+            shifts: std::cell::RefCell::default(),
             imports: vec![None; self.store.imports.len()],
             names: Vec::new(),
             sites: vec![0; self.store.sites as usize],
@@ -329,14 +330,122 @@ impl TermBuilder {
     }
 }
 
-/// A term to copy with its free variables from `cutoff` on raised by
-/// `raise`, as one piece of work of the freezer. A term that sees no such variable, or is raised by nothing, is
-/// the plain copy: `cutoff` and `raise` are then zero.
+/// A term to copy with its free variables raised by a shift, as one
+/// piece of work of the freezer. A term that sees no variable the shift
+/// raises is the plain copy, with no shift.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Piece {
     node: Id<Node>,
+    shift: Shift,
+}
+
+/// How the free variables of a piece are raised: a chain of links, each
+/// raising the variables from its cutoff on, applied from the first. The
+/// solution of an unknown is raised by the binders between its scope
+/// and its mention, from zero, and then by the shift of the piece the
+/// mention stands in, whose cutoff counts the binders entered inside
+/// that piece: a variable the solution names below that cutoff is bound
+/// inside what is raised, and is not raised by it. Two links merge where
+/// the second's cutoff is within the first's raise, so a chain is longer
+/// than one link only where a solution names a binder inside a raised
+/// term. Shifts are numbered in a table of the freezer; zero is none.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Shift(u32);
+
+impl Shift {
+    const NONE: Self = Self(0);
+}
+
+/// One link of a shift, and the shift applied after it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Link {
     cutoff: u32,
     raise: u32,
+    then: Shift,
+}
+
+/// The shifts of a freeze, each link interned. The least cutoff of each
+/// shift is kept: a term free below it is not raised.
+#[derive(Default)]
+struct Shifts {
+    links: Vec<(Link, u32)>,
+    numbers: HashMap<Link, u32, WordBuildHasher>,
+}
+
+impl Shifts {
+    fn link(&mut self, link: Link) -> Shift {
+        if link.raise == 0 {
+            return link.then;
+        }
+        if let Some(&number) = self.numbers.get(&link) {
+            return Shift(number);
+        }
+        let least = match self.get(link.then) {
+            Some((_, least)) => least.min(link.cutoff),
+            None => link.cutoff,
+        };
+        self.links.push((link, least));
+        let number = self.links.len() as u32;
+        self.numbers.insert(link, number);
+        Shift(number)
+    }
+
+    fn get(&self, shift: Shift) -> Option<(Link, u32)> {
+        shift.0.checked_sub(1).map(|at| self.links[at as usize])
+    }
+
+    /// The least cutoff of a shift: none for no shift.
+    fn least(&self, shift: Shift) -> Option<u32> {
+        self.get(shift).map(|(_, least)| least)
+    }
+
+    /// The shift seen under `binders` more binders: each cutoff moves by
+    /// them. O(the links).
+    fn entered(&mut self, shift: Shift, binders: u32) -> Shift {
+        if binders == 0 {
+            return shift;
+        }
+        let mut links = Vec::new();
+        let mut at = shift;
+        while let Some((link, _)) = self.get(at) {
+            links.push(link);
+            at = link.then;
+        }
+        links.into_iter().rev().fold(Shift::NONE, |then, link| {
+            self.link(Link {
+                cutoff: link.cutoff + binders,
+                then,
+                ..link
+            })
+        })
+    }
+
+    /// `raise` from zero, then `shift`. O(the links merged).
+    fn after(&mut self, mut raise: u32, mut shift: Shift) -> Shift {
+        while let Some((link, _)) = self.get(shift)
+            && link.cutoff <= raise
+        {
+            raise += link.raise;
+            shift = link.then;
+        }
+        self.link(Link {
+            cutoff: 0,
+            raise,
+            then: shift,
+        })
+    }
+
+    /// Where a variable goes. O(the links).
+    fn applied(&self, shift: Shift, mut index: u32) -> u32 {
+        let mut at = shift;
+        while let Some((link, _)) = self.get(at) {
+            if index >= link.cutoff {
+                index += link.raise;
+            }
+            at = link.then;
+        }
+        index
+    }
 }
 
 struct Freezer<'b> {
@@ -348,6 +457,7 @@ struct Freezer<'b> {
     terms: Vec<u32>,
     /// The word of each copy that raises variables.
     raised: HashMap<Piece, u32, WordBuildHasher>,
+    shifts: std::cell::RefCell<Shifts>,
     imports: Vec<Option<Import>>,
     /// For each name of the builder, the word of its copy, or zero.
     names: Vec<u32>,
@@ -361,24 +471,25 @@ struct Freezer<'b> {
 }
 
 impl Freezer<'_> {
-    fn plain(&self, node: Id<Node>, cutoff: u32, raise: u32) -> Piece {
-        if raise == 0 || self.from.free_range(node) <= cutoff {
-            Piece {
+    /// A child of a piece under `binders` more binders.
+    fn under(&self, piece: Piece, node: Id<Node>, binders: u32) -> Piece {
+        let shift = self.shifts.borrow_mut().entered(piece.shift, binders);
+        self.plain(node, shift)
+    }
+
+    fn plain(&self, node: Id<Node>, shift: Shift) -> Piece {
+        let least = self.shifts.borrow().least(shift);
+        match least {
+            Some(least) if self.from.free_range(node) > least => Piece { node, shift },
+            _ => Piece {
                 node,
-                cutoff: 0,
-                raise: 0,
-            }
-        } else {
-            Piece {
-                node,
-                cutoff,
-                raise,
-            }
+                shift: Shift::NONE,
+            },
         }
     }
 
     fn done(&self, piece: Piece) -> Option<Id<Node>> {
-        let word = if piece.raise == 0 {
+        let word = if piece.shift == Shift::NONE {
             self.terms[piece.node.index()]
         } else {
             self.raised.get(&piece).copied().unwrap_or(0)
@@ -387,7 +498,7 @@ impl Freezer<'_> {
     }
 
     fn keep(&mut self, piece: Piece, to: Id<Node>) {
-        if piece.raise == 0 {
+        if piece.shift == Shift::NONE {
             self.terms[piece.node.index()] = to.word();
         } else {
             self.raised.insert(piece, to.word());
@@ -397,7 +508,7 @@ impl Freezer<'_> {
     /// Copies a term, or a branch, and all it reaches; the stack stands for
     /// the recursion, so a deep term costs no depth.
     fn copy(&mut self, root: Id<Node>) -> Result<Id<Node>, FreezeError> {
-        let root = self.plain(root, 0, 0);
+        let root = self.plain(root, Shift::NONE);
         let mut stack = vec![(root, false)];
         while let Some((piece, children_copied)) = stack.pop() {
             if self.done(piece).is_some() {
@@ -416,12 +527,13 @@ impl Freezer<'_> {
     }
 
     /// What stands for an unknown mentioned under `under` binders: its
-    /// solution, raised by them and by what raises the mention.
+    /// solution, raised by them, then by what raises the mention.
     fn solution(&self, piece: Piece, node: Node) -> Result<Piece, FreezeError> {
         let unknown = Unknown(node.payload);
         let solution = self.solutions[unknown.index()].ok_or(FreezeError::Unsolved(unknown))?;
         let under = node.field() - self.from.unknowns[unknown.index()];
-        Ok(self.plain(solution.0, 0, under + piece.raise))
+        let shift = self.shifts.borrow_mut().after(under, piece.shift);
+        Ok(self.plain(solution.0, shift))
     }
 
     /// The children of a term, each with how it is raised.
@@ -430,7 +542,7 @@ impl Freezer<'_> {
         let extra = self.from.words(node);
         let mut word = |word: u32, binders: u32| {
             if let Some(id) = Id::from_word(word) {
-                child(self.plain(id, piece.cutoff + binders, piece.raise));
+                child(self.under(piece, id, binders));
             }
         };
         match node.tag() {
@@ -534,7 +646,7 @@ impl Freezer<'_> {
     /// zero stands for none.
     fn copied(&self, piece: Piece, word: u32, binders: u32) -> u32 {
         Id::from_word(word).map_or(0, |id| {
-            self.done(self.plain(id, piece.cutoff + binders, piece.raise))
+            self.done(self.under(piece, id, binders))
                 .expect("children are copied before parents")
                 .word()
         })
@@ -557,11 +669,7 @@ impl Freezer<'_> {
         let mut range;
         let written = match node.tag() {
             VARIABLE => {
-                let index = if node.payload >= piece.cutoff {
-                    node.payload + piece.raise
-                } else {
-                    node.payload
-                };
+                let index = self.shifts.borrow().applied(piece.shift, node.payload);
                 Node::new(VARIABLE, index + 1, index)?
             }
             MENTION => {

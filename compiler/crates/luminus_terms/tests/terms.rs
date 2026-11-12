@@ -235,6 +235,53 @@ fn a_mention_of_an_unknown_under_more_binders_is_raised_by_them() {
     assert!(matches!(block.form(result), Form::Variable(1)));
 }
 
+/// A term written under binders that is mentioned deeper, as a rule
+/// takes a part after a name was bound in front of it, holds an unknown
+/// made under a binder of its own, solved to that binder: the binder is
+/// inside what is raised, and is not raised.
+#[test]
+fn a_solution_inside_a_raised_term_keeps_its_own_binders() {
+    // function (T: Type) -> function (y: Type) -> S, with S =
+    // `function (x: Type) -> ?v` written under T alone, `?v` made under
+    // x and solved to x, and S mentioned under y through `?u`.
+    let mut builder = TermBuilder::new();
+    let member = builder.reserve();
+    let site = builder.site();
+    let type_ = builder.sort(None, site);
+    let t = builder.bind();
+    let x = builder.bind();
+    let (v, v_here) = builder.unknown();
+    let raised = builder.function_type(Kind::Runs, &[(x, binder(type_))], v_here);
+    let detached = builder.detach(builder.unknown_depth(v));
+    let solution = builder.at(1);
+    builder.attach(detached);
+    builder.solve(v, solution);
+    let y = builder.bind();
+    let detached = builder.detach(1);
+    let (u, _) = builder.unknown();
+    builder.attach(detached);
+    builder.solve(u, raised);
+    let deeper = builder.unknown_mention(u);
+    let inner = builder.function_type(Kind::Runs, &[(y, binder(type_))], deeper);
+    let outer = builder.function_type(Kind::Runs, &[(t, binder(type_))], inner);
+    builder.external(member, outer);
+
+    let block = builder.freeze().unwrap();
+    let Some(Declaration::External { type_, .. }) = block.declaration(member) else {
+        panic!("the member is declared with no body");
+    };
+    let Form::FunctionType { result, .. } = block.form(type_) else {
+        panic!("the type is a function type");
+    };
+    let Form::FunctionType { result, .. } = block.form(result) else {
+        panic!("its result is a function type");
+    };
+    let Form::FunctionType { result, .. } = block.form(result) else {
+        panic!("what is raised is a function type");
+    };
+    assert!(matches!(block.form(result), Form::Variable(0)));
+}
+
 /// `{ pair: (a: Type, b: a) = (Type, T); (first, second) = pair; second }`
 /// under a binder `T`, as the body of `function (T: Type) -> ...`.
 #[test]
