@@ -24,6 +24,7 @@ fn binder(type_: Term) -> Binder {
         type_,
         name: None,
         mark: None,
+        constant: false,
         default: Default::Written,
     }
 }

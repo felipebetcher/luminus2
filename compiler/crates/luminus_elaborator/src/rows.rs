@@ -317,7 +317,8 @@ impl Rows {
         let written = writing.written(check, name)?;
         let root = self.root(check)?;
         let verdict = luminus_kernel::Verdict::Term;
-        let binding = check.bind_in_front(&mut writing.sequence, root, verdict, &[], written)?;
+        let binding =
+            check.bind_in_front(&mut writing.sequence, root, verdict, &[], written, false)?;
         writing.entered(check, written, binding);
         Ok(())
     }

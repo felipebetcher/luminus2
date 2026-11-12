@@ -9,6 +9,7 @@ pub(crate) mod check;
 pub(crate) mod class;
 pub(crate) mod collect;
 pub(crate) mod computation;
+pub(crate) mod constant;
 pub(crate) mod convert;
 pub(crate) mod count;
 pub(crate) mod equality;

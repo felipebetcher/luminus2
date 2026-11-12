@@ -29,7 +29,8 @@ use crate::form::{
 use crate::store::{
     AP, APPLICATION, BRANCH, CAST, Entry, FUNCTION, FUNCTION_TYPE, LIST, MATCH, MENTION, NUMBER,
     Node, OFFSET, OPEN, PROJECTION, SEQUENCE, SORT, Store, TAKE, TUPLE, TUPLE_TYPE, UNKNOWN,
-    VARIABLE, WAITS, pack_class, pack_kind, pack_mark_and_default, pack_target, read_store,
+    VARIABLE, WAITS, pack_class, pack_kind, pack_mark, pack_mark_and_default, pack_target,
+    read_store,
 };
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -50,6 +51,8 @@ pub enum Bound {
     Bind {
         type_: Term,
         mark: Option<Class>,
+        /// Whether its type is written `constant T`.
+        constant: bool,
         value: Term,
     },
     /// Binds `count` names, one for each field of a value.
@@ -739,7 +742,12 @@ impl TermBuilder {
                     }
                     before += fields as usize;
                 }
-                Bound::Bind { type_, mark, value } => {
+                Bound::Bind {
+                    type_,
+                    mark,
+                    constant,
+                    value,
+                } => {
                     range = range
                         .max(self.under(type_, before))
                         .max(self.under(value, before));
@@ -748,7 +756,7 @@ impl TermBuilder {
                         0,
                         type_.0.word(),
                         name,
-                        pack_class(mark),
+                        pack_mark(mark, constant),
                         value.0.word(),
                     ]);
                     before += 1;
@@ -798,9 +806,11 @@ impl TermBuilder {
             }
             self.store.extra.push(binder.type_.0.word());
             self.store.extra.push(binder.name.map_or(0, Id::word));
-            self.store
-                .extra
-                .push(pack_mark_and_default(binder.mark, binder.default));
+            self.store.extra.push(pack_mark_and_default(
+                binder.mark,
+                binder.constant,
+                binder.default,
+            ));
         }
         if let Kinded::Waits(unknown) = kind {
             self.store.extra.push(unknown.0);

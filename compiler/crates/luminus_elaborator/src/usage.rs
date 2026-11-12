@@ -43,6 +43,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::DeclaredValueNothingGives => Code::DeclaredValueNothingGives,
         FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
         FaultKind::Waits => Code::CannotInfer,
+        FaultKind::NotClosed => Code::TermNotClosed,
+        FaultKind::Stuck => Code::ConstantIsStuck,
     }
 }
 
@@ -102,6 +104,10 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
             "a default stands on a binder that does not run, and a token takes `= _` alone: a call would get a hidden argument"
         }
         FaultKind::Waits => "nothing fixes the class of a type here",
+        FaultKind::NotClosed => {
+            "`{name}` is a variable of the program, and the checker computes this: give a key or a constant a closed term"
+        }
+        FaultKind::Stuck => "the checker computes this, and it is stuck at {name}",
     }
 }
 
@@ -117,6 +123,9 @@ fn note(kind: FaultKind) -> &'static str {
 /// The local of a fault as the source names it, with the fields of the
 /// path.
 fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
+    if fault.kind == FaultKind::Stuck {
+        return stuck_at(check, fault.stuck);
+    }
     let Some(local) = fault.local else {
         return String::new();
     };
@@ -149,6 +158,24 @@ fn named(check: &mut Ck<'_>, fault: &Fault<Unknown, Option<Place>>) -> String {
         (type_, value) = (field_type, field_value);
     }
     text
+}
+
+/// What stopped a part the checker computes, in words.
+fn stuck_at(check: &mut Ck<'_>, stuck: Option<luminus_kernel::StuckAt<Unknown>>) -> String {
+    match stuck {
+        Some(luminus_kernel::StuckAt::Local(local)) => {
+            let run = check.run();
+            let name = run
+                .locals
+                .get(&local)
+                .and_then(|binder| run.binders[*binder as usize].name);
+            format!("`{}`, a variable that is no key", name.unwrap_or("_"))
+        }
+        Some(luminus_kernel::StuckAt::Member { .. }) => {
+            "a call that does not unfold: a declared function with no equation, a definition that may not end, or an action".to_owned()
+        }
+        Some(luminus_kernel::StuckAt::Unknown) | None => "a value not found".to_owned(),
+    }
 }
 
 /// Replays the log of the statement in work and writes what it refuses.

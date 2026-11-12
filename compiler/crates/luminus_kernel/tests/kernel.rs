@@ -35,6 +35,7 @@ fn binder(type_: Term) -> Binder {
         type_,
         name: None,
         mark: None,
+        constant: false,
         default: Default::Written,
     }
 }
@@ -640,6 +641,7 @@ fn counting(naturals: &Naturals, builder: &mut TermBuilder, count: u32) -> Term 
         statements.push(Bound::Bind {
             type_: natural,
             mark: None,
+            constant: false,
             value,
         });
         let name = builder.bind();
@@ -942,6 +944,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
             let statement = Bound::Bind {
                 type_: resource,
                 mark: None,
+                constant: false,
                 value: made,
             };
             builder.sequence(&[statement], &[(name, None)], eaten)
@@ -1154,12 +1157,14 @@ fn levels_that_go_up_around_a_cycle_are_refused() {
         let first = Bound::Bind {
             type_: sort_type,
             mark: None,
+            constant: false,
             value: sort,
         };
         let mention = builder.variable(local);
         let second = Bound::Bind {
             type_: mention,
             mark: None,
+            constant: false,
             value: mention,
         };
         let inside = builder.bind();

@@ -387,6 +387,11 @@ pub(crate) enum Holding {
     /// Bound where code runs or is tracked, under a mark; `tracked` says
     /// a tracked function stood around it.
     Held { mark: Option<Class>, tracked: bool },
+    /// A value the checker computes: a key, a binder whose type is a sort
+    /// or a family of types of a function that runs, or a constant of a
+    /// sequence. It is closed and known (`language/values.md`, What is
+    /// closed), and has the class of its type.
+    Constant,
 }
 
 impl<U: Copy> Origin<U> {

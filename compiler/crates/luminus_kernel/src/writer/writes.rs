@@ -322,6 +322,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let statement = Bound::Bind {
             type_: type_term,
             mark: None,
+            constant: false,
             value: term,
         };
         let bound = builder.sequence(&[statement], &[(variable, None)], name);
@@ -403,7 +404,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// statement of the sequence that binds a name, unnamed in the
     /// source, to the part, of the type the rule found for it, which the
     /// statement states. The answer is the binding; the name's binder is
-    /// open in the writer, and the scope stands inside it.
+    /// open in the writer, and the scope stands inside it. A `constant`
+    /// is a part the checker computed (`Check::computed`).
     ///
     /// # Errors
     ///
@@ -416,18 +418,26 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         verdict: Verdict,
         members: &[Member],
         name: Option<&str>,
+        constant: bool,
     ) -> Result<Value<Unknown>, Refusal<Unknown>> {
         self.take(&part)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None), &[])?;
         let value = self.value(&part)?;
         self.room(sequence, 1);
-        let binding =
-            self.name_value(sequence.names_mut(), None, type_, value, verdict, members)?;
+        let binding = self.name_value(
+            sequence.names_mut(),
+            (None, constant, crate::rules::count::Entry::BEFORE),
+            type_,
+            value,
+            verdict,
+            members,
+        )?;
         let value = self.here(&part);
         sequence.written_mut().statements.push(Bound::Bind {
             type_: stated,
             mark: None,
+            constant,
             value,
         });
         let name = name.map(|name| self.run.writing().builder.name(name));

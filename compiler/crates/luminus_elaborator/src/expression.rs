@@ -61,7 +61,7 @@ use luminus_diagnostics::{Code, Message, Value as Named};
 
 use luminus_kernel::{
     Asked, BinderPart, Binds, DefaultPart, Expected, Fresh, Refusal, Sequence, Shape, Sign,
-    Subject, Typed, Value,
+    Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
@@ -267,6 +267,11 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             )),
             _ => Err(not_read(check, node, "`constant` here")),
         },
+        Expression::Marked {
+            mark: None,
+            constant: true,
+            operand,
+        } => computed(check, node, operand, None),
         Expression::Hole => hole(check, node, None),
         Expression::SelfType => Err(not_read(
             check,
@@ -395,7 +400,59 @@ fn check_form<'s>(
             Some(expected),
             crate::operators::Read::Value,
         ),
+        Expression::Marked {
+            mark: None,
+            constant: true,
+            operand,
+        } => computed(check, node, operand, Some(expected)),
         _ => check_inferred(check, node, expected),
+    }
+}
+
+/// `constant e`: the checker computes `e`. Where code runs it is bound in
+/// front of its statement as a constant, which the rules ask to be closed
+/// and to come to a value form (`luminus_kernel`, `constant.rs`); where
+/// nothing runs, in what the checker computes already and at the top
+/// level, it changes nothing (`language/values.md`, One modality). Before
+/// a type it stands only at the head of the type of a binder (LUS2018).
+fn computed(
+    check: &mut Ck<'_>,
+    node: Node,
+    operand: Node,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let walk = |check: &mut Ck<'_>| match expected {
+        Some(expected) => check_against(check, operand, expected),
+        None => infer(check, operand),
+    };
+    let runs = !matches!(
+        check.standing(),
+        Standing::Erased | Standing::Constant { .. }
+    ) && !check.run().fronts.is_empty();
+    let typed = if runs {
+        check.computed(walk)?
+    } else {
+        walk(check)?
+    };
+    if matches!(check.weak_head(typed.type_())?, Value::Sort(..)) {
+        return Err(check.run_mut().error(
+            Code::MarkDoesNotFit,
+            at_node(node),
+            Message::new(
+                "`constant` before a type stands at the head of the type of a binder or of a result",
+            ),
+        ));
+    }
+    if !runs {
+        return Ok(typed);
+    }
+    match front::constant(check, node, typed)? {
+        Ok(name) => Ok(name),
+        Err(_) => Err(not_read(
+            check,
+            node,
+            "`constant` in a part whose type was found late",
+        )),
     }
 }
 
@@ -781,6 +838,7 @@ fn with_its_type(check: &mut Ck<'_>, typed: Typed<Unknown>) -> Elab<Typed<Unknow
         luminus_kernel::Verdict::Term,
         &[],
         None,
+        false,
     )?;
     writing.entered(check, None, binding);
     let Value::Local(local) = binding else {
@@ -1315,18 +1373,26 @@ pub(crate) fn unknown_constructor(
     )
 }
 
-/// The mark and the type of a type written with a mark at its head.
-pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, Node) {
+/// The mark, whether it is `constant`, and the type of a type written
+/// with prefixes at its head. `constant Type` is `Type`, and a mark
+/// before `Type` is the class of the sort (`language/values.md`,
+/// Grammar).
+pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
     let statement = check.run().statement;
     match statement.expression(declared_type) {
         Expression::Marked {
-            mark: Some(mark),
-            constant: false,
+            mark,
+            constant,
             operand,
         } if !matches!(statement.expression(operand), Expression::Sort) => {
-            (Some(class_of(mark)), operand)
+            (mark.map(class_of), constant, operand)
         }
-        _ => (None, declared_type),
+        Expression::Marked {
+            mark: None,
+            constant: true,
+            operand,
+        } => (None, false, operand),
+        _ => (None, false, declared_type),
     }
 }
 
@@ -1455,13 +1521,14 @@ impl<'a> SourceBinders<'a> {
                 return Ok(BinderPart {
                     name,
                     mark: None,
+                    constant: false,
                     type_,
                 });
             }
         };
         match statement.binder(binder) {
             BinderForm::Binder { declared_type, .. } => {
-                let (mark, type_node) = marked_type(check, declared_type);
+                let (mark, constant, type_node) = marked_type(check, declared_type);
                 // A fact the type leaves out is found among the binders
                 // before this one, while they are in scope.
                 let since = crate::unify::Since::begin(check);
@@ -1470,7 +1537,12 @@ impl<'a> SourceBinders<'a> {
                 // What the rule says of the mark is said at the type as
                 // written.
                 stand_at(check, at_node(declared_type));
-                Ok(BinderPart { name, mark, type_ })
+                Ok(BinderPart {
+                    name,
+                    mark,
+                    constant,
+                    type_,
+                })
             }
             BinderForm::Given { name: given, .. } => {
                 let run = check.run();
@@ -1492,7 +1564,12 @@ impl<'a> SourceBinders<'a> {
                 let type_value = check.local_type(local);
                 let type_ = check.written_typed(type_value)?;
                 stand_at(check, at_token(given));
-                Ok(BinderPart { name, mark, type_ })
+                Ok(BinderPart {
+                    name,
+                    mark,
+                    constant: false,
+                    type_,
+                })
             }
             _ => Err(not_read(check, binder, "this binder")),
         }
@@ -1850,6 +1927,7 @@ pub(crate) fn tuple_of<'s>(
             Ok::<_, Stop>(BinderPart {
                 name,
                 mark,
+                constant: false,
                 type_: typed,
             })
         },
@@ -2034,7 +2112,7 @@ impl<'s> Writing<'s> {
         written: Option<&'s str>,
     ) -> Elab<Value<Unknown>> {
         self.reserve(check, 1);
-        let binding = check.bind_type(Fresh::NEW, mark, |check, _| {
+        let binding = check.bind_type(Fresh::NEW, mark, false, |check, _| {
             Ok::<_, Stop>(Some(check.written_typed(type_)?))
         })?;
         let value = value(check)?;
@@ -2423,14 +2501,30 @@ fn bind<'s>(
     declared_type: Option<Node>,
     value: Node,
 ) -> Elab<(u32, Value<Unknown>)> {
-    let (mark, declared_type) = match declared_type {
+    let (mark, constant, declared_type) = match declared_type {
         Some(declared_type) => {
-            let (mark, type_node) = marked_type(check, declared_type);
-            (mark, Some(type_node))
+            let (mark, constant, type_node) = marked_type(check, declared_type);
+            (mark, constant, Some(type_node))
         }
-        None => (None, None),
+        None => (None, false, None),
     };
-    let binding = check.bind_type(Fresh::NEW, mark, |check, _| match declared_type {
+    // `name = constant e;` binds a constant as `name: constant T = e;`
+    // does.
+    let (constant, value) = match check.run().statement.expression(value) {
+        Expression::Marked {
+            mark: None,
+            constant: true,
+            operand,
+        } => (true, operand),
+        _ => (constant, value),
+    };
+    // Where nothing runs, `constant` changes nothing.
+    let constant = constant
+        && !matches!(
+            check.standing(),
+            Standing::Erased | Standing::Constant { .. }
+        );
+    let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared_type {
         Some(type_node) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
         None => Ok(None),
     })?;
@@ -2900,6 +2994,7 @@ fn family_of(
             Ok::<_, Stop>(BinderPart {
                 name: None,
                 mark: None,
+                constant: false,
                 type_: check.written_typed(of)?,
             })
         },

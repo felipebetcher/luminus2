@@ -169,6 +169,7 @@ pub enum StatementShape<U> {
     Bind {
         name: Option<String>,
         mark: Option<Class>,
+        constant: bool,
         type_: Value<U>,
         value: Value<U>,
         binding: Value<U>,
@@ -225,6 +226,7 @@ pub struct Differs<U> {
 pub struct BinderShape<U> {
     pub name: Option<String>,
     pub mark: Option<Class>,
+    pub constant: bool,
     pub default: DefaultShape<U>,
 }
 
@@ -552,6 +554,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(BinderShape {
             name,
             mark: binder.mark,
+            constant: binder.constant,
             default: self.default_of(telescope)?,
         })
     }
@@ -912,6 +915,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 type_,
                 name,
                 mark,
+                constant,
                 value,
             } => {
                 let name = text(self, name);
@@ -925,6 +929,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(Some(StatementShape::Bind {
                     name,
                     mark,
+                    constant,
                     type_,
                     value,
                     binding,

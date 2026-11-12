@@ -144,7 +144,7 @@ pub(crate) fn named(
             )
         });
     };
-    let bound = bind(check, &mut writing, node, typed, verdict, &members);
+    let bound = bind(check, &mut writing, node, typed, (verdict, false), &members);
     put(check, writing);
     let local = bound?;
     check.bound_since(mark);
@@ -165,27 +165,59 @@ pub(crate) fn bound(
     let Some(mut writing) = take(check) else {
         return Ok(Err(typed));
     };
-    let bound = bind(check, &mut writing, node, typed, Verdict::Term, &[]);
+    let bound = bind(
+        check,
+        &mut writing,
+        node,
+        typed,
+        (Verdict::Term, false),
+        &[],
+    );
     put(check, writing);
     let local = bound?;
     stand_at(check, at_node(node));
     Ok(Ok(check.variable(Fresh::NEW, local)?))
 }
 
-/// Adds the statement that binds a part to a sequence, by its rule. The
-/// answer is the local of the name.
+/// Binds a part the checker computed in front of the statement in work,
+/// as a constant (`language/values.md`, Constants and keys), and answers
+/// its name; the part itself where no sequence stands to take the
+/// statement.
+pub(crate) fn constant(
+    check: &mut Ck<'_>,
+    node: Node,
+    typed: Typed<Unknown>,
+) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    let Some(mut writing) = take(check) else {
+        return Ok(Err(typed));
+    };
+    let bound = bind(check, &mut writing, node, typed, (Verdict::Term, true), &[]);
+    put(check, writing);
+    let local = bound?;
+    stand_at(check, at_node(node));
+    Ok(Ok(check.variable(Fresh::NEW, local)?))
+}
+
+/// Adds the statement that binds a part to a sequence, by its rule, as a
+/// constant where it is one. The answer is the local of the name.
 fn bind<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
     node: Node,
     typed: Typed<Unknown>,
-    verdict: Verdict,
+    (verdict, constant): (Verdict, bool),
     members: &[luminus_terms::Member],
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let text = as_written(check.run().statement, node);
-    let binding =
-        check.bind_in_front(&mut writing.sequence, typed, verdict, members, Some(&text))?;
+    let binding = check.bind_in_front(
+        &mut writing.sequence,
+        typed,
+        verdict,
+        members,
+        Some(&text),
+        constant,
+    )?;
     check.run_mut().enter(None, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));

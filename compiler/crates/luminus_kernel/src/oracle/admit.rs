@@ -60,6 +60,7 @@ use crate::rules::count::FaultKind;
 use crate::rules::level::{Level, check_table};
 use crate::rules::rules_in_force::{Rule, Rules, Symbol};
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::rules::typed::Typed;
 use crate::rules::typed::{Expected, Reads};
 use crate::rules::value::{Environment, Global, Instance, Region, Value};
 
@@ -269,11 +270,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `Undeclared`, and what `body` refuses.
-    pub fn body_of<T, E: From<Refusal<R::Unknown>>>(
+    pub fn body_of<E: From<Refusal<R::Unknown>>>(
         &mut self,
         member: Member,
-        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<T, E>,
-    ) -> Result<T, E> {
+        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
         let type_ = match self.run.root().declaration(member) {
             Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
             _ => return Err(E::from(Refusal::Wrong(Wrong::Undeclared))),

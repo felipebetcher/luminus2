@@ -1,0 +1,47 @@
+// What a key refuses.
+
+Flag = free type { Yes, No };
+
+choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
+    match flag {
+        .Yes { a }
+        .No { b }
+    }
+};
+
+external input: function () -> Flag;
+
+// A variable of the program given to a key.
+runtime = function (flag: Flag) -> Flag { choose(flag, flag, flag) }; //~ ERROR LUS2030
+bound = function (flag: Flag) -> Flag {
+    other = flag;
+    choose(other, flag, flag) //~ ERROR LUS2030
+};
+
+// A key given a call the checker cannot compute.
+stuck = function (x: Flag) -> Flag { choose(input(), x, x) }; //~ ERROR LUS2029
+
+// A key on a function that is not the whole value of a definition.
+lambda = function () -> Flag {
+    f = function (flag: constant Flag) -> Flag { flag }; //~ ERROR LUS2018
+    .Yes
+};
+
+// The type of a key names a binder before it that runs.
+named = function (x: Flag, flag: constant Equal(x, .Yes)) -> Flag { x }; //~ ERROR LUS2018
+
+// A constant of a block given a variable of the program.
+local = function (x: Flag) -> Flag {
+    n: constant Flag = x; //~ ERROR LUS2030
+    n
+};
+
+// `constant` before a type out of the head of a binder.
+Wrapped = type (T: Type) { (value: T) };
+inner = function (x: Wrapped(constant Flag)) -> Flag { .Yes }; //~ ERROR LUS2018
+
+// A declared value is no key.
+external given: constant Flag; //~ ERROR LUS2018
+
+// At the top level, a value the checker cannot compute.
+top: Flag = input(); //~ ERROR LUS2029

@@ -48,6 +48,9 @@ pub enum Edit {
     Kind(Kind),
     /// A binder of a function or a function type with another mark.
     Mark { binder: usize, mark: Option<Class> },
+    /// A binder of a function that is a key where it is none, and none
+    /// where it is one.
+    Key { binder: usize },
     /// A binder of a function type given the default the checker finds.
     Default { binder: usize },
     /// A function with one binder more than it has, of type `Poison`.
@@ -832,6 +835,7 @@ impl<'b> Copy<'b> {
                             type_,
                             name,
                             mark,
+                            constant,
                             value,
                         } => {
                             let type_written = self.typed(|copy| copy.term(type_));
@@ -851,6 +855,7 @@ impl<'b> Copy<'b> {
                             bound.push(Bound::Bind {
                                 type_: type_written,
                                 mark,
+                                constant,
                                 value: value_written,
                             });
                         }
@@ -1049,6 +1054,12 @@ impl<'b> Copy<'b> {
                     type_,
                     name,
                     mark,
+                    constant: match edit {
+                        Some(Edit::Key { binder: changed }) if *changed == index => {
+                            !binder.constant
+                        }
+                        _ => binder.constant,
+                    },
                     default,
                 },
             ));
@@ -1108,6 +1119,7 @@ fn plain(type_: Term) -> Binder {
         type_,
         name: None,
         mark: None,
+        constant: false,
         default: Default::Written,
     }
 }

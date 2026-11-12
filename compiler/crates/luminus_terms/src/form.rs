@@ -205,6 +205,10 @@ pub struct Binder {
     pub type_: Term,
     pub name: Option<Name>,
     pub mark: Option<Class>,
+    /// Whether its type is written `constant T`: a key of a function
+    /// that runs, given at each call a value the checker computes
+    /// (`language/values.md`, Constants and keys).
+    pub constant: bool,
     pub default: Default,
 }
 
@@ -875,6 +879,9 @@ pub enum SequenceStatement<'t> {
         type_: Term,
         name: Option<Name>,
         mark: Option<Class>,
+        /// Whether its type is written `constant T`: its value is one
+        /// the checker computes, and it has no cell where code runs.
+        constant: bool,
         value: Term,
     },
     /// Binds one name for each field of a value of a tuple type or of a
@@ -992,7 +999,8 @@ impl<'t> Statements<'t> {
                     SequenceStatement::Bind {
                         type_: term(at + 1),
                         name: Id::from_word(words[2]),
-                        mark: crate::store::unpack_class(words[3]),
+                        mark: crate::store::unpack_mark(words[3]).0,
+                        constant: crate::store::unpack_mark(words[3]).1,
                         value: term(at + 4),
                     },
                     StatementCursor(cursor.0 + 5),
@@ -1128,12 +1136,13 @@ impl Binders<'_> {
     #[must_use]
     pub fn get(self, index: usize) -> Binder {
         let words = &self.words[index * 3..index * 3 + 3];
-        let (mark, default) =
+        let (mark, constant, default) =
             crate::store::unpack_mark_and_default(words[2], self.offsets.of(2 * index + 1));
         Binder {
             type_: self.offsets.term(words[0], 2 * index),
             name: Id::from_word(words[1]),
             mark,
+            constant,
             default,
         }
     }

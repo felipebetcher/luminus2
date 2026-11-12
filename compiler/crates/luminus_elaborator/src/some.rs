@@ -186,6 +186,7 @@ pub(crate) fn formed<'s>(
                 return Ok::<_, Stop>(BinderPart {
                     name,
                     mark: Some(Class::Ghost),
+                    constant: false,
                     type_: check.written_typed(type_)?,
                 });
             }
@@ -209,6 +210,7 @@ pub(crate) fn formed<'s>(
             Ok(BinderPart {
                 name,
                 mark: None,
+                constant: false,
                 type_: applied,
             })
         },

@@ -1250,6 +1250,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 Code::TypeMismatch,
                 "a binder does not have the mark its type gives it",
             ),
+            Wrong::KeyOutOfPlace => (
+                Code::MarkDoesNotFit,
+                "a key stands among the binders of a definition at the top level or of a declared function, and its type names no binder before it that runs",
+            ),
             Wrong::TupleUnexpected => (
                 Code::TypeMismatch,
                 "a tuple stands where no tuple type is expected",

@@ -160,6 +160,7 @@ fn fields_with_no_name(count: usize) -> OwnBlock {
                     type_: nothing,
                     name: None,
                     mark: None,
+                    constant: false,
                     default: Default::Written,
                 };
                 (builder.bind(), field)
@@ -191,6 +192,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
             type_,
             name: Some(builder.name(name)),
             mark: None,
+            constant: false,
             default: Default::Written,
         };
         let first = builder.bind();
@@ -208,6 +210,7 @@ fn both_ways() -> &'static (Arc<Block>, Term) {
                 type_,
                 name: Some(builder.name(name)),
                 mark: None,
+                constant: false,
                 default: Default::Written,
             }
         }

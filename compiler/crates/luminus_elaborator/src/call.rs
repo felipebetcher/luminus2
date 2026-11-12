@@ -262,11 +262,13 @@ pub(crate) fn hole(
         // The type found for the value says how it is held: where it
         // runs, nothing but a written value fixes it.
         Standing::Untyped => Ok(Held::Ghost),
+        // The checker computes it: what it finds is closed.
+        Standing::Constant { .. } => Ok(Held::Ghost),
     };
     let owed = |check: &Ck<'_>| match check.standing() {
         Standing::Held { type_, mark } => Some((mark, type_)),
         Standing::Result { type_ } => Some((None::<Class>, type_)),
-        Standing::Erased | Standing::Untyped => None,
+        Standing::Erased | Standing::Untyped | Standing::Constant { .. } => None,
     };
     let role = match held {
         Ok(Held::Ghost) => Role::Hole { owed: None },

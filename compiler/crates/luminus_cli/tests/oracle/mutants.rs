@@ -47,6 +47,10 @@ pub enum Operator {
     Kind,
     /// A binder of a function written with a mark its type does not give.
     Mark,
+    /// A binder of a function written a key where its type has none, or
+    /// none where its type has one: the rule of a function asks that the
+    /// two agree.
+    Key,
     /// A function with one binder more than its type has.
     ExtraBinder,
     /// A branch of a `match` given to a constructor the type has not.
@@ -120,12 +124,12 @@ pub enum Operator {
     /// A declared value is of `Once`, a type used once, at the top level.
     DeclaredOnce,
     /// A binder of the type of a definition, a function type that runs,
-    /// with no mark and of a type whose values exist where code runs, is
-    /// given the default the checker finds.
+    /// with no mark, no key and of a type whose values exist where code
+    /// runs, is given the default the checker finds.
     Default,
     /// A binder of a definition, of a type whose values exist where code
-    /// runs, that its body counts, is held `ghost`, in its type and in its
-    /// body alike.
+    /// runs, that its body counts and that is no key, is held `ghost`, in
+    /// its type and in its body alike.
     Ghost,
     /// A binder of a definition of a type stated used once, with no mark,
     /// is held `free`, in its type and in its body alike: a mark the type
@@ -186,6 +190,19 @@ pub enum Operator {
     Ranks,
 }
 
+/// Whether a binder of the type of a member is a key.
+fn is_key(block: &Block, member: Member, binder: usize) -> bool {
+    let Some(declaration) = block.declaration(member) else {
+        return false;
+    };
+    match block.form(declaration.type_()) {
+        Form::FunctionType { binders, .. } if binder < binders.len() => {
+            binders.get(binder).constant
+        }
+        _ => false,
+    }
+}
+
 /// Every mutant of a block, in the order of the operators.
 pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
     let mut found = Vec::new();
@@ -198,6 +215,10 @@ pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
         stated(block, member, &mut found);
     }
     for (member, binder) in members.ghost {
+        // `ghost` on a key changes nothing (`language/values.md`, Keys).
+        if is_key(block, member, binder) {
+            continue;
+        }
         found.push(Mutant {
             operator: Operator::Ghost,
             change: Change::MarkMember {
@@ -275,6 +296,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     _ => Some(Class::Ghost),
                 };
                 term(found, Operator::Mark, at, Edit::Mark { binder, mark });
+                term(found, Operator::Key, at, Edit::Key { binder });
             }
             term(found, Operator::ExtraBinder, at, Edit::ExtraBinder);
         }
@@ -493,6 +515,7 @@ fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>
             for binder in 0..binders.len() {
                 let written = binders.get(binder);
                 if written.mark.is_none()
+                    && !written.constant
                     && written.default == luminus_terms::Default::Written
                     && block.free_range(written.type_) == 0
                     && holds_at_run(block, written.type_)

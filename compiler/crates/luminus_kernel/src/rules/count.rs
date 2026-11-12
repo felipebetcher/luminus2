@@ -90,6 +90,7 @@ use crate::rules::check::Check;
 use crate::rules::class::{Answered, Held};
 use crate::rules::evaluate::Kinding;
 use crate::rules::run::{KindQuestion, Refusal, Run, Wrong};
+use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::ClosureNode;
 use crate::rules::value::{Holding, Local, Origin, Value};
@@ -155,6 +156,13 @@ pub enum FaultKind {
     DefaultWhereItRuns,
     /// A class waits on an unknown.
     Waits,
+    /// A part the checker computes, the argument of a key or the value of
+    /// a constant, mentions a variable of the program
+    /// (`language/values.md`, What is closed); `local` is the variable.
+    NotClosed,
+    /// A part the checker computes does not come to a value form
+    /// (`language/values.md`, Computing); `stuck` says what stopped it.
+    Stuck,
 }
 
 impl FaultKind {
@@ -176,6 +184,21 @@ pub struct Fault<U, P> {
     pub place: P,
     /// The first use, or where the path ends.
     pub other: Option<P>,
+    /// What a part the checker computes stopped at, for `Stuck`.
+    pub stuck: Option<StuckAt<U>>,
+}
+
+/// What stops the computation of a part the checker computes.
+#[derive(Clone, Copy, Debug)]
+pub enum StuckAt<U> {
+    /// A variable that is no key of the definition in work.
+    Local(Local<U>),
+    /// A member that does not unfold there: a declared one with no
+    /// equation, one that may not end or is an action, or one whose
+    /// cycle is not whole. `own` says it is of the block in work.
+    Member { own: bool, member: Member },
+    /// An unknown that is not solved.
+    Unknown,
 }
 
 /// A part a rule is given after its driver walked it. The driver asks for
@@ -248,6 +271,12 @@ pub(crate) enum SubjectKind<U> {
     Held {
         type_: Value<U>,
         mark: Option<Class>,
+    },
+    /// The value of a definition at the top level whose type was found
+    /// from it, which the checker computes where it is of class `free`.
+    Computed {
+        type_: Value<U>,
+        value: Option<Value<U>>,
     },
 }
 
@@ -325,6 +354,19 @@ pub enum Standing<U> {
     /// Given to a name whose type is found from the value, so that
     /// nothing says yet how it is held.
     Untyped,
+    /// Computed by the checker, of this type: the argument of a key, the
+    /// value of a constant, or that of a definition at the top level.
+    Constant { type_: Value<U> },
+}
+
+/// Which parts the checker computes of a constant standing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Computes {
+    /// Whatever its class: a key, a constant.
+    Always,
+    /// Where its type is of class `free`: the value of a definition at
+    /// the top level (`language/syntax.md`, Definitions).
+    WhereFree,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -340,6 +382,14 @@ enum Event<U, P> {
     /// The position of the body of a function, of this result type.
     EnterResult {
         type_: Value<U>,
+    },
+    /// A part the checker computes, of this type: what it computes to
+    /// is given once the part is walked.
+    EnterConstant {
+        type_: Value<U>,
+        value: Option<Value<U>>,
+        computes: Computes,
+        place: P,
     },
     EnterSubject {
         kind: SubjectKind<U>,
@@ -358,6 +408,10 @@ enum Event<U, P> {
         /// field.
         inside: Option<u32>,
         field: u32,
+        /// For a binding of a sequence, the event that entered the
+        /// position of its value: the binding is closed where the value
+        /// is.
+        value: Option<u32>,
         place: P,
     },
     Use {
@@ -432,6 +486,19 @@ enum Event<U, P> {
     },
 }
 
+/// Where an event stands in the log, where one was logged: a statement
+/// takes it before the position of its value, and a constant standing
+/// gives it back.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Entry(Option<u32>);
+
+impl Entry {
+    /// For a value walked before its statement was known: a part bound
+    /// in front of its statement.
+    pub(crate) const BEFORE: Self = Self(None);
+}
+
 /// The events of a part that was walked before its place was known
 /// (`Check::apart`, `Check::stands`).
 #[derive(Clone, Copy, Debug)]
@@ -455,6 +522,10 @@ pub(crate) struct Count<U, P> {
     flows: Vec<(Standing<U>, u32)>,
     /// How many positions were entered: the serial of the next.
     serials: u32,
+    /// Where the value of the definition in work stands, while it is
+    /// walked: how many positions stand around it, and how many erased
+    /// ones.
+    definition: Option<(usize, u32)>,
     /// How many calls that are no term were typed and are not bound.
     pub(crate) new_values: u32,
     /// The members not decided yet that the calls typed and not bound
@@ -512,6 +583,7 @@ impl<U, P: Default> Count<U, P> {
             faults: Vec::new(),
             flows: Vec::new(),
             serials: 0,
+            definition: None,
             new_values: 0,
             undecided: Vec::new(),
             leans: Vec::new(),
@@ -570,6 +642,19 @@ enum At<U> {
     Opened {
         event: u32,
     },
+    /// The checker computes what flows here: nothing is counted, and a
+    /// local bound before the outermost constant standing is used only
+    /// where it is closed.
+    Checked,
+}
+
+/// A position the replay stands in: where a use stands, the event that
+/// entered it, and how many open parts the replay had met before it.
+#[derive(Clone, Copy, Debug)]
+struct Entered<U> {
+    at: At<U>,
+    event: u32,
+    opens: u32,
 }
 
 /// What a `match` counted at a slot: its number, how many of its branches
@@ -595,6 +680,9 @@ struct Node<P> {
 struct Slot<U, P> {
     local: Local<U>,
     held: Held,
+    /// Whether it is no variable of the program (`language/values.md`,
+    /// What is closed), so a part the checker computes may mention it.
+    closed: bool,
     /// How many functions stood around its binder.
     depth: u32,
     node: u32,
@@ -603,6 +691,9 @@ struct Slot<U, P> {
 
 struct FunctionFrame {
     tracked: bool,
+    /// The constant standing around the function: its body is code that
+    /// runs, where a call is compiled again.
+    constant: Option<Computing>,
     bound: usize,
     never_returns: bool,
 }
@@ -628,11 +719,38 @@ struct Join<U, P> {
     refined: Option<crate::rules::value::Refinement<U>>,
 }
 
+/// The outermost constant standing in work, as the replay entered it.
+#[derive(Clone, Copy)]
+struct Computing {
+    event: u32,
+    /// The first slot bound inside it.
+    first: u32,
+    /// How many faults and how many calls that are no term were met
+    /// before it: a part refused already is not asked what it computes
+    /// to, since one error says it.
+    faults: usize,
+    new_values: u32,
+}
+
 struct Replay<U, P> {
     slots: Vec<Slot<U, P>>,
     of_local: HashMap<Local<U>, u32, WordBuildHasher>,
     nodes: Vec<Node<P>>,
-    positions: Vec<At<U>>,
+    positions: Vec<Entered<U>>,
+    /// How many open parts were met: uses of a local that is not closed
+    /// and calls that are no term. A part is closed where none was met
+    /// while it was walked.
+    opens: u32,
+    /// Whether the part entered at an event was closed, for the
+    /// statements that bind its value or its fields.
+    closed_parts: HashMap<u32, bool, WordBuildHasher>,
+    /// The outermost constant standing in work.
+    constant: Option<Computing>,
+    /// How many calls that are no term were met.
+    new_values: u32,
+    /// The subjects, by their event, that are a constant: a `match` on
+    /// one is decided in each copy, whatever the class of its type.
+    decided: std::collections::HashSet<u32, WordBuildHasher>,
     functions: Vec<FunctionFrame>,
     joins: Vec<Join<U, P>>,
     join_number: u32,
@@ -656,6 +774,11 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             of_local: HashMap::default(),
             nodes: Vec::new(),
             positions: Vec::new(),
+            opens: 0,
+            closed_parts: HashMap::default(),
+            constant: None,
+            new_values: 0,
+            decided: std::collections::HashSet::default(),
             functions: Vec::new(),
             joins: Vec::new(),
             join_number: 0,
@@ -673,9 +796,41 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
         self.positions
             .iter()
             .rev()
+            .map(|entered| entered.at)
             .find(|at| !matches!(at, At::Project { .. }))
-            .copied()
             .unwrap_or(At::Once { tracked: false })
+    }
+
+    /// Enters the position of the part an event entered.
+    fn enter(&mut self, at: At<U>, event: usize) {
+        self.positions.push(Entered {
+            at,
+            event: event as u32,
+            opens: self.opens,
+        });
+    }
+
+    /// Whether the part entered at an event was closed: where it is
+    /// still walked, so far.
+    fn closed(&self, event: u32) -> bool {
+        match self.closed_parts.get(&event) {
+            Some(closed) => *closed,
+            None => self
+                .positions
+                .iter()
+                .rev()
+                .find(|entered| entered.event == event)
+                .is_some_and(|entered| entered.opens == self.opens),
+        }
+    }
+
+    /// Leaves the innermost position, and keeps whether its part was
+    /// closed.
+    fn leave(&mut self) -> Option<Entered<U>> {
+        let entered = self.positions.pop()?;
+        self.closed_parts
+            .insert(entered.event, entered.opens == self.opens);
+        Some(entered)
     }
 
     fn erased(&self) -> bool {
@@ -684,7 +839,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
 
     /// Whether nothing is counted of a value that flows here.
     fn counts_nothing(&self) -> bool {
-        matches!(self.flow(), At::Erased | At::Unheld)
+        matches!(self.flow(), At::Erased | At::Unheld | At::Checked)
     }
 
     fn tracked(&self) -> bool {
@@ -881,6 +1036,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             path: Vec::new(),
             place,
             other,
+            stuck: None,
         });
     }
 
@@ -904,24 +1060,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Some(event)
     }
 
-    /// The rule of the value of a definition: it stands where a name of
-    /// its type holds it, so the value of a `ghost` type is erased.
+    /// The rule of the value of a definition: nothing runs at the top
+    /// level, and the checker computes the value of a definition of
+    /// class `free` (`language/syntax.md`, Definitions).
     ///
     /// # Errors
     ///
     /// What `class_of` and `value` refuse.
-    pub fn definition<T, E: From<Refusal<R::Unknown>>>(
+    pub fn definition<E: From<Refusal<R::Unknown>>>(
         &mut self,
         type_: Value<R::Unknown>,
-        value: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<T, E> {
-        self.enter_held(type_, None, Given::Name)
-            .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
+        value: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let entry = self.enter_constant(type_, Computes::WhereFree);
         let mark = self.raised();
-        let value = value(self);
+        let value = self.definition_walked(value);
+        if let Ok(value) = &value
+            && let Ok(computed) = self.value(value)
+        {
+            self.constant_ends(entry, computed, type_);
+        }
         self.leave();
         self.nothing_runs_since(mark);
         value
+    }
+
+    /// Walks the value of a definition at the top level, where a
+    /// function may have keys (`language/values.md`, What is chosen at
+    /// compile time).
+    pub fn definition_walked<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let around = self
+            .count
+            .definition
+            .replace((self.count.flows.len(), self.count.erased));
+        let walked = walk(self);
+        self.count.definition = around;
+        walked
+    }
+
+    /// Whether the part walked now is the whole value of the definition
+    /// in work. O(1).
+    pub(crate) fn at_value_of_definition(&self) -> bool {
+        self.count.definition == Some((self.count.flows.len(), self.count.erased))
     }
 
     /// Nothing runs at the top level: a call that is no term in the value
@@ -941,9 +1121,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The same rule where the type was found from the value: the driver
-    /// walked the value as `subject`.
-    pub fn defined(&mut self, subject: &Subject, type_: Value<R::Unknown>) {
-        self.take_subject(subject, SubjectKind::Held { type_, mark: None });
+    /// walked the value as `subject`, inside `definition_walked`.
+    pub fn defined(&mut self, subject: &Subject, typed: &Typed<R::Unknown>) {
+        let type_ = typed.type_();
+        let value = self.value(typed).ok();
+        self.take_subject(subject, SubjectKind::Computed { type_, value });
         self.nothing_runs_since(subject.1);
     }
 
@@ -1137,7 +1319,110 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         inside: Option<u32>,
         field: u32,
     ) {
-        self.bound_from(local, mark, inside, field, None);
+        self.bound_from(local, mark, (inside, field), None, None);
+    }
+
+    /// A name a sequence binds to a value, with the mark of its binder:
+    /// `entered` is where the position of the value was entered, so that
+    /// the name is closed where its value is.
+    pub(crate) fn bound_to(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        entered: Entry,
+    ) {
+        self.bound_from(local, mark, (None, 0), None, entered.0);
+    }
+
+    /// A local whose value the checker computes: a key, a binder whose
+    /// type is a sort or a family of types of a function that runs, or a
+    /// constant of a sequence (`language/values.md`, Constants and
+    /// keys). It is closed, and has the class of its type.
+    pub(crate) fn bound_constant(&mut self, local: Value<R::Unknown>) {
+        if let Value::Local(local) = local {
+            let place = self.count.place;
+            self.state.region.locals[local.0].origin = Origin::Bound(if self.count.erased > 0 {
+                Holding::Erased
+            } else {
+                Holding::Constant
+            });
+            self.log(Event::Bind {
+                local,
+                mark: None,
+                inside: None,
+                field: 0,
+                value: None,
+                place,
+            });
+        }
+    }
+
+    /// Where the next event of the log goes: a statement that binds a
+    /// value takes it before it enters the position of the value.
+    pub(crate) fn entry(&self) -> Entry {
+        Entry((self.count.erased == 0).then_some(self.count.events.len() as u32))
+    }
+
+    /// Enters the position of a part the checker computes, of a type.
+    /// Where it stands where code runs, what it computes to is asked at
+    /// the replay (`constant.rs`); `constant_ends` gives it.
+    pub(crate) fn enter_constant(&mut self, type_: Value<R::Unknown>, computes: Computes) -> Entry {
+        if self.count.erased > 0 {
+            self.count.erased += 1;
+            return Entry(None);
+        }
+        let entry = Entry(Some(self.count.events.len() as u32));
+        let place = self.count.place;
+        self.count.events.push(Event::EnterConstant {
+            type_,
+            value: None,
+            computes,
+            place,
+        });
+        self.flow(Standing::Constant { type_ });
+        entry
+    }
+
+    /// Walks a part the checker computes, `constant e` where its type is
+    /// found from it: its value is then bound in front of its statement
+    /// as a constant (`Writes::bind_in_front`).
+    ///
+    /// # Errors
+    ///
+    /// What `walk` refuses.
+    pub fn computed<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let entry = self.enter_constant(Value::sort(None), Computes::Always);
+        let walked = walk(self);
+        if let Ok(typed) = &walked
+            && let Ok(value) = self.value(typed)
+        {
+            self.constant_ends(entry, value, typed.type_());
+        }
+        self.leave();
+        walked
+    }
+
+    /// What the part of a constant standing computes to, and its type
+    /// where it was found from the value.
+    pub(crate) fn constant_ends(
+        &mut self,
+        entry: Entry,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+    ) {
+        if let Some(event) = entry.0
+            && let Some(Event::EnterConstant {
+                value: given,
+                type_: stated,
+                ..
+            }) = self.count.events.get_mut(event as usize)
+        {
+            *given = Some(value);
+            *stated = type_;
+        }
     }
 
     /// A field a `match` or a statement bound out of a value, with the
@@ -1150,16 +1435,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         (inside, field): (Option<u32>, u32),
         from: Value<R::Unknown>,
     ) {
-        self.bound_from(local, mark, inside, field, Some(from));
+        self.bound_from(local, mark, (inside, field), Some(from), None);
     }
 
     fn bound_from(
         &mut self,
         local: Value<R::Unknown>,
         mark: Option<Class>,
-        inside: Option<u32>,
-        field: u32,
+        (inside, field): (Option<u32>, u32),
         from: Option<Value<R::Unknown>>,
+        value: Option<u32>,
     ) {
         if let Value::Local(local) = local {
             let place = self.count.place;
@@ -1180,6 +1465,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 mark,
                 inside,
                 field,
+                value,
                 place,
             });
         }
@@ -1846,7 +2132,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Event::Nothing => {}
             Event::EnterHeld { type_, mark, to } => {
                 let at = self.held_position(replay, type_, mark, to)?;
-                replay.positions.push(at);
+                replay.enter(at, index);
+            }
+            Event::EnterConstant {
+                type_,
+                computes,
+                place,
+                ..
+            } => {
+                self.count.place = place;
+                let at = match computes {
+                    _ if replay.erased() => At::Erased,
+                    Computes::WhereFree if self.held(None, type_, Held::Linear)? == Held::Ghost => {
+                        At::Unheld
+                    }
+                    Computes::Always | Computes::WhereFree => At::Checked,
+                };
+                if let (At::Checked, None) = (at, replay.constant) {
+                    replay.constant = Some(Computing {
+                        event: index as u32,
+                        first: replay.slots.len() as u32,
+                        faults: self.count.faults.len(),
+                        new_values: replay.new_values,
+                    });
+                }
+                replay.enter(at, index);
             }
             Event::EnterResult { type_ } => {
                 let at = if replay.erased() {
@@ -1856,7 +2166,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 } else {
                     At::Result
                 };
-                replay.positions.push(at);
+                replay.enter(at, index);
             }
             Event::EnterSubject { kind, place, .. } => {
                 self.count.place = place;
@@ -1866,6 +2176,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ if replay.erased() => At::Erased,
                     SubjectKind::Held { type_, mark } => {
                         self.held_position(replay, type_, mark, Given::Name)?
+                    }
+                    SubjectKind::Computed { type_, .. } => {
+                        if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                            At::Unheld
+                        } else {
+                            if replay.constant.is_none() {
+                                replay.constant = Some(Computing {
+                                    event: index as u32,
+                                    first: replay.slots.len() as u32,
+                                    faults: self.count.faults.len(),
+                                    new_values: replay.new_values,
+                                });
+                            }
+                            At::Checked
+                        }
                     }
                     SubjectKind::Callee => At::Callee,
                     SubjectKind::Project {
@@ -1887,21 +2212,34 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         event: index as u32,
                     },
                 };
-                replay.positions.push(at);
+                replay.enter(at, index);
             }
-            Event::Leave => match replay.positions.pop() {
-                Some(At::Taken { event } | At::Opened { event }) => {
+            Event::Leave => match replay.leave().map(|entered| (entered.at, entered.event)) {
+                Some((At::Taken { event } | At::Opened { event }, _)) => {
                     self.taken(replay, events, event)?;
                 }
-                Some(At::Project {
-                    whole,
-                    field,
-                    named: false,
-                    ..
-                }) if !replay.erased() && self.leaves_a_part(whole, field)? => {
+                Some((
+                    At::Project {
+                        whole,
+                        field,
+                        named: false,
+                        ..
+                    },
+                    _,
+                )) if !replay.erased() && self.leaves_a_part(whole, field)? => {
                     // A field read of a value with no name leaves the
                     // other fields with nothing to reach them.
                     self.fault(FaultKind::PartLeft, None, None);
+                }
+                Some((At::Checked, event))
+                    if replay.constant.map(|computing| computing.event) == Some(event) =>
+                {
+                    let computing = replay.constant.take().ok_or(Wrong::Malformed)?;
+                    if self.count.faults.len() == computing.faults
+                        && replay.new_values == computing.new_values
+                    {
+                        self.constant_whole(events, event)?;
+                    }
                 }
                 _ => {}
             },
@@ -1910,8 +2248,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 mark,
                 inside,
                 field,
+                value,
                 place,
             } => {
+                let inside_event = inside;
                 let (mut inside, opened) = match inside.map(|event| events[event as usize]) {
                     Some(Event::EnterSubject {
                         held: Some(held),
@@ -1923,12 +2263,43 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if replay.tracked() && inside != Held::Ghost {
                     inside = Held::Tracked;
                 }
+                let origin = self.state.region.locals[local.0].origin;
                 let held = if replay.erased() {
                     Held::Ghost
                 } else {
                     let type_ = self.state.region.locals[local.0].type_;
-                    self.held(mark, type_, inside)?
+                    match (origin, self.held(mark, type_, inside)?) {
+                        // A constant is made again at each mention
+                        // (`language/values.md`, In code that runs).
+                        (Origin::Bound(Holding::Constant), Held::Ghost) => Held::Ghost,
+                        (Origin::Bound(Holding::Constant), _) => Held::Free,
+                        // What the checker computes counts nothing.
+                        (_, Held::Ghost) => Held::Ghost,
+                        (_, _) if matches!(replay.flow(), At::Checked) => Held::Free,
+                        (_, held) => held,
+                    }
                 };
+                // Whether it is a variable of the program: a binding is
+                // closed where its value is, a field where what it is
+                // taken out of is (`language/values.md`, What is closed).
+                let part_closed =
+                    |event: Option<u32>| event.is_some_and(|event| replay.closed(event));
+                let closed = held == Held::Ghost
+                    || match origin {
+                        Origin::Made
+                        | Origin::Bound(Holding::Erased | Holding::Constant)
+                        | Origin::Field {
+                            holding: Holding::Erased | Holding::Constant,
+                            ..
+                        } => true,
+                        // A name of a sequence bound to a value, or to a
+                        // field of a value a statement opens.
+                        Origin::Bound(Holding::Held { .. }) => part_closed(value.or(inside_event)),
+                        Origin::Field {
+                            holding: Holding::Held { .. },
+                            ..
+                        } => part_closed(inside_event),
+                    };
                 let slot = replay.slots.len() as u32;
                 // A field of a record that has a slot is that part of the
                 // slot: the record keeps the fields no name takes, and
@@ -1943,6 +2314,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 replay.slots.push(Slot {
                     local,
                     held,
+                    closed,
                     depth: replay.functions.len() as u32,
                     node,
                     place,
@@ -1955,7 +2327,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::ErasedMention { place } => {
                 self.count.place = place;
-                if let Some(At::Once { .. } | At::Copied | At::Result) = replay.positions.last() {
+                if let Some(At::Once { .. } | At::Copied | At::Result) =
+                    replay.positions.last().map(|entered| entered.at)
+                {
                     self.fault(FaultKind::ErasedFunctionRuns, None, None);
                 }
             }
@@ -1966,6 +2340,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 place,
             } => {
                 self.count.place = place;
+                if no_term {
+                    replay.opens += 1;
+                    replay.new_values += 1;
+                }
                 match replay.flow() {
                     At::Erased if no_term => {
                         self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
@@ -2002,19 +2380,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let erased = kind == Kind::Erased || replay.erased();
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,
+                    constant: replay.constant.take(),
                     bound: replay.bound.len(),
                     never_returns: replay.never_returns,
                 });
                 replay.never_returns = false;
-                replay
-                    .positions
-                    .push(if erased { At::Erased } else { At::Result });
+                replay.enter(if erased { At::Erased } else { At::Result }, index);
             }
             Event::EndFunction { place } => {
                 let frame = replay.functions.pop().ok_or(Wrong::Malformed)?;
                 self.close(replay, frame.bound, place)?;
                 replay.never_returns = frame.never_returns;
-                replay.positions.pop();
+                replay.constant = frame.constant;
+                replay.leave();
             }
             Event::Branches => {
                 replay.join_number += 1;
@@ -2086,6 +2464,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(())
     }
 
+    /// The end of the outermost constant standing: what its part
+    /// computes to is a value form, or it is `Stuck` (`constant.rs`).
+    fn constant_whole(
+        &mut self,
+        events: &[Event<R::Unknown, R::Place>],
+        event: u32,
+    ) -> Rule<'s, (), R> {
+        let (type_, value, place) = match events[event as usize] {
+            Event::EnterConstant {
+                type_,
+                value: Some(value),
+                place,
+                ..
+            }
+            | Event::EnterSubject {
+                kind:
+                    SubjectKind::Computed {
+                        type_,
+                        value: Some(value),
+                    },
+                place,
+                ..
+            } => (type_, value, place),
+            _ => return Ok(()),
+        };
+        if let Some(stuck) = self.stuck_at(value, Some(type_))? {
+            let local = match stuck {
+                StuckAt::Local(local) => Some(local),
+                StuckAt::Member { .. } | StuckAt::Unknown => None,
+            };
+            self.count.faults.push(Fault {
+                kind: FaultKind::Stuck,
+                local,
+                path: Vec::new(),
+                place,
+                other: None,
+                stuck: Some(stuck),
+            });
+        }
+        Ok(())
+    }
+
     /// Where a part given to a binder of a type and a mark stands.
     fn held_position(
         &mut self,
@@ -2095,8 +2515,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         to: Given,
     ) -> Rule<'s, At<R::Unknown>, R> {
         let flow = replay.flow();
-        if let At::Erased = flow {
-            return Ok(At::Erased);
+        match flow {
+            At::Erased => return Ok(At::Erased),
+            At::Checked => return Ok(At::Checked),
+            _ => {}
         }
         Ok(match self.held(mark, type_, Held::Linear)? {
             Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
@@ -2130,13 +2552,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }) = below
             .checked_sub(1)
             .and_then(|top| replay.positions.get_mut(top))
+            .map(|entered| &mut entered.at)
         {
             *named = true;
             parts.push((*field, *type_, *mark));
             below -= 1;
         }
         let base = match below.checked_sub(1) {
-            Some(top) => replay.positions[top],
+            Some(top) => replay.positions[top].at,
             None => At::Once { tracked: false },
         };
         if let At::Erased | At::Unheld = base {
@@ -2145,6 +2568,30 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(&slot) = replay.of_local.get(&local) else {
             return Ok(());
         };
+        let closed = replay.slots[slot as usize].closed;
+        if !closed {
+            replay.opens += 1;
+        }
+        // What the checker computes counts nothing, and mentions no
+        // variable of the program bound outside it.
+        if let Some(Computing { first, .. }) = replay.constant
+            && slot < first
+        {
+            if !closed {
+                self.count.place = place;
+                self.fault(FaultKind::NotClosed, Some(local), None);
+            }
+            return Ok(());
+        }
+        if let At::Checked = base {
+            return Ok(());
+        }
+        if let At::Taken { event } = base
+            && let Origin::Bound(Holding::Constant) = self.state.region.locals[local.0].origin
+        {
+            // A `match` on a constant is decided in each copy.
+            replay.decided.insert(event);
+        }
         let (whole, depth) = {
             let slot = &replay.slots[slot as usize];
             (slot.held, slot.depth)
@@ -2161,6 +2608,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 path: path.clone(),
                 place,
                 other,
+                stuck: None,
             });
         };
         if depth < replay.functions.len() as u32 && whole != Held::Ghost {
@@ -2275,7 +2723,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // fitting: here, where the answer matters, each is asked.
             constructors = self.fitting(type_, environment)?;
         }
-        if constructors > 1 && asked {
+        if constructors > 1 && asked && !replay.decided.contains(&event) {
             self.count.place = place;
             self.fault(FaultKind::MatchOnErased, None, None);
         }
@@ -2316,6 +2764,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 path: replay.path_of(node),
                 place: slot.place,
                 other: Some(place),
+                stuck: None,
             });
         }
         Ok(())
@@ -2387,6 +2836,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 path: replay.path_of(node),
                 place: used,
                 other,
+                stuck: None,
             });
         }
         Ok(())
@@ -2416,6 +2866,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     path,
                     place,
                     other: Some(end),
+                    stuck: None,
                 });
             }
         }

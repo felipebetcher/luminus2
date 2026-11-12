@@ -1,0 +1,45 @@
+// A key, `name: constant T`, is given at every call a value the checker
+// computes, and the function is compiled once for each.
+
+Flag = free type { Yes, No };
+Pair = free type { (left: Flag, right: Flag) };
+
+choose = function (flag: constant Flag, a: Flag, b: Flag) -> Flag {
+    // A `match` on a key is decided in each copy.
+    match flag {
+        .Yes { a }
+        .No { b }
+    }
+};
+
+// A key is given a value form, a name bound to one, a key of the caller,
+// a field of a key, or a call the checker computes.
+yes = function () -> Flag { .Yes };
+first = function (x: Flag) -> Flag { choose(.Yes, x, .No) };
+named = function (x: Flag) -> Flag {
+    flag: Flag = .No;
+    choose(flag, x, .No)
+};
+passed = function (flag: constant Flag, x: Flag) -> Flag { choose(flag, x, x) };
+both = function (pair: constant Pair, x: Flag) -> Flag { choose(pair.left, x, x) };
+computed = function (x: Flag) -> Flag { choose(yes(), x, .No) };
+
+// A key may leave its value to be found, and a call that is not compiled
+// gives it any value.
+found = function (flag: constant Flag = _, kept: Equal(flag, .Yes)) -> Flag { .No };
+gives = function () -> Flag { found(.Reflexivity) };
+Holds = type (flag: Flag) { () };
+erased = function (x: Flag, held: Holds(choose(x, x, x))) -> Flag { x };
+
+// `constant e` is computed by the checker, and so is a constant of a
+// block.
+local = function (x: Flag) -> Flag {
+    n: constant Flag = choose(.Yes, .No, .Yes);
+    m = constant choose(n, .Yes, .No);
+    choose(m, x, n)
+};
+inside = function (x: Flag) -> Flag { choose(constant yes(), x, x) };
+
+// At the top level a value of class `free` is computed.
+top: Flag = choose(.Yes, .No, .Yes);
+same: Equal(top, .No) = .Reflexivity;

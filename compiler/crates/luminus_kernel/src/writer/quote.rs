@@ -369,6 +369,7 @@ impl Quote {
                     type_,
                     name,
                     mark: shape.mark,
+                    constant: shape.constant,
                     default,
                 },
             ));
@@ -461,13 +462,19 @@ impl Quote {
                 StatementShape::Bind {
                     name,
                     mark,
+                    constant,
                     type_,
                     value,
                     binding,
                 } => {
                     let type_ = self.value(check, type_)?;
                     let value = self.value(check, value)?;
-                    let written = Bound::Bind { type_, mark, value };
+                    let written = Bound::Bind {
+                        type_,
+                        mark,
+                        constant,
+                        value,
+                    };
                     (written, vec![(name, binding)])
                 }
                 StatementShape::Open {

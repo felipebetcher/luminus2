@@ -10,6 +10,7 @@ fn binder(type_: luminus_terms::Term) -> Binder {
         type_,
         name: None,
         mark: None,
+        constant: false,
         default: Default::Written,
     }
 }
@@ -266,6 +267,7 @@ fn a_sequence_is_one_term_and_freezes_with_its_statements() {
             Bound::Bind {
                 type_: tuple_type,
                 mark: None,
+                constant: false,
                 value: tuple,
             },
             Bound::Open {

@@ -52,10 +52,11 @@ pub enum Feature {
     Ghost,
     Action,
     Number,
+    Constant,
 }
 
 impl Feature {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Match,
         Self::DefaultBranch,
         Self::OrPattern,
@@ -82,6 +83,7 @@ impl Feature {
         Self::Ghost,
         Self::Action,
         Self::Number,
+        Self::Constant,
     ];
 
     /// The name of its row and of its column.
@@ -113,6 +115,7 @@ impl Feature {
             Self::Ghost => "ghost",
             Self::Action => "action",
             Self::Number => "number",
+            Self::Constant => "constant",
         }
     }
 
@@ -138,6 +141,7 @@ impl Feature {
             Self::UsedOnce | Self::Ghost => &["usage"],
             Self::Action => &["actions"],
             Self::Number => &["literals", "operators"],
+            Self::Constant => &["constants"],
         }
     }
 }
@@ -231,6 +235,9 @@ pub struct Declared<'tree> {
     once: Vec<&'tree str>,
     /// The functions declared `external`: a call of one runs.
     external: Vec<&'tree str>,
+    /// The functions with a key: a call of one gives it a value the
+    /// checker computes.
+    keyed: Vec<&'tree str>,
     /// The names that stand for another module or come from one: those
     /// its top-level patterns bind, and the roots of the run.
     modules: Vec<String>,
@@ -245,11 +252,15 @@ impl<'tree> Declared<'tree> {
             formers: Vec::new(),
             once: Vec::new(),
             external: Vec::new(),
+            keyed: Vec::new(),
             modules: roots.to_vec(),
         };
         for statement in tree.statements() {
             let root = statement.root();
             let name = name_of(statement);
+            if has_key(statement) {
+                declared.keyed.extend(name);
+            }
             match statement.statement(root) {
                 StatementForm::Declaration { .. } => declared.ahead.extend(name),
                 StatementForm::External { declared_type, .. } => {
@@ -419,7 +430,10 @@ impl<'tree> Declared<'tree> {
                     }
                 }
                 NodeKind::Marked => {
-                    if let Expression::Marked { mark, .. } = statement.expression(node) {
+                    if let Expression::Marked { mark, constant, .. } = statement.expression(node) {
+                        if constant {
+                            features.add(Feature::Constant);
+                        }
                         match mark {
                             Some(Mark::Linear | Mark::Tracked) => features.add(Feature::UsedOnce),
                             Some(Mark::Ghost) => features.add(Feature::Ghost),
@@ -429,6 +443,11 @@ impl<'tree> Declared<'tree> {
                     }
                 }
                 NodeKind::Operand => {
+                    if let Some((name, _)) = applied(statement, node)
+                        && self.keyed.contains(&name)
+                    {
+                        features.add(Feature::Constant);
+                    }
                     if let Some((name, entries)) = applied(statement, node)
                         && self
                             .formers
@@ -443,6 +462,36 @@ impl<'tree> Declared<'tree> {
         }
         features
     }
+}
+
+/// Whether a top-level statement declares a function with a key: a
+/// binder of its function, or of the function type it is declared at,
+/// written `constant`.
+fn has_key(statement: Statement<'_>) -> bool {
+    let root = statement.root();
+    let functions = match statement.statement(root) {
+        StatementForm::Definition {
+            declared_type,
+            value,
+            ..
+        } => vec![declared_type, Some(value)],
+        StatementForm::External { declared_type, .. } => vec![Some(declared_type)],
+        _ => Vec::new(),
+    };
+    functions.into_iter().flatten().any(|node| {
+        let node = match statement.expression(node) {
+            Expression::Marked { operand, .. } => operand,
+            _ => node,
+        };
+        match statement.expression(node) {
+            Expression::Function { binders, .. } => binders.into_iter().any(|binder| {
+                statement
+                    .tokens(binder)
+                    .any(|token| statement.token_kind(token) == TokenKind::Constant)
+            }),
+            _ => false,
+        }
+    })
 }
 
 /// The name an operand applies and how many entries it gives it, where

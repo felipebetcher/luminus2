@@ -81,7 +81,7 @@ use luminus_terms::{
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::class::Held;
-use crate::rules::count::{Given, Obligation, Raised, Subject, SubjectKind};
+use crate::rules::count::{Computes, Entry, Given, Obligation, Raised, Subject, SubjectKind};
 use crate::rules::evaluate::{Arm, Kinding};
 use crate::rules::level::Found;
 use crate::rules::matching::{
@@ -252,6 +252,11 @@ impl<U: Copy> Sequence<U> {
 #[must_use]
 pub struct Binding<U> {
     mark: Option<Class>,
+    /// Whether the statement binds a constant: its value is one the
+    /// checker computes.
+    constant: bool,
+    /// Where the position of the value was entered.
+    entry: crate::rules::count::Entry,
     declared: Option<Value<U>>,
     /// The type the statement writes, typed.
     written: Option<Typed<U>>,
@@ -328,6 +333,10 @@ pub struct Parameter<U> {
     pub default: DefaultShape<U>,
 }
 
+/// A binder of a call handed to its driver, where its argument stands,
+/// and, for a key, where its constant standing was entered.
+type Begun<U> = (Parameter<U>, Raised, Option<Entry>);
+
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
 type Defaulted<U> = (Option<Class>, Value<U>, bool);
@@ -342,6 +351,8 @@ type FunctionTyped<U> = (Typed<U>, Kinded<U>, Vec<Found>);
 pub struct BinderPart<U> {
     pub name: Option<Name>,
     pub mark: Option<Class>,
+    /// Whether its type is written `constant T`: a key.
+    pub constant: bool,
     pub type_: Typed<U>,
 }
 
@@ -381,6 +392,7 @@ enum Statement {
     Bind {
         type_: Term,
         mark: Option<Class>,
+        constant: bool,
         value: Term,
     },
     Open {
@@ -1103,10 +1115,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut members = Vec::new();
         let (mut verdict, runs_action) =
             self.callee_verdict(function, function_type, kind, &mut members)?;
+        // A key is called through as a binder its type calls through is:
+        // each copy is given a known function (`language/values.md`,
+        // Keys).
         let called = if erased {
             Vec::new()
         } else {
-            self.called_through(telescope.closure).map_err(refusal)?
+            let mut called = self.called_through(telescope.closure).map_err(refusal)?;
+            called.extend(self.keys(&telescope).map_err(refusal)?);
+            called
         };
         let mut given = Vec::new();
         let parts = self.fill(
@@ -1193,12 +1210,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let count = (telescope.count - telescope.given) as usize;
         let mut parts = Vec::with_capacity(count);
         for position in 0..count {
-            let (parameter, raised) = self
+            let (parameter, raised, computed) = self
                 .argument_begins(telescope, position, erased, to)
                 .map_err(refusal)?;
             let (mark, expected) = (parameter.mark, parameter.expected);
             let part = argument(self, parameter)?;
             let value = self.value_at(&part, expected)?;
+            if let Some(entry) = computed {
+                self.constant_ends(entry, value, expected.type_());
+            }
             self.argument_ends(raised).map_err(refusal)?;
             given(self, position, mark, expected.type_(), value)?;
             if mark == Some(Class::Linear) {
@@ -1260,12 +1280,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         position: usize,
         erased: bool,
         to: Given,
-    ) -> Result<(Parameter<R::Unknown>, Raised), Wrong> {
-        let mark = self.next_binder(telescope)?.mark;
+    ) -> Result<Begun<R::Unknown>, Wrong> {
+        let binder = self.next_binder(telescope)?;
+        let mark = binder.mark;
         let expected = self.parameter(telescope)?;
         let default = self.default_of(telescope)?;
+        // A key of a call that is compiled, and a binder chosen at
+        // compile time, is given a value the checker computes
+        // (`constant.rs`). The call is compiled where its callee runs and
+        // it stands where code runs, which the position around says: a
+        // value held `ghost` by the class of its type alone is no
+        // position where nothing is compiled.
+        let compiled = !erased && to == Given::Binder && self.count.erased == 0;
+        let mut computed = None;
         if erased {
             self.enter_erased();
+        } else if compiled && (binder.constant || self.chosen_at_compile_time(expected)?) {
+            computed = Some(self.enter_constant(expected, Computes::Always));
         } else {
             self.enter_held(expected, mark, to)?;
         }
@@ -1277,7 +1308,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             erased,
             default,
         };
-        Ok((parameter, self.raised()))
+        Ok((parameter, self.raised(), computed))
     }
 
     /// The end of an argument. What a call that is no term gives has a
@@ -1805,7 +1836,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The value stands where the name holds it, by the mark of the
     /// statement and the class of the type. Where the value is, or runs,
     /// a call that is no term, the name is a new value, known by its type
-    /// alone (`language/syntax.md`, Blocks).
+    /// alone (`language/syntax.md`, Blocks). The value of a `constant`
+    /// is one the checker computes (`constant.rs`), and its name is
+    /// closed.
     ///
     /// # Errors
     ///
@@ -1814,6 +1847,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         mark: Option<Class>,
+        constant: bool,
         declared: impl FnOnce(&mut Self, Environment) -> Result<Option<Typed<R::Unknown>>, E>,
     ) -> Result<Binding<R::Unknown>, E> {
         let inside = self.run.writing().environment(node);
@@ -1834,12 +1868,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => None,
         };
         let raised = self.raised();
-        let untyped = match declared {
-            Some(type_) => {
+        let entry = self.entry();
+        let untyped = match (constant, declared) {
+            (true, type_) => {
+                let type_ = type_.unwrap_or(Value::sort(None));
+                let entry = self.enter_constant(type_, crate::rules::count::Computes::Always);
+                return Ok(Binding {
+                    mark,
+                    constant,
+                    entry,
+                    declared,
+                    written,
+                    raised,
+                    untyped: None,
+                });
+            }
+            (false, Some(type_)) => {
                 self.enter_held(type_, mark, Given::Name).map_err(refusal)?;
                 None
             }
-            None => {
+            (false, None) => {
                 // The value stands where its type says, once it is found.
                 let subject = self.subject();
                 Some((subject, self.enter_untyped()))
@@ -1847,6 +1895,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         Ok(Binding {
             mark,
+            constant,
+            entry,
             declared,
             written,
             raised,
@@ -1876,6 +1926,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let taken = self.value_at::<Refusal<R::Unknown>>(&value, self.expected(type_));
         let mark = binding.mark;
+        if binding.constant
+            && let Ok(computed) = taken
+        {
+            self.constant_ends(binding.entry, computed, type_);
+        }
         match binding.untyped {
             None => self.leave(),
             Some((subject, counted)) => {
@@ -1891,7 +1946,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // holds a new value gives one.
         let verdict = self.verdict_since(binding.raised);
         let members = self.undecided_since(binding.raised).to_vec();
-        let named = self.name_value(&mut sequence.names, mark, type_, bound, verdict, &members)?;
+        let named = self.name_value(
+            &mut sequence.names,
+            (mark, binding.constant, binding.entry),
+            type_,
+            bound,
+            verdict,
+            &members,
+        )?;
         if <R::Writing as Writing>::WRITES && sequence.writes {
             let stated = match &binding.written {
                 Some(written) => self.here(written),
@@ -1904,6 +1966,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .push(luminus_terms::Bound::Bind {
                     type_: stated,
                     mark,
+                    constant: binding.constant,
                     value,
                 });
             self.named_in(sequence, name);
@@ -1929,7 +1992,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn name_value(
         &mut self,
         sequence: &mut Names,
-        mark: Option<Class>,
+        (mark, constant, entry): (Option<Class>, bool, crate::rules::count::Entry),
         type_: Value<R::Unknown>,
         value: Value<R::Unknown>,
         verdict: Verdict,
@@ -1950,7 +2013,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let end = kept.len() as u32;
             self.state.region.locals[local.0].provisional = Some((start, end));
         }
-        self.bound(name, mark, None, 0);
+        if constant {
+            self.bound_constant(name);
+        } else {
+            self.bound_to(name, mark, entry);
+        }
         Ok(name)
     }
 
@@ -2210,7 +2277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 node,
                 environment,
                 count,
-                ghost,
+                (ghost, !builds),
                 &mut binder,
                 &mut default,
                 &mut bound,
@@ -2290,7 +2357,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             node,
             environment,
             count,
-            false,
+            (false, false),
             &mut binder,
             &mut default,
             &mut bound,
@@ -2318,15 +2385,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the type of each; `written` each binder as its node writes it,
     /// with the variable the writer opened for it. Where they are the
     /// binders of a function stated erased, one that writes no mark is
-    /// told where its type is known to be used once. The writer stands
-    /// inside them all after.
+    /// told where its type is known to be used once. Where `keys`, they
+    /// are those of a function type, and one may be a key whose type
+    /// names no binder before it that runs. The writer stands inside
+    /// them all after.
     #[expect(clippy::too_many_arguments, reason = "the parts of a list of binders")]
     fn binders<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
         environment: Environment,
         count: usize,
-        ghost: bool,
+        (ghost, keys): (bool, bool),
         binder: &mut impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>,
         default: &mut impl FnMut(
             &mut Self,
@@ -2343,6 +2412,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
         let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
+        // The binders before that run, which the type of a key may not
+        // name.
+        let mut running = Vec::new();
         for position in 0..count {
             self.run.writing().stand_in(node, inside(position));
             let part = binder(self, position, inside(position))?;
@@ -2350,6 +2422,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             levels.push(self.is_sort(part.type_.type_())?);
             let type_ = self.value(&part.type_).map_err(refusal)?;
             let mark = part.mark;
+            if part.constant && (!keys || self.names_any(type_, &running).map_err(refusal)?) {
+                return Err(refusal(Wrong::KeyOutOfPlace));
+            }
             match mark {
                 Some(mark) => self.oblige(Obligation::Fits { mark, type_ }),
                 None if ghost => self.oblige(Obligation::NotCounted { type_ }),
@@ -2358,21 +2433,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .map_err(refusal)?;
             typed.push((mark, type_));
             let asked = self.expected(type_);
+            // A key is erased at the call, so it may write a default
+            // (`language/values.md`, Keys).
             let given = match default(self, position, inside(position), asked)? {
                 DefaultPart::Written => Default::Written,
                 DefaultPart::Found => {
-                    defaults.push((mark, type_, false));
+                    if !part.constant {
+                        defaults.push((mark, type_, false));
+                    }
                     Default::Found
                 }
                 DefaultPart::Given(given) => {
                     self.part_at::<E>(&given, asked)?;
-                    defaults.push((mark, type_, true));
+                    if !part.constant {
+                        defaults.push((mark, type_, true));
+                    }
                     Default::Given(self.here(&given))
                 }
             };
             let type_term = self.here(&part.type_);
             let local = self.state.region.local(type_);
             self.state.region.give(start + position as u32, local);
+            if let Value::Local(local) = local
+                && !part.constant
+                && !self.chosen_at_compile_time(type_).map_err(refusal)?
+                && matches!(
+                    self.held(mark, type_, Held::Linear),
+                    Ok(Held::Free | Held::Linear | Held::Tracked)
+                )
+            {
+                running.push(local);
+            }
             let variable = self.run.writing().bind(node);
             written.push((
                 variable,
@@ -2380,6 +2471,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     type_: type_term,
                     name: part.name,
                     mark,
+                    constant: part.constant,
                     default: given,
                 },
             ));
@@ -2427,7 +2519,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             expected,
             stated,
             count,
-            &mut |check, position, inside, asked, mark| match binder(
+            &mut |check, position, inside, asked, (mark, constant)| match binder(
                 check, position, inside, asked,
             )? {
                 Binds::Stated { name } => {
@@ -2438,6 +2530,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         type_,
                         name,
                         mark,
+                        constant,
                         default: Default::Written,
                     })
                 }
@@ -2462,6 +2555,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         type_: check.here(&part.type_),
                         name: part.name,
                         mark,
+                        constant: part.constant,
                         default: given,
                     })
                 }
@@ -2502,7 +2596,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             expected,
             None,
             count,
-            &mut |_, position, _, _, mark| {
+            &mut |_, position, _, _, (mark, _)| {
                 let binder = *written
                     .get(position)
                     .ok_or(refusal::<_, E>(Wrong::BinderCount))?;
@@ -2535,7 +2629,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             usize,
             Environment,
             Expected<R::Unknown>,
-            Option<Class>,
+            (Option<Class>, bool),
         ) -> Result<Binder, E>,
         mut entered: impl FnMut(&mut Self, usize, Value<R::Unknown>, Option<Class>),
         body: impl FnOnce(&mut Self, Environment, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
@@ -2573,6 +2667,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let frame = self.state.region.frame(environment, count);
         let start = self.state.region.frames[frame.0].start;
         let inside = |visible: usize| Environment::of(environment, frame, visible as u32);
+        // A function with a key is the whole value of a definition, which
+        // is compiled once for each value of its keys.
+        let whole_value = self.at_value_of_definition();
         let called = self.called_through(telescope.closure).map_err(refusal)?;
         let of_caller = self.function_of_caller();
         let begun = self.function_begins(kind);
@@ -2582,18 +2679,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut written = Vec::with_capacity(count);
         let walked = (|| {
             for position in 0..count {
-                let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
+                let expected = self.next_binder(&telescope).map_err(refusal)?;
+                let mark = expected.mark;
                 let asked = self.parameter(&telescope).map_err(refusal)?;
                 let local = self.state.region.local(asked);
                 self.give(&mut telescope, local).map_err(refusal)?;
                 self.run.writing().stand_in(node, inside(position));
                 self.enter_erased();
-                let asked = self.expected(asked);
-                let written_binder = binder(self, position, inside(position), asked, mark);
+                let asked_at = self.expected(asked);
+                let written_binder = binder(
+                    self,
+                    position,
+                    inside(position),
+                    asked_at,
+                    (mark, expected.constant),
+                );
                 self.leave();
-                written.push((self.run.writing().bind(node), written_binder?));
+                let written_binder = written_binder?;
+                if written_binder.constant != expected.constant
+                    || (expected.constant && !whole_value)
+                {
+                    return Err(refusal(Wrong::KeyOutOfPlace));
+                }
+                written.push((self.run.writing().bind(node), written_binder));
                 self.state.region.give(start + position as u32, local);
-                self.bound(local, mark, None, 0);
+                let constant = expected.constant
+                    || (kind != Kinded::Is(Kind::Erased)
+                        && self.chosen_at_compile_time(asked).map_err(refusal)?);
+                if constant {
+                    self.bound_constant(local);
+                } else {
+                    self.bound(local, mark, None, 0);
+                }
                 if of_caller {
                     self.parameter_of_caller(local);
                 }
@@ -3202,8 +3319,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     statements.read(cursor).map(|(statement, next)| {
                         let statement = match statement {
                             SequenceStatement::Bind {
-                                type_, mark, value, ..
-                            } => Statement::Bind { type_, mark, value },
+                                type_,
+                                mark,
+                                constant,
+                                value,
+                                ..
+                            } => Statement::Bind {
+                                type_,
+                                mark,
+                                constant,
+                                value,
+                            },
                             SequenceStatement::Open { value, names } => Statement::Open {
                                 value,
                                 count: names.len(),
@@ -3233,12 +3359,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             self.state.step()?;
             match statement {
-                Statement::Bind { type_, mark, value } => {
+                Statement::Bind {
+                    type_,
+                    mark,
+                    constant,
+                    value,
+                } => {
                     let inside = sequence.inside();
-                    let binding =
-                        self.bind_type(Self::read_node(term, inside), mark, |check, inside| {
-                            check.infer(type_, inside).map(Some)
-                        })?;
+                    let binding = self.bind_type(
+                        Self::read_node(term, inside),
+                        mark,
+                        constant,
+                        |check, inside| check.infer(type_, inside).map(Some),
+                    )?;
                     let declared = binding.declared().ok_or(Wrong::Malformed)?;
                     let inside = sequence.inside();
                     let value = self.check(value, inside, declared)?;
@@ -3303,6 +3436,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(BinderPart {
             name: binder.name,
             mark: binder.mark,
+            constant: binder.constant,
             type_: self.infer(binder.type_, inside)?,
         })
     }

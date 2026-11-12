@@ -391,6 +391,12 @@ pub enum Wrong {
     Kind,
     /// A binder of a function does not have the mark its type gives it.
     Mark,
+    /// A key out of its place (`language/values.md`, What is chosen at
+    /// compile time): on a function that is not the whole value of a
+    /// definition, on a field of a tuple type, or of a type that names a
+    /// binder before it that runs. Or a binder that is not one where the
+    /// function type has one, or one where it has none.
+    KeyOutOfPlace,
     /// The scrutinee of a `match` is not of a `type`.
     NotAnInductive,
     /// The branches of a `match` are not in the order of the

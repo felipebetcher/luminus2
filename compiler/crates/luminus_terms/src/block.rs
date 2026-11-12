@@ -445,7 +445,10 @@ impl Freezer<'_> {
                 let count = extra[0] >> 2;
                 for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
                     word(binder[0], position as u32);
-                    word((binder[2] >> 3).saturating_sub(1), position as u32);
+                    word(
+                        crate::store::default_word(binder[2]).saturating_sub(1),
+                        position as u32,
+                    );
                 }
                 word(extra[1], count);
             }
@@ -608,7 +611,7 @@ impl Freezer<'_> {
                 for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
                     let position = position as u32;
                     let type_ = self.copied(piece, binder[0], position);
-                    let default = match binder[2] >> 3 {
+                    let default = match crate::store::default_word(binder[2]) {
                         kind @ (0 | 1) => kind,
                         given => self.copied(piece, given - 1, position) + 1,
                     };
@@ -618,9 +621,11 @@ impl Freezer<'_> {
                         .max(self.range(type_, position))
                         .max(self.range(given, position));
                     let name = self.name(binder[1]);
-                    self.to
-                        .extra
-                        .extend([type_, name, binder[2] & 7 | default << 3]);
+                    self.to.extra.extend([
+                        type_,
+                        name,
+                        crate::store::with_default_word(binder[2], default),
+                    ]);
                 }
                 Node::new(tag, range, start as u32)?
             }

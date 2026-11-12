@@ -201,7 +201,11 @@ impl Sharer {
     /// The node of the copy a child word of a record names.
     fn child(&self, record: u32, child: Child) -> Id<Node> {
         let word = self.from.extra[(record + child.at) as usize];
-        let word = if child.packed { (word >> 3) - 1 } else { word };
+        let word = if child.packed {
+            crate::store::default_word(word) - 1
+        } else {
+            word
+        };
         Id::from_word(word).expect("a child is a node")
     }
 
@@ -237,7 +241,7 @@ impl Sharer {
         let mut children = Vec::new();
         let mut child = |at: usize, ordinal: usize, packed: bool| {
             let present = if packed {
-                extra[at] >> 3 > 1
+                crate::store::default_word(extra[at]) > 1
             } else {
                 extra[at] != 0
             };
@@ -392,7 +396,7 @@ impl Sharer {
                         .expect("children are shared before parents");
                     let word = &mut key[1 + child.at as usize];
                     *word = if child.packed {
-                        *word & 7 | (shared.node.word() + 1) << 3
+                        crate::store::with_default_word(*word, shared.node.word() + 1)
                     } else {
                         shared.node.word()
                     };

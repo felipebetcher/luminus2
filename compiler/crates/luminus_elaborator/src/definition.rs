@@ -598,7 +598,14 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
         } => {
             let written = new_name(check, name)?;
             // A mark before the type says how the name holds the value.
-            let (mark, unmarked) = crate::expression::marked_type(check, declared_type);
+            let (mark, constant, unmarked) = crate::expression::marked_type(check, declared_type);
+            if constant {
+                return Err(check.run_mut().error(
+                    Code::MarkDoesNotFit,
+                    crate::elaboration::node(declared_type),
+                    Message::new("a declared value is no key: `constant` stands at the head of the type of a binder or of a result"),
+                ));
+            }
             let declared = declared(check, unmarked, first).and_then(|(typed, type_)| {
                 top_level_class(check, type_, true, mark, declared_type)?;
                 Ok((typed, type_))
@@ -1065,10 +1072,12 @@ fn definition<'s>(
             Ok(())
         };
         let subject = check.subject();
-        let written = function(check, form, mark, Some(&mut declare)).and_then(|written| {
-            check.defined(&subject, written.type_);
-            finish(check, first).map(|()| written)
-        });
+        let written = check
+            .definition_walked(|check| function(check, form, mark, Some(&mut declare)))
+            .and_then(|written| {
+                check.defined(&subject, &written.typed);
+                finish(check, first).map(|()| written)
+            });
         check.caller_ends();
         let written = written?;
         let (Some(reserved), true) = (*member, written.signature.is_some()) else {
@@ -1078,9 +1087,9 @@ fn definition<'s>(
         return Ok(());
     }
     let subject = check.subject();
-    let typed = infer(check, value)?;
+    let typed = check.definition_walked(|check| infer(check, value))?;
     let found = typed.type_();
-    check.defined(&subject, found);
+    check.defined(&subject, &typed);
     finish(check, first)?;
     let signature = check.written_typed(found)?;
     let reserved = reserve(check, at_token(name));

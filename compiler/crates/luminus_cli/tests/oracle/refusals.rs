@@ -82,6 +82,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::ActionNotWitnessed => (34, Mutant),
         Wrong::NewValueInsideExpression => (35, Mutant),
         Wrong::Level => (36, Mutant),
+        Wrong::KeyOutOfPlace => (61, Mutant),
         Wrong::Fault(fault) => match fault {
             FaultKind::UsedTwice => (37, Mutant),
             FaultKind::NeverUsed => (38, Mutant),
@@ -119,6 +120,20 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             FaultKind::DeclaredValueNothingGives => (57, Mutant),
             FaultKind::DefaultWhereItRuns => (58, Mutant),
             FaultKind::Waits => (59, Never("the kernel's run has no unknown")),
+            FaultKind::NotClosed => (
+                62,
+                Owed(
+                    "a statement that binds a variable of a function that runs, of a type \
+                     whose values exist where code runs, made a constant",
+                ),
+            ),
+            FaultKind::Stuck => (
+                63,
+                Owed(
+                    "a statement that binds a call of a declared function that gives no \
+                     type, made a constant",
+                ),
+            ),
         },
     }
 }
@@ -192,6 +207,9 @@ pub fn reasons() -> Vec<Wrong> {
     ];
     reasons.extend(faults.map(Wrong::Fault));
     reasons.push(Wrong::Misplaced);
+    reasons.push(Wrong::KeyOutOfPlace);
+    reasons.push(Wrong::Fault(F::NotClosed));
+    reasons.push(Wrong::Fault(F::Stuck));
     reasons
 }
 

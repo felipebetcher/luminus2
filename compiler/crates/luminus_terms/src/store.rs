@@ -14,7 +14,7 @@
 //! | sort | class | in a builder its site | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
-//! | function, function type | free range | start | count and kind, body or result, then type, name, mark and default of each binder; in a builder, where the kind waits, then its unknown |
+//! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
 //! | `match` | free range | start | scrutinee, motive, default branch or zero, the branch of the proof a quotient asks or zero, count, then the number of a constructor and its branch for each |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
@@ -29,7 +29,7 @@
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
-//! name, its mark, its value. One that opens a value is the count of its
+//! name, its mark with whether it is `constant`, its value. One that opens a value is the count of its
 //! names above the two bits, the value, then the names. One that takes a
 //! value apart by a constructor is the count of its names above the two
 //! bits, the value, the number of the constructor, the default branch or
@@ -227,20 +227,39 @@ fn unpack_kind(word: u32) -> Kind {
     }
 }
 
-/// The mark in the low 3 bits; above them zero for a written binder, one
-/// for a found one, and one more than the word of a given default.
-pub(crate) fn pack_mark_and_default(mark: Option<Class>, default: Default) -> u32 {
+/// The mark and whether a binder is `constant`, in the low 3 bits and
+/// the bit above them.
+pub(crate) fn pack_mark(mark: Option<Class>, constant: bool) -> u32 {
+    pack_class(mark) | u32::from(constant) << 3
+}
+
+/// The mark and whether the binder is `constant` in the low 4 bits;
+/// above them zero for a written binder, one for a found one, and one
+/// more than the word of a given default.
+pub(crate) fn pack_mark_and_default(mark: Option<Class>, constant: bool, default: Default) -> u32 {
     let default = match default {
         Default::Written => 0,
         Default::Found => 1,
         Default::Given(term) => term.0.word() + 1,
     };
-    assert!(default < 1 << 29, "a block holds fewer than 2^29 terms");
-    pack_class(mark) | default << 3
+    assert!(default < 1 << 28, "a block holds fewer than 2^28 terms");
+    with_default_word(pack_mark(mark, constant), default)
 }
 
-pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, Default) {
-    let default = match word >> 3 {
+/// The word of the default in a packed binder: zero for a written one,
+/// one for a found one, and one more than the word of a given one. The
+/// one place that knows how many bits the mark takes.
+pub(crate) fn default_word(packed: u32) -> u32 {
+    packed >> 4
+}
+
+/// A packed binder whose default is given another word.
+pub(crate) fn with_default_word(packed: u32, default: u32) -> u32 {
+    packed & 15 | default << 4
+}
+
+pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, bool, Default) {
+    let default = match default_word(word) {
         0 => Default::Written,
         1 => Default::Found,
         given => Default::Given(Term(
@@ -248,7 +267,14 @@ pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, D
             base,
         )),
     };
-    (unpack_class(word & 7), default)
+    let (mark, constant) = unpack_mark(word);
+    (mark, constant, default)
+}
+
+/// The mark and whether the binder is `constant`, as `pack_mark` wrote
+/// them in the low 4 bits.
+pub(crate) fn unpack_mark(word: u32) -> (Option<Class>, bool) {
+    (unpack_class(word & 7), word & 8 != 0)
 }
 
 impl Store {

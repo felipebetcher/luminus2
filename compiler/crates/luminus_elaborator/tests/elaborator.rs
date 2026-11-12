@@ -1073,6 +1073,7 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
                 type_,
                 name: None,
                 mark: None,
+                constant: false,
                 default: Default::Written,
             };
             let natural = mention(builder, "Natural");
