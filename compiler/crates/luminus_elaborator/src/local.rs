@@ -25,12 +25,13 @@
 //! function once. Space: one entry for each local closed over.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::Writing as _;
 use luminus_kernel::{Fresh, Local, Subject, Typed, Value};
 use luminus_syntax::{BinderForm, Children, Expression, Node, Token};
 use luminus_terms::{Member, Unknown};
 
-use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::elaboration::{
+    Ck, Elab, Parts, Stop, Surroundings, elsewhere, node as at_node, token as at_token,
+};
 use crate::expression::{Operand, call_with, own};
 
 /// A local of the scope a member closes over, which is a binder of the
@@ -209,31 +210,22 @@ fn over_locals<'s>(
     let first = run.closed.len();
     run.closed.extend(closed);
     let count = run.closed.len() - first;
-    // The member stands at the top of the block: no local of the body
-    // is in scope, nothing is bound in front, and no loop is in work.
-    let from = (run.here(), run.writer.environment_now());
-    run.move_to(None);
-    let detached = run.writer.detach(0);
-    run.writer
-        .stand_in(Fresh::NEW, luminus_kernel::Environment::EMPTY);
-    let fronts = std::mem::take(&mut run.fronts);
-    let loops = std::mem::take(&mut run.loops);
-    let ends = std::mem::take(&mut run.ends);
-    let self_value = run.self_value.take();
     let prefix: Vec<crate::expression::Item> = (first..first + count)
         .map(|index| crate::expression::Item::Closed(index as u32, node))
         .collect();
-    let written = write(check, prefix);
+    // The member stands at the top of the block: no local of the body
+    // is in scope, nothing is bound in front, and no loop is in work.
+    let top = Surroundings {
+        scope: None,
+        depth: 0,
+        environment: luminus_kernel::Environment::EMPTY,
+        self_value: None,
+        self_type: run.self_type,
+        aliases: run.aliases,
+        parts: Parts::Apart,
+    };
+    let written = elsewhere(check, top, |check| write(check, prefix));
     let run = check.run_mut();
-    run.self_value = self_value;
-    run.ends = ends;
-    run.loops = loops;
-    run.fronts = fronts;
-    // A walk that failed may have left binders open.
-    run.writer.abandon(0);
-    run.writer.attach(detached);
-    run.move_to(from.0);
-    run.writer.stand_in(Fresh::NEW, from.1);
     run.closed.truncate(first);
     let member = written?;
     let depth = run.scope.len();

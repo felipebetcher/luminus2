@@ -170,7 +170,8 @@ impl Writer {
         self.builder.detach(depth)
     }
 
-    /// Brings back the binders `detach` set aside. O(1).
+    /// Brings back the binders `detach` set aside, closing with no term
+    /// any opened since. O(1).
     pub fn attach(&mut self, detached: luminus_terms::Detached) {
         self.builder.attach(detached);
     }

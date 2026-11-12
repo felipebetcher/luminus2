@@ -407,13 +407,10 @@ impl TermBuilder {
         }
     }
 
-    /// Brings back the binders `detach` set aside. O(1).
-    ///
-    /// # Panics
-    ///
-    /// When a binder opened since is still open.
+    /// Brings back the binders `detach` set aside. A binder opened since
+    /// and still open, as a walk that failed leaves one, is closed with
+    /// no term: what was being written under it is given up. O(1).
     pub fn attach(&mut self, detached: Detached) {
-        assert!(self.scope.is_empty(), "every binder opened since is closed");
         self.scope = detached.scope;
         self.base = detached.base;
     }

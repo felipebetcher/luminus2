@@ -53,6 +53,75 @@ use crate::walk::Walk;
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
+/// Where a walk stands, besides the binders of its scope: how many
+/// binders the writer stands under, the environment of the next node,
+/// what `self` and `Self` name, the names bound to modules, and whether
+/// the parts in work around it (what is bound in front, the loops, the
+/// ends) are its own or set aside. A walk taken up elsewhere and a
+/// member written at the top of a block go there through `elsewhere`
+/// alone, which brings all of it back on every path.
+pub(crate) struct Surroundings {
+    pub(crate) scope: Option<u32>,
+    pub(crate) depth: u32,
+    pub(crate) environment: Environment,
+    pub(crate) self_value: Option<Member>,
+    pub(crate) self_type: Option<Member>,
+    pub(crate) aliases: u32,
+    pub(crate) parts: Parts,
+}
+
+/// Whether the parts in work stand where a walk goes elsewhere.
+pub(crate) enum Parts {
+    /// They are the walk's as they are.
+    Kept,
+    /// None is in work there: they are set aside and brought back.
+    Apart,
+}
+
+/// Walks in `to` and comes back where the walk was, whatever the walk
+/// answers: the binders it left open in the writer are closed there
+/// (`TermBuilder::attach`). O(the binders between the two scopes).
+pub(crate) fn elsewhere<'s, T>(
+    check: &mut Ck<'s>,
+    to: Surroundings,
+    walk: impl FnOnce(&mut Ck<'s>) -> T,
+) -> T {
+    let run = check.run_mut();
+    let from = (
+        run.here(),
+        run.writer.environment_now(),
+        (run.self_value, run.self_type),
+        run.aliases,
+        run.result_parameters.take(),
+    );
+    run.move_to(to.scope);
+    let detached = run.writer.detach(to.depth);
+    run.writer
+        .stand_in(luminus_kernel::Fresh::NEW, to.environment);
+    (run.self_value, run.self_type) = (to.self_value, to.self_type);
+    run.aliases = to.aliases;
+    let parts = match to.parts {
+        Parts::Kept => None,
+        Parts::Apart => Some((
+            std::mem::take(&mut run.fronts),
+            std::mem::take(&mut run.loops),
+            std::mem::take(&mut run.ends),
+        )),
+    };
+    let answer = walk(check);
+    let run = check.run_mut();
+    if let Some((fronts, loops, ends)) = parts {
+        (run.fronts, run.loops, run.ends) = (fronts, loops, ends);
+    }
+    run.writer.attach(detached);
+    run.move_to(from.0);
+    run.writer.stand_in(luminus_kernel::Fresh::NEW, from.1);
+    (run.self_value, run.self_type) = from.2;
+    run.aliases = from.3;
+    run.result_parameters = from.4;
+    answer
+}
+
 /// Why a part of a definition is not elaborated.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Stop {

@@ -224,9 +224,7 @@ impl Quote {
                 let depth = builder.unknown_depth(unknown);
                 let detached = builder.detach(depth);
                 let term = self.value(check, value);
-                let builder = Self::builder(check);
-                builder.abandon(depth);
-                builder.attach(detached);
+                Self::builder(check).attach(detached);
                 term
             }
         }

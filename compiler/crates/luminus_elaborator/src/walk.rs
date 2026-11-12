@@ -44,7 +44,6 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::Writing as _;
 use luminus_kernel::{Environment, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Member, Unknown};
@@ -190,44 +189,31 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let at = waiting.place.at;
     let refined = waiting.refined;
 
-    // Where the walk is taken up from, to come back to.
-    let from = (
-        run.here(),
-        run.writer.environment_now(),
-        run.self_value,
-        run.self_type,
-    );
-    let aliases = std::mem::replace(&mut run.aliases, walk.aliases);
-    let result_parameters = run.result_parameters.take();
     let depth = run.writer.unknown_depth(walk.placeholder);
-    run.move_to(walk.scope);
-    let detached = run.writer.detach(depth);
-    run.writer
-        .stand_in(luminus_kernel::Fresh::NEW, walk.environment);
-    run.self_value = walk.self_value;
-    run.self_type = walk.self_type;
-
+    let there = crate::elaboration::Surroundings {
+        scope: walk.scope,
+        depth,
+        environment: walk.environment,
+        self_value: walk.self_value,
+        self_type: walk.self_type,
+        aliases: walk.aliases,
+        parts: crate::elaboration::Parts::Kept,
+    };
     // Terms were written around where the walk stood: nothing is bound
     // in front from it. What the branches around it learned is in force
     // again.
-    let under = crate::elaboration::stand_under(check, refined);
-    let (outcome, raised) = check.resume(&walk.later, walk.step, |check, step| {
-        let around = check.raised();
-        let outcome = crate::front::closed(check, |check| step.go_on(check, forced));
-        let members = check.undecided_since(around).to_vec();
-        (outcome, members)
+    let (outcome, raised) = crate::elaboration::elsewhere(check, there, |check| {
+        let under = crate::elaboration::stand_under(check, refined);
+        let resumed = check.resume(&walk.later, walk.step, |check, step| {
+            let around = check.raised();
+            let outcome = crate::front::closed(check, |check| step.go_on(check, forced));
+            let members = check.undecided_since(around).to_vec();
+            (outcome, members)
+        });
+        crate::elaboration::stand_under(check, under);
+        resumed
     });
     let (outcome, members) = outcome;
-    crate::elaboration::stand_under(check, under);
-
-    let run = check.run_mut();
-    run.writer.abandon(depth);
-    run.writer.attach(detached);
-    run.move_to(from.0);
-    run.aliases = aliases;
-    run.writer.stand_in(luminus_kernel::Fresh::NEW, from.1);
-    (run.self_value, run.self_type) = (from.2, from.3);
-    run.result_parameters = result_parameters;
 
     let (typed, found) = outcome.map_err(|stop| blame(check, stop, at))?;
     // What a statement reserved in front binds is decided now; where its
