@@ -21,3 +21,16 @@ dropped = function (c: Count) -> Count {
     };
     c
 };
+
+Coin = linear type { Heads, Tails };
+
+spend = function (c: Coin) { match c { .Heads { } .Tails { } } };
+
+// Its branches use a value used once: the `match` runs, and reads its
+// scrutinee, which is in the program.
+pays = function (n: Count, c: Coin) {
+    match n {
+        .None { spend(c); }
+        .More(less) { spend(c); }
+    };
+};

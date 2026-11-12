@@ -63,3 +63,24 @@ noted = function (seen: Word, extra: ghost Word) -> Word {
     both = (kept = seen, noted = extra);
     both.noted //~ ERROR LUS4001
 };
+
+Coin = linear type { Heads, Tails };
+
+spend = function (c: Coin) { match c { .Heads { } .Tails { } } };
+
+// A `match` whose value nothing keeps, on a value out of the program,
+// runs where its branches do: it would read a tag that is not there.
+pays_on_a_ghost = function (n: ghost Natural, c: Coin) {
+    match n { //~ ERROR LUS4003
+        .Zero { spend(c); }
+        .Successor(m) { spend(c); }
+    };
+};
+
+// One whose branches run nothing runs nothing.
+nothing_on_a_ghost = function (n: ghost Natural) {
+    match n {
+        .Zero { }
+        .Successor(m) { }
+    };
+};

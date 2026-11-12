@@ -1082,10 +1082,14 @@ nothing there runs: a write there to a local bound outside it is LUS4030.
 
 **Bindings.** `name: T = e;` declares a type; a mark at the head of `T` is the
 binder's ([Where marks are written](theory.md#where-marks-are-written)). The
-value runs once and is counted once, at the class of the binder; a variable or
-path given as the value flows into the binder by the tables of
-[Classes](theory.md#classes), so `y: u64 = z` with `z: linear u64` uses `z` as
-`plus(z, z)` does. A binding written `ghost` whose value is a call that is no
+value runs once, and what flows into the binder (a variable, a path, the value
+a block or a branch ends in) is counted at the class of the binder by the
+tables of [Classes](theory.md#classes), so `y: u64 = z` with `z: linear u64`
+uses `z` as `plus(z, z)` does. Without `ghost` the value is code whatever the
+class of its type: a call there runs, and a `match` there on a value in the
+program takes it apart, each counting what it is given by its own binders and
+patterns. Written `ghost`, the value is an erased position, where nothing runs
+or is counted. A binding written `ghost` whose value is a call that is no
 term is LUS4021; without `ghost`, such a call runs whatever the class of its
 result. A binding written `ghost` whose value may not end still runs
 ([Termination](#termination)), and a value used once it returns is dropped

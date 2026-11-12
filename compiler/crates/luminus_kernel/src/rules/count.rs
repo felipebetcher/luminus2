@@ -431,8 +431,8 @@ pub(crate) enum Given {
     /// A name of a sequence, or of a definition. The value of a name
     /// written `ghost` is erased. Where the name is held `ghost` by the
     /// class of its type alone, nothing is counted of the value that
-    /// flows into it, and a call there still runs
-    /// (`language/theory.md`, Counting).
+    /// flows into it, and a call there still runs, as a `match` there
+    /// on a value in the program does (`language/theory.md`, Counting).
     Name,
 }
 
@@ -891,6 +891,11 @@ struct Replay<U, P> {
     members: Vec<Member>,
     /// The slot each subject that was taken apart filled, by its event.
     taken: HashMap<u32, u32, WordBuildHasher>,
+    /// A `match` on a value out of the program where a value nothing
+    /// keeps flows, until its branches end: how many `match`es stood
+    /// around it, and where it stands. It runs nothing where its
+    /// branches run nothing, and is refused where one runs.
+    ghost_match: Option<(usize, P)>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
@@ -917,6 +922,20 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             never_returns: false,
             members: Vec::new(),
             taken: HashMap::default(),
+            ghost_match: None,
+        }
+    }
+
+    /// Says that what stands here runs: a `match` on a value out of the
+    /// program around it, where a value nothing keeps flows, looks at a
+    /// value that is not there. The answer is where that `match` stands.
+    fn runs_here(&mut self) -> Option<P> {
+        match self.ghost_match {
+            Some((depth, place)) if self.joins.len() > depth => {
+                self.ghost_match = None;
+                Some(place)
+            }
+            _ => None,
         }
     }
 
@@ -2595,6 +2614,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if no_term {
                     replay.opens += 1;
                     replay.new_values += 1;
+                    // A new value made here runs.
+                    if !matches!(replay.flow(), At::Erased)
+                        && let Some(at) = replay.runs_here()
+                    {
+                        self.count.place = at;
+                        self.fault(FaultKind::MatchOnErased, None, None);
+                        self.count.place = place;
+                    }
                 }
                 match replay.flow() {
                     At::Erased if no_term => {
@@ -2716,6 +2743,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::EndBranches => {
                 let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
+                // A `match` on a value out of the program whose branches
+                // ran nothing ran nothing.
+                if replay
+                    .ghost_match
+                    .is_some_and(|(depth, _)| replay.joins.len() <= depth)
+                {
+                    replay.ghost_match = None;
+                }
                 if join.returning == 0 {
                     replay.never_returns = true;
                 } else {
@@ -2848,6 +2883,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(&slot) = replay.of_local.get(&local) else {
             return Ok(());
         };
+        // A value used once used here runs.
+        if replay.slots[slot as usize].held.once()
+            && let Some(at) = replay.runs_here()
+        {
+            self.count.place = at;
+            self.fault(FaultKind::MatchOnErased, None, None);
+            self.count.place = place;
+        }
         let closed = replay.slots[slot as usize].closed;
         if !closed {
             replay.opens += 1;
@@ -3019,6 +3062,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             At::Unheld => own == Held::Ghost,
             _ => false,
         };
+        // One on a value out of the program runs where its branches do,
+        // which is known when they are read.
+        if let (At::Unheld, Held::Ghost, false) = (replay.flow(), own, replay.tracked())
+            && constructors > 1
+        {
+            replay.ghost_match = Some((replay.joins.len(), place));
+        }
         let held = if erased { Held::Ghost } else { own };
         if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
             *taken = Some(held);

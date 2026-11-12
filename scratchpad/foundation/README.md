@@ -306,12 +306,6 @@ built yet, and what is open.
   call on closed arguments. An evaluated sequence opens it. Giving the
   name its head while the sequence is typed asks the head of a
   sequence not yet written.
-- A `match` on a value in the program runs where a value nothing keeps
-  flows (`count.rs`, `taken`), as a call there does: a binding of a
-  proposition that is not written `ghost` and takes a value used once
-  apart uses it. Whether the class of the binder (ghost) or what runs
-  decides there is read from `syntax.md`, Blocks, as "runs once and is
-  counted once, at the class of the binder"; the count takes what runs.
 - A part whose walk waited on an unknown, and which gives a new value
   once it is walked, is refused (LUS2002) unless it is the whole value of
   the statement still in work: terms were written around where it stood,

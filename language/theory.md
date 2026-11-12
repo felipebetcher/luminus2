@@ -33,7 +33,8 @@ token, `read`.
 stands in a position that:
 
 - **runs**: an argument for a binder held `free` or `linear`, or a field or a
-  scrutinee in the program of a value in the program;
+  scrutinee in the program of a value in the program, wherever its `match`
+  stands but in an erased position;
 - **is tracked**: an argument for a binder held `tracked`, or a field or a
   scrutinee held so. A `linear` value given there is used, once;
 - **is erased**: inside a type, an argument for a binder held `ghost`, the
@@ -94,7 +95,9 @@ holds a `Unit` ([Atomics](concurrency.md#atomics)). At an instance of class
 the instance is left out of the call, and a result field of type `Unit` is not
 given: the checker builds the value ([Application](syntax.md#application)).
 
-A mark that changes nothing has no effect, wherever it stands: `tracked
+A mark that changes nothing changes no class, wherever it stands; on a
+binding, `ghost` still makes its value an erased position
+([Blocks](syntax.md#blocks)). Such marks: `tracked
 Heap`, `free u64`, `ghost Natural`, `linear` on a `linear` type or on one of a
 class not known that is known to be used once, `ghost` on `constant T`,
 `Option(ghost Natural)`, `-> free u64`. `tracked` on a type known to be `free`
@@ -265,7 +268,12 @@ mentioned in erased positions only (LUS4002).
    [Compilation](compilation.md)) is taken apart the same way, and a type all
    of whose constructors but one are never built has that one value
    ([Compilation](compilation.md)). Any other `match` on a value in the program
-   is a jump on its tag and a use of it. A `match` on an address reads the tag
+   is a jump on its tag and a use of it. A `match` whose value nothing keeps,
+   a statement whose value is dropped or the end of a function that gives
+   `Unit`, runs where one of its branches runs: uses a value used once, or
+   makes a new value. One whose branches run nothing runs nothing, and on a
+   value not in the program it is allowed whatever its constructors; one
+   whose branches run is LUS4003 there. A `match` on an address reads the tag
    in the cell, and takes its erased content apart whatever its constructors
    ([`match`](syntax.md#match)).
 6. **An action is not a term.** A function type **takes or gives a value used
