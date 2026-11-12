@@ -44,6 +44,20 @@ choose = function (choice: Choice, token: Token) -> Token {
     }
 };
 
+// A `match` in a branch counts for the `match` around it, in whichever
+// branch it stands.
+nested = function (choice: Choice, other: Choice, token: Token) -> Token {
+    match other {
+        .Left { token }
+        .Right {
+            match choice {
+                .Left { give(token) }
+                .Right { token }
+            }
+        }
+    }
+};
+
 // A generic body counts a type of a class not known as used once.
 identity = function (T: Type, value: T) -> T { value };
 moved = function (token: Token) -> Token { identity(Token, token) };

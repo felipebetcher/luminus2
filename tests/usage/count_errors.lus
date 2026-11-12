@@ -5,6 +5,7 @@ external Token: tracked Type;
 external Resource: linear Type;
 Choice = free type { Left, Right };
 external give: function (token: Token) -> Token;
+external join: function (first: Token, second: Token) -> Token;
 
 // Used twice.
 double = function (token: Token) -> (first: Token, second: Token) {
@@ -21,6 +22,19 @@ uneven = function (choice: Choice, token: Token, other: Token) -> Token {
     match choice {
         .Left { token } //~ ERROR LUS4001
         .Right { other } //~ ERROR LUS4001
+    }
+};
+
+// One branch of a `match` in a branch does not use it.
+uneven_inside = function (choice: Choice, other: Choice, token: Token, spare: Token) -> Token {
+    match other {
+        .Left { join(token, spare) }
+        .Right {
+            match choice {
+                .Left { join(token, spare) } //~ ERROR LUS4001
+                .Right { token }
+            }
+        }
     }
 };
 

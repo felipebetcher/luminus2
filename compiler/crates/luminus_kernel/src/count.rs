@@ -548,6 +548,10 @@ enum At<U> {
     },
 }
 
+/// What a `match` counted at a slot: its number, how many of its branches
+/// used the slot, and where one did.
+type Counted<P> = (u32, u32, Option<P>);
+
 /// The slot of a local, or of a field of one.
 struct Node<P> {
     used: Option<P>,
@@ -587,7 +591,9 @@ struct Join<U, P> {
     bound: usize,
     /// The branches that return, so far.
     returning: u32,
-    touched: Vec<u32>,
+    /// The slots its branches filled, each with what the `match` around
+    /// it had counted there, which stands again where this one ends.
+    touched: Vec<(u32, Counted<P>)>,
     never_returns: bool,
     /// Where the first branch that returns ends.
     first_end: Option<P>,
@@ -1968,8 +1974,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     replay.never_returns = true;
                 } else {
                     replay.never_returns = join.never_returns;
-                    for node in join.touched {
-                        replay.nodes[node as usize].used = replay.nodes[node as usize].joined;
+                    for (node, around) in join.touched {
+                        let entry = &mut replay.nodes[node as usize];
+                        entry.used = entry.joined;
+                        (entry.stamp, entry.agree, entry.joined) = around;
                         if !replay.joins.is_empty() {
                             replay.trail.push(node);
                         }
@@ -2259,10 +2267,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 entry.agree += 1;
                 agreed += 1;
             } else {
+                join
+                    .touched
+                    .push((node, (entry.stamp, entry.agree, entry.joined)));
                 entry.stamp = number;
                 entry.agree = returning;
                 entry.joined = used;
-                join.touched.push(node);
                 agreed += 1;
                 if returning > 1 {
                     lacking.push((node, join.first_end));
@@ -2271,7 +2281,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if returns {
             if agreed != join.touched.len() {
-                for &node in &join.touched {
+                for &(node, _) in &join.touched {
                     let entry = &mut replay.nodes[node as usize];
                     if entry.agree != returning {
                         entry.agree = returning;
