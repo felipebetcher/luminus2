@@ -21,6 +21,22 @@ checks again, and the test fails if the fix leaves its error or brings an
 error that has no fix. So a fix is tested by the program whose error it
 fixes, with nothing more written.
 
+**When a program is added.** A program is written for what the language
+says: a rule, a form, an error. Every program is checked once per
+rewrite in the test of meetings, so one that guards nothing is paid on
+every run. For a defect:
+
+- fixed by making its wrong state one the compiler's types cannot
+  write: no program. The type guards it, and a program would test what
+  can no longer happen.
+- fixed at a rule of the language, so that a program is now accepted or
+  refused where it was not: the statements that show it go into the
+  program of that rule's folder, as part of what that program says of
+  the rule.
+- fixed only where it appeared, because no change of the structure fit:
+  a program, with a comment that names the shape of the defect. It goes
+  when a later change makes that shape impossible to write.
+
 A program under `syntax/` is about what the parser says of it: it is read
 and not checked further, so it may mention names nothing defines. Every
 other program is checked in full.
@@ -146,8 +162,9 @@ A failure is written with the fewest places of the rewrite that still
 fail, as the statements that changed. Read it. It is one of two things:
 
 - a defect of the compiler. Fix it at its cause, as a rule and not as a
-  case for the program that showed it, and keep the statements as a
-  program of the folder of the feature;
+  case for the program that showed it. The program and the rewrite that
+  showed it stay in the suite and would show it again, so it needs no
+  program of its own (When a program is added, below);
 - a rewrite that does not keep the meaning there. Tighten what it asks
   of a place, and say why beside it.
 
