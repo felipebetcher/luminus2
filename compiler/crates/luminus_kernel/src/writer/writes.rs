@@ -142,6 +142,61 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
+    /// The rule of a decided hole that fills an unknown
+    /// (`rules/decided.rs`): its goal is the type of the unknown and its
+    /// hypotheses are values, each written in the unknown's scope, with
+    /// the words of the certificate. The term is read where the unknown
+    /// stands as the kernel's driver reads it, which checks the
+    /// certificate, and then solves the unknown. What writing did is
+    /// given up where a part cannot be written in that scope, and the
+    /// answer says why.
+    ///
+    /// # Errors
+    ///
+    /// What the rule of the decided hole refuses.
+    pub fn solve_decided(
+        &mut self,
+        unknown: Unknown,
+        hypotheses: &[Value<Unknown>],
+        certificate: &[u32],
+    ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
+        let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        let trial = R::attempt(self);
+        let mut parts = Vec::with_capacity(hypotheses.len() + 1);
+        for value in std::iter::once(&type_).chain(hypotheses) {
+            match quote(self, *value, Target::ScopeOf(unknown)) {
+                Ok(term) => parts.push(term),
+                Err(escape) => {
+                    R::give_up(self, trial);
+                    return match escape {
+                        Escape::Wrong(wrong) => Err(wrong.into()),
+                        other => Ok(Err(other)),
+                    };
+                }
+            }
+        }
+        let term = self
+            .run
+            .writing()
+            .builder
+            .decided(parts[0], &parts[1..], certificate);
+        let home = self.run.home(unknown);
+        self.enter_erased();
+        let read = self.infer(term, home);
+        self.leave();
+        match read {
+            Ok(_) => {
+                R::keep(self, trial);
+                self.solve_unknown(unknown, term);
+                Ok(Ok(()))
+            }
+            Err(refusal) => {
+                R::give_up(self, trial);
+                Err(refusal)
+            }
+        }
+    }
+
     /// A function or a tuple that solves an unknown, with the type of the
     /// unknown: written in its scope where the type can be, and as it is
     /// otherwise. O(the type) for a function or a tuple, and nothing

@@ -38,6 +38,10 @@ pub struct Mutant {
 /// the block it writes cannot stand.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum Operator {
+    /// A decided hole whose certificate lacks its last step. The last
+    /// step of a certificate ends its last branch, so the steps end
+    /// before every branch has, and the certificate refutes nothing.
+    Certificate,
     /// An occurrence is `poison`, a value of a type nothing else has.
     /// Every place of a finished term is typed against something, and
     /// `Poison` converts with no type but itself: no place takes it.
@@ -506,6 +510,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             term(found, Operator::NumberType, at, Edit::NumberType);
         }
         Form::Variable(_) => variable(block, seen, found, members),
+        Form::Decided { .. } => term(found, Operator::Certificate, at, Edit::ShorterCertificate),
         Form::Sort(..)
         | Form::FunctionType { .. }
         | Form::Function {

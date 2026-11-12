@@ -8,4 +8,4 @@ over = function (a: u8) -> u8 { a + 256 }; //~ ERROR LUS2015
 
 // At the top level, an operator whose result does not fit its type: it
 // owes a proof of what is false.
-top: u8 = 200 + 100; //~ ERROR LUS2002
+top: u8 = 200 + 100; //~ ERROR LUS3001

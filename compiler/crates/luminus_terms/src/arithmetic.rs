@@ -28,6 +28,8 @@
 
 use luminus_structures::{Integer, natural};
 
+use crate::store::{head_count, head_kind, head_word};
+
 /// `constant + Σ coefficient·unknown`: the terms sorted by unknown, with
 /// no coefficient zero, so a form has one spelling.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
@@ -246,11 +248,13 @@ fn push_integer(words: &mut Vec<u32>, value: &Integer) {
     words.extend(magnitude);
 }
 
+/// A fact in one word: its number above two bits that say what it
+/// names.
 fn push_fact(words: &mut Vec<u32>, fact: FactRef) {
     words.push(match fact {
-        FactRef::Problem(index) => index << 2,
-        FactRef::NonNegative(index) => (index << 2) | 1,
-        FactRef::Derived(index) => (index << 2) | 2,
+        FactRef::Problem(index) => head_word(index, 0),
+        FactRef::NonNegative(index) => head_word(index, 1),
+        FactRef::Derived(index) => head_word(index, 2),
     });
 }
 
@@ -293,10 +297,11 @@ impl Words<'_> {
 
     fn fact(&mut self) -> Option<FactRef> {
         let word = self.word()?;
-        Some(match word & 3 {
-            0 => FactRef::Problem(word >> 2),
-            1 => FactRef::NonNegative(word >> 2),
-            2 => FactRef::Derived(word >> 2),
+        let index = head_count(word);
+        Some(match head_kind(word) {
+            0 => FactRef::Problem(index),
+            1 => FactRef::NonNegative(index),
+            2 => FactRef::Derived(index),
             _ => return None,
         })
     }

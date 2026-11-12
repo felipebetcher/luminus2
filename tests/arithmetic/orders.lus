@@ -1,0 +1,18 @@
+// The orders of the `Natural` decided from the hypotheses in scope
+// (proofs.md, Decided arithmetic).
+
+below_is_at_most = function (a: Natural, b: Natural, less: a < b) -> a <= b { _ };
+
+chained = function (a: Natural, b: Natural, c: Natural, one: a <= b, two: b < c) -> a < c { _ };
+
+sum_grows = function (a: Natural, b: Natural) -> a <= a + b { _ };
+
+successor_is_above = function (n: Natural) -> n < n + 1 { _ };
+
+equal_from_two = function (a: Natural, b: Natural, one: a <= b, two: b <= a) -> a == b { _ };
+
+not_below_itself = function (a: Natural, less: a < a) -> Empty { _ };
+
+stays_apart = function (a: Natural, b: Natural, less: a < b) -> Not(a == b) { _ };
+
+does_not_follow = function (a: Natural, b: Natural, one: a <= b) -> a < b { _ }; //~ ERROR LUS3001

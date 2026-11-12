@@ -310,7 +310,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 other => other,
                             }
                         }
-                        Head::Join(closure, _) => {
+                        Head::Join(closure, _) | Head::Decided(closure) => {
                             let node = check.state.region.closures[closure.0];
                             check.mentions_term(walk, node)?
                         }

@@ -39,6 +39,7 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
             Never("a builder writes each member at the position its clock gives"),
         ),
         Wrong::Mismatch => (6, Mutant),
+        Wrong::NotRefuted => (69, Mutant),
         Wrong::NotAType => (7, Mutant),
         Wrong::NotAFunction => (8, Mutant),
         Wrong::ArgumentCount => (9, Mutant),
@@ -232,6 +233,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::MayNotEnd);
     reasons.push(Wrong::Fault(F::MayNotEndErased));
     reasons.push(Wrong::Fault(F::UndecidedPath));
+    reasons.push(Wrong::NotRefuted);
     reasons
 }
 

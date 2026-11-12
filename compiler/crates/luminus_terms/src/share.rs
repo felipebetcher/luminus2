@@ -356,6 +356,14 @@ impl Sharer {
                 }
                 4
             }
+            Tag::Decided => {
+                let count = extra[1] as usize;
+                child(0, 0, false);
+                for hypothesis in 0..count {
+                    child(2 + hypothesis, 1 + hypothesis, false);
+                }
+                1 + count
+            }
             // A leaf has no child, and a frozen block holds no unknown.
             Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
         };
@@ -378,6 +386,10 @@ impl Sharer {
             Tag::Number | Tag::Offset => 3 + extra[2] as usize,
             Tag::List => 2 + extra[1] as usize,
             Tag::Cast | Tag::Ap => 4,
+            Tag::Decided => {
+                let words = 2 + extra[1] as usize;
+                words + 1 + extra[words] as usize
+            }
             // A leaf is its head and its payload.
             Tag::Variable | Tag::Mention | Tag::Sort | Tag::Unknown => 0,
         }

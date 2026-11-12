@@ -1237,6 +1237,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 };
                 self.region.cast(node)
             }
+            // A proof nothing opens.
+            Form::Decided { .. } => {
+                let closure = self.region.closure(inside(term));
+                self.region.neutral(Head::Decided(closure), None, None)
+            }
             Form::Ap {
                 family,
                 left,
@@ -2291,7 +2296,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             // A cast computes by rules that compare (`cast.rs`), which
             // keep what they find in this cell.
-            (None, Head::Cast(_) | Head::Ap(_) | Head::Member(_)) => Control::Kept(neutral),
+            (None, Head::Cast(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_)) => {
+                Control::Kept(neutral)
+            }
             // A join point is its function under its own name, which is
             // this head: an `unbounded` one never opens.
             (None, Head::Join(sequence, cursor)) => {

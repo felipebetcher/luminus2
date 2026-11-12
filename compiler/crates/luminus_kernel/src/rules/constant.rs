@@ -144,7 +144,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         // variable, which the arguments name.
                         (Head::Join(..), Some(_)) => return Ok(Some(StuckAt::Unknown)),
                         // A proof, which nothing reads.
-                        (Head::Ap(_), _) => {}
+                        (Head::Ap(_) | Head::Decided(_), _) => {}
                         (Head::Local(local), _) => {
                             if !self.is_constant(local) {
                                 // A branch on a variable of the program,

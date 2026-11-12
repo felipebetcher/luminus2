@@ -6,9 +6,10 @@ Colour = type { Red, Green };
 paints = function (a: Colour, b: Colour) -> Colour { a + b }; //~ ERROR LUS2001
 mixed = function (a: Natural, b: Colour) -> Natural { a + b }; //~ ERROR LUS2001
 
-// What `-` owes is not found: nothing in scope says `b <= a`.
-takes = function (a: Natural, b: Natural) -> Natural { a - b }; //~ ERROR LUS2002
-divides = function (a: Natural, b: Natural) -> Natural { a / b }; //~ ERROR LUS2002
+// What `-` and `/` owe does not follow: nothing in scope says `b <= a`
+// or `b != 0`, and `b = 1, a = 0` and `b = 0` are counterexamples.
+takes = function (a: Natural, b: Natural) -> Natural { a - b }; //~ ERROR LUS3001
+divides = function (a: Natural, b: Natural) -> Natural { a / b }; //~ ERROR LUS3001
 
 // In code that runs, numbers that nothing gives a type have none.
 runs = function () -> u8 {

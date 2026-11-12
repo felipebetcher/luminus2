@@ -3049,6 +3049,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
+            Form::Decided { .. } => self.infer_decided(term, environment),
             Form::Variable(index) => self.infer_variable(term, index, environment),
             Form::Mention(target, _) => self.mention(node, target),
             Form::Sort(class, _) => self.sort(node, class),
@@ -3344,6 +3345,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             |check| check.infer(to, environment),
             |check| check.infer(proof, environment),
             |check, asked| check.check(value, environment, asked.type_()),
+        )
+    }
+
+    /// The type of a decided hole of a finished term.
+    #[inline(never)]
+    fn infer_decided(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Decided {
+            goal,
+            hypotheses,
+            certificate,
+        } = self.run.root().form(term)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let hypotheses: Vec<Term> = hypotheses.iter().collect();
+        let certificate = certificate.to_vec();
+        self.decided(
+            Self::read_node(term, environment),
+            |check| check.infer(goal, environment),
+            hypotheses.len(),
+            |check, place| check.infer(hypotheses[place], environment),
+            &certificate,
         )
     }
 

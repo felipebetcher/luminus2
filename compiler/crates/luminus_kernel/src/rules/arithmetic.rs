@@ -216,7 +216,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The constructor of an `Integer` a value is written with, and its
     /// field.
-    fn integer_constructor(
+    pub(crate) fn integer_constructor(
         &mut self,
         value: Value<R::Unknown>,
     ) -> Option<(u32, Value<R::Unknown>)> {

@@ -675,6 +675,16 @@ pub enum Form<'t, U> {
         proof: Term,
         value: Term,
     },
+    /// A hole the checker decided (`language/proofs.md`, Proofs): a
+    /// proof of `goal` from the hypotheses, by the certificate
+    /// (`arithmetic.rs`, in words). Only the checker writes one. Closed
+    /// over the locals it reads, it is the body of a function of them,
+    /// applied to them.
+    Decided {
+        goal: Term,
+        hypotheses: Terms<'t>,
+        certificate: &'t [u32],
+    },
     /// The proof that `family` gives equal types at two equal values:
     /// `proof` is of the equality of `left` and `right`
     /// (`language/theory.md`, Ap). Only the checker writes one.
@@ -853,6 +863,14 @@ impl<'t, U> Form<'t, U> {
                     part(term, 0);
                 }
             }
+            Self::Decided {
+                goal, hypotheses, ..
+            } => {
+                part(goal, 0);
+                for hypothesis in hypotheses.iter() {
+                    part(hypothesis, 0);
+                }
+            }
         }
     }
 
@@ -936,6 +954,15 @@ impl<'t, U> Form<'t, U> {
                 left,
                 right,
                 proof,
+            },
+            Self::Decided {
+                goal,
+                hypotheses,
+                certificate,
+            } => Form::Decided {
+                goal,
+                hypotheses,
+                certificate,
             },
             Self::Unknown { unknown, under } => Form::Unknown {
                 unknown: change(unknown),

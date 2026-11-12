@@ -26,7 +26,7 @@ impossible = function (n: Natural, wrong: Equal(Natural.Zero, Natural.Successor(
 
 // One of one constructor twice is not.
 possible = function (n: Natural, same: Equal(Natural.Successor(n), Natural.Successor(n))) -> Natural {
-    absurd() //~ ERROR LUS2002
+    absurd() //~ ERROR LUS3001
 };
 
 // A hypothesis is also a field of a record or of a tuple in scope, at

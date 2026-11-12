@@ -1377,6 +1377,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 "the check passed its bound of stack or of steps",
             ),
             Wrong::Mismatch => (Code::TypeMismatch, ""),
+            Wrong::NotRefuted => (
+                Code::CompilerFault,
+                "the checker wrote a decided hole whose certificate does not refute what it reads",
+            ),
             Wrong::Misplaced => (
                 Code::CompilerFault,
                 "the checker gave a rule a part walked in another place",

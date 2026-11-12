@@ -427,6 +427,10 @@ pub(crate) enum Head<U> {
     Cast(Cast<U>),
     /// An `ap`: a proof, which nothing reads.
     Ap(Ap<U>),
+    /// A decided hole: a proof, which nothing reads. The closure is its
+    /// term in its environment, from which its goal and its hypotheses
+    /// are read where it is written back (`decided.rs`).
+    Decided(Closure),
     /// A member that has no body, at its arguments: what a declared
     /// function gives, which nothing opens. A field of it, a `match` on
     /// it and a call of it wait for ever.
@@ -539,7 +543,14 @@ impl<U: Copy> NeutralNode<U> {
             (None, Head::Local(local)) => Some(Value::Local(local)),
             (None, Head::Unknown(flexible)) => Some(Value::Unknown(flexible)),
             (None, Head::Member(rigid)) => Some(Value::Rigid(rigid)),
-            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_) | Head::Join(..)) => None,
+            (
+                None,
+                Head::Definition { .. }
+                | Head::Cast(_)
+                | Head::Ap(_)
+                | Head::Decided(_)
+                | Head::Join(..),
+            ) => None,
         }
     }
 }
@@ -1248,9 +1259,12 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             Head::Local(local) => self.locals[local.0].refined,
             // A join point opens to its function in its scope, whose
             // variables a refinement may define.
-            Head::Unknown(_) | Head::Cast(_) | Head::Ap(_) | Head::Member(_) | Head::Join(..) => {
-                true
-            }
+            Head::Unknown(_)
+            | Head::Cast(_)
+            | Head::Ap(_)
+            | Head::Decided(_)
+            | Head::Member(_)
+            | Head::Join(..) => true,
             Head::Definition { .. } => false,
         }
     }

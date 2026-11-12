@@ -632,6 +632,12 @@ impl Freezer<'_> {
                     word(part, 0);
                 }
             }
+            Tag::Decided => {
+                word(extra[0], 0);
+                for &hypothesis in &extra[2..2 + extra[1] as usize] {
+                    word(hypothesis, 0);
+                }
+            }
             // A leaf has no child.
             Tag::Variable | Tag::Mention | Tag::Sort => {}
         }
@@ -919,6 +925,22 @@ impl Freezer<'_> {
                     self.to.extra.push(part);
                 }
                 Node::new(tag, range, start as u32)?
+            }
+            Tag::Decided => {
+                let goal = self.copied(piece, extra[0], 0);
+                (height, range) = (self.height(goal), self.range(goal, 0));
+                self.to.extra.extend([goal, extra[1]]);
+                for &hypothesis in &extra[2..2 + extra[1] as usize] {
+                    let hypothesis = self.copied(piece, hypothesis, 0);
+                    height = height.max(self.height(hypothesis));
+                    range = range.max(self.range(hypothesis, 0));
+                    self.to.extra.push(hypothesis);
+                }
+                let words = 2 + extra[1] as usize;
+                self.to
+                    .extra
+                    .extend_from_slice(&extra[words..words + 1 + extra[words] as usize]);
+                Node::new(Tag::Decided, range, start as u32)?
             }
         };
         let to = self.to.nodes.push(written);

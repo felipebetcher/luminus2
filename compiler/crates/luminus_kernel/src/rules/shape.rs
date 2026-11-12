@@ -123,6 +123,9 @@ pub enum HeadShape<'s, U> {
         sequence: Closure,
         cursor: u32,
     },
+    /// A decided hole: its term in its environment, whose goal and
+    /// hypotheses are written back from their values there.
+    Decided(Closure),
 }
 
 /// A neutral, one elimination deep.
@@ -395,6 +398,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),
                 Head::Join(sequence, cursor) => HeadShape::Join { sequence, cursor },
+                Head::Decided(closure) => HeadShape::Decided(closure),
                 Head::Ap(ap) => {
                     let ap = self.state.region.aps[ap.0];
                     HeadShape::Ap {

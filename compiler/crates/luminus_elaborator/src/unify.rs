@@ -421,10 +421,16 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
     }
     if at_last {
+        if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
+            return drain(check);
+        }
         return Ok(());
     }
     if matches!(role, Role::Binder { .. } | Role::Hole { .. }) && hypothesis(check, unknown, type_)?
     {
+        return drain(check);
+    }
+    if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
         return drain(check);
     }
     let (owed, code) = match role {
@@ -463,6 +469,32 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         ));
     }
     Ok(())
+}
+
+/// Whether the decisions of proofs answer for an unknown of a role: a
+/// `_`, and a binder left out with no default, which its default answers
+/// for otherwise.
+fn decides(role: &Role) -> bool {
+    matches!(
+        role,
+        Role::Hole { .. } | Role::Binder { default: None, .. }
+    )
+}
+
+/// Fills an unknown with the decision of its type, under the refinement
+/// it was made under, where its type is a goal the checker decides
+/// (`decided.rs`).
+fn decided_here(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    type_: Value<Unknown>,
+    at: At,
+    refined: Option<luminus_kernel::Refinement<Unknown>>,
+) -> Elab<bool> {
+    let from = stand_under(check, refined);
+    let answer = crate::decided::decided(check, unknown, type_, at);
+    stand_under(check, from);
+    Ok(matches!(answer?, crate::decided::Decided::Filled))
 }
 
 /// The hypotheses of the scope, kept by the head of their type so that a
@@ -619,6 +651,26 @@ fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> El
     Ok(false)
 }
 
+/// Every hypothesis in scope, outermost first: its value and its type.
+/// O(the hypotheses in scope), beside entering those not entered yet.
+pub(crate) fn hypotheses_in_scope(
+    check: &mut Ck<'_>,
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    enter_hypotheses(check)?;
+    let run = check.run_mut();
+    let indexed = &run.hypotheses.indexed;
+    let mut all: Vec<Hypothesis> = run
+        .hypotheses
+        .by_head
+        .values()
+        .flatten()
+        .filter(|found| indexed.get(found.position as usize) == Some(&found.binder))
+        .copied()
+        .collect();
+    all.sort_by_key(|found| found.position);
+    Ok(all.into_iter().map(|found| (found.value, found.type_)).collect())
+}
+
 /// Fills, of the unknowns made since `since`, those a hypothesis in scope
 /// answers, and no other: where a type is written under binders that
 /// close before its statement ends, its hypotheses are found while they
@@ -635,9 +687,14 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
         let (unknown, Some(type_)) = (entry.unknown, entry.type_) else {
             continue;
         };
-        if matches!(entry.role, Role::Binder { .. } | Role::Hole { .. })
+        let (role, at, refined) = (entry.role.clone(), entry.place.at, entry.refined);
+        if matches!(role, Role::Binder { .. } | Role::Hole { .. })
             && hypothesis(check, unknown, type_)?
         {
+            drain(check)?;
+            continue;
+        }
+        if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
             drain(check)?;
         }
     }

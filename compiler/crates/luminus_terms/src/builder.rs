@@ -700,6 +700,24 @@ impl TermBuilder {
         Term(self.four(Tag::Ap, [family, left, right, proof]), 0)
     }
 
+    /// A hole the checker decided (`language/proofs.md`, Proofs): a
+    /// goal, the hypotheses, and the words of the certificate
+    /// (`arithmetic.rs`).
+    pub fn decided(&mut self, goal: Term, hypotheses: &[Term], certificate: &[u32]) -> Term {
+        let start = self.store.extra.len();
+        let mut range = self.store.free_range(goal.0);
+        self.store
+            .extra
+            .extend([goal.0.word(), count(hypotheses.len())]);
+        for hypothesis in hypotheses {
+            range = range.max(self.store.free_range(hypothesis.0));
+            self.store.extra.push(hypothesis.0.word());
+        }
+        self.store.extra.push(count(certificate.len()));
+        self.store.extra.extend_from_slice(certificate);
+        Term(self.large(Tag::Decided, range, start), 0)
+    }
+
     fn four(&mut self, tag: Tag, parts: [Term; 4]) -> Id<Node> {
         let start = self.store.extra.len();
         let mut range = 0;

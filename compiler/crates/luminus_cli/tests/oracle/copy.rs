@@ -108,6 +108,8 @@ pub enum Edit {
     Variable(u32),
     /// A sort of another class.
     SortClass(Option<Class>),
+    /// A decided hole whose certificate lacks its last step.
+    ShorterCertificate,
 }
 
 /// The one change of a copy.
@@ -1023,6 +1025,23 @@ impl<'b> Copy<'b> {
                 let proof = self.term(proof);
                 let value = self.term(value);
                 self.builder.cast(from, to, proof, value)
+            }
+            Form::Decided {
+                goal,
+                hypotheses,
+                certificate,
+            } => {
+                let goal = self.typed(|copy| copy.term(goal));
+                let hypotheses: Vec<Term> = hypotheses.iter().map(|hypothesis| self.term(hypothesis)).collect();
+                let mut words = certificate.to_vec();
+                if edit == Some(Edit::ShorterCertificate) {
+                    let read = luminus_terms::arithmetic::Certificate::from_words(certificate);
+                    if let Some(mut read) = read {
+                        read.steps.pop();
+                        words = read.to_words();
+                    }
+                }
+                self.builder.decided(goal, &hypotheses, &words)
             }
             Form::Ap {
                 family,

@@ -207,6 +207,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer? == Conversion::Equal)
     }
 
+    /// How two atoms of a reading compare as they stand, solving
+    /// nothing: equal, different, or waiting on an unknown
+    /// (`reading.rs`).
+    pub(crate) fn atoms_compared(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<Conversion<R::Unknown>, Wrong> {
+        let solving = std::mem::replace(&mut self.state.solving, false);
+        let trial = self.trial();
+        let answer = self.compare(left, right, Mode::Lazy);
+        self.state.solving = solving;
+        if !matches!(answer, Ok(Conversion::Equal)) {
+            self.give_up(trial);
+        }
+        answer
+    }
+
     /// Whether a value is an occurrence of another, for a type written
     /// over the other: the two convert as they stand, and the value is a
     /// variable or waits, and is no value of a type of one value.
@@ -642,7 +660,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let global = self.state.region.rigids[rigid.0].global;
                 Ok(self.state.gives_proof(&self.run, global))
             }
-            Head::Ap(_) => Ok(true),
+            Head::Ap(_) | Head::Decided(_) => Ok(true),
             Head::Unknown(_) | Head::Cast(_) | Head::Join(..) => Ok(false),
         }
     }
@@ -1081,7 +1099,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Cast(_) => Some((2, 0)),
             // A join point opens as a binding of its scope does.
             Head::Join(..) => Some((1, 0)),
-            Head::Unknown(_) | Head::Ap(_) | Head::Member(_) => None,
+            Head::Unknown(_) | Head::Ap(_) | Head::Decided(_) | Head::Member(_) => None,
         }
     }
 
@@ -1103,7 +1121,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Two casts are compared by their parts, and two proofs the
             // checker wrote are one.
-            (Head::Cast(_), Head::Cast(_)) | (Head::Ap(_), Head::Ap(_)) => true,
+            (Head::Cast(_), Head::Cast(_))
+            | (Head::Ap(_), Head::Ap(_))
+            | (Head::Decided(_), Head::Decided(_)) => true,
             // What two declared members give is compared with the
             // members at their arguments.
             (Head::Member(_), Head::Member(_)) => true,
@@ -1559,6 +1579,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             &self.run,
                             node.instance,
                             type_,
+                            node.environment,
+                        )?;
+                        (type_, Value::Neutral(neutral))
+                    }
+                    // A decided hole is of its goal.
+                    Head::Decided(closure) => {
+                        let node = self.state.region.closures[closure.0];
+                        let luminus_terms::Form::Decided { goal, .. } =
+                            self.state.form(&self.run, node.instance, node.term)
+                        else {
+                            return Err(Wrong::Malformed);
+                        };
+                        let type_ = self.state.evaluate(
+                            &self.run,
+                            node.instance,
+                            goal,
                             node.environment,
                         )?;
                         (type_, Value::Neutral(neutral))

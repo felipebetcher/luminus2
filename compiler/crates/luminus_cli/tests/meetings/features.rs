@@ -137,9 +137,10 @@ impl Feature {
             Self::LocalBinding
             | Self::PatternBinding
             | Self::FunctionInPlace
-            | Self::Hole
             | Self::Tuple
             | Self::Field => &["elaboration"],
+            // A goal the checker decides is a `_`.
+            Self::Hole => &["elaboration", "arithmetic"],
             Self::DeclaredAhead | Self::Cycle | Self::Recursion => &["termination"],
             Self::AnotherModule => &["modules"],
             Self::IndexedType | Self::SomeType => &["inductive"],

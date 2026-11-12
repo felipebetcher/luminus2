@@ -1133,6 +1133,14 @@ pub fn places(block: &Block) -> Vec<Place> {
                     work.push((part, Standing::Irrelevant, false));
                 }
             }
+            Form::Decided {
+                goal, hypotheses, ..
+            } => {
+                work.push((goal, Standing::Irrelevant, false));
+                for hypothesis in hypotheses.iter() {
+                    work.push((hypothesis, Standing::Irrelevant, false));
+                }
+            }
             Form::Variable(_) | Form::Unknown { .. } | Form::Mention(_, None) => {}
             Form::Sort(_, site) => note(&mut places, site, standing, true),
             Form::Mention(_, Some(site)) => note(&mut places, site, standing, callee),

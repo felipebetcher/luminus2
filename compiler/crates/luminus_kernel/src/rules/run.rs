@@ -399,6 +399,10 @@ pub enum Wrong {
     Position,
     /// The type found is not the type expected.
     Mismatch,
+    /// A decided hole whose goal is no goal form, or whose certificate
+    /// does not refute what its goal and its hypotheses read
+    /// (`decided.rs`).
+    NotRefuted,
     NotAType,
     NotAFunction,
     /// A call gives more or fewer arguments than the function has binders.

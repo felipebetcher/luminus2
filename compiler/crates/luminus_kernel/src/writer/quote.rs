@@ -845,6 +845,31 @@ impl Quote {
                     let (right, proof) = (part(check, right)?, part(check, proof)?);
                     Self::builder(check).ap(family, left, right, proof)
                 }
+                // Its goal and its hypotheses, evaluated where it stood,
+                // written back, with its certificate as it is.
+                HeadShape::Decided(closure) => {
+                    let node = check.state.region.closures[closure.0];
+                    let luminus_terms::Form::Decided {
+                        goal,
+                        hypotheses,
+                        certificate,
+                    } = check.state.form(&check.run, node.instance, node.term)
+                    else {
+                        return Err(Wrong::Malformed.into());
+                    };
+                    let parts: Vec<luminus_terms::Term> =
+                        std::iter::once(goal).chain(hypotheses.iter()).collect();
+                    let certificate = certificate.to_vec();
+                    let mut written = Vec::with_capacity(parts.len());
+                    for part in parts {
+                        let value =
+                            check
+                                .state
+                                .argument(&check.run, node.instance, part, node.environment)?;
+                        written.push(check.nested(|check| self.value(check, value))?);
+                    }
+                    Self::builder(check).decided(written[0], &written[1..], &certificate)
+                }
             },
         };
         match shape.elimination {

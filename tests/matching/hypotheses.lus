@@ -80,7 +80,7 @@ never = ghost function (v: Vector(Natural, Natural.Zero)) -> Natural {
 fits = ghost function (v: Vector(Natural, Natural.Zero)) -> Natural {
     match v {
         .Nil {
-            absurd() //~ ERROR LUS2002
+            absurd() //~ ERROR LUS3001
         }
     }
 };

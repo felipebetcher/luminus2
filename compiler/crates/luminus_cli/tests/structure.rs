@@ -449,6 +449,21 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          reported as a budget passed",
     ),
     (
+        "luminus_terms/src/arithmetic.rs",
+        &["ADD", "DIVIDE", "SPLIT", "USE", "DIFFER", "END"],
+        "the tags of a step of a certificate, in its first word",
+    ),
+    (
+        "luminus_kernel/src/rules/reading.rs",
+        &["TRUNCATED", "HALF"],
+        "which call a reading made an unknown of, in the key of the calls read",
+    ),
+    (
+        "luminus_elaborator/src/decided.rs",
+        &["PIVOTS"],
+        "a bound: the pivots a search makes, past which it refuses with LUS9002",
+    ),
+    (
         "luminus_terms/src/form.rs",
         &["ABSOLUTE"],
         "a mark: a start of the sites that is absolute, not relative",

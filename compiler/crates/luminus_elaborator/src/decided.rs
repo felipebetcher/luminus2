@@ -1,0 +1,193 @@
+//! The stage of the end of a statement that decides a goal of arithmetic
+//! (`language/proofs.md`, Decided arithmetic), one more answer where an
+//! unknown whose type is a proposition is filled (`unify.rs`, `settle`).
+//!
+//! The goal and every hypothesis in scope are read by the kernel's
+//! reading (`luminus_kernel`, `reading.rs`), the problem is searched
+//! (`luminus_decide`), and where it is refuted the hole is the `decided`
+//! term of the goal, of the hypotheses the certificate names and of the
+//! certificate (`Check::solve_decided`). The hypotheses it names are read
+//! again alone and searched again, so the term holds what its evidence
+//! reads and its certificate is over that reading, which the kernel
+//! makes too. Where the problem has a solution, the error is that
+//! counterexample (LUS3001); where a product of unknowns is in play and
+//! the solution breaks it, the goal is not decided (LUS3008); where the
+//! search spends its budget, LUS9002.
+//!
+//! Time: the reading of the goal and of every hypothesis in scope, the
+//! search, then the reading and the search again over what was used.
+//! Space: the problem.
+
+use luminus_decide::{Answer, decide};
+use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_kernel::{Reading, Refusal, Source, StandsFor, Value};
+use luminus_structures::Integer;
+use luminus_terms::arithmetic::{Certificate, FactRef, Step};
+use luminus_terms::Unknown;
+
+use crate::elaboration::{Ck, Elab, Stop, blame};
+use crate::names::At;
+
+/// The pivots a search may make: a budget of the run, which only refuses
+/// (`language/errors.md`, LUS9002).
+const PIVOTS: u64 = 1_000_000;
+
+/// What the stage did with an unknown.
+pub(crate) enum Decided {
+    /// The unknown is the decided term.
+    Filled,
+    /// Its type is no goal the checker decides, or holds what is not
+    /// known yet: another stage answers.
+    NotAGoal,
+}
+
+/// Decides the goal an unknown stands for, where its type is one.
+pub(crate) fn decided(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    goal: Value<Unknown>,
+    at: At,
+) -> Elab<Decided> {
+    if !check.is_decided_goal(goal)? {
+        return Ok(Decided::NotAGoal);
+    }
+    let hypotheses = crate::unify::hypotheses_in_scope(check)?;
+    let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+    let Some(reading) = check.read_hole(&types, goal)? else {
+        return Ok(Decided::NotAGoal);
+    };
+    match decide(&reading.problem, PIVOTS) {
+        Answer::Refuted(certificate) => {
+            let used = used(&reading, &certificate);
+            let values: Vec<Value<Unknown>> = used.iter().map(|&place| hypotheses[place].0).collect();
+            let types: Vec<Value<Unknown>> = used.iter().map(|&place| hypotheses[place].1).collect();
+            // The hypotheses used, read alone, are what the term holds.
+            let words = match check.read_hole(&types, goal)? {
+                Some(alone) => match decide(&alone.problem, PIVOTS) {
+                    Answer::Refuted(certificate) => certificate.to_words(),
+                    _ => return Err(fault(check, at)),
+                },
+                None => return Err(fault(check, at)),
+            };
+            match check.solve_decided(unknown, &values, &words) {
+                Ok(Ok(())) => Ok(Decided::Filled),
+                Ok(Err(_)) => Ok(Decided::NotAGoal),
+                Err(Refusal::Stuck(_)) => Ok(Decided::NotAGoal),
+                Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
+            }
+        }
+        Answer::Holds(values) => {
+            let undecided = products_broken(&reading, &values);
+            let shown = shown(check, &reading, &values);
+            let (code, message) = if undecided {
+                (
+                    Code::ArithmeticHoleNotDecided,
+                    "a product of numbers that are not closed is in play, and the facts of products are not read yet: values that break the goal{shown}",
+                )
+            } else {
+                (
+                    Code::ArithmeticHoleFails,
+                    "the goal does not follow from the hypotheses in scope: they hold and it does not{shown}",
+                )
+            };
+            Err(check
+                .run_mut()
+                .error(code, at, Message::new(message).with("shown", Named::Text(shown))))
+        }
+        Answer::Stopped => Err(check.run_mut().error(
+            Code::BudgetPassed,
+            at,
+            Message::new("the search for this goal passed its budget; this says nothing of the program"),
+        )),
+    }
+}
+
+/// The places of the hypotheses whose statements a certificate names,
+/// in order.
+fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
+    let mut used = Vec::new();
+    let mut note = |source: Option<&Source>| {
+        if let Some(Source::Hypothesis(place)) = source {
+            used.push(*place);
+        }
+    };
+    let fact = |fact: &FactRef, note: &mut dyn FnMut(Option<&Source>)| {
+        if let FactRef::Problem(index) = fact {
+            note(reading.facts.get(*index as usize));
+        }
+    };
+    for step in &certificate.steps {
+        match step {
+            Step::Add { parts } => {
+                for (part, _) in parts {
+                    fact(part, &mut note);
+                }
+            }
+            Step::Divide { fact: part, .. } | Step::End { fact: part } => fact(part, &mut note),
+            Step::Use { guarded, guards } => {
+                note(reading.guarded.get(*guarded as usize));
+                for guard in guards {
+                    fact(guard, &mut note);
+                }
+            }
+            Step::Differ { difference } => note(reading.differences.get(*difference as usize)),
+            Step::Split { .. } => {}
+        }
+    }
+    used.sort_unstable();
+    used.dedup();
+    used
+}
+
+/// Whether values give a product of unknowns another value than the
+/// product of its factors.
+fn products_broken(reading: &Reading<Unknown>, values: &[Integer]) -> bool {
+    reading.unknowns.iter().enumerate().any(|(unknown, stands)| match stands {
+        StandsFor::Product(factors) => {
+            let mut product = Integer::ONE;
+            for factor in factors {
+                product = product.times(&values[*factor as usize]);
+            }
+            product != values[unknown]
+        }
+        _ => false,
+    })
+}
+
+/// The values of the atoms that are names in scope, as the message shows
+/// them: `, where a = 3 and b = 0`, or nothing.
+fn shown(check: &Ck<'_>, reading: &Reading<Unknown>, values: &[Integer]) -> String {
+    let mut parts = Vec::new();
+    for (unknown, stands) in reading.unknowns.iter().enumerate() {
+        let (atom, value) = match stands {
+            StandsFor::Natural(atom) => (*atom, values[unknown].clone()),
+            StandsFor::Above(atom) => (*atom, values[unknown].minus(&values[unknown + 1])),
+            _ => continue,
+        };
+        let name = check
+            .run()
+            .scope
+            .iter()
+            .rev()
+            .find(|entry| entry.local == atom)
+            .and_then(|entry| entry.name);
+        if let Some(name) = name {
+            parts.push(format!("`{name}` = {value}"));
+        }
+    }
+    match parts.as_slice() {
+        [] => String::new(),
+        [one] => format!(", where {one}"),
+        [rest @ .., last] => format!(", where {} and {last}", rest.join(", ")),
+    }
+}
+
+/// The search refuted the problem of every hypothesis but not that of
+/// those its certificate named: a fault of the compiler.
+fn fault(check: &mut Ck<'_>, at: At) -> Stop {
+    check.run_mut().error(
+        Code::CompilerFault,
+        at,
+        Message::new("the hypotheses a decided goal used do not decide it alone"),
+    )
+}

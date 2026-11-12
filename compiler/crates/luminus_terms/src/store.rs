@@ -26,6 +26,7 @@
 //! | number | free range | start | type, whether it is negative, count, the words of its magnitude |
 //! | list | free range | start | type, count, items |
 //! | offset | free range | start | type, the value it is more than, count, the words of how much |
+//! | decided | free range | start | goal, count, hypotheses, count, the words of the certificate |
 //!
 //! A statement of a sequence starts with a word whose low two bits say
 //! what it is. One that binds a name is five words: zero, its type, its
@@ -98,11 +99,12 @@ pub(crate) enum Tag {
     Number = 15,
     List = 16,
     Offset = 17,
+    Decided = 18,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -121,6 +123,7 @@ impl Tag {
         Self::Number,
         Self::List,
         Self::Offset,
+        Self::Decided,
     ];
 }
 
@@ -546,6 +549,19 @@ impl Store {
                         words: &self.extra[start + 2..start + 2 + count],
                         offsets: offsets.from(1),
                     },
+                }
+            }
+            Tag::Decided => {
+                let count = self.extra[start + 1] as usize;
+                let words = start + 2 + count;
+                Form::Decided {
+                    goal: term_at(0, 0),
+                    hypotheses: Terms {
+                        words: &self.extra[start + 2..words],
+                        offsets: offsets.from(1),
+                    },
+                    certificate: &self.extra
+                        [words + 1..words + 1 + self.extra[words] as usize],
                 }
             }
             _ => unreachable!("a branch is no term"),
