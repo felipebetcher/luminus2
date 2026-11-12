@@ -31,7 +31,18 @@ You are the session of one phase. The first message names it.
    answers "build" otherwise.
 4. **Build**, then report in about forty lines: what exists now, what you
    decided on the way and why, what you left out and why, what the next
-   phases should know.
+   phases should know, and the defects you met (below).
+
+**A defect is a question about the structure.** For every defect you met,
+in code of an earlier phase or in your own before it was committed, say
+in the report its shape (what kind of mistake it was, not its story) and
+whether the structure made it possible: two places that must agree, a
+fact kept in fields nothing ties together, a state a function must
+remember, an answer used before it is final, a default that a new case
+falls into. Where it did, and the fix that makes that shape impossible to
+write is within the phase, make that fix rather than the local one; where
+it is not, say what it would be. A defect fixed one at a time comes back
+in the next phase.
 
 **The decisions are yours.** This codebase is yours, and so is the design
 of your phase. Where you have the argument, decide: a layout, an

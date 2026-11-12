@@ -91,6 +91,11 @@ language.
   and no copy.
 - **The types carry what a test would guard.** A wrong state is one that
   cannot be written, so nothing has to remember to check for it.
+- **A defect that recurs is a defect of the structure.** When the same
+  kind of mistake appears twice, or one appears that should not have been
+  possible, change the structure so that it cannot be written, rather than
+  fixing each instance: every fix of an instance is paid again by the
+  next phase that adds a case.
 - **A limit only refuses.** No answer depends on a budget: at a bound the
   compiler says it stopped, and nothing is accepted because something ran
   out. The same holds for every memo and every shortcut: it may save work,
