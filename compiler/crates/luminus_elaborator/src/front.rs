@@ -202,6 +202,7 @@ fn bind<'s>(
     if verdict == Verdict::Undecided {
         check.run_mut().provisional.push(local);
     }
+    writing.holds_new_value |= verdict == Verdict::NoTerm;
     Ok((level, local))
 }
 

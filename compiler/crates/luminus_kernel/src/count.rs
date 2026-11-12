@@ -1071,8 +1071,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// Says that the value of the statement in work holds a call that is
-    /// no term, where a part walked later found one.
+    /// Says that what was just written holds a call that is no term:
+    /// the value of the statement in work, where a part walked later
+    /// found one, and a sequence a part was bound in front in.
     pub fn gives_new_value(&mut self) {
         self.count.new_values += 1;
     }

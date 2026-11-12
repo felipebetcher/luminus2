@@ -60,3 +60,19 @@ bound = function (word: Word) -> Word {
     proof: Same(twice, double(word)) = same(twice);
     twice
 };
+
+// A block whose statement names a new value in front gives a new value
+// itself: as an entry of a tuple and as an argument, it is bound in
+// front of the statement around it.
+in_an_entry = function (word: Word) -> (word: Word) {
+    (word = {
+        first = words(make(word)).first;
+        first
+    })
+};
+in_an_argument = function (word: Word) -> Word {
+    add(word, {
+        first = words(make(word)).first;
+        first
+    })
+};

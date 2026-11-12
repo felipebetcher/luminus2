@@ -2098,6 +2098,10 @@ pub(crate) struct Writing<'s> {
     /// the type of the sequence was known: the type is then to be a
     /// proposition (`luminus_kernel`, `gives_a_proof`).
     pub(crate) owes_proof: bool,
+    /// Whether a part that gives a new value was bound in front of a
+    /// statement of the sequence: the sequence then holds a new value,
+    /// and gives one to whatever it stands in.
+    pub(crate) holds_new_value: bool,
 }
 
 impl<'s> Writing<'s> {
@@ -2110,6 +2114,7 @@ impl<'s> Writing<'s> {
             in_statement: Vec::new(),
             taken: Vec::new(),
             owes_proof: false,
+            holds_new_value: false,
         }
     }
 
@@ -2267,6 +2272,13 @@ impl<'s> Writing<'s> {
         }
         if took {
             crate::elaboration::sync_refinement(check);
+        }
+        // A part bound in front was counted as bound for the statement
+        // it stood in. The statement that names it is of this sequence,
+        // which the rules read as they read any statement whose value
+        // is a new one: what holds a new value gives one.
+        if self.holds_new_value {
+            check.gives_new_value();
         }
         let run = check.run_mut();
         run.leave(depth);
