@@ -1,0 +1,458 @@
+//! The general simplex of Dutertre and de Moura ("A Fast
+//! Linear-Arithmetic Solver for DPLL(T)", CAV 2006), over the rationals,
+//! with bounds that are asserted and taken back.
+//!
+//! Each variable is an unknown of the problem or a slack: a linear form
+//! over the unknowns, its coefficients whole with no common factor and
+//! the first above zero, so that `t >= 0` and `-t >= 0` bound one slack
+//! from two sides. The tableau holds each basic variable as a sum of
+//! nonbasic ones; it is never taken back, only the bounds are, so a
+//! branch of the search that ends leaves the tableau where the next one
+//! starts. A bound is whole, since every variable is: a fact `c + g·s >=
+//! 0` bounds `s` by `-c/g` rounded up, which is the fact divided by `g`
+//! (a `Divide` step).
+//!
+//! Each bound keeps the fact it came from. Where `check` finds a basic
+//! variable out of its bounds with no nonbasic variable that can move it,
+//! its row is the conflict: the bound it breaks and the bounds of the
+//! variables of its row, each times its coefficient, sum to a constant
+//! below zero, which is a Farkas combination of those facts.
+//!
+//! Time: a pivot is O(the rows times the terms of a row), each an
+//! operation on rationals; `check` makes pivots by Bland's rule, which
+//! ends. Space: the tableau, a row for each basic variable.
+
+use luminus_structures::{Integer, Rational};
+use luminus_terms::arithmetic::{FactRef, Form};
+
+/// Where a bound comes from: a fact equal to `x - bound` for a lower
+/// bound and `bound - x` for an upper one, written as the fact named, or
+/// that fact divided by an integer above one.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Reason {
+    pub(crate) fact: FactRef,
+    pub(crate) divided_by: Option<Integer>,
+}
+
+#[derive(Clone, Debug)]
+struct Bound {
+    value: Integer,
+    reason: Reason,
+}
+
+/// A bound set, and the one it replaced.
+struct Trail {
+    variable: usize,
+    lower: bool,
+    before: Option<Bound>,
+}
+
+/// A row: a basic variable as a sum of nonbasic ones.
+#[derive(Clone, Debug)]
+struct Row {
+    basic: usize,
+    terms: Vec<(usize, Rational)>,
+}
+
+/// What `check` found.
+pub(crate) enum Checked {
+    /// The bounds hold at the values of the variables.
+    Holds,
+    /// They do not hold together: each reason with its multiplier, which
+    /// sum to a fact with no unknown below zero.
+    Conflict(Vec<(Reason, Rational)>),
+    /// The pivots passed what the search may spend.
+    Stopped,
+}
+
+pub(crate) struct Tableau {
+    slacks: std::collections::HashMap<Vec<(u32, Integer)>, usize>,
+    lower: Vec<Option<Bound>>,
+    upper: Vec<Option<Bound>>,
+    values: Vec<Rational>,
+    /// The row of each basic variable, by its place in `rows`.
+    row_of: Vec<Option<usize>>,
+    rows: Vec<Row>,
+    trail: Vec<Trail>,
+    pub(crate) pivots: u64,
+}
+
+impl Tableau {
+    /// The tableau of `unknowns` unknowns, each at least zero.
+    pub(crate) fn new(unknowns: u32) -> Self {
+        let count = unknowns as usize;
+        let mut tableau = Self {
+            slacks: std::collections::HashMap::new(),
+            lower: vec![None; count],
+            upper: vec![None; count],
+            values: vec![Rational::ZERO; count],
+            row_of: vec![None; count],
+            rows: Vec::new(),
+            trail: Vec::new(),
+            pivots: 0,
+        };
+        for unknown in 0..unknowns {
+            tableau.lower[unknown as usize] = Some(Bound {
+                value: Integer::ZERO,
+                reason: Reason {
+                    fact: FactRef::NonNegative(unknown),
+                    divided_by: None,
+                },
+            });
+        }
+        tableau
+    }
+
+    /// Where the bounds stand, to come back to.
+    pub(crate) fn mark(&self) -> usize {
+        self.trail.len()
+    }
+
+    /// Takes back every bound set since `mark`.
+    pub(crate) fn back_to(&mut self, mark: usize) {
+        while self.trail.len() > mark {
+            let Some(set) = self.trail.pop() else { break };
+            if set.lower {
+                self.lower[set.variable] = set.before;
+            } else {
+                self.upper[set.variable] = set.before;
+            }
+        }
+    }
+
+    /// The value of an unknown.
+    pub(crate) fn value(&self, unknown: u32) -> &Rational {
+        &self.values[unknown as usize]
+    }
+
+    /// The variable of the terms of a form, with the factor the form is
+    /// of it: `terms = factor·variable`. None for a form with no term.
+    fn variable_of(&mut self, terms: &[(u32, Integer)]) -> Option<(usize, Integer)> {
+        let first = terms.first()?;
+        let mut common = Integer::ZERO;
+        for (_, coefficient) in terms {
+            common = common.gcd(coefficient);
+        }
+        let factor = if first.1.is_negative() {
+            common.negated()
+        } else {
+            common.clone()
+        };
+        if let [(unknown, _)] = terms {
+            return Some((*unknown as usize, factor));
+        }
+        let normal: Vec<(u32, Integer)> = terms
+            .iter()
+            .map(|(unknown, coefficient)| (*unknown, coefficient.floor_divided(&common).0))
+            .map(|(unknown, coefficient)| {
+                if first.1.is_negative() {
+                    (unknown, coefficient.negated())
+                } else {
+                    (unknown, coefficient)
+                }
+            })
+            .collect();
+        if let Some(variable) = self.slacks.get(&normal) {
+            return Some((*variable, factor));
+        }
+        // A new slack, basic, its row the form over the nonbasic
+        // variables.
+        let variable = self.values.len();
+        let mut row: Vec<(usize, Rational)> = Vec::new();
+        let mut value = Rational::ZERO;
+        for (unknown, coefficient) in &normal {
+            let coefficient = Rational::whole(coefficient.clone());
+            let unknown = *unknown as usize;
+            value = value.plus(&coefficient.times(&self.values[unknown]));
+            match self.row_of[unknown] {
+                Some(at) => {
+                    for (other, of_other) in self.rows[at].terms.clone() {
+                        add_term(&mut row, other, &coefficient.times(&of_other));
+                    }
+                }
+                None => add_term(&mut row, unknown, &coefficient),
+            }
+        }
+        self.slacks.insert(normal, variable);
+        self.lower.push(None);
+        self.upper.push(None);
+        self.values.push(value);
+        self.row_of.push(Some(self.rows.len()));
+        self.rows.push(Row {
+            basic: variable,
+            terms: row,
+        });
+        Some((variable, factor))
+    }
+
+    /// Asserts a fact, which `reason` names: a bound on the variable of
+    /// its terms. A conflict with a bound already set is answered at once;
+    /// any other waits for `check`. A fact with no term is answered by
+    /// its constant.
+    pub(crate) fn assert(&mut self, fact: &Form, reason: FactRef) -> Option<Vec<(Reason, Rational)>> {
+        let Some((variable, factor)) = self.variable_of(&fact.terms) else {
+            if fact.constant.is_negative() {
+                let whole = Reason {
+                    fact: reason,
+                    divided_by: None,
+                };
+                return Some(vec![(whole, Rational::whole(Integer::ONE))]);
+            }
+            return None;
+        };
+        // `c + factor·x >= 0`.
+        let divided_by = (factor.absolute() != Integer::ONE).then(|| factor.absolute());
+        let reason = Reason {
+            fact: reason,
+            divided_by,
+        };
+        if factor.is_positive() {
+            // `x >= ceil(-c / factor)`.
+            let value = fact.constant.negated().ceiling_divided(&factor);
+            self.set(variable, true, value, reason)
+        } else {
+            // `x <= floor(c / |factor|)`.
+            let value = fact.constant.floor_divided(&factor.absolute()).0;
+            self.set(variable, false, value, reason)
+        }
+    }
+
+    fn set(
+        &mut self,
+        variable: usize,
+        lower: bool,
+        value: Integer,
+        reason: Reason,
+    ) -> Option<Vec<(Reason, Rational)>> {
+        let one = Rational::whole(Integer::ONE);
+        if lower {
+            if let Some(known) = &self.lower[variable]
+                && known.value >= value
+            {
+                return None;
+            }
+            if let Some(upper) = &self.upper[variable]
+                && upper.value < value
+            {
+                return Some(vec![(reason, one.clone()), (upper.reason.clone(), one)]);
+            }
+        } else {
+            if let Some(known) = &self.upper[variable]
+                && known.value <= value
+            {
+                return None;
+            }
+            if let Some(lower) = &self.lower[variable]
+                && lower.value > value
+            {
+                return Some(vec![(reason, one.clone()), (lower.reason.clone(), one)]);
+            }
+        }
+        let bound = Some(Bound {
+            value: value.clone(),
+            reason,
+        });
+        let before = if lower {
+            std::mem::replace(&mut self.lower[variable], bound)
+        } else {
+            std::mem::replace(&mut self.upper[variable], bound)
+        };
+        self.trail.push(Trail {
+            variable,
+            lower,
+            before,
+        });
+        if self.row_of[variable].is_none() {
+            let value = Rational::whole(value);
+            let outside = if lower {
+                self.values[variable] < value
+            } else {
+                self.values[variable] > value
+            };
+            if outside {
+                self.update(variable, value);
+            }
+        }
+        None
+    }
+
+    /// Sets a nonbasic variable to a value, and each basic one with it.
+    fn update(&mut self, variable: usize, value: Rational) {
+        let change = value.minus(&self.values[variable]);
+        for row in &self.rows {
+            if let Some((_, coefficient)) = row.terms.iter().find(|(of, _)| *of == variable) {
+                self.values[row.basic] = self.values[row.basic].plus(&coefficient.times(&change));
+            }
+        }
+        self.values[variable] = value;
+    }
+
+    /// Brings every basic variable within its bounds, or finds the
+    /// conflict that keeps one out. `budget` is the pivots it may make.
+    pub(crate) fn check(&mut self, budget: u64) -> Checked {
+        loop {
+            // The basic variable of least number out of its bounds.
+            let mut out: Option<(usize, bool)> = None;
+            for row in &self.rows {
+                let variable = row.basic;
+                if out.is_some_and(|(least, _)| least < variable) {
+                    continue;
+                }
+                let value = &self.values[variable];
+                if let Some(lower) = &self.lower[variable]
+                    && *value < Rational::whole(lower.value.clone())
+                {
+                    out = Some((variable, true));
+                } else if let Some(upper) = &self.upper[variable]
+                    && *value > Rational::whole(upper.value.clone())
+                {
+                    out = Some((variable, false));
+                }
+            }
+            let Some((basic, below)) = out else {
+                return Checked::Holds;
+            };
+            if self.pivots >= budget {
+                return Checked::Stopped;
+            }
+            let Some(at) = self.row_of[basic] else {
+                return Checked::Stopped;
+            };
+            // The nonbasic variable of least number that can move it.
+            let mut entering: Option<(usize, Rational)> = None;
+            for (variable, coefficient) in &self.rows[at].terms {
+                let up = coefficient.is_negative() != below;
+                let room = if up {
+                    self.upper[*variable]
+                        .as_ref()
+                        .is_none_or(|upper| self.values[*variable] < Rational::whole(upper.value.clone()))
+                } else {
+                    self.lower[*variable]
+                        .as_ref()
+                        .is_none_or(|lower| self.values[*variable] > Rational::whole(lower.value.clone()))
+                };
+                if room && entering.as_ref().is_none_or(|(least, _)| variable < least) {
+                    entering = Some((*variable, coefficient.clone()));
+                }
+            }
+            let Some((entering, coefficient)) = entering else {
+                return Checked::Conflict(self.conflict(at, below));
+            };
+            let target = if below {
+                self.lower[basic].as_ref().map(|bound| bound.value.clone())
+            } else {
+                self.upper[basic].as_ref().map(|bound| bound.value.clone())
+            };
+            let Some(target) = target else {
+                return Checked::Stopped;
+            };
+            self.pivot_and_update(basic, Rational::whole(target), entering, &coefficient);
+        }
+    }
+
+    /// The facts of the bounds that keep a basic variable out of its own,
+    /// each with its multiplier.
+    fn conflict(&self, at: usize, below: bool) -> Vec<(Reason, Rational)> {
+        let row = &self.rows[at];
+        let one = Rational::whole(Integer::ONE);
+        let mut parts = Vec::with_capacity(row.terms.len() + 1);
+        let own = if below {
+            &self.lower[row.basic]
+        } else {
+            &self.upper[row.basic]
+        };
+        if let Some(own) = own {
+            parts.push((own.reason.clone(), one));
+        }
+        for (variable, coefficient) in &row.terms {
+            // Below: those with a coefficient above zero at their upper
+            // bound, the others at their lower one; above, the other way.
+            let upper = coefficient.is_negative() != below;
+            let bound = if upper {
+                &self.upper[*variable]
+            } else {
+                &self.lower[*variable]
+            };
+            let multiplier = if coefficient.is_negative() {
+                coefficient.negated()
+            } else {
+                coefficient.clone()
+            };
+            if let Some(bound) = bound {
+                parts.push((bound.reason.clone(), multiplier));
+            }
+        }
+        parts
+    }
+
+    fn pivot_and_update(&mut self, basic: usize, value: Rational, entering: usize, coefficient: &Rational) {
+        self.pivots += 1;
+        let theta = value.minus(&self.values[basic]).divided(coefficient);
+        self.values[basic] = value;
+        self.values[entering] = self.values[entering].plus(&theta);
+        for row in &self.rows {
+            if row.basic == basic {
+                continue;
+            }
+            if let Some((_, of)) = row.terms.iter().find(|(variable, _)| *variable == entering) {
+                self.values[row.basic] = self.values[row.basic].plus(&of.times(&theta));
+            }
+        }
+        self.pivot(basic, entering, coefficient);
+    }
+
+    /// Makes `entering` basic in the row of `basic`.
+    fn pivot(&mut self, basic: usize, entering: usize, coefficient: &Rational) {
+        let Some(at) = self.row_of[basic] else { return };
+        // entering = (basic - Σ others) / coefficient.
+        let inverse = Rational::whole(Integer::ONE).divided(coefficient);
+        let mut terms: Vec<(usize, Rational)> = vec![(basic, inverse.clone())];
+        for (variable, of) in &self.rows[at].terms {
+            if *variable != entering {
+                terms.push((*variable, of.times(&inverse).negated()));
+            }
+        }
+        self.rows[at] = Row {
+            basic: entering,
+            terms: terms.clone(),
+        };
+        self.row_of[basic] = None;
+        self.row_of[entering] = Some(at);
+        for other in 0..self.rows.len() {
+            if other == at {
+                continue;
+            }
+            let Some(place) = self.rows[other]
+                .terms
+                .iter()
+                .position(|(variable, _)| *variable == entering)
+            else {
+                continue;
+            };
+            let (_, of) = self.rows[other].terms.swap_remove(place);
+            for (variable, by) in &terms {
+                add_term(&mut self.rows[other].terms, *variable, &of.times(by));
+            }
+        }
+    }
+}
+
+/// Adds a coefficient to a term of a row, dropping a term that comes to
+/// zero.
+fn add_term(row: &mut Vec<(usize, Rational)>, variable: usize, coefficient: &Rational) {
+    match row.iter().position(|(of, _)| *of == variable) {
+        Some(place) => {
+            let sum = row[place].1.plus(coefficient);
+            if sum.is_zero() {
+                row.swap_remove(place);
+            } else {
+                row[place].1 = sum;
+            }
+        }
+        None => {
+            if !coefficient.is_zero() {
+                row.push((variable, coefficient.clone()));
+            }
+        }
+    }
+}

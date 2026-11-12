@@ -19,6 +19,9 @@ uses it. Nothing here knows a term or a rule.
   quotient and the remainder, the shifts, and decimal numerals. It is
   what the kernel trusts where it computes on closed numbers, so it is
   the schoolbook algorithms and no library.
+- `integer`: `Integer`, a word while its value fits one and words of
+  `natural` past it, and `Rational`, each with one spelling. A
+  certificate of decided arithmetic is checked with them.
 - `Lines`: where each line of a text starts, to turn an offset into a line
   and a column. `find_byte` finds a byte eight bytes at a time.
 - `hash_words` and `WordHasher`: the hash of the tables of a run. A key

@@ -1,5 +1,6 @@
 //! Core terms, their constructors and the frozen block.
 
+pub mod arithmetic;
 mod block;
 mod builder;
 mod form;

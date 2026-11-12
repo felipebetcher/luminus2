@@ -5,6 +5,7 @@
 pub(crate) mod action;
 pub(crate) mod arithmetic;
 pub(crate) mod cast;
+pub(crate) mod certificate;
 pub(crate) mod check;
 pub(crate) mod class;
 pub(crate) mod collect;

@@ -38,6 +38,7 @@ dependencies = [
 name = "luminus_decide"
 version = "0.0.0"
 dependencies = [
+ "luminus_kernel",
  "luminus_structures",
  "luminus_terms",
 ]

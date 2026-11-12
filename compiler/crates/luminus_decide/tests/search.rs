@@ -1,0 +1,258 @@
+//! The search over problems written by hand as the kernel reads them:
+//! `a <= b` is `b - a >= 0`, `a < b` is `b - a - 1 >= 0`, an equality two
+//! facts, and `truncated_difference` an unknown with two guarded facts.
+//! Every answer is read back: a certificate through the kernel's check,
+//! and a counterexample through `Problem::holds`.
+
+use luminus_decide::{Answer, decide};
+use luminus_kernel::refutes;
+use luminus_structures::Integer;
+use luminus_terms::arithmetic::{Form, Guarded, Problem};
+
+const BUDGET: u64 = 10_000_000;
+
+fn form(constant: i64, terms: &[(u32, i64)]) -> Form {
+    Form::of(
+        Integer::from(constant),
+        terms
+            .iter()
+            .map(|(unknown, coefficient)| (*unknown, Integer::from(*coefficient)))
+            .collect(),
+    )
+}
+
+/// `d = truncated_difference(a, b)`.
+fn truncated(d: u32, a: u32, b: u32) -> [Guarded; 2] {
+    [
+        Guarded {
+            guards: vec![form(0, &[(a, 1), (b, -1)])],
+            terms: vec![form(0, &[(d, 1), (a, -1), (b, 1)]), form(0, &[(d, -1), (a, 1), (b, -1)])],
+        },
+        Guarded {
+            guards: vec![form(-1, &[(a, -1), (b, 1)])],
+            terms: vec![form(0, &[(d, -1)])],
+        },
+    ]
+}
+
+fn refuted(problem: &Problem) -> (usize, usize) {
+    match decide(problem, BUDGET) {
+        Answer::Refuted(certificate) => {
+            assert_eq!(refutes(problem, &certificate), Ok(()), "{problem:?}\n{certificate:?}");
+            (certificate.steps.len(), certificate.to_words().len())
+        }
+        other => panic!("expected a refutation of {problem:?}, found {other:?}"),
+    }
+}
+
+fn holds(problem: &Problem) {
+    match decide(problem, BUDGET) {
+        Answer::Holds(values) => assert!(problem.holds(&values), "{problem:?} {values:?}"),
+        other => panic!("expected a solution of {problem:?}, found {other:?}"),
+    }
+}
+
+#[test]
+fn a_fact_below_zero_is_refuted_on_its_own() {
+    refuted(&Problem {
+        unknowns: 0,
+        facts: vec![form(-1, &[])],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn a_less_than_b_and_b_less_than_a_is_refuted() {
+    refuted(&Problem {
+        unknowns: 2,
+        facts: vec![form(-1, &[(1, 1), (0, -1)]), form(-1, &[(0, 1), (1, -1)])],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn an_odd_multiple_of_two_is_refuted() {
+    // 2x = 2y + 1.
+    refuted(&Problem {
+        unknowns: 2,
+        facts: vec![form(-1, &[(0, 2), (1, -2)]), form(1, &[(0, -2), (1, 2)])],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn a_gap_with_no_whole_point_is_refuted_by_branching() {
+    // 1 <= 3x - 3y + 6z <= 2 holds over the rationals only, and so does
+    // 2x + 2y = 3 + 4z... over two rows.
+    refuted(&Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, 2), (1, 3)]),
+            form(1, &[(0, -2), (1, -3)]),
+            form(-3, &[(0, 4), (1, 6), (2, 2)]),
+            form(3, &[(0, -4), (1, -6), (2, -2)]),
+        ],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn a_difference_that_must_be_zero_is_refuted() {
+    // a <= b, b <= a, a != b.
+    refuted(&Problem {
+        unknowns: 2,
+        facts: vec![form(0, &[(1, 1), (0, -1)]), form(0, &[(0, 1), (1, -1)])],
+        differences: vec![form(0, &[(0, 1), (1, -1)])],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn a_counterexample_breaks_the_goal_and_meets_the_rest() {
+    // a <= b does not give a < b.
+    holds(&Problem {
+        unknowns: 2,
+        facts: vec![form(0, &[(1, 1), (0, -1)]), form(0, &[(0, 1), (1, -1)])],
+        ..Problem::default()
+    });
+}
+
+/// `d1 = truncated_difference(a, b1)`, `d2 = truncated_difference(d1,
+/// b2)`, up to `links`: unknown 0 is `a`, 1 to `links` what is taken off,
+/// and the rests follow, the last the unknown `2·links`.
+fn chain(links: u32) -> Vec<Guarded> {
+    let mut guarded = truncated(links + 1, 0, 1).to_vec();
+    for step in 1..links {
+        guarded.extend(truncated(links + 1 + step, links + step, 1 + step));
+    }
+    guarded
+}
+
+#[test]
+fn a_chain_of_truncated_differences_takes_nothing_past_its_start() {
+    for links in [5, 50] {
+        // The last rest is above `a`: refuted.
+        refuted(&Problem {
+            unknowns: 2 * links + 1,
+            facts: vec![form(-1, &[(2 * links, 1), (0, -1)])],
+            guarded: chain(links),
+            ..Problem::default()
+        });
+        // The last rest is below `a`: it may be.
+        holds(&Problem {
+            unknowns: 2 * links + 1,
+            facts: vec![form(-1, &[(0, 1), (2 * links, -1)])],
+            guarded: chain(links),
+            ..Problem::default()
+        });
+    }
+}
+
+/// What a chain costs at a length and at twice it, to read with
+/// `--ignored --nocapture`.
+#[test]
+#[ignore = "a measure, not a check"]
+fn the_cost_of_a_chain() {
+    for links in [25, 50, 100, 200, 400] {
+        let problem = Problem {
+            unknowns: 2 * links + 1,
+            facts: vec![form(-1, &[(2 * links, 1), (0, -1)])],
+            guarded: chain(links),
+            ..Problem::default()
+        };
+        let start = std::time::Instant::now();
+        let steps = refuted(&problem);
+        let refuted_in = start.elapsed();
+        let problem = Problem {
+            facts: vec![form(-1, &[(0, 1), (2 * links, -1)])],
+            ..problem
+        };
+        let start = std::time::Instant::now();
+        holds(&problem);
+        println!(
+            "{links} links: refuted in {refuted_in:?} with {steps:?} steps and words; counterexample in {:?}",
+            start.elapsed()
+        );
+    }
+}
+
+/// A source of numbers that is the same on every run.
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    fn between(&mut self, low: i64, high: i64) -> i64 {
+        low + (self.next() % (high - low + 1) as u64) as i64
+    }
+}
+
+/// Whether a problem has a solution with each unknown below `bound`.
+fn solved_below(problem: &Problem, bound: i64) -> bool {
+    let count = problem.unknowns as usize;
+    let mut values = vec![0i64; count];
+    loop {
+        let whole: Vec<Integer> = values.iter().map(|value| Integer::from(*value)).collect();
+        if problem.holds(&whole) {
+            return true;
+        }
+        let mut place = 0;
+        loop {
+            if place == count {
+                return false;
+            }
+            values[place] += 1;
+            if values[place] < bound {
+                break;
+            }
+            values[place] = 0;
+            place += 1;
+        }
+    }
+}
+
+#[test]
+fn small_problems_agree_with_a_search_of_every_value() {
+    let mut numbers = Numbers(7);
+    for _ in 0..400 {
+        let unknowns = numbers.between(1, 3) as u32;
+        let mut problem = Problem {
+            unknowns,
+            ..Problem::default()
+        };
+        // Every unknown at most 5, so the problem is bounded and a
+        // search of every value below 6 is the whole answer.
+        for unknown in 0..unknowns {
+            problem.facts.push(form(5, &[(unknown, -1)]));
+        }
+        let random_form = |numbers: &mut Numbers| {
+            let terms = (0..unknowns)
+                .map(|unknown| (unknown, numbers.between(-3, 3)))
+                .collect::<Vec<_>>();
+            form(numbers.between(-6, 6), &terms)
+        };
+        for _ in 0..numbers.between(1, 4) {
+            problem.facts.push(random_form(&mut numbers));
+        }
+        if numbers.between(0, 2) == 0 {
+            problem.differences.push(random_form(&mut numbers));
+        }
+        if numbers.between(0, 2) == 0 {
+            problem.guarded.push(Guarded {
+                guards: vec![random_form(&mut numbers)],
+                terms: vec![random_form(&mut numbers)],
+            });
+        }
+        match decide(&problem, BUDGET) {
+            Answer::Refuted(certificate) => {
+                assert_eq!(refutes(&problem, &certificate), Ok(()), "{problem:?}");
+                assert!(!solved_below(&problem, 6), "refuted, yet solved: {problem:?}");
+            }
+            Answer::Holds(values) => assert!(problem.holds(&values), "{problem:?}"),
+            Answer::Stopped => panic!("stopped on {problem:?}"),
+        }
+    }
+}
