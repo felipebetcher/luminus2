@@ -1072,7 +1072,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         mut telescope: Telescope,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<(Value<R::Unknown>, Vec<Typed<R::Unknown>>), E> {
+    ) -> Result<Called<R::Unknown>, E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
         let parts = self.fill(
             &mut telescope,
@@ -1097,7 +1097,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut telescope: Telescope,
         in_cycle: Option<usize>,
         mut argument: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
-    ) -> Result<(Value<R::Unknown>, Vec<Typed<R::Unknown>>), E> {
+    ) -> Result<Called<R::Unknown>, E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
         let mut members = Vec::new();
@@ -2135,6 +2135,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// `NotAType`, the unknown a type waits on, and what the parts refuse.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        reason = "the parts of a function type, and the type with its kind"
+    )]
     pub fn function_type<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
@@ -2496,7 +2501,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rule of a function, from what each binder writes on. Each
     /// binder holds its value as its mark and the class of its type say,
     /// and the function writes its node and states what it ran.
-    #[expect(clippy::too_many_arguments, reason = "the parts of a function")]
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::type_complexity,
+        reason = "the parts of a function"
+    )]
     fn function_over<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
@@ -3454,3 +3463,6 @@ impl Statements {
         self.statements.is_empty()
     }
 }
+
+/// What a call comes to: the type of its result, and its parts.
+pub(crate) type Called<U> = (Value<U>, Vec<Typed<U>>);

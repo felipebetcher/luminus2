@@ -976,7 +976,6 @@ pub(crate) fn call<'s>(
 
 /// An operand of a call the checker writes for a form of the language,
 /// as an operator or a literal (`operators.rs`, `literals.rs`).
-
 pub(crate) enum Operand {
     /// A part of the source, walked against the type of its binder.
     Node(Node),
@@ -1596,7 +1595,7 @@ pub(crate) fn binders_to<'s>(
     let run = check.run_mut();
     run.leave(depth);
     run.signature_holes.truncate(holes);
-    Ok(typed?)
+    typed
 }
 
 /// The rule of a tuple type over the binders of the source: the type
@@ -1622,7 +1621,7 @@ fn tuple_type(check: &mut Ck<'_>, binders: &[Node]) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     run.leave(depth);
     run.signature_holes.truncate(holes);
-    Ok(typed?)
+    typed
 }
 
 /// The rule of a tuple over the entries of the source, against the tuple
@@ -2303,15 +2302,15 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     let typed = match (source.pattern(pattern), source.expression(value)) {
                         (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
                             stand_at(check, at_node(value));
-                            let written = crate::operators::operation(
+
+                            crate::operators::operation(
                                 check,
                                 value,
                                 operands,
                                 None,
                                 crate::operators::Read::Whole,
                             )
-                            .map_err(|stop| blame(check, stop, at_node(value)))?;
-                            written
+                            .map_err(|stop| blame(check, stop, at_node(value)))?
                         }
                         _ => infer(check, value)?,
                     };
@@ -2853,13 +2852,11 @@ fn cast_over<'s>(
     };
     let applied = |check: &mut Ck<'s>, function: Typed<Unknown>, side: Value<Unknown>| {
         let subject = check.subject();
-        Ok::<_, Stop>(
-            check.call(Fresh::NEW, function, &subject, 1, |check, parameter| {
-                Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
-            })?,
-        )
+        check.call(Fresh::NEW, function, &subject, 1, |check, parameter| {
+            Ok::<_, Stop>(check.written_back(side, parameter.expected)?)
+        })
     };
-    Ok(check.cast(
+    check.cast(
         Fresh::NEW,
         |check| {
             let made = family_of(check, of, whole, leaf)?;
@@ -2872,16 +2869,16 @@ fn cast_over<'s>(
             applied(check, function, to_side)
         },
         |check| {
-            Ok(check.ap(
+            check.ap(
                 Fresh::NEW,
                 |check| again(check),
                 |check, asked| Ok::<_, Stop>(check.written_back(from_side, asked)?),
                 |check, asked| Ok(check.written_back(to_side, asked)?),
                 |check| proved(check, proof),
-            )?)
+            )
         },
         value,
-    )?)
+    )
 }
 
 /// The family a cast is along: a function of a value of `of` to the

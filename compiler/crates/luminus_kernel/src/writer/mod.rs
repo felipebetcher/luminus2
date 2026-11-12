@@ -4,8 +4,8 @@
 //! a rule. `Kernel::admit` reaches none of it, by type: its run is no
 //! `Writes`, and its `Writing` is `Reads`.
 
+pub(crate) mod builder;
 pub(crate) mod quote;
 pub(crate) mod ranks;
 pub(crate) mod rule_stands;
-pub(crate) mod writer;
 pub(crate) mod writes;

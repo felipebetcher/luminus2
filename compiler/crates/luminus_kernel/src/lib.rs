@@ -33,10 +33,10 @@ pub use rules::value::{
     Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement,
     Region, Rigid, Suspended, Tuple, Value,
 };
+pub use writer::builder::{Fresh, Writer};
 pub use writer::quote::{
     Escape, Renaming, Target as QuoteTarget, quote, quote_abstracting, quote_naming, quote_renamed,
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, rule_stands};
-pub use writer::writer::{Fresh, Writer};
 pub use writer::writes::Writes;

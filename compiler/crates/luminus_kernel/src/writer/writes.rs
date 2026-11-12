@@ -15,8 +15,8 @@ use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Made, Typed};
 use crate::rules::typing::Sequence;
 use crate::rules::value::{Environment, Value};
+use crate::writer::builder::Writer;
 use crate::writer::quote::{Escape, Target, quote_naming};
-use crate::writer::writer::Writer;
 
 /// A run that writes the block in work: an elaborator's. What a value
 /// written back as a term reads of the scope (`quote.rs`), and what it is
@@ -314,7 +314,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ///
     /// `Misplaced`, `Malformed` where the sequence has no name left, and
     /// what writing the type back refuses.
-    #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
     pub fn bind_in_front(
         &mut self,
         sequence: &mut Sequence<Unknown>,

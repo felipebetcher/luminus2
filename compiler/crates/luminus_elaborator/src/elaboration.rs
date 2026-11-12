@@ -435,8 +435,6 @@ impl<'s> Elaboration<'s> {
         self.clock
     }
 
-    /// A site for a sort or a mention written where the walk stands.
-
     pub(crate) fn place(&self, at: At) -> Place {
         Place {
             statement: self.statement_index,

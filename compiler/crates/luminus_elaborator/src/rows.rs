@@ -620,10 +620,6 @@ impl Rows {
     /// the first row that names it gives: the rows of the branch, each
     /// testing the fields where it tested the place, and the binders of
     /// the branch.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the rows and the binders of a branch"
-    )]
     fn enter_fields<'s>(
         &mut self,
         check: &mut Ck<'s>,
@@ -1330,14 +1326,12 @@ fn respected(
         if check.converts_as_it_stands(result, goal)? {
             let subject = check.subject();
             let function = check.variable(Fresh::NEW, local)?;
-            return Ok(
-                check.call(Fresh::NEW, function, &subject, 3, |check, parameter| {
-                    let Value::Local(name) = names[parameter.position] else {
-                        return Err(Stop::from(Wrong::Malformed));
-                    };
-                    Ok(check.variable(Fresh::NEW, name)?)
-                })?,
-            );
+            return check.call(Fresh::NEW, function, &subject, 3, |check, parameter| {
+                let Value::Local(name) = names[parameter.position] else {
+                    return Err(Stop::from(Wrong::Malformed));
+                };
+                Ok(check.variable(Fresh::NEW, name)?)
+            });
         }
     }
     Err(check.run_mut().error(

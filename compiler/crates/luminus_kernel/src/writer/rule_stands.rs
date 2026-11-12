@@ -64,7 +64,7 @@ use crate::rules::check::Check;
 use crate::rules::rules_in_force::{Key, Rule, Rules, Symbol, named};
 use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
 use crate::rules::value::{Environment, Instance, Local, Region, Value};
-use crate::writer::writer::Writer;
+use crate::writer::builder::Writer;
 
 /// Why a lemma that states a rule is no rule.
 #[derive(Clone, Debug)]
