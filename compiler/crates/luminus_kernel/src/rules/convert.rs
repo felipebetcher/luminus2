@@ -118,10 +118,10 @@
 
 use luminus_terms::{Declaration, Kinded, OneKind, Term};
 
+use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Run, Wrong};
-use luminus_structures::natural;
 
 use crate::rules::value::{
     Arguments, Closure, Elimination, Environment, Global, Head, LiteralNode, Neutral, Value,
@@ -540,14 +540,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             mode,
             keeps: false,
         };
-        let number = |node| {
-            matches!(
-                node,
-                Some(LiteralNode::Natural { .. } | LiteralNode::Offset { .. })
-            )
-        };
         let (left_node, right_node) = (node(self, left), node(self, right));
-        if !number(left_node) && !number(right_node) {
+        if !self.is_natural_literal(left) && !self.is_natural_literal(right) {
             return Ok(match (left_node, right_node) {
                 (
                     Some(LiteralNode::Word {
@@ -583,52 +577,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => None,
             });
         }
-        let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
-        if one.rest.is_none() && other.rest.is_none() {
-            return Ok(Some(Next::Answer(equal_if(one.closed == other.closed))));
-        }
-        let lesser = match natural::compare(&one.closed, &other.closed) {
-            std::cmp::Ordering::Greater => other.closed.clone(),
-            _ => one.closed.clone(),
-        };
-        for form in [&mut one, &mut other] {
-            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
-        }
-        let Some(of) = one.of.or(other.of) else {
+        let Some(cancelled) = self.cancelled(left, right)? else {
             return Ok(None);
         };
-        Ok(Some(match (one.rest, other.rest) {
-            // What is left of a closed number against more than a
-            // value: zero is never more than anything.
-            (None, Some(_)) if !other.closed.is_empty() => Next::Answer(Conversion::Different),
-            (Some(_), None) if !one.closed.is_empty() => Next::Answer(Conversion::Different),
-            (left_rest, right_rest) => {
-                let left_now = match left_rest {
-                    Some(rest) => self.state.more(of, &one.closed, rest),
-                    None => self.state.number(of, &one.closed),
-                };
-                let right_now = match right_rest {
-                    Some(rest) => self.state.more(of, &other.closed, rest),
-                    None => self.state.number(of, &other.closed),
-                };
-                // A value that waits against a number above it, with
-                // nothing dropped and no unknown to solve, is another
-                // value.
-                let waits = |check: &Self, value| {
-                    !matches!(value, Value::Literal(_)) && check.state.flexible(value).is_none()
-                };
-                if lesser.is_empty()
-                    && ((waits(self, left_now) && !other.closed.is_empty())
-                        || (waits(self, right_now) && !one.closed.is_empty())
-                        || (waits(self, left_now) && right_rest.is_none())
-                        || (waits(self, right_now) && left_rest.is_none()))
-                {
-                    Next::Answer(Conversion::Different)
-                } else {
-                    pair(left_now, right_now)
-                }
-            }
-        }))
+        // What is left of two closed numbers, or of a closed number
+        // against more than a value: zero is never more than anything.
+        let Some(Cancelled {
+            one,
+            other,
+            left: left_now,
+            right: right_now,
+            dropped,
+        }) = cancelled
+        else {
+            return Ok(Some(Next::Answer(Conversion::Different)));
+        };
+        // A value that waits against a number above it, with nothing
+        // dropped and no unknown to solve, is another value.
+        let waits = |check: &Self, value| {
+            !matches!(value, Value::Literal(_)) && check.state.flexible(value).is_none()
+        };
+        Ok(Some(
+            if !dropped
+                && ((waits(self, left_now) && !other.closed.is_empty())
+                    || (waits(self, right_now) && !one.closed.is_empty())
+                    || (waits(self, left_now) && other.rest.is_none())
+                    || (waits(self, right_now) && one.rest.is_none()))
+            {
+                Next::Answer(Conversion::Different)
+            } else {
+                pair(left_now, right_now)
+            },
+        ))
     }
 
     /// Whether a value is known, with no type found, to be of a type

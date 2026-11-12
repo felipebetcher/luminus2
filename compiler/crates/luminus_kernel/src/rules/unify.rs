@@ -54,13 +54,13 @@
 
 use luminus_terms::Declaration;
 
+use crate::rules::arithmetic::Cancelled;
 use crate::rules::check::Check;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
-use luminus_structures::natural;
 
-use crate::rules::value::{Arguments, Global, LiteralNode, Local, Value};
+use crate::rules::value::{Arguments, Global, Local, Value};
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]
@@ -285,44 +285,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
     ) -> Rule<'s, Option<Step<R::Unknown>>, R> {
-        let number = |check: &Self, value| match value {
-            Value::Literal(literal) => matches!(
-                check.state.region.literals[literal.0],
-                LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
-            ),
-            _ => false,
-        };
-        if !number(self, left) && !number(self, right) {
+        if !self.is_natural_literal(left) && !self.is_natural_literal(right) {
             return Ok(None);
         }
-        let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
-        let Some(of) = one.of.or(other.of) else {
-            return Ok(None);
-        };
-        let lesser = match natural::compare(&one.closed, &other.closed) {
-            std::cmp::Ordering::Greater => other.closed.clone(),
-            _ => one.closed.clone(),
-        };
-        for form in [&mut one, &mut other] {
-            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
-        }
-        Ok(Some(match (one.rest, other.rest) {
-            (None, None) => Step::Never,
-            (None, Some(_)) if !other.closed.is_empty() => Step::Never,
-            (Some(_), None) if !one.closed.is_empty() => Step::Never,
-            _ if lesser.is_empty() => Step::Waits,
-            (left_rest, right_rest) => {
-                let mut side = |form: &crate::rules::numbers::Layer<R::Unknown>, rest| match rest {
-                    Some(rest) => self.state.more(of, &form.closed, rest),
-                    None => self.state.number(of, &form.closed),
-                };
-                Step::Split(vec![Equation {
-                    left: side(&one, left_rest),
-                    right: side(&other, right_rest),
+        // The two sides differ: two closed numbers left are not one.
+        Ok(self
+            .cancelled(left, right)?
+            .map(|cancelled| match cancelled {
+                None => Step::Never,
+                Some(Cancelled { dropped: false, .. }) => Step::Waits,
+                Some(Cancelled { left, right, .. }) => Step::Split(vec![Equation {
+                    left,
+                    right,
                     ..equation
-                }])
-            }
-        }))
+                }]),
+            }))
     }
 
     /// An equation for each pair of fields of two runs of arguments, the

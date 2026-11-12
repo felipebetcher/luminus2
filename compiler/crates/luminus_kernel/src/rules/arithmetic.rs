@@ -110,7 +110,75 @@ struct Linear<U> {
     alone: bool,
 }
 
+/// Two numbers read as natural forms (`natural_form`) once the lesser
+/// of their closed parts is dropped from both, which is injectivity of
+/// `.Successor` that many times: what is left of each, as a value and as
+/// a layer, and whether anything was dropped.
+pub(crate) struct Cancelled<U> {
+    pub(crate) one: Layer<U>,
+    pub(crate) other: Layer<U>,
+    pub(crate) left: Value<U>,
+    pub(crate) right: Value<U>,
+    pub(crate) dropped: bool,
+}
+
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Whether a value is a number of the `Natural`: a closed one, or a
+    /// closed number more than a value. O(1).
+    pub(crate) fn is_natural_literal(&self, value: Value<R::Unknown>) -> bool {
+        match value {
+            Value::Literal(literal) => matches!(
+                self.state.region.literals[literal.0],
+                LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
+            ),
+            _ => false,
+        }
+    }
+
+    /// Two numbers with the lesser of their closed parts dropped from
+    /// both (`Cancelled`): None where what is left differs, two closed
+    /// numbers that are not one or zero against more than a value. None
+    /// too, as `Ok(None)` of the outer answer, where neither side says
+    /// what `Natural` it is of. O(the words of the numbers).
+    pub(crate) fn cancelled(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Result<Option<Option<Cancelled<R::Unknown>>>, Wrong> {
+        let (mut one, mut other) = (self.natural_form(left)?, self.natural_form(right)?);
+        let Some(of) = one.of.or(other.of) else {
+            return Ok(None);
+        };
+        let lesser = match natural::compare(&one.closed, &other.closed) {
+            std::cmp::Ordering::Greater => other.closed.clone(),
+            _ => one.closed.clone(),
+        };
+        for form in [&mut one, &mut other] {
+            form.closed = natural::difference(&form.closed, &lesser).expect("the lesser");
+        }
+        let differ = match (one.rest, other.rest) {
+            (None, None) => !(one.closed.is_empty() && other.closed.is_empty()),
+            (None, Some(_)) => !other.closed.is_empty(),
+            (Some(_), None) => !one.closed.is_empty(),
+            (Some(_), Some(_)) => false,
+        };
+        if differ {
+            return Ok(Some(None));
+        }
+        let mut side = |form: &Layer<R::Unknown>| match form.rest {
+            Some(rest) => self.state.more(of, &form.closed, rest),
+            None => self.state.number(of, &form.closed),
+        };
+        let (left, right) = (side(&one), side(&other));
+        Ok(Some(Some(Cancelled {
+            one,
+            other,
+            left,
+            right,
+            dropped: !lesser.is_empty(),
+        })))
+    }
+
     /// A value read as a number through every layer: its closed part,
     /// and what that is more than, opened, where it is not closed.
     /// O(the layers, each costing the words of its closed part).
@@ -196,10 +264,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// the product or of the signed difference. O(1).
     pub(crate) fn is_arithmetic(&mut self, value: Value<R::Unknown>) -> bool {
         match value {
-            Value::Literal(literal) => matches!(
-                self.state.region.literals[literal.0],
-                LiteralNode::Natural { .. } | LiteralNode::Offset { .. }
-            ),
+            Value::Literal(_) => self.is_natural_literal(value),
             Value::Rigid(_) => {
                 self.state.layer(&self.run, value).of.is_some()
                     || self.integer_constructor(value).is_some()
