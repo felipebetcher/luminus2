@@ -973,7 +973,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => self.new_site()?,
         };
         let type_ = self.type_of_sort(site)?;
-        Ok(self.typed(node, type_, |builder| builder.sort(class, site)))
+        Ok(self.typed(node, type_, None, |builder| builder.sort(class, site)))
     }
 
     /// The rule of a mention of a member: of the type it is declared at,
@@ -1006,8 +1006,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let root = self.state.root;
         let global = self.state.resolve(&self.run, root, target);
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
-        let mut typed = self.typed(node, type_, |builder| builder.mention(target, site));
-        typed.holding = self.mention_holds(target, global, function);
+        let holding = self.mention_holds(target, global, function);
+        let typed = self.typed(node, type_, holding, |builder| builder.mention(target, site));
         Ok(typed)
     }
 
@@ -1091,26 +1091,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let function_type = function.type_();
         let called = self.value(&function).map_err(refusal)?;
         let (telescope, in_cycle, builds) = self.callee(called, function_type, subject, count)?;
-        let (result, mut arguments) = match builds {
+        let (result, arguments, held) = match builds {
             Some(builds) => self.call_that_builds(telescope, builds, argument)?,
             None => self.call_of_function(called, function_type, telescope, in_cycle, argument)?,
         };
         let function = self.here(&function);
         let holding = match builds {
             Some(Builds::Constructor { parameters }) => Self::built_holds(
-                arguments
-                    .iter_mut()
+                held.into_iter()
                     .zip(0u32..)
                     .filter(|(_, position)| *position >= parameters)
-                    .map(|(part, position)| (position - parameters, part.holding.take())),
+                    .map(|(holding, position)| (position - parameters, holding)),
             ),
             _ => self.call_holds(holding).map_err(refusal)?,
         };
         let arguments: Vec<Term> = arguments.iter().map(|part| self.here(part)).collect();
-        let mut typed = self.typed(node, result, |builder| {
+        let typed = self.typed(node, result, holding, |builder| {
             builder.application(function, &arguments)
         });
-        typed.holding = holding;
         Ok(typed)
     }
 
@@ -1145,14 +1143,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         + Send,
     ) -> Result<Called<R::Unknown>, E> {
         let erased = self.telescope_kind(&telescope)? == Kind::Erased;
-        let parts = self.fill(
+        let (parts, held) = self.fill(
             &mut telescope,
             (erased, Some(builds)),
             Given::Built,
             &mut argument,
             &mut |_, _, _, _, _| Ok(()),
         )?;
-        Ok((self.result(&telescope).map_err(refusal)?, parts))
+        Ok((self.result(&telescope).map_err(refusal)?, parts, held))
     }
 
     /// The rule of a call of what is no constructor and no former, from
@@ -1186,7 +1184,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             called
         };
         let mut given = Vec::new();
-        let parts = self.fill(
+        let (parts, held) = self.fill(
             &mut telescope,
             (erased, None),
             Given::Binder,
@@ -1249,7 +1247,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             self.join_point_called(local);
         }
-        Ok((self.result(&telescope).map_err(refusal)?, parts))
+        Ok((self.result(&telescope).map_err(refusal)?, parts, held))
     }
 
     /// Whether what is applied is a constructor or a former: its
@@ -1281,7 +1279,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// left, and its type. The argument stands where the binder holds
     /// it, and nowhere counted where `erased`; `to` says whether the
     /// binders are those of a call or the fields of a tuple. A binder written `linear` holds a value
-    /// that is in the program at this instance.
+    /// that is in the program at this instance. Beside the parts, what
+    /// each holds that may not end where it builds a value: a field of a
+    /// constructor or a tuple holds it below the value (`holds.rs`), and
+    /// an argument of a former stands, so it holds nothing then.
     fn fill<E: From<Refusal<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
@@ -1295,9 +1296,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value<R::Unknown>,
             Value<R::Unknown>,
         ) -> Rule<'s, (), R>,
-    ) -> Result<Vec<Typed<R::Unknown>>, E> {
+    ) -> Result<Filled<R::Unknown>, E> {
         let count = (telescope.count - telescope.given) as usize;
         let mut parts = Vec::with_capacity(count);
+        let mut held = Vec::new();
         for position in 0..count {
             let (parameter, raised, computed) = self
                 .argument_begins(telescope, position, erased, to)
@@ -1307,12 +1309,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // What a field holds that may not end is the value's, under
             // the field; an argument of a former stands (`holds.rs`).
             let holding = match builds {
-                Some(_) => part.holding.take(),
+                Some(_) => part.holding_taken(),
                 None => None,
             };
             let value = self.value_at(&part, expected)?;
             if let Some(Builds::Constructor { .. }) = builds {
-                part.holding = holding;
+                held.push(holding);
             }
             if let Some(entry) = computed {
                 self.constant_ends(entry, value, expected.type_());
@@ -1328,7 +1330,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give(telescope, value).map_err(refusal)?;
             parts.push(part);
         }
-        Ok(parts)
+        Ok((parts, held))
     }
 
     /// A part asked at a type: it was walked where the rule entered for
@@ -1455,22 +1457,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if (telescope.count - skipped) as usize != count {
             return Err(refusal(Wrong::FieldCount));
         }
-        let mut parts = self.fill(
+        let (parts, held) = self.fill(
             &mut telescope,
             (false, Some(Builds::Constructor { parameters: 0 })),
             Given::Field,
             &mut field,
             &mut |_, _, _, _, _| Ok(()),
         )?;
-        let holding = Self::built_holds(
-            parts
-                .iter_mut()
-                .zip(0u32..)
-                .map(|(part, field)| (field, part.holding.take())),
-        );
+        let holding = Self::built_holds(held.into_iter().zip(0u32..).map(|(holding, field)| (field, holding)));
         let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
-        let mut typed = self.typed(node, expected.type_(), |builder| builder.tuple(&fields));
-        typed.holding = holding;
+        let typed = self.typed(node, expected.type_(), holding, |builder| builder.tuple(&fields));
         Ok(typed)
     }
 
@@ -1589,7 +1585,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Number { type_, .. } => Some(type_),
             _ => None,
         })?;
-        Ok(self.typed(node, type_, |builder| {
+        Ok(self.typed(node, type_, None, |builder| {
             builder.number(stated, negative, magnitude)
         }))
     }
@@ -1713,7 +1709,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             })
             .map_err(E::from)?;
         let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
-        Ok(self.typed(node, type_, |builder| builder.list(stated, &items)))
+        Ok(self.typed(node, type_, None, |builder| builder.list(stated, &items)))
     }
 
     /// The rule of a projection: the type of the value is a record with
@@ -1753,8 +1749,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         let part = self.here(&value);
         let holding = self.field_holds(holding, field)?;
-        let mut typed = self.typed(node, type_, |builder| builder.projection(part, field));
-        typed.holding = holding;
+        let typed = self.typed(node, type_, holding, |builder| builder.projection(part, field));
         Ok(typed)
     }
 
@@ -2282,7 +2277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut result: Typed<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         // What the result holds that may not end is the sequence's.
-        let holding = result.holding.take();
+        let holding = result.holding_taken();
         // The result is compared under what the statements learned, which
         // ends whatever the answer.
         let type_ = match sequence.expected {
@@ -2312,11 +2307,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let result = self.here(&result);
         let Statements { statements, names } = sequence.written;
-        let mut typed = self.typed(node, type_, |builder| match statements.is_empty() {
+        let typed = self.typed(node, type_, holding, |builder| match statements.is_empty() {
             true => result,
             false => builder.sequence(&statements, &names, result),
         });
-        typed.holding = holding;
         Ok(typed)
     }
 
@@ -2495,7 +2489,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let level = self.state.region.highest(&parts);
         let result = self.here(&result);
         let written_kind = <R::Writing as Writing>::kind(kind);
-        let typed = self.typed(node, Value::Sort(None, level), |builder| {
+        let typed = self.typed(node, Value::Sort(None, level), None, |builder| {
             builder.function_type(written_kind, &written_binders(&written), result)
         });
         Ok((typed, kind, levels))
@@ -2545,7 +2539,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
         let level = self.state.region.highest(&levels);
-        Ok(self.typed(node, Value::Sort(None, level), |builder| {
+        Ok(self.typed(node, Value::Sort(None, level), None, |builder| {
             builder.tuple_type(&written_binders(&written))
         }))
     }
@@ -2926,7 +2920,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let body = walked?;
         let body = self.here(&body);
         let written_kind = <R::Writing as Writing>::kind(kind);
-        let typed = self.typed(node, expected.type_(), |builder| {
+        let typed = self.typed(node, expected.type_(), None, |builder| {
             builder.function(written_kind, &written_binders(&written), body)
         });
         self.function_ran(typed.term(), ran);
@@ -2959,25 +2953,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && self.state.shortcuts.kept
             && let Some(type_) = self.state.region.types.get(key)
         {
-            return Ok(self.found(term, environment, type_));
+            // Only a part that holds nothing is kept (below).
+            return Ok(self.found(term, environment, type_, None));
         }
         let typed = self.nested(|check| check.infer_form(term, environment))?;
         // A part that holds what may not end says so where it is taken,
         // which a type found elsewhere would not.
-        if typed.holding.is_none() {
+        if typed.holding().is_none() {
             self.state.region.types.insert(key, typed.type_());
         }
         Ok(typed)
     }
 
-    /// A term the driver read, of the type a rule found for it.
+    /// A term the driver read, of the type a rule found for it, and what
+    /// it holds that may not end.
     fn found(
         &mut self,
         term: Term,
         environment: Environment,
         type_: Value<R::Unknown>,
+        holding: Option<Box<crate::rules::holds::Holding>>,
     ) -> Typed<R::Unknown> {
-        self.typed(Self::read_node(term, environment), type_, |_| term)
+        self.typed(Self::read_node(term, environment), type_, holding, |_| term)
     }
 
     /// Why the kernel's driver finds no type for a term of this form, but
@@ -3038,7 +3035,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // has the type whoever runs the rules gave it.
             Form::Unknown { unknown, .. } => {
                 let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
-                Ok(self.found(term, environment, type_))
+                Ok(self.found(term, environment, type_, None))
             }
             // Refused above (`checked_only`).
             Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::Malformed.into()),
@@ -3110,8 +3107,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Err(Wrong::Malformed.into());
                     }
                     self.number_fits(type_, negative, &magnitude)?;
-                    let _rest = self.check(rest, environment, type_)?;
-                    return Ok(self.found(term, environment, type_));
+                    // The number holds what its rest holds, read at the
+                    // whole number: the `.Successor`s it stands for write
+                    // no fields to place it under, and a place nearer the
+                    // root only refuses more.
+                    let mut rest = self.check(rest, environment, type_)?;
+                    let holding = rest.holding_taken();
+                    return Ok(self.found(term, environment, type_, holding));
                 }
                 let expected = self.expected(type_);
                 self.number(
@@ -3194,8 +3196,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let type_ = self.mention_local(local);
         let level = level.unwrap_or_default();
-        let mut typed = self.typed(node, type_, |builder| builder.at(level));
-        typed.holding = self.local_holding(local);
+        let holding = self.local_holding(local);
+        let typed = self.typed(node, type_, holding, |builder| builder.at(level));
         Ok(typed)
     }
 
@@ -3768,15 +3770,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => {}
         }
-        let mut found = self.infer(term, environment)?;
-        self.has_type(found.type_(), expected, |check| {
-            check.evaluate(term, environment).map_err(Refusal::Wrong)
-        })?;
-        // The part is the one found, at the type expected: what it holds
-        // that may not end stays its own.
-        let mut typed = self.found(term, environment, expected);
-        typed.holding = found.holding.take();
-        Ok(typed)
+        let found = self.infer(term, environment)?;
+        // The part found, at the type expected, by the one rule of a part
+        // found where a type is asked, which keeps the part whole.
+        match self.checked(found, Expected(expected))? {
+            Ok(typed) => Ok(typed),
+            Err(_) => Err(Wrong::Mismatch.into()),
+        }
     }
 
     /// A function of a finished term against the type expected of it,
@@ -3914,4 +3914,8 @@ impl Statements {
 }
 
 /// What a call comes to: the type of its result, and its parts.
-pub(crate) type Called<U> = (Value<U>, Vec<Typed<U>>);
+pub(crate) type Called<U> = (Value<U>, Vec<Typed<U>>, Vec<Option<Box<crate::rules::holds::Holding>>>);
+
+/// The parts `fill` gives the binders of a telescope, and beside them
+/// what each field of a value built holds that may not end.
+type Filled<U> = (Vec<Typed<U>>, Vec<Option<Box<crate::rules::holds::Holding>>>);

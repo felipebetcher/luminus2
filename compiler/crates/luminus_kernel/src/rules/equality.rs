@@ -1035,7 +1035,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let value = value(self, asked)?;
         self.part_at::<E>(&value, asked)?;
         let parts = [&from, &to, &proof, &value].map(|part| self.here(part));
-        Ok(self.typed(node, to_type, |builder| {
+        Ok(self.typed(node, to_type, None, |builder| {
             builder.cast(parts[0], parts[1], parts[2], parts[3])
         }))
     }
@@ -1150,7 +1150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.leave();
         let (family, left, right, proof, type_) = proved?;
         let parts = [&family, &left, &right, &proof].map(|part| self.here(part));
-        Ok(self.typed(node, type_, |builder| {
+        Ok(self.typed(node, type_, None, |builder| {
             builder.ap(parts[0], parts[1], parts[2], parts[3])
         }))
     }

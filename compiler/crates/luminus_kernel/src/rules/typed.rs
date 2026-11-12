@@ -253,8 +253,10 @@ pub struct Typed<U> {
     pub(crate) value: std::cell::Cell<Option<(Value<U>, u64)>>,
     /// What may not end its value holds, where it is a definition that
     /// holds some, or a call or a field of one: whoever takes it says
-    /// where it stands (`holds.rs`).
-    pub(crate) holding: Option<Box<Holding>>,
+    /// where it stands (`holds.rs`). It is given where the part is made
+    /// (`Check::typed`), and a part made of another moves it whole, so no
+    /// rule sets it after and none can forget to.
+    holding: Option<Box<Holding>>,
     /// A part stays where it was made: it is not `Send`, and a closure a
     /// rule calls to get a part is, so no such closure can hold a part
     /// walked before the rule entered the position the closure walks in.
@@ -301,6 +303,17 @@ impl<U: Copy> Typed<U> {
     #[must_use]
     pub fn term(&self) -> Term {
         self.term
+    }
+
+    /// What may not end its value holds (`holds.rs`).
+    pub(crate) fn holding(&self) -> Option<&Holding> {
+        self.holding.as_deref()
+    }
+
+    /// What it holds, taken to be given to the part a rule makes of it,
+    /// or to the name it is bound to.
+    pub(crate) fn holding_taken(&mut self) -> Option<Box<Holding>> {
+        self.holding.take()
     }
 
     /// The part as one that may be handed to a rule from outside the
@@ -463,11 +476,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A typed term a rule answers: its node, written or read, of a type,
-    /// standing where the node does.
+    /// standing where the node does, and what its value holds that may
+    /// not end (`holds.rs`), which the rule says as it makes the part.
     pub(crate) fn typed(
         &mut self,
         node: Over<'s, R>,
         type_: Value<R::Unknown>,
+        holding: Option<Box<Holding>>,
         make: impl FnOnce(&mut TermBuilder) -> Term,
     ) -> Typed<R::Unknown> {
         let writing = self.run.writing();
@@ -484,7 +499,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 apart: None,
             },
             value: std::cell::Cell::new(None),
-            holding: None,
+            holding,
             stays: std::marker::PhantomData,
         }
     }
@@ -704,8 +719,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A part a rule took, handed back to a part of the rule that makes
     /// the use the rule made of it: the scrutinee, to the default branch
     /// of a `match`. Its term is the one the rule wrote, under the binders
-    /// open now.
+    /// open now. What it held stood where the rule took it.
     pub(crate) fn given_back(
+        &mut self,
+        term: Term,
+        type_: Value<R::Unknown>,
+        environment: Environment,
+    ) -> Typed<R::Unknown> {
+        self.part_now(term, type_, environment)
+    }
+
+    /// A part of a term a rule wrote under the binders open now, read in
+    /// an environment, which holds nothing that may not end: no mention
+    /// of a definition stands in it as a part.
+    pub(crate) fn part_now(
         &mut self,
         term: Term,
         type_: Value<R::Unknown>,

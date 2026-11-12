@@ -342,10 +342,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// A part that holds what may not end, taken where it stands.
     pub(crate) fn part_holds_taken(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
-        match &part.holding {
+        match part.holding() {
             Some(holding) => {
+                let holding = holding.clone();
                 let whole = self.value(part)?;
-                self.holding_taken((**holding).clone(), Some((part.type_(), whole)))
+                self.holding_taken(holding, Some((part.type_(), whole)))
             }
             None => Ok(()),
         }
@@ -589,7 +590,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// where the name is taken, as the value of a binding is read where
     /// its name is ("followed through the values that hold it").
     pub(crate) fn holds_bound(&mut self, part: &mut Typed<R::Unknown>) -> Option<Box<Holding>> {
-        part.holding.take()
+        part.holding_taken()
     }
 
     /// Gives a binding what its value held.

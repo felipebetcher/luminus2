@@ -12,7 +12,7 @@ use luminus_terms::{Block, Bound, Form, Member, Read as _, Target as Import, Ter
 use crate::rules::action::Verdict;
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Made, Typed, Writing as _};
+use crate::rules::typed::{Expected, Typed, Writing as _};
 use crate::rules::typing::Sequence;
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
@@ -77,20 +77,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// the rule gives it: an unknown, a value written back.
     pub(crate) fn written_here(&mut self, term: Term, type_: Value<Unknown>) -> Typed<Unknown> {
         let environment = self.run.writing().environment_now();
-        let depth = self.run.writing().depth();
-        Typed {
-            term,
-            type_,
-            made: Made {
-                environment,
-                depth,
-                position: self.position(),
-                apart: None,
-            },
-            value: std::cell::Cell::new(None),
-            holding: None,
-            stays: std::marker::PhantomData,
-        }
+        self.part_now(term, type_, environment)
     }
 
     /// A new unknown of the scope of another, of a type. O(1).

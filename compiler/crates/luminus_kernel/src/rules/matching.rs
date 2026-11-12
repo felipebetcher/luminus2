@@ -451,13 +451,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let type_ = motive(self, scrutinee)?;
         let held = self.recursion.branch_held.split_off(held_before);
-        let mut typed = self.typed(node, type_, |builder| match motive_branch {
+        let holding = crate::rules::holds::Holding::joined(held);
+        let typed = self.typed(node, type_, holding, |builder| match motive_branch {
             Some(motive) => {
                 builder.match_respecting(scrutinee_term, motive, &written, otherwise, respecting)
             }
             None => scrutinee_term,
         });
-        typed.holding = crate::rules::holds::Holding::joined(held);
         Ok(typed)
     }
 
@@ -476,7 +476,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let expected = offer.expected;
         self.run.writing().stand_in(node, offer.inside);
         let answered = branch(self, offer).and_then(|mut answered| {
-            let held = answered.body.holding.take();
+            let held = answered.body.holding_taken();
             self.part_at::<E>(&answered.body, expected)?;
             self.recursion.branch_held.extend(held.map(|held| *held));
             Ok(answered)
