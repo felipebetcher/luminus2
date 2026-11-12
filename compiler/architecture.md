@@ -150,6 +150,10 @@ and `luminus_cli/tests/structure.rs` lists each with its bound; the
 programs are checked again on threads of the smallest stacks, where one
 that nests with what it reads overflows.
 
+A structure that holds others of its kind by `Arc`, in a chain as long as
+a program, drops them in a loop (`Block`, `Module`, the tree of the
+rules), so dropping a chain does not nest.
+
 ## Space
 
 The values of a check are indices into the tables of its region, and

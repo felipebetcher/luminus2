@@ -77,6 +77,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `front`: a part that gives a new value, written as a statement in
   front of the statement in work, and the sequences such a statement can
   be added to: a block, the body of a function, a branch.
+  A new form that walks a part and then gives it to a rule asks
+  `front::named` after the walk; a new body that is a block of its own is
+  walked inside `front::body`; a term kept across the walk of a later part
+  is raised (`Elaboration::raised`) before it is used.
 - `definition` writes a block once. The kinds of the function types
   that read a `type` while it lacks constructors are found when it has
   its last one, in place, and what branched on one waited for it.
@@ -118,6 +122,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   used once after it, and the rest of the sequence is the label's body
   (`label`). One inside an expression is LUS5006. What each part writes
   is read once a statement by the walk of `blocks`.
+  A statement form that takes the value of a part that jumps out of itself
+  some other way than by a name, as a pattern does, joins `label` where it
+  walks it.
 - `local`: a member a block binds by name, written over the locals it
   mentions and those their types name, in the order of the scope: a
   function with a key, at the top of the block, whose first binders
@@ -125,6 +132,7 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   callee alone, each call the member at those locals and then at the
   entries written; and a `type`, a former whose first parameters stand
   for those locals, its name and `Self` the former at them.
+  A new member a block binds by name goes through `local::over_locals`.
 - `marks`: what the prefixes at the head of a node say, read in one
   place (`marking`), which every reader of a mark goes through.
 - `walk`: a step of the walk that reads a type not known yet, kept on
@@ -134,6 +142,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   kernel, which holds the builder and writes what the rules write, the scope
   as a tree that is entered again, the unknowns with what each stands
   for, what waits on them, and the trail of a comparison given up.
+  There is one way to walk elsewhere and come back
+  (`Elaboration::elsewhere`), and `attach` closes what a failed walk left
+  open.
 - `unify`: what the rules call where a comparison meets an unknown, the
   comparisons that wait, the end of a statement, where what a call left
   out is filled, and the end of a definition.

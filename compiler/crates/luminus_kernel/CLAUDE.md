@@ -128,6 +128,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `type` declared ahead, which is its type alone before its statement
   as where the block was written (`Admission::declared`), and reads
   the kind a term holds as stated.
+  A rule that reads only whether a type is in the program and whether it
+  is used once asks `Check::counted_class`: the whole class of a function
+  type costs its nesting.
 - `count.rs` is the count of uses. A rule of typing says where each part
   stands before it asks its driver for the part, and logs what it binds
   and what is used; `Check::settle` replays the log of a member once the
@@ -265,6 +268,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   projection or an application of a variable (`evaluate.rs`). The
   answers kept are forgotten where the position moves
   (`position_moved`).
+  A rule that makes a call go down in a new way is a new `Measure`
+  (`luminus_terms`), compared in `goes_down`, and a new answer of
+  `Check::passed` for what an argument is.
 - `level.rs` is universe levels. A level is a sort of a block read under
   an instance, and one path is one level and one instance. A sort holds
   the level a rule found for it: one level, one above, or a `max`. A rule
@@ -277,6 +283,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   reads. A path not raised has the rank the block it reads gave it. The
   place of each site, which gives its variance, is found by one walk of
   the terms.
+  A new form that is a type says the level it stands at in the sort it
+  gives: one level, some steps up, or the `max` of its parts
+  (`Region::highest`, `raised`). The type of a sort a walk writes is the
+  sort one level up (`Check::type_of_sort`), so a type written back from
+  it has its own site; `Value::sort` is for a place where no term gives a
+  level, as the type of an unknown. A comparison that is tried and may be
+  given up marks the facts kept (`Run::facts_mark`) and gives them back
+  (`facts_undo`) with the pairs found equal since.
 - `facts.rs` is what the kernel's run does with a fact: it keeps it, by
   the paths of its ends, and what it kept is what the block states once
   it is typed (`Kernel::admit`). The facts are derived; the ranks are
@@ -369,6 +383,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   function with `State::computing` off, so no equation is answered by
   the step it justifies; the top of the module says what is trusted and
   why the equations fix the function.
+  A new literal is a variant of `LiteralNode`, with its fields shown to
+  the collection (`each`) and its reading as a constructor in
+  `constructor_parts`. A new function computed in binary is a variant of
+  `Computed` (`luminus_terms`), its equations in `stated_computed`
+  (`known.rs`), its step in `operate`, and its name in `state_known`
+  (`luminus_elaborator`, `definition.rs`).
 - `arithmetic.rs` is the arithmetic of conversion: two values of which
   one has an arithmetic head are read as linear forms, a constant plus
   atoms with coefficients, before they are compared by their parts. A
@@ -466,6 +486,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   neutral that nothing opens is kept as waiting until a variable is
   defined or an unknown solved (`Region::stuck`, `Run::solved`), so a
   spine that waits is walked to its head once and not once a level.
+  A rule that computes a new form adds a case to `enter`, and where the
+  form waits for a value, a variant of `Pending` with its case in
+  `resume`; it never calls `evaluate` or `force` from inside the machine.
+  What waits and what a neutral eliminates are one thing: a variant that
+  can meet a value which waits has an `Elimination`.
 - Every other walk that nests once for each level of what it reads
   goes through `Check::nested` or `State::nested`, which run the level
   on a stack that grows (`luminus_structures`, `GrowingStack`).
