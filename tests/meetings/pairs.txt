@@ -2,7 +2,7 @@ match
 default-branch    p
 or-pattern        p r
 local-binding     p r r
-pattern-binding   p r p p
+pattern-binding   p p p p
 binding-with-else r p r r p
 function-in-place p r r p p r
 hole              p p p p p p p
@@ -10,8 +10,8 @@ declared-ahead    p r p p r r r r
 cycle             p r r r r r r r p
 recursion         p p p p p p p p p r
 another-module    p p r p p r p p r r p
-tuple             p p p p p r p p p p p p
-field             p p r p p r p p r r p p p
+tuple             p p p p p p p p p p p p
+field             p p r p p p p p r r p p p
 indexed-type      p p r p p p p p r r p r p p
 some-type         p r r r p r . p r r . r p p p
 cast              p r r r r r r p r r r r r p r r

@@ -66,7 +66,7 @@ use luminus_kernel::{
 use luminus_syntax::{
     BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
 };
-use luminus_terms::{Class, Form, Kind, Kinded, Member, Read, Target, Unknown};
+use luminus_terms::{Class, Kind, Kinded, Member, Read, Target, Unknown};
 
 use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
@@ -819,20 +819,17 @@ fn operand<'s>(
     Ok(typed)
 }
 
-/// A term whose type the kernel finds. A function and a tuple are checked
-/// against a type and never have theirs found, so where one stands as the
-/// value a field is read of, a pattern opens or a `match` looks at, a
-/// sequence binds it with its type and gives its name. `began` is where
-/// its walk began.
+/// A term whose type the kernel finds. A part the kernel only checks
+/// against a type (`Check::inferable`) that stands as the value a field
+/// is read of, a pattern opens or a `match` looks at is bound by a
+/// sequence with its type, which gives its name. `began` is where its
+/// walk began.
 fn with_its_type(
     check: &mut Ck<'_>,
     typed: Typed<Unknown>,
     began: &luminus_kernel::Began,
 ) -> Elab<Typed<Unknown>> {
-    if !matches!(
-        check.run().writer.form(typed.term()),
-        Form::Function { .. } | Form::Tuple { .. }
-    ) {
+    if check.inferable(&typed) {
         return Ok(typed);
     }
     let depth = check.run().scope.len();

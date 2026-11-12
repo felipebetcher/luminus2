@@ -1,0 +1,25 @@
+// A part the kernel only checks against a type, and never has its type
+// found, is bound with its type where a pattern opens it, a `match`
+// looks at it: a block that ends in a tuple, or that takes a value
+// apart.
+
+Flag = free type { Yes, No };
+Maybe = free type { Nothing, Some(value: Flag) };
+
+opened = function () -> Flag {
+    (a, b) = { y = Flag.Yes; (left = y, right = Flag.No) };
+    a
+};
+
+matched = function () -> Flag {
+    x = match { y = Flag.Yes; (left = y, right = Flag.No) } { (l, r) { l } };
+    x
+};
+
+taken = function (maybe: Maybe) -> Flag {
+    (a, b) = {
+        .Some(value = v) = maybe else { _ { (left = Flag.No, right = Flag.No) } };
+        (left = v, right = Flag.No)
+    };
+    a
+};

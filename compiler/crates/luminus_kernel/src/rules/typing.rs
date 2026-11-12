@@ -2783,13 +2783,54 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.typed(Self::read_node(term, environment), type_, |_| term)
     }
 
+    /// Why the kernel's driver finds no type for a term of this form, but
+    /// checks it against one: a function and a tuple, whose binders and
+    /// fields a type gives. O(1).
+    fn checked_only<U>(form: &Form<'_, U>) -> Option<Wrong> {
+        match form {
+            Form::Function { .. } => Some(Wrong::FunctionUnexpected),
+            Form::Tuple { .. } => Some(Wrong::TupleUnexpected),
+            _ => None,
+        }
+    }
+
+    /// Whether the kernel's driver finds the type of a part (`infer`), or
+    /// only checks it against one: a function and a tuple, and a sequence
+    /// that takes a value apart (`take_statement`) or whose result is one
+    /// of those. A driver that writes a part where the kernel's driver
+    /// infers binds it with its type where it is not. A loop down the
+    /// results of sequences: O(their statements).
+    pub fn inferable(&self, part: &Typed<R::Unknown>) -> bool {
+        let mut term = part.term;
+        loop {
+            let form = self.run.root().form(term);
+            if Self::checked_only(&form).is_some() {
+                return false;
+            }
+            let Form::Sequence { statements, result } = form else {
+                return true;
+            };
+            if statements
+                .iter()
+                .any(|statement| matches!(statement, SequenceStatement::Take { .. }))
+            {
+                return false;
+            }
+            term = result;
+        }
+    }
+
     fn infer_form(
         &mut self,
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         let node = Self::read_node(term, environment);
-        match self.run.root().form(term) {
+        let form = self.run.root().form(term);
+        if let Some(wrong) = Self::checked_only(&form) {
+            return Err(wrong.into());
+        }
+        match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
@@ -2802,8 +2843,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
                 Ok(self.found(term, environment, type_))
             }
-            Form::Function { .. } => Err(Wrong::FunctionUnexpected.into()),
-            Form::Tuple { .. } => Err(Wrong::TupleUnexpected.into()),
+            // Refused above (`checked_only`).
+            Form::Function { .. } | Form::Tuple { .. } => Err(Wrong::Malformed.into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
                 self.infer_literal(term, environment)
