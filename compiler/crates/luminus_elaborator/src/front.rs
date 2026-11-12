@@ -43,8 +43,8 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Began, Expected, Fresh, Standing, StatementDepth, Typed, Value, Verdict};
-use luminus_syntax::{Node, Statement};
 use luminus_structures::WordBuildHasher;
+use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
 use std::collections::HashMap;
 

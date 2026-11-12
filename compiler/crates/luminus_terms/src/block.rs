@@ -28,9 +28,7 @@ use std::collections::HashMap;
 
 use luminus_structures::WordBuildHasher;
 
-use crate::form::{
-    Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown,
-};
+use crate::form::{Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
 use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
 
@@ -276,10 +274,9 @@ impl TermBuilder {
                     0,
                 ),
             };
-            let mut stated = entry
-                .stated
-                .renamed(&mut |target| freezer.target(target));
-            if stated.termination.is_none() && matches!(declaration, Declaration::Definition { .. }) {
+            let mut stated = entry.stated.renamed(&mut |target| freezer.target(target));
+            if stated.termination.is_none() && matches!(declaration, Declaration::Definition { .. })
+            {
                 clock += 1;
                 stated.termination = Some(Termination {
                     closed: clock,

@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
-    Member, Name, Never, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder, Variable,
+    Member, Name, Never, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder,
+    Variable,
 };
 
 /// A member of another block an edit writes a mention of.
@@ -395,8 +396,7 @@ impl<'b> Copy<'b> {
                     let mut cycle: Vec<luminus_terms::Ending<'_>> =
                         Vec::with_capacity(orders.len());
                     for (member, order) in &orders {
-                        let mut holds =
-                            stated[member].termination.as_ref().unwrap().holds.to_vec();
+                        let mut holds = stated[member].termination.as_ref().unwrap().holds.to_vec();
                         if let Change::Ends(changed, place) = self.change
                             && changed == *member
                         {

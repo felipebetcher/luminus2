@@ -1007,7 +1007,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let global = self.state.resolve(&self.run, root, target);
         let function = matches!(self.weak_head(type_)?, Value::FunctionType(_));
         let holding = self.mention_holds(target, global, function);
-        let typed = self.typed(node, type_, holding, |builder| builder.mention(target, site));
+        let typed = self.typed(node, type_, holding, |builder| {
+            builder.mention(target, site)
+        });
         Ok(typed)
     }
 
@@ -1464,9 +1466,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &mut field,
             &mut |_, _, _, _, _| Ok(()),
         )?;
-        let holding = Self::built_holds(held.into_iter().zip(0u32..).map(|(holding, field)| (field, holding)));
+        let holding = Self::built_holds(
+            held.into_iter()
+                .zip(0u32..)
+                .map(|(holding, field)| (field, holding)),
+        );
         let fields: Vec<Term> = parts.iter().map(|part| self.here(part)).collect();
-        let typed = self.typed(node, expected.type_(), holding, |builder| builder.tuple(&fields));
+        let typed = self.typed(node, expected.type_(), holding, |builder| {
+            builder.tuple(&fields)
+        });
         Ok(typed)
     }
 
@@ -1749,7 +1757,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         let part = self.here(&value);
         let holding = self.field_holds(holding, field)?;
-        let typed = self.typed(node, type_, holding, |builder| builder.projection(part, field));
+        let typed = self.typed(node, type_, holding, |builder| {
+            builder.projection(part, field)
+        });
         Ok(typed)
     }
 
@@ -2307,9 +2317,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let result = self.here(&result);
         let Statements { statements, names } = sequence.written;
-        let typed = self.typed(node, type_, holding, |builder| match statements.is_empty() {
-            true => result,
-            false => builder.sequence(&statements, &names, result),
+        let typed = self.typed(node, type_, holding, |builder| {
+            match statements.is_empty() {
+                true => result,
+                false => builder.sequence(&statements, &names, result),
+            }
         });
         Ok(typed)
     }
@@ -3914,8 +3926,15 @@ impl Statements {
 }
 
 /// What a call comes to: the type of its result, and its parts.
-pub(crate) type Called<U> = (Value<U>, Vec<Typed<U>>, Vec<Option<Box<crate::rules::holds::Holding>>>);
+pub(crate) type Called<U> = (
+    Value<U>,
+    Vec<Typed<U>>,
+    Vec<Option<Box<crate::rules::holds::Holding>>>,
+);
 
 /// The parts `fill` gives the binders of a telescope, and beside them
 /// what each field of a value built holds that may not end.
-type Filled<U> = (Vec<Typed<U>>, Vec<Option<Box<crate::rules::holds::Holding>>>);
+type Filled<U> = (
+    Vec<Typed<U>>,
+    Vec<Option<Box<crate::rules::holds::Holding>>>,
+);

@@ -83,8 +83,10 @@ pub(crate) fn settle(check: &mut Ck<'_>) {
     // a statement that failed, which says why.
     let reserved = std::mem::take(&mut run.reserved);
     let gives_new_value = |leaned| {
-        crate::front::decided(&reserved, leaned, |member: Member| Some(acts[member.index()]))
-            .unwrap_or(false)
+        crate::front::decided(&reserved, leaned, |member: Member| {
+            Some(acts[member.index()])
+        })
+        .unwrap_or(false)
     };
     for late in std::mem::take(&mut run.late) {
         // What waited on the value in its statement was kept apart

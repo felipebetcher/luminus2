@@ -175,17 +175,13 @@ pub trait Run<'s>: Sized {
     /// Told that the kind an unknown stands for waits on `on`: the
     /// question is asked again (`Check::kind_asked`) once that one is
     /// solved.
-    fn kind_waits(
-        &mut self,
-        _question: KindQuestion<Self::Unknown>,
-        _on: Self::Unknown,
-    ) {
-    }
+    fn kind_waits(&mut self, _question: KindQuestion<Self::Unknown>, _on: Self::Unknown) {}
 
     /// Told that what stands at a place is refused where a member not
     /// decided yet is an action: a call of it where nothing runs. Only
     /// who answers `acts` with none is told.
-    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Self::Place) {}
+    fn leans(&mut self, _leaned: crate::rules::action::Leaned<Self::Unknown>, _place: Self::Place) {
+    }
 
     /// Told each time a rule reads a part of a member of another block.
     /// Every such read goes through here, so whoever keeps what a block
