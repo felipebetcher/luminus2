@@ -132,6 +132,36 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   action and says where it leaned on that: the verdict `Undecided`, the
   binding marked provisional and whether its value was opened, and
   `Run::leans`.
+- `constant.rs` is what the checker computes (`language/values.md`,
+  Constants and keys). A binder and a statement of a sequence hold
+  whether their type is written `constant T`. The argument of a key at
+  a call that is compiled (its callee is no erased function and it is
+  not in a position known to be erased when written), the value of a
+  constant of a sequence and the value of a definition of class `free`
+  at the top level stand in a constant standing of the count's log
+  (`Standing::Constant`, `Event::EnterConstant`, `At::Checked`): nothing
+  is counted there, and a use of a local bound outside it that is a
+  variable of the program is `NotClosed`, read off the closed bit each
+  slot of the replay carries (`Slot::closed`, derived from `Origin` and
+  `Holding` with no rest, a binding closed where its value is). At the
+  end of the outermost standing the value is read to a normal form that
+  must be a value form or stuck only at a constant of the definition in
+  work (`Holding::Constant`), `Stuck` otherwise (`stuck_at`). A body of
+  a function inside a standing is code that runs again. A binder whose
+  type is a sort or a family of types of a function that runs is a key
+  without the word (`chosen_at_compile_time`). A key is called through,
+  so a call through it is a term, and a `match` on a constant is
+  decided in each copy. `Wrong::KeyOutOfPlace` is a key on a function
+  that is not the whole value of a definition (`at_value_of_definition`),
+  on a field, or whose type names a binder before it that runs. The
+  kernel is shown the part as written and computes it again.
+- `equation.rs` is a declared function computed by the equation of its
+  result: where the result is an integer of a fixed type and an
+  equation of its number at a closed number, the call is that integer
+  and a new variable for the proof. It is read by the shape of the type
+  alone. A step that opens a neutral by comparing, a cast, a `match` on
+  a proof and this, is in one list, `compared_step`, which
+  `Check::weak_head` and conversion both ask.
 - `termination.rs` is termination. A block states for each definition a
   list of parameters and ranks and the position its cycle of calls was
   whole at. The rule of a mention logs a mention, in a body, of a
@@ -296,8 +326,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   proposition stands only where the type expected of its sequence is a
   proposition.
 - What a member with no body gives, at its arguments, is a head nothing
-  opens (`Head::Member`): a field of it, a `match` on it and a call of
-  it wait.
+  opens (`Head::Member`): a field of it, a `match` on it, a statement
+  that takes it apart and a call of it wait, but where its result names
+  its value (`equation.rs`). Which constructor a value is of, for a
+  `match` and for a statement, is one function (`constructor_number`).
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`
@@ -429,8 +461,10 @@ lowest level as an end of a fact, and LUS2006. A type belongs to a marked
 sort by its class. Termination: the list each definition goes down by,
 pieces read by value, cycles of definitions, and when a definition
 unfolds inside its block.
-Not there yet, of rule 6: a call under `constant`, a key and a function
-the checker runs; a local with an address; that what a binder its type
+Keys, constants of a sequence and the values of the top level are
+there: closed, computed to a value form, a key called through, a key
+out of its place. Not there yet, of rule 6: a function the checker runs
+(`-> constant U`); a local with an address; that what a binder its type
 calls through is given ends, which waits for what may not end. Of
 levels: the
 levels of the program, which need a cell of static memory to name one;
@@ -457,6 +491,7 @@ left side is no pattern yet. Numbers are there: a closed `Natural` in
 binary, the functions of the library computed on it, a number more
 than a value, integers of a fixed type and lists as values, the
 arithmetic of conversion and the row of `Equal` at an integer type.
-Not there yet: the externals of the fixed integers computed on
-literals, which wait for keys; floats, addresses and arrays, with
-their rows.
+A declared function whose result names its value computes on literals.
+Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
+form and an equation read through `pattern` at a signed type, which
+stay stuck; floats, addresses and arrays, with their rows.

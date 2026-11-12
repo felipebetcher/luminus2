@@ -506,7 +506,9 @@ mid = lower + t2;                  // e3: mid == lower + t2
   written, erased.
 
 An operator of the machine in a position that runs, where no statement
-stands to bind it in front, is LUS2016.
+stands to bind it in front, is LUS2016. In what the checker computes, the top
+level among it ([Constants and keys](#constants-and-keys)), nothing runs: the
+call stands in place and computes.
 
 ## `loop`
 
@@ -894,11 +896,13 @@ action, is its own value form.
 program: a parameter, or a name bound by a binding or a pattern, held at
 `linear` or `free`. A variable held at `ghost` is none, nor a top-level name,
 nor a key or another binder of type `constant T`, nor a binder the type
-of its function calls through (rule 6 of [Rules](theory.md#rules)). A term that
+of its function calls through (rule 6 of [Rules](theory.md#rules)). A mention
+in an erased position mentions nothing that runs and is none either. A term that
 mentions a token is not closed. A binding is transparent
 ([Blocks](syntax.md#blocks)), so a name bound to a closed term is closed; a
-name bound to a call that is no term is a new value, and not closed. A block is
-read once, in order, with the names so.
+name bound to a call that is no term is a new value, and not closed. A name a
+pattern binds out of a closed value is closed: a `match` on a key is decided
+in each copy. A block is read once, in order, with the names so.
 
 **Computing.** `constant e` normalizes `e`, and its value is the normal form,
 which has to be a value form. An array literal is a value form of the array
@@ -1087,11 +1091,18 @@ scope ([Definitions](syntax.md#definitions)).
 
 **What the checker evaluates.**
 
-- The externals of `fixed_integers.lus` that compute reduce on literals to the
-  value their equation names, with `.Reflexivity` for it: `4000 + 96` is
-  `4096`, `3 < 4` is `.Yes`, a checked form `.Ok` or `.Error` with the
-  refutation, `checked_convert` `.Some` or `.None`. The `natural` of the sum of
-  two literals and the literal of the sum are then equal by computation.
+- A declared function reduces where its type names its value. Its result is
+  an integer of a fixed type and an equation, `(r: FixedInteger(s, w), same:
+  P(r))`, where `P(r)` comes to an equality of `natural(r)` or `integer(r)`
+  and a closed number: the call is the integer of that number, where the type
+  holds it, and a proof of `P` at it. So the externals of `fixed_integers.lus`
+  reduce on literals to the value their equation names: `4000 + 96` is `4096`,
+  and the `natural` of the sum of two literals and the literal of the sum are
+  equal by computation. The rule reads the type and nothing else, so a
+  declared function of a program of that shape reduces the same way. A
+  decision of the fixed integers on literals is decided the same way, `3 < 4`
+  is `.Yes`, and so is a checked form, `.Ok` or `.Error` with the refutation,
+  and `checked_convert`, `.Some` or `.None`.
 - The externals of `floats.lus` on float literals, and `from_integer` on an
   integer literal, reduce the same way; a float they give is the float literal
   of its bits, and `bits_of` of a float literal is its bits. A test of floats on

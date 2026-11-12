@@ -53,12 +53,10 @@ declarations of `library/prelude.lus` that the compiler reads today, as
 they are written there; a phase that makes more of the library readable
 adds here what its programs need. `tests/std/fixed_integers.lus` holds
 those of `library/fixed_integers.lus` the same way, and its `public`
-names are bare in every program too, below those of the prelude. The
-externals behind the operators of the machine have keys, which the
-compiler does not read yet: `tests/operators/machine` has a `std` of
-its own that declares them with plain binders, its prelude a link to
-this one. When the compiler reads the library whole, the runner's root
-becomes `library/` and `tests/std` goes. No file under `tests/std` is
+names are bare in every program too, below those of the prelude,
+among them the externals behind the operators of the machine, with
+their keys and what each owes. When the compiler reads the library
+whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
 a test.
 
 Run them all, one folder or one program, by a part of the path:

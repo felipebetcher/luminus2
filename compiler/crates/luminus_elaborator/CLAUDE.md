@@ -213,8 +213,12 @@ top level, a function that calls itself or others of its cycle,
 as a binder of a lambda, a mark before the type of a declaration, a
 some-type whose former leaves out a parameter with a default, a number
 at the `Natural`, the `Integer` and an integer type, a list, `[e; n]`
-at a `List`, and every operator at the numbers and at the integer
-types.
+at a `List`, every operator at the numbers and at the integer
+types, a key `name: constant T` on a binder of a definition or of a
+declared function, `constant` at the head of the type of a statement,
+`name = constant e`, and `constant e` elsewhere, which is bound in
+front of its statement as a constant where code runs and changes
+nothing where nothing runs or at the top level.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision or an instance fills; the value unification
@@ -232,7 +236,9 @@ string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`
 deciding two numbers, which goes through `decide_not`; `minimum` and
 `maximum`; what an operator owes, which only a hypothesis in scope or
-a type of one value fills until a hole is decided. A term in a message is not
+a type of one value fills until a hole is decided; a function the
+checker runs, `-> constant U`, which waits for the checker's memory
+(phase 22); a key an instance fills (phase 15). A term in a message is not
 written: a mismatch says no more than its code and its place, and a
 definition is not yet printed behind its module.
 
@@ -247,7 +253,8 @@ rule 4 and the classical module, of `tests/literals/` for numbers,
 lists, the functions computed on closed numbers and the arithmetic of
 conversion, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
-`Equal`, casts, quotients and equal types, and of
+`Equal`, casts, quotients and equal types, of `tests/constants/` for
+keys, constants and what the checker computes, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
 unfolds inside its block, and of `tests/modules/` for paths, visibility,
 the prelude, roots, cycles of modules and rules across modules, each a

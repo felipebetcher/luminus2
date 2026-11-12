@@ -943,6 +943,54 @@ What the test of meetings leaves to those after it:
   a frozen `Module`) needs the number of a file not to be the place of
   its module in a run, which is phase 31's.
 
+What phase 14 leaves to those after it:
+
+- A key, a constant of a sequence and the value of a top-level
+  definition of class `free` are what the checker computes: a constant
+  standing of the count's log, a closed bit on each slot of the replay,
+  and the normal form read at the replay (`luminus_kernel`,
+  `constant.rs`; `compiler/architecture.md`, Constants and keys). A new
+  way to bind a local says whether it is closed in the one `match` of
+  the replay's `Bind` (`Origin`, `Holding`). A new place the checker
+  computes enters `enter_constant` and gives `constant_ends`.
+- Phase 15: an instance is a key, `order: constant Order(T) = _`; the
+  table fills it at the stage of the end of a statement, and it is
+  called through. `Less` given where a function of two values is
+  expected waits on it: 5 statements of the two library files
+  (`prelude.lus` 1700, 1710, 1807; `fixed_integers.lus` 984, 998).
+- Phase 16: a function a block binds by name with a key is
+  `KeyOutOfPlace` today, since only the whole value of a definition may
+  have one: it is lifted to a member of its own first. LUS2034, a
+  constant written on a path the checker does not decide.
+- Phase 17: what an operator owes on two values that are not closed
+  (`fixed_integers.lus` 807); a decision of the fixed integers on
+  literals (`3 < 4` is `.Yes`), a checked form and an equation read
+  through `pattern` at a signed type stay stuck (`equation.rs` reads a
+  result and its equation only).
+- Phases 22 and 23: a function the checker runs, `-> constant U`, is
+  LUS9003 (only `memory.lus` writes one), with the checker's memory,
+  LUS2035, `memory.static` and `.pointer` of a constant.
+- Phase 27: a copy is keyed by the member and the value forms of its
+  keys and `Type` binders (`compiler/architecture.md`); a constant stuck
+  at a key of its definition is computed at each copy, LUS2029 there;
+  LUS6004, an instance binder that grows around a cycle. Not refused
+  yet: a function type with a key or a `Type` binder given a value in
+  the program (LUS2018), and a `Type` binder on a lambda that runs.
+- Phases 31 and 32: the record of a computed constant is keyed by the
+  structure of its closed term.
+- A part bound in front of its statement (`Writes::bind_in_front`)
+  holds no event of its value where it is bound, so the elaborator
+  reads its name as no closed one (`Entry::BEFORE`): such a name given
+  to a key is LUS2030 where the kernel, which reads the block as
+  written, would accept it. No program writes one today.
+- `tests/meetings/recursion_through_unknowns.lus` is still refused
+  (LUS7001, `FieldCount`), traced as far as this: the hypothesis the
+  kernel does not find is in a `match` on `rest`, the weak head of
+  `has(rest)`, which is what a binder the call leaves out was solved
+  with; the elaborator's unification leaves no equation there, so it is
+  written by quote, which writes the solution as the opened `match`
+  and not as the call.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

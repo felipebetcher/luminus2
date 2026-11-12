@@ -27,6 +27,11 @@ only way to make one, and the block a finished one is frozen into.
   A former states how many of its binders are parameters. A tuple type holds its
   fields as binders, a tuple is its fields, and a projection is a value
   and the number of a field.
+- A binder of a function or of a function type, and a statement that
+  binds one name, hold whether their type is written `constant T`
+  (`Binder::constant`, `Bound::Bind`): a key, or a constant of a
+  sequence. The bit is packed beside the mark, and `store.rs` reads the
+  default of a packed binder in one place (`default_word`).
 - A member is declared ahead of its body (`declare_ahead`): it has a type,
   and gets its body with `define`.
 - A definition states whether it is an action, with a rank (`Acts`):

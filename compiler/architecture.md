@@ -426,6 +426,45 @@ it runs, so with a binder used once it is the type written `-> Unit`,
 and a block with no value is the value of the type expected with every
 entry left out.
 
+## Constants and keys
+
+`constant` is a bit of a binder and of a statement of a sequence, not a
+term: a binder written `name: constant T` of a function is a key, and a
+statement so written binds a constant. `constant e` elsewhere where
+code runs is such a statement bound in front of its statement. The value
+of a key at a call that is compiled, of a constant, and of a definition
+of class `free` at the top level is what the checker computes, and the
+kernel is shown it as written and computes it again, so the two count
+the same steps (`luminus_kernel`, `constant.rs`). Two questions are
+asked of it. That it is closed is read off the log of the count, as
+Davies and Pfenning type the term of a box with the ordinary context
+emptied: a use there of a local that is a variable of the program is
+refused, by a closed bit each slot carries, and a binding is closed
+where its value is. That it computes is asked at the replay, where the
+unknowns it waited on are solved: its normal form is a value form, or
+waits only on a key or a constant of the definition in work, which each
+copy of the definition is given. A key is a binder its function's type
+calls through, so a call through one is a term. A binder whose type is
+a sort or a family of types of a function that runs is a key without
+the word.
+
+A copy of a definition is keyed by the member and the value forms of
+its keys and of its `Type` binders, each read as a structure, equal by
+its shape; a function value by the term it was made from and what it
+captured, never by its body (phase 27, as Zig keys an instance by its
+generic owner and its interned comptime arguments, and rustc by the
+value trees of its generic arguments). An instance of a trait is a key
+and is compared the same way (phase 15). Within a check a constant
+mentioned by name is one neutral, so it is computed once in each check
+that reads it; across checks, the record of a computed constant is
+keyed by the structure of its closed term (phases 31 and 32).
+
+A declared function computes where its result names its value: an
+integer of a fixed type and an equation of its number at a closed
+number (`equation.rs`). It is read by the shape of its type alone, and
+where a rule that compares opens a neutral, through one list of those
+steps that `Check::weak_head` and conversion both ask.
+
 ## Termination
 
 Each definition of a frozen block states how it ends (`luminus_terms`,
