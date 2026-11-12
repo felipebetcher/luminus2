@@ -98,7 +98,13 @@ pub(crate) fn number(
         None => unknown(check, Value::sort(None), node)?.1,
     };
     let (negative, words) = read(check, token);
-    if let Some(on) = check.waits_on(expected)? {
+    // A number waits on the type expected of it, and at an integer
+    // type on its sign and its width.
+    let waits = match check.waits_on(expected)? {
+        Some(on) => Some(on),
+        None => check.numeric_waits(expected)?,
+    };
+    if let Some(on) = waits {
         if !forced {
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node));
@@ -114,12 +120,23 @@ pub(crate) fn number(
                 ),
             ));
         }
+        if check.waits_on(expected)?.is_none() {
+            return Err(check.run_mut().error(
+                Code::CannotInfer,
+                at_node(node),
+                Message::new("nothing gives the sign and the width of the type of this number"),
+            ));
+        }
         let name = if negative { "Integer" } else { "Natural" };
         let default = library_type(check, node, name, "a number that nothing gives a type")?;
         fits(check, default, expected, at_node(node))?;
     }
     let term = match check.numeric(expected)? {
-        Numeric::Natural | Numeric::Fixed { .. } => number_at(check, expected, negative, &words)?,
+        Numeric::Natural
+        | Numeric::Fixed {
+            signed: Some(_),
+            bits: Some(_),
+        } => number_at(check, expected, negative, &words)?,
         Numeric::Integer => {
             // `-n` is `.Negative(n - 1)`: every integer has one
             // spelling.
@@ -136,7 +153,7 @@ pub(crate) fn number(
                 |check, type_| number_at(check, type_, false, &field),
             )?
         }
-        Numeric::FixedOpen => {
+        Numeric::Fixed { .. } => {
             return Err(not_read(
                 check,
                 node,

@@ -203,7 +203,15 @@ pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unk
     {
         stand_at(check, at_node(node));
         return check
-            .nested(|check| crate::operators::operation(check, node, operands, None, true))
+            .nested(|check| {
+                crate::operators::operation(
+                    check,
+                    node,
+                    operands,
+                    None,
+                    crate::operators::Read::Type,
+                )
+            })
             .map_err(|stop| blame(check, stop, at_node(node)));
     }
     infer(check, node)
@@ -269,9 +277,15 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Number(token) => crate::literals::number(check, node, token, None, false),
         Expression::Operation { operands, .. } => {
-            crate::operators::operation(check, node, operands, None, false)
+            crate::operators::operation(check, node, operands, None, crate::operators::Read::Value)
         }
         Expression::Array { item, count } => crate::literals::repeated(check, node, item, count),
+        // A list has no type of its own: it waits for the one expected
+        // of it.
+        Expression::List { .. } => {
+            let (_, type_) = unknown(check, Value::sort(None), node)?;
+            Ok((check_against(check, node, type_)?, type_))
+        }
         Expression::Lambda { .. } => Err(check.run_mut().error(
             Code::CannotInfer,
             at_node(node),
@@ -355,9 +369,14 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             Ok(crate::literals::number(check, node, token, Some(expected), false)?.0)
         }
         Expression::List { items } => crate::literals::list(check, items, expected),
-        Expression::Operation { operands, .. } => {
-            Ok(crate::operators::operation(check, node, operands, Some(expected), false)?.0)
-        }
+        Expression::Operation { operands, .. } => Ok(crate::operators::operation(
+            check,
+            node,
+            operands,
+            Some(expected),
+            crate::operators::Read::Value,
+        )?
+        .0),
         _ => check_inferred(check, node, expected),
     }
 }
@@ -2458,7 +2477,22 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 _ => {
                     let subject = check.subject();
                     let raised = check.raised();
-                    let (term, type_) = infer(check, value)?;
+                    // A tuple pattern on an operator names its result
+                    // and its equation.
+                    let (term, type_) = match (source.pattern(pattern), source.expression(value)) {
+                        (Pattern::Tuple { .. }, Expression::Operation { operands, .. }) => {
+                            stand_at(check, at_node(value));
+                            crate::operators::operation(
+                                check,
+                                value,
+                                operands,
+                                None,
+                                crate::operators::Read::Whole,
+                            )
+                            .map_err(|stop| blame(check, stop, at_node(value)))?
+                        }
+                        _ => infer(check, value)?,
+                    };
                     // A value a pattern opens has a name.
                     let term = named(check, value, raised, term, type_)?;
                     let term = with_its_type(check, term, type_)?;

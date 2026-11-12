@@ -60,6 +60,18 @@ enum Domain {
     Machine,
 }
 
+/// How an operation is read where nothing is expected of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Read {
+    /// As a value.
+    Value,
+    /// Where a type is written: a comparison is its proposition.
+    Type,
+    /// By a tuple pattern: an operator of the machine is its result and
+    /// its equation, the whole tuple its external gives.
+    Whole,
+}
+
 /// What a comparison says, once `>` and `>=` have swapped its operands.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Relation {
@@ -192,14 +204,14 @@ pub(crate) fn operation<'s>(
     node: Node,
     operands: Operands<'s>,
     expected: Option<Value<Unknown>>,
-    sort_expected: bool,
+    read: Read,
 ) -> Elab<(Term, Value<Unknown>)> {
-    let mut operands = operands;
+    let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
         return Err(not_read(check, node, "an operation with no operand"));
     };
     let mut left = Operand::Node(first);
-    for (operator, right) in operands {
+    while let Some((operator, right)) = operands.next() {
         let operator = operator.unwrap_or(TokenKind::Plus);
         let right = Operand::Node(right);
         let (term, type_) = match operator {
@@ -207,9 +219,12 @@ pub(crate) fn operation<'s>(
             | TokenKind::Minus
             | TokenKind::Star
             | TokenKind::Slash
-            | TokenKind::Percent => arithmetic(check, node, operator, left, right, expected)?,
+            | TokenKind::Percent => {
+                let whole = read == Read::Whole && operands.peek().is_none();
+                arithmetic(check, node, operator, left, right, expected, whole)?
+            }
             _ => {
-                let proposition = sort_expected
+                let proposition = read == Read::Type
                     || match expected {
                         Some(expected) => {
                             let weak = check.weak_head(expected)?;
@@ -245,10 +260,11 @@ fn arithmetic(
     left: Operand,
     right: Operand,
     expected: Option<Value<Unknown>>,
+    whole: bool,
 ) -> Elab<(Term, Value<Unknown>)> {
     // The type expected says which operation it is.
     let mut domain = None;
-    let mut tuple_expected = false;
+    let mut tuple_expected = whole;
     if let Some(expected) = expected
         && check.waits_on(expected)?.is_none()
     {
@@ -257,7 +273,7 @@ fn arithmetic(
         domain = match check.numeric(expected)? {
             Numeric::Natural => Some(Domain::Natural),
             Numeric::Integer => Some(Domain::Integer),
-            Numeric::Fixed { .. } | Numeric::FixedOpen => Some(Domain::Machine),
+            Numeric::Fixed { .. } => Some(Domain::Machine),
             Numeric::Other => None,
         };
     }
@@ -270,7 +286,7 @@ fn arithmetic(
             domain = match numeric_of(check, operand)? {
                 Some(Numeric::Natural) => Some(Domain::Natural),
                 Some(Numeric::Integer) => Some(Domain::Integer),
-                Some(Numeric::Fixed { .. } | Numeric::FixedOpen) => Some(Domain::Machine),
+                Some(Numeric::Fixed { .. }) => Some(Domain::Machine),
                 Some(Numeric::Other) => {
                     return Err(check.run_mut().error(
                         Code::TypeMismatch,
@@ -394,7 +410,9 @@ fn comparison(
         numeric_of(check, &operands[1])?,
     ];
     let is = |kind: fn(&Numeric) -> bool| kinds.iter().flatten().any(kind);
-    let words: Vec<(bool, u32)> = kinds
+    // The sign and the width of each word, where they are closed: a
+    // sign that is not known is read as a signed one.
+    let words: Vec<(Option<bool>, Option<u32>)> = kinds
         .iter()
         .flatten()
         .filter_map(|kind| match kind {
@@ -402,19 +420,23 @@ fn comparison(
             _ => None,
         })
         .collect();
-    let two_types = matches!(words[..], [one, other] if one != other);
+    let two_types = matches!(
+        words[..],
+        [(Some(one), Some(width)), (Some(other), Some(other_width))]
+            if (one, width) != (other, other_width)
+    );
     let numbers = is(|kind| matches!(kind, Numeric::Natural | Numeric::Integer))
         || arithmetic.contains(&true)
         || two_types;
     let untyped = kinds.iter().all(Option::is_none);
     let domain = if numbers || (untyped && proposition) {
-        let signed = words.iter().any(|(signed, _)| *signed);
+        let signed = words.iter().any(|(signed, _)| *signed != Some(false));
         if is(|kind| *kind == Numeric::Integer) || signed || negative {
             Some(Domain::Integer)
         } else {
             Some(Domain::Natural)
         }
-    } else if !words.is_empty() || is(|kind| *kind == Numeric::FixedOpen) {
+    } else if !words.is_empty() {
         Some(Domain::Machine)
     } else {
         None
@@ -451,6 +473,7 @@ fn comparison(
         for (operand, kind) in operands.iter_mut().zip(kinds) {
             *operand = match (*operand, kind) {
                 (operand, Some(Numeric::Fixed { signed, .. })) => {
+                    let signed = signed != Some(false);
                     if signed && meet == Domain::Natural {
                         return Err(check.run_mut().error(
                             Code::TypeMismatch,
@@ -545,7 +568,7 @@ pub(crate) fn read_as_number(
         return Ok(None);
     };
     let reading = match check.numeric(expected)? {
-        Numeric::Natural if signed => {
+        Numeric::Natural if signed != Some(false) => {
             return Err(check.run_mut().error(
                 Code::TypeMismatch,
                 at_node(node),

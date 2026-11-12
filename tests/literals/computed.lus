@@ -1,0 +1,81 @@
+// The functions of the prelude compute in binary on closed numbers, each
+// in one step whatever the numbers are.
+
+sum: Equal(123456789012345678901234567890 + 987654321098765432109876543210, 1111111110111111111011111111100) = .Reflexivity;
+product: Equal(123456789012345678901234567890 * 987654321098765432109876543210, 121932631137021795226185032733622923332237463801111263526900) = .Reflexivity;
+power: Equal(power_of_two(64), 18446744073709551616) = .Reflexivity;
+wide: Equal(power_of_two(256), 115792089237316195423570985008687907853269984665640564039457584007913129639936) = .Reflexivity;
+difference: Equal(truncated_difference(18446744073709551616, 1), 18446744073709551615) = .Reflexivity;
+truncated: Equal(truncated_difference(5, 9), 0) = .Reflexivity;
+halved: Equal(half(18446744073709551617), 9223372036854775808) = .Reflexivity;
+quotient: Equal(natural_total_quotient(340282366920938463463374607431768211456, 18446744073709551616), 18446744073709551616) = .Reflexivity;
+remainder: Equal(natural_total_remainder(1000000007, 13), 6) = .Reflexivity;
+by_zero: Equal(natural_total_quotient(7, 0), 0) = .Reflexivity;
+left_by_zero: Equal(natural_total_remainder(7, 0), 7) = .Reflexivity;
+least: Equal(natural_minimum(4096, 4095), 4095) = .Reflexivity;
+greatest: Equal(natural_maximum(4096, 4095), 4096) = .Reflexivity;
+
+// The functions that go through those run in the bits of the width.
+masked: Equal(bitwise(.And, 64, 18446744073709551615, 1311768467463790320), 1311768467463790320) = .Reflexivity;
+counted: Equal(ones(64, 18446744073709551615), 64) = .Reflexivity;
+leading: Equal(leading_zeros(64, 1), 63) = .Reflexivity;
+trailing: Equal(trailing_zeros(64, 9223372036854775808), 63) = .Reflexivity;
+turned: Equal(rotation(8, 1, 129), 3) = .Reflexivity;
+
+// An order of two closed numbers is `Unit` or `Empty` at once.
+below: 4095 < 4096 = .();
+at_most: 18446744073709551616 <= 18446744073709551616 = .();
+refuted = function (never: 4096 < 4095) -> Empty { never };
+
+// The integers are constructors over closed numbers.
+integer_sum_of: Equal(-5 + 7, Integer.NonNegative(2)) = .Reflexivity;
+integer_difference_of: Equal(signed_difference(3, 18446744073709551616), Integer.Negative(18446744073709551612)) = .Reflexivity;
+integer_product_of: Equal(-4294967296 * -4294967296, Integer.NonNegative(18446744073709551616)) = .Reflexivity;
+towards_zero: Equal(integer_total_quotient(-7, 2), Integer.Negative(2)) = .Reflexivity;
+rounded_down: Equal(floored_quotient(-7, 2), Integer.Negative(3)) = .Reflexivity;
+distance: Equal(magnitude(-9223372036854775808), 9223372036854775808) = .Reflexivity;
+integer_below: -3 < 2 = .();
+
+// A `match`, a row and a function by recursion see a closed number as
+// `.Zero` or `.Successor`.
+before = function (n: Natural) -> Natural {
+    match n {
+        .Zero { 0 }
+        .Successor(m) { m }
+    }
+};
+taken: Equal(before(18446744073709551616), 18446744073709551615) = .Reflexivity;
+of_zero: Equal(before(0), 0) = .Reflexivity;
+is_even = function (n: Natural) -> proposition Type {
+    match n {
+        .Zero { Unit }
+        .Successor(.Zero) { Empty }
+        .Successor(.Successor(m)) { self(m) }
+    }
+};
+even: is_even(100) = .();
+count_down = function (n: Natural, total: Natural) -> Natural {
+    match n {
+        .Zero { total }
+        .Successor(m) { self(m, .Successor(total)) }
+    }
+};
+counted_down: Equal(count_down(1000, 24), 1024) = .Reflexivity;
+
+// What a function gives as a tower of `.Successor` is the number.
+double = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(m) { .Successor(.Successor(self(m))) }
+    }
+};
+doubled: Equal(double(500), 1000) = .Reflexivity;
+
+// A closed number more than a value is one value: nothing is unfolded a
+// unit at a time.
+more = function (x: Natural) -> 18446744073709551616 + x == 18446744073709551615 + Natural.Successor(x) {
+    .Reflexivity
+};
+peeled = function (x: Natural, y: Natural, known: x <= y) -> 1000000 + x <= 1000000 + y { known };
+dropped = function (x: Natural) -> Equal(truncated_difference(1000000 + x, 999999), 1 + x) { .Reflexivity };
+never = function (x: Natural, absurd: 18446744073709551616 + x <= 5) -> Empty { absurd };

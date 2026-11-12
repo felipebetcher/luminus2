@@ -1,0 +1,82 @@
+// The fixed integers of the programs of `tests/`: the declarations of
+// `library/fixed_integers.lus` that the compiler reads today, as they
+// are written there. Its `public` names are bare in every program, below
+// those of the prelude. The operations behind the operators have keys,
+// `sign: constant Sign = _`, which the compiler does not read yet.
+
+
+public Sign = ghost type { public Unsigned, public Signed };
+public Width = ghost type { public Bits8, public Bits16, public Bits32, public Bits64 };
+
+// The number of bits of a width.
+public bits = function (width: Width) -> Natural {
+    match width {
+        .Bits8 { 8 }
+        .Bits16 { 16 }
+        .Bits32 { 32 }
+        .Bits64 { 64 }
+    }
+};
+
+// The type of a sign and a width: a layout of the backend's table, of as many
+// bits as the width. It is one declared former, so unification finds a sign
+// and a width from the type of a value, as it finds the T of a Pointer(T).
+public external FixedInteger: function (sign: Sign, width: Width) -> free Type;
+
+public u8 = FixedInteger(.Unsigned, .Bits8);
+public u16 = FixedInteger(.Unsigned, .Bits16);
+public u32 = FixedInteger(.Unsigned, .Bits32);
+public u64 = FixedInteger(.Unsigned, .Bits64);
+public i8 = FixedInteger(.Signed, .Bits8);
+public i16 = FixedInteger(.Signed, .Bits16);
+public i32 = FixedInteger(.Signed, .Bits32);
+public i64 = FixedInteger(.Signed, .Bits64);
+
+// ---- Values ----------------------------------------------------------------
+// natural(x) is the value of an unsigned integer, a Natural. integer(x) is the value of an
+// integer of either sign, an Integer: a conversion between two signs speaks of it.
+// On a literal each reduces to that literal. The sign and the width of each
+// are found from the type of `x`.
+
+public external natural: function (width: Width = _, x: FixedInteger(.Unsigned, width)) -> Natural;
+public external integer: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> Integer;
+
+public external integer_natural: function (width: Width = _, x: FixedInteger(.Unsigned, width))
+    -> integer(x) == .NonNegative(x);
+
+// The lowest value of a signed type, and one past its highest.
+public integer_low = function (width: Width) -> Integer {
+    signed_difference(.Zero, power_of_two(truncated_difference(bits(width), 1)))
+};
+
+public integer_high = function (width: Width) -> Integer {
+    .NonNegative(power_of_two(truncated_difference(bits(width), 1)))
+};
+
+// The same of a type of either sign: an unsigned type goes from zero to below
+// pow2 of its width.
+public range_low = function (sign: Sign, width: Width) -> Integer {
+    match sign {
+        .Unsigned { 0 }
+        .Signed { integer_low(width) }
+    }
+};
+
+public range_high = function (sign: Sign, width: Width) -> Integer {
+    match sign {
+        .Unsigned { .NonNegative(power_of_two(bits(width))) }
+        .Signed { integer_high(width) }
+    }
+};
+
+// The bounds of each type, at either sign. pow2 at a closed width is a closed
+// number, and decided arithmetic states these of every integer(x) of a signed
+// type it reads (lang.md 3.1).
+public external integer_range_low: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
+    -> range_low(sign, width) <= x;
+
+public external integer_range_high: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
+    -> x < range_high(sign, width);
+
+// Two integers of one type with the same value are the same integer. With it
+// the `.No` branch of `==` is a fact about numbers: a hole reads Not(Eq(a, b))

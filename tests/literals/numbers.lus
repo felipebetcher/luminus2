@@ -1,0 +1,57 @@
+// A number is typed by the type expected of it: the `Natural`, the
+// `Integer`, or an integer type of a closed sign and width.
+
+zero: Natural = 0;
+two: Natural = 2;
+large: Natural = 340282366920938463463374607431768211456;
+
+minus: Integer = -5;
+plus: Integer = 5;
+none: Integer = 0;
+
+// Every integer has one spelling: `-n` is `.Negative(n - 1)`.
+spelled: Equal(minus, Integer.Negative(4)) = .Reflexivity;
+spelled_plus: Equal(plus, Integer.NonNegative(5)) = .Reflexivity;
+
+// The bounds of each of the eight types.
+low_u8: u8 = 0;
+high_u8: u8 = 255;
+high_u16: u16 = 65535;
+high_u32: u32 = 4294967295;
+high_u64: u64 = 18446744073709551615;
+low_i8: i8 = -128;
+high_i8: i8 = 127;
+low_i16: i16 = -32768;
+high_i16: i16 = 32767;
+low_i32: i32 = -2147483648;
+high_i32: i32 = 2147483647;
+low_i64: i64 = -9223372036854775808;
+high_i64: i64 = 9223372036854775807;
+
+// A closed `Natural` is held in binary and is the constructors it
+// stands for.
+three: Equal(3, Natural.Successor(Natural.Successor(Natural.Successor(Natural.Zero)))) = .Reflexivity;
+one_more: Equal(Natural.Successor(two), 3) = .Reflexivity;
+
+// On a literal, `natural` and `integer` are the literal.
+number: Equal(natural(high_u8), 255) = .Reflexivity;
+one: Equal(natural(width = .Bits8, 1), Natural.Successor(Natural.Zero)) = .Reflexivity;
+signed: Equal(integer(low_i8), Integer.Negative(127)) = .Reflexivity;
+unsigned: Equal(integer(high_u8), Integer.NonNegative(255)) = .Reflexivity;
+
+// A number is an argument, and takes the type of its binder.
+next = function (n: Natural) -> Natural { .Successor(n) };
+four: Equal(next(3), 4) = .Reflexivity;
+widened = function (x: u32) -> u32 { x };
+given: u32 = widened(7);
+
+// Where nothing gives it a type and nothing runs, a number is a
+// `Natural`, or an `Integer` below zero.
+unit_of_natural: Equal(1, 1) = .Reflexivity;
+unit_of_integer: Equal(-1, -1) = .Reflexivity;
+of_natural: Equal(1, Natural.Successor(Natural.Zero)) = .Reflexivity;
+of_integer: Equal(-1, Integer.Negative(0)) = .Reflexivity;
+
+// A number waits for the type a later argument fixes.
+pair = function (T: free Type = _, first: T, second: T) -> T { first };
+waited: u16 = pair(1, high_u16);

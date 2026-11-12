@@ -204,10 +204,27 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         self.region.literal(LiteralNode::Natural { of, magnitude })
     }
 
-    /// `words` more than a value: the value where that is zero.
+    /// `words` more than a value: the value where that is zero. Where
+    /// the value is itself a number, or a number more than another
+    /// value, the two are one node: a value shared by two sums is then
+    /// read once, and not once for each sum over it.
     pub(crate) fn more(&mut self, of: Rigid, words: &[u32], rest: Value<U>) -> Value<U> {
         if words.is_empty() {
             return rest;
+        }
+        if let Value::Literal(literal) = rest {
+            match self.region.literals[literal.0] {
+                LiteralNode::Natural { magnitude, .. } => {
+                    let total = natural::sum(words, &self.region.words(magnitude));
+                    return self.number(of, &total);
+                }
+                LiteralNode::Offset { by, rest, .. } => {
+                    let total = natural::sum(words, &self.region.words(by));
+                    let by = self.region.magnitude(&total);
+                    return self.region.literal(LiteralNode::Offset { of, by, rest });
+                }
+                LiteralNode::Word { .. } | LiteralNode::List { .. } => {}
+            }
         }
         let by = self.region.magnitude(words);
         self.region.literal(LiteralNode::Offset { of, by, rest })
@@ -452,13 +469,49 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             .ok_or(Wrong::Malformed)
     }
 
-    /// How many operands a call needs opened before it is computed: a
-    /// sum goes down on its first alone.
+    /// Keeps an operand, opened, in its slot, under the closed part the
+    /// slot holds already, and gives what is still to open: the value a
+    /// number is more than. A tower of `.Successor` and of sums over one
+    /// value comes out as one closed part over it. O(the words of the
+    /// closed part) a layer.
+    pub(crate) fn operand_opened<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        slot: u32,
+        value: Value<U>,
+    ) -> Option<Value<U>> {
+        let above = match self.region.value(slot) {
+            Some(Value::Literal(literal)) => match self.region.literals[literal.0] {
+                LiteralNode::Offset { of, by, .. } => Some((of, self.region.words(by).to_vec())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let layer = self.layer(run, value);
+        let (kept, under) = match (above, layer.of) {
+            (None, None) => (value, None),
+            (Some((of, by)), None) => (self.more(of, &by, value), None),
+            (above, Some(of)) => {
+                let (of, by) = above.unwrap_or((of, Vec::new()));
+                let closed = natural::sum(&by, &layer.closed);
+                match layer.rest {
+                    None => (self.number(of, &closed), None),
+                    Some(rest) if closed.is_empty() => (rest, Some(rest)),
+                    Some(rest) => {
+                        let by = self.region.magnitude(&closed);
+                        let kept = self.region.literal(LiteralNode::Offset { of, by, rest });
+                        (kept, Some(rest))
+                    }
+                }
+            }
+        };
+        self.region.give(slot, kept);
+        under
+    }
+
+    /// How many operands a call needs opened before it is computed.
     pub(crate) fn operands_read(call: &Call<U>) -> u32 {
-        match call.computed {
-            Computed::Sum { .. } => 1,
-            _ => call.operands,
-        }
+        call.operands
     }
 
     /// The same function called on other numbers.
@@ -513,8 +566,14 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         };
         Ok(match call.computed {
             Computed::Sum { .. } => {
+                // The sum goes down on its first operand alone; the
+                // second is opened so that a number under the sum is
+                // one node with it.
                 let first = &layers[0];
-                let second = self.operand(call, 1)?;
+                let second = self
+                    .region
+                    .value(opened.start + 1)
+                    .ok_or(Wrong::Malformed)?;
                 match first.rest {
                     None => Some(self.more(of, &first.closed, second)),
                     Some(_) if first.closed.is_empty() => None,

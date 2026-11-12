@@ -1418,8 +1418,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 position,
                 seen,
             } => {
-                self.region.give(opened.start + position, value);
                 let call = self.computed_call(run, neutral).ok_or(Wrong::Malformed)?;
+                // A number more than a value is opened through the
+                // value too, so an operand is one closed part over what
+                // is no number, however it was written.
+                if let Some(under) = self.operand_opened(run, opened.start + position, value) {
+                    self.pending.push(Pending::Operand {
+                        neutral,
+                        opened,
+                        position,
+                        seen,
+                    });
+                    self.pending.push(self.opening());
+                    return Ok(Control::Return(under));
+                }
                 if position + 1 < Self::operands_read(&call) {
                     self.pending.push(Pending::Operand {
                         neutral,

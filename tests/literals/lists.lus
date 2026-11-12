@@ -1,0 +1,30 @@
+// A list is one literal whatever its length, at the `List` expected.
+
+empty: List(Natural) = [];
+three: List(Natural) = [1, 2, 3];
+words: List(u8) = [0, 127, 255];
+nested: List(List(Natural)) = [[], [1], [1, 2]];
+
+// It is the constructors it stands for.
+spelled: Equal(three, List.Prepend(1, List.Prepend(2, List.Prepend(3, List.Nil)))) = .Reflexivity;
+nothing: Equal(empty, List.Nil) = .Reflexivity;
+
+// A `match` takes it apart one value at a time.
+long: Equal(length(three), 3) = .Reflexivity;
+first = function (items: List(Natural)) -> Natural {
+    match items {
+        .Nil { 0 }
+        .Prepend(head, _) { head }
+    }
+};
+head: Equal(first(three), 1) = .Reflexivity;
+joined: Equal(append(three, [4, 5]), [1, 2, 3, 4, 5]) = .Reflexivity;
+
+// `[e; n]` is `replicate(n, e)`.
+repeated: List(Natural) = [7; 3];
+sevens: Equal(repeated, [7, 7, 7]) = .Reflexivity;
+many: Equal(length([0; 100000]), 100000) = .Reflexivity;
+
+// The values of a list are any expressions of its type.
+built = function (a: Natural, b: Natural) -> List(Natural) { [a, b, a + b] };
+sums: Equal(built(1, 2), [1, 2, 3]) = .Reflexivity;

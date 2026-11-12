@@ -96,13 +96,12 @@ pub enum Numeric {
     Natural,
     /// The `Integer`, whose values are written with its constructors.
     Integer,
-    /// An integer type of a closed sign and a closed width.
+    /// An integer type: whether it is signed and how many bits it has,
+    /// each where it is closed.
     Fixed {
-        signed: bool,
-        bits: u32,
+        signed: Option<bool>,
+        bits: Option<u32>,
     },
-    /// An integer type whose sign or width is not closed.
-    FixedOpen,
     Other,
 }
 
@@ -1132,9 +1131,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         .value(arguments.start + position)
                         .ok_or(Wrong::Malformed)?;
                     let argument = self.weak_head(argument)?;
-                    if let Some(unknown) = self.state.flexible(argument) {
-                        return Err(Refusal::Stuck(unknown));
-                    }
                     if let Value::Rigid(written) = argument {
                         let written = self.state.region.rigids[written.0];
                         if let Some(Declaration::Constructor { former, number, .. }) = self
@@ -1152,16 +1148,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }
                     }
                 }
-                match numbers {
-                    [Some(sign), Some(width)] => Numeric::Fixed {
-                        signed: sign == 1,
-                        bits: 8 << width,
-                    },
-                    _ => Numeric::FixedOpen,
+                Numeric::Fixed {
+                    signed: numbers[0].map(|sign| sign == 1),
+                    bits: numbers[1].map(|width| 8 << width),
                 }
             }
             _ => Numeric::Other,
         })
+    }
+
+    /// The unknown the sign or the width of an integer type waits on,
+    /// where one does: a number written at the type waits with it.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn numeric_waits(&mut self, type_: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.known_name(node.global),
+            Some(Known::FixedInteger { .. })
+        ) {
+            return Ok(None);
+        }
+        let arguments = node.arguments.unwrap_or(Arguments::NONE);
+        for position in 0..arguments.count {
+            let argument = self
+                .state
+                .region
+                .value(arguments.start + position)
+                .ok_or(Wrong::Malformed)?;
+            if let Some(unknown) = self.waits_on(argument)? {
+                return Ok(Some(unknown));
+            }
+        }
+        Ok(None)
     }
 
     /// The rule of a number: its type is the `Natural` and it is not
@@ -1183,7 +1207,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.numeric(type_)? {
             Numeric::Natural if negative => Err(Wrong::Mismatch.into()),
             Numeric::Natural => Ok(()),
-            Numeric::Fixed { signed, bits } => {
+            Numeric::Fixed {
+                signed: Some(signed),
+                bits: Some(bits),
+            } => {
                 let fits = match (signed, negative) {
                     (false, false) => natural::bits(magnitude) <= u64::from(bits),
                     (false, true) => false,
@@ -1202,7 +1229,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Err(Wrong::DoesNotFit.into())
                 }
             }
-            Numeric::Integer | Numeric::FixedOpen | Numeric::Other => Err(Wrong::NoNumber.into()),
+            Numeric::Integer | Numeric::Fixed { .. } | Numeric::Other => {
+                Err(Wrong::NoNumber.into())
+            }
         }
     }
 

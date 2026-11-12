@@ -1,0 +1,18 @@
+// Two numbers convert where they are one linear form: a constant plus
+// atoms with coefficients. No hypothesis is read.
+
+Sized = type (n: Natural) { () };
+
+commutes = function (a: Natural, b: Natural, value: Sized(a + b)) -> Sized(b + a) { value };
+associates = function (a: Natural, b: Natural, c: Natural, value: Sized(a + b + c)) -> Sized(a + { b + c }) { value };
+constants = function (a: Natural, value: Sized(2 + a + 3)) -> Sized(a + 5) { value };
+successor = function (a: Natural, value: Sized(Natural.Successor(a))) -> Sized(a + 1) { value };
+scaled = function (a: Natural, value: Sized(3 * a)) -> Sized(a + a + a) { value };
+distributes = function (a: Natural, b: Natural, value: Sized(2 * { a + b })) -> Sized(a + b + b + a) { value };
+atoms = function (a: Natural, b: Natural, value: Sized(a * b + 1)) -> Sized(1 + a * b) { value };
+stated = function (a: Natural, b: Natural) -> a + b == b + a { .Reflexivity };
+
+// The integers: `.NonNegative(m)` is `m`, `.Negative(p)` is `-(p + 1)`,
+// and a signed difference is a difference.
+Signed = type (x: Integer) { () };
+cancels = function (a: Natural, b: Natural, value: Signed(signed_difference(a + b, b))) -> Signed(.NonNegative(a)) { value };

@@ -1,0 +1,14 @@
+// A list where no list is expected, and values of another type.
+
+two: List(Natural) = [1, 2];
+number: Natural = [1, 2]; //~ ERROR LUS2001
+mixed: List(Natural) = [1, two]; //~ ERROR LUS2001
+unlike: List(u8) = [1, 256]; //~ ERROR LUS2015
+shorter: Equal(two, [1, 2, 3]) = .Reflexivity; //~ ERROR LUS2001
+other: Equal(two, [1, 3]) = .Reflexivity; //~ ERROR LUS2001
+
+// Nothing gives a list a type of its own.
+untyped = function () -> Unit {
+    items = [1, 2]; //~ ERROR LUS2002
+    .()
+};

@@ -20,8 +20,9 @@
 //! it (`convert.rs`, `compare_pairs`).
 //!
 //! Time: O(the heads read) to read a form, each coefficient costing its
-//! words, then O(a·b) comparisons for forms of `a` and `b` atoms. Space:
-//! the two forms.
+//! words and each value read looked up among those that wait to be read,
+//! then O(a·b) comparisons for forms of `a` and `b` atoms. A value that
+//! computes costs its computing, once. Space: the two forms.
 
 use std::cmp::Ordering;
 
@@ -30,7 +31,7 @@ use luminus_terms::{Computed, Declaration, Known};
 
 use crate::check::Check;
 use crate::numbers::Layer;
-use crate::run::{Part, Run, Wrong};
+use crate::run::{Conversion, Part, Run, Wrong};
 use crate::value::{Global, LiteralNode, Value};
 
 /// An integer: a magnitude, and whether it is below zero. Zero is never
@@ -89,10 +90,24 @@ impl Signed {
     }
 }
 
+/// Adds a value still to read, with its coefficient, to those that
+/// wait: a value that waits already is read once, with the sum of the
+/// two coefficients. Without it `r + r`, where `r` is itself such a sum,
+/// is read twice at each level, 2^n times at n levels.
+fn waits<U: PartialEq>(work: &mut Vec<(Value<U>, Signed)>, value: Value<U>, coefficient: Signed) {
+    match work.iter_mut().find(|(waiting, _)| *waiting == value) {
+        Some((_, sum)) => *sum = sum.plus(&coefficient),
+        None => work.push((value, coefficient)),
+    }
+}
+
 /// A constant plus atoms with coefficients, none of them zero.
 struct Linear<U> {
     constant: Signed,
     atoms: Vec<(Value<U>, Signed)>,
+    /// Whether the value is its one atom, with nothing of arithmetic
+    /// read on the way.
+    alone: bool,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -186,18 +201,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The linear form of a value; none where reading it meets an
     /// unknown.
-    fn linear(&mut self, value: Value<R::Unknown>) -> Result<Option<Linear<R::Unknown>>, Wrong> {
+    fn linear(
+        &mut self,
+        value: Value<R::Unknown>,
+        opens: bool,
+    ) -> Result<Option<Linear<R::Unknown>>, Wrong> {
         let mut form = Linear {
             constant: Signed::ZERO,
             atoms: Vec::new(),
+            alone: false,
         };
+        let mut heads = 0_usize;
         let mut work = vec![(value, Signed::one())];
         while let Some((value, coefficient)) = work.pop() {
-            // The value is opened a step at a time, and read at the
-            // first head the arithmetic knows: a call of the sum that
-            // waits on its first operand opens to a `match`, which says
-            // nothing.
+            // A value that computes is read at its weak head, which its
+            // cell keeps. One that waits is opened a step at a time, and
+            // read at the first head the arithmetic knows: a call of the
+            // sum that waits on its first operand opens to a `match`,
+            // which says nothing.
             let mut head = self.state.force(&self.run, value)?;
+            if opens {
+                let weak = self.weak_head(head)?;
+                if !matches!(weak, Value::Neutral(_)) {
+                    head = weak;
+                }
+            }
             let call = loop {
                 self.state.step()?;
                 if self.state.flexible(head).is_some() {
@@ -219,58 +247,73 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if call.is_some() || self.is_arithmetic(head) {
                     break call;
                 }
+                if !opens {
+                    break None;
+                }
                 match self.opened_value(head)? {
                     Some(next) => head = self.state.force(&self.run, next)?,
                     None => break None,
                 }
             };
+            heads += 1;
             let layer = self.state.layer(&self.run, head);
             if layer.of.is_some() {
                 form.constant = form.constant.plus(&coefficient.times(&layer.closed));
                 if let Some(rest) = layer.rest {
-                    work.push((rest, coefficient));
+                    waits(&mut work, rest, coefficient);
                 }
                 continue;
             }
             if let Some((number, field)) = self.integer_constructor(head) {
                 if number == 1 {
                     form.constant = form.constant.plus(&coefficient.negated());
-                    work.push((field, coefficient.negated()));
+                    waits(&mut work, field, coefficient.negated());
                 } else {
-                    work.push((field, coefficient));
+                    waits(&mut work, field, coefficient);
                 }
                 continue;
             }
             match call.map(|call| (call.computed, call)) {
                 Some((Computed::Sum { .. }, call)) => {
                     for position in 0..2 {
-                        work.push((self.state.operand(&call, position)?, coefficient.clone()));
+                        let operand = self.state.operand(&call, position)?;
+                        waits(&mut work, operand, coefficient.clone());
                     }
                 }
                 Some((Computed::SignedDifference { .. }, call)) => {
-                    work.push((self.state.operand(&call, 0)?, coefficient.clone()));
-                    work.push((self.state.operand(&call, 1)?, coefficient.negated()));
+                    let (left, right) =
+                        (self.state.operand(&call, 0)?, self.state.operand(&call, 1)?);
+                    waits(&mut work, left, coefficient.clone());
+                    waits(&mut work, right, coefficient.negated());
                 }
                 Some((Computed::Product { .. }, call)) => {
                     let factors = [self.state.operand(&call, 0)?, self.state.operand(&call, 1)?];
                     let mut read = false;
                     for (factor, other) in [(0, 1), (1, 0)] {
-                        let closed = self.natural_form(factors[factor])?;
-                        if closed.rest.is_none() {
-                            work.push((factors[other], coefficient.times(&closed.closed)));
+                        // A factor is closed where it is a number as it
+                        // stands, or opens to one.
+                        let closed = if opens {
+                            self.natural_form(factors[factor])?
+                        } else {
+                            let factor = self.state.force(&self.run, factors[factor])?;
+                            self.state.layer(&self.run, factor)
+                        };
+                        if closed.of.is_some() && closed.rest.is_none() {
+                            waits(&mut work, factors[other], coefficient.times(&closed.closed));
                             read = true;
                             break;
                         }
                     }
                     if !read {
-                        self.atom(&mut form, head, coefficient)?;
+                        self.atom(&mut form, head, coefficient, opens)?;
                     }
                 }
-                _ => self.atom(&mut form, head, coefficient)?,
+                _ => self.atom(&mut form, head, coefficient, opens)?,
             }
         }
         form.atoms
             .retain(|(_, coefficient)| !coefficient.magnitude.is_empty());
+        form.alone = heads == 1 && form.atoms.len() == 1;
         Ok(Some(form))
     }
 
@@ -281,9 +324,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         form: &mut Linear<R::Unknown>,
         atom: Value<R::Unknown>,
         coefficient: Signed,
+        opens: bool,
     ) -> Result<(), Wrong> {
         for (known, sum) in &mut form.atoms {
-            if self.converts_as_it_stands(*known, atom)? {
+            if self.atoms_one(*known, atom, opens)? {
                 *sum = sum.plus(&coefficient);
                 return Ok(());
             }
@@ -292,32 +336,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(())
     }
 
+    /// Whether two atoms are one: by conversion, or as they are written
+    /// where nothing is opened.
+    fn atoms_one(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+        opens: bool,
+    ) -> Result<bool, Wrong> {
+        if opens {
+            self.converts_as_it_stands(left, right)
+        } else {
+            Ok(self.as_written(left, right)? == Conversion::Equal)
+        }
+    }
+
     /// Whether two values are one linear form; none where a form meets
-    /// an unknown, and the values are compared as any others.
+    /// an unknown, and the values are compared as any others. `opens`
+    /// says a value may be opened to find its head: without it each is
+    /// read as it stands, and so are the atoms.
     pub(crate) fn linear_one(
         &mut self,
         left: Value<R::Unknown>,
         right: Value<R::Unknown>,
+        opens: bool,
     ) -> Result<Option<bool>, Wrong> {
-        let (Some(left), Some(mut right)) = (self.linear(left)?, self.linear(right)?) else {
+        let (Some(left), Some(mut right)) = (self.linear(left, opens)?, self.linear(right, opens)?)
+        else {
             return Ok(None);
         };
         if left.constant != right.constant || left.atoms.len() != right.atoms.len() {
             return Ok(Some(false));
         }
-        // Two atoms alone are the two values, opened: they are compared
-        // as any others, and not here again.
-        if left.constant.magnitude.is_empty()
-            && let ([(_, one)], [(_, other)]) = (&left.atoms[..], &right.atoms[..])
-            && *one == Signed::one()
-            && *other == Signed::one()
-        {
+        // Two values that are each their one atom are compared as any
+        // others, and not here again.
+        if left.alone && right.alone {
             return Ok(None);
         }
         for (atom, coefficient) in left.atoms {
             let mut found = None;
             for (position, (other, of_other)) in right.atoms.iter().enumerate() {
-                if *of_other == coefficient && self.converts_as_it_stands(atom, *other)? {
+                if *of_other == coefficient && self.atoms_one(atom, *other, opens)? {
                     found = Some(position);
                     break;
                 }

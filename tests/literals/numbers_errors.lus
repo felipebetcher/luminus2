@@ -1,0 +1,25 @@
+// A number that is no value of the type expected of it.
+
+over_u8: u8 = 256; //~ ERROR LUS2015
+over_u16: u16 = 65536; //~ ERROR LUS2015
+over_u64: u64 = 18446744073709551616; //~ ERROR LUS2015
+under_i8: i8 = -129; //~ ERROR LUS2015
+over_i8: i8 = 128; //~ ERROR LUS2015
+under_i64: i64 = -9223372036854775809; //~ ERROR LUS2015
+over_i64: i64 = 9223372036854775808; //~ ERROR LUS2015
+
+// A negative number does not fit an unsigned type, and at the
+// `Natural` it is a value of another type.
+negative_u8: u8 = -1; //~ ERROR LUS2015
+negative_natural: Natural = -1; //~ ERROR LUS2001
+
+// No type other than a number's takes one.
+Colour = type { Red, Green };
+painted: Colour = 1; //~ ERROR LUS2001
+proved: Unit = 0; //~ ERROR LUS2001
+
+// In code that runs no integer type is the default.
+runs = function () -> u8 {
+    count = 5; //~ ERROR LUS2002
+    7
+};

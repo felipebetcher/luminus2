@@ -232,6 +232,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.compare_towards(left, right, mode, false)
     }
 
+    /// Whether two values are one as they are written, with nothing
+    /// opened and no unknown solved.
+    pub(crate) fn as_written(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Answer<Conversion<R::Unknown>> {
+        self.compare(left, right, Mode::AsWritten)
+    }
+
     /// Compares two values; `fit` says the left one is to fit the right
     /// one, and not to be it.
     fn compare_towards(
@@ -300,12 +310,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if kept && keeps_pairs && first.is_none() {
                 first = Some(pair);
             }
-            if mode != Mode::AsWritten
-                && !linear_asked
-                && (self.is_arithmetic(left) || self.is_arithmetic(right))
-            {
+            if !linear_asked && (self.is_arithmetic(left) || self.is_arithmetic(right)) {
                 linear_asked = true;
-                if self.linear_one(left, right)? == Some(true) {
+                if self.linear_one(left, right, mode != Mode::AsWritten)? == Some(true) {
                     break;
                 }
             }

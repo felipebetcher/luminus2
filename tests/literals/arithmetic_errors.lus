@@ -1,0 +1,17 @@
+// Two linear forms that differ do not convert, whatever is in scope.
+
+Sized = type (n: Natural) { () };
+
+off_by_one = function (a: Natural, value: Sized(a + 1)) -> Sized(a) {
+    value //~ ERROR LUS2001
+};
+other_atom = function (a: Natural, b: Natural, value: Sized(a + a)) -> Sized(a + b) {
+    value //~ ERROR LUS2001
+};
+unread = function (a: Natural, b: Natural, same: Equal(a, b), value: Sized(a)) -> Sized(b + 0 + 1) {
+    value //~ ERROR LUS2001
+};
+coefficient = function (a: Natural, value: Sized(2 * a)) -> Sized(3 * a) {
+    value //~ ERROR LUS2001
+};
+closed: Equal(2 + 2, 5) = .Reflexivity; //~ ERROR LUS2001
