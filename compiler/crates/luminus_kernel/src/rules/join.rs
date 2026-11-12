@@ -213,6 +213,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         order: Option<&[u32]>,
     ) -> Result<Value<R::Unknown>, Refusal<R::Unknown>> {
         let taken = self.value_at::<Refusal<R::Unknown>>(&value, self.expected(binding.type_));
+        self.join_function_ends(binding.local);
         self.leave();
         let calls = self.join_body_calls(true)?;
         taken?;

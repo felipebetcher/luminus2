@@ -568,6 +568,17 @@ enum Event<U, P> {
     /// walked where code runs, and never returns, since no value reaches
     /// it. What it leaves owes nothing and joins no other branch.
     Unreached,
+    /// The function of a join point ended: where no path of its body
+    /// got to its end, a call of it never returns.
+    JoinEnds {
+        local: Local<U>,
+    },
+    /// A call of a join point, which never returns where its body
+    /// never got to its end (`language/values.md`, `loop`, a loop with
+    /// no exit).
+    JoinCalled {
+        local: Local<U>,
+    },
     /// The branch in work is the default branch of the `match` on the
     /// subject of that event: it does not take the value apart, so the
     /// use the `match` made of it is the branch's to make
@@ -896,6 +907,10 @@ struct Replay<U, P> {
     /// around it, and where it stands. It runs nothing where its
     /// branches run nothing, and is refused where one runs.
     ghost_match: Option<(usize, P)>,
+    /// Whether no path of the function that ended last got to its end.
+    function_never_returned: bool,
+    /// The join points no path of whose function gets to its end.
+    never_ending: std::collections::HashSet<Local<U>, WordBuildHasher>,
 }
 
 impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
@@ -923,6 +938,8 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             members: Vec::new(),
             taken: HashMap::default(),
             ghost_match: None,
+            function_never_returned: false,
+            never_ending: std::collections::HashSet::default(),
         }
     }
 
@@ -1870,6 +1887,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.log(Event::Branch);
     }
 
+    /// The function of the join point `local` ended.
+    pub(crate) fn join_function_ends(&mut self, local: Local<R::Unknown>) {
+        self.log(Event::JoinEnds { local });
+    }
+
+    /// A call of the join point `local`.
+    pub(crate) fn join_point_called(&mut self, local: Local<R::Unknown>) {
+        self.log(Event::JoinCalled { local });
+    }
+
     /// A branch no value reaches: of a constructor that does not fit, or
     /// a default that stands for none.
     pub(crate) fn unreached_branch_begins(&mut self) {
@@ -2697,6 +2724,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     replay.closures.pop();
                 }
                 self.close(replay, frame.bound, place)?;
+                replay.function_never_returned = replay.never_returns;
                 replay.never_returns = frame.never_returns;
                 replay.constant = frame.constant;
                 replay.leave();
@@ -2723,6 +2751,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 join.refined = refined;
             }
             Event::Unreached => replay.never_returns = true,
+            Event::JoinEnds { local } => {
+                if replay.function_never_returned {
+                    replay.never_ending.insert(local);
+                }
+            }
+            Event::JoinCalled { local } => {
+                if replay.never_ending.contains(&local) {
+                    replay.never_returns = true;
+                }
+            }
             Event::Refine { local, value } => {
                 self.state.region.refine(local, value);
             }

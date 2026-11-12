@@ -1219,6 +1219,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let callee = self.state.force(&self.run, function).map_err(refusal)?;
         let arguments = self.given(&telescope);
         self.join_called(callee, arguments).map_err(refusal)?;
+        if let Value::Local(local) = callee
+            && let crate::rules::value::Origin::Join { .. } =
+                self.state.region.locals[local.0].origin
+        {
+            self.join_point_called(local);
+        }
         Ok((self.result(&telescope).map_err(refusal)?, parts))
     }
 

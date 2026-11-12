@@ -199,6 +199,15 @@ fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<luminus_kernel::Walked<Un
     Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
+/// The mark of the binder a name is bound to where the walk stands: a
+/// binder or a field that holds the local takes it, so that it holds the
+/// value as the local does.
+fn mark_of(check: &Ck<'_>, name: &str) -> Option<luminus_terms::Class> {
+    let run = check.run();
+    run.find(name)
+        .and_then(|entry| run.binders[entry.binder as usize].mark)
+}
+
 /// The type of a local a name is bound to where the walk stands.
 fn type_of(check: &Ck<'_>, name: &str) -> Elab<Value<Unknown>> {
     let Some((Value::Local(local), _)) = local_of(check, name) else {
@@ -217,23 +226,23 @@ fn result_type<'s>(
 ) -> Elab<Typed<Unknown>> {
     let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
     for name in written {
-        fields.push((Some(*name), type_of(check, name)?));
+        fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
-    fields.push((Some("value"), value));
+    fields.push((Some("value"), value, None));
     for name in carried {
-        fields.push((Some(*name), type_of(check, name)?));
+        fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
     let depth = check.run().scope.len();
     let typed = check.tuple_type(
         Fresh::NEW,
         fields.len(),
         |check, position, _| {
-            let (name, type_) = fields[position];
+            let (name, type_, mark) = fields[position];
             let type_ = check.written_typed(type_)?;
             let name = name.map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(BinderPart {
                 name,
-                mark: None,
+                mark,
                 constant: false,
                 type_,
             })
@@ -345,7 +354,7 @@ fn exit<'s>(
         let subject = check.subject();
         let function = check.variable(Fresh::NEW, label)?;
         let called = call_with(check, node, function, subject, operands)?;
-        return Ok(check.checked(called, expected)?);
+        return crate::expression::checked(check, node, called, expected);
     }
     check.tuple(
         Fresh::NEW,
@@ -364,7 +373,7 @@ fn exit<'s>(
             } else {
                 current(check, carried[position - written.len() - 1])?.part()
             };
-            Ok::<_, Stop>(check.checked(part, parameter.expected)?)
+            crate::expression::checked(check, node, part, parameter.expected)
         },
     )
 }
@@ -470,7 +479,7 @@ fn jumped<'s>(
         return exit(check, node, gives, value, expected);
     }
     let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
-    Ok(check.checked(typed, expected)?)
+    crate::expression::checked(check, node, typed, expected)
 }
 
 /// A call of a loop: its written variables and what it carries at their
@@ -544,7 +553,7 @@ pub(crate) fn loop_<'s>(
     // At an end of another part the loop gives that part's result.
     let inherited = ends_of(check, expected);
     let (ends, own) = match inherited {
-        Some(ends) => (ends, false),
+        Some(ends) => (ends, None),
         None => {
             let value = match expected {
                 Some(expected) => expected,
@@ -563,7 +572,7 @@ pub(crate) fn loop_<'s>(
                 value: value.type_(),
                 label: None,
             });
-            (run.ends.len() - 1, true)
+            (run.ends.len() - 1, Some(value))
         }
     };
     let walked = join_point(
@@ -579,18 +588,21 @@ pub(crate) fn loop_<'s>(
         let call = call_loop_at_entry(check, node, join, &written, &carried)?;
         Ok(call)
     });
-    if own {
+    if own.is_some() {
         check.run_mut().ends.pop();
     }
     let call = walked?;
-    if !own {
+    let Some(value) = own else {
         // The call is the end itself.
         return match expected {
-            Some(expected) => Ok(check.checked(call, expected)?),
+            Some(expected) => crate::expression::checked(check, node, call, expected),
             None => Ok(call),
         };
-    }
-    opened(check, node, &subject, call, &handed.0, &handed.1)
+    };
+    let opened = opened(check, node, &subject, call, &handed.0, &handed.1)?;
+    // The value comes out at the type its field states, which fits the
+    // one expected, waiting where an unknown does.
+    crate::expression::checked(check, node, opened, value)
 }
 
 /// The join point of a loop, bound in front of the statement in work.
@@ -690,13 +702,17 @@ fn join_in<'s>(
             };
             Ok::<_, Stop>(Binds::Stated { name })
         },
-        |check, position, local, _| match names.get(position) {
-            Some(name) => check.run_mut().enter(*name, local),
+        |check, position, local, mark| match names.get(position) {
+            Some(name) => check.run_mut().enter_marked(*name, local, mark),
             None => source.bound(check, position - given, local),
         },
         // The body is checked against the result of the part in work, so
-        // that its ends are told by that type.
-        |check, _, _| front::body(check, result, |check| self::body(check, body, result)),
+        // that its ends are told by that type, which then fits the result
+        // the function's type gives, waiting where an unknown does.
+        |check, _, asked| {
+            let walked = front::body(check, result, |check| self::body(check, body, result))?;
+            crate::expression::checked(check, body, walked, asked)
+        },
     );
     check.run_mut().leave(inside);
     let in_work = check.run_mut().loops.pop();
@@ -738,10 +754,10 @@ fn signature<'s>(
     invariants: &[Item],
     result: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let given: Vec<(&'s str, Value<Unknown>)> = written
+    let given: Vec<(&'s str, Value<Unknown>, Option<luminus_terms::Class>)> = written
         .iter()
         .chain(carried)
-        .map(|name| Ok((*name, type_of(check, name)?)))
+        .map(|name| Ok((*name, type_of(check, name)?, mark_of(check, name))))
         .collect::<Elab<_>>()?;
     let depth = check.run().scope.len();
     let source = SourceBinders::new(check, invariants);
@@ -751,12 +767,12 @@ fn signature<'s>(
         Some(kind),
         false,
         |check, position, _| match given.get(position) {
-            Some(&(name, type_)) => {
+            Some(&(name, type_, mark)) => {
                 let type_ = check.written_typed(type_)?;
                 let name = Some(check.run_mut().writer.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
-                    mark: None,
+                    mark,
                     constant: false,
                     type_,
                 })
@@ -778,7 +794,7 @@ fn signature<'s>(
             ),
         },
         |check, position, local| match given.get(position) {
-            Some(&(name, _)) => check.run_mut().enter(Some(name), local),
+            Some(&(name, _, mark)) => check.run_mut().enter_marked(Some(name), local, mark),
             None => source.bound(check, position - given.len(), local),
         },
         |check, _| Ok(check.written_typed(result)?),
@@ -1045,6 +1061,7 @@ pub(crate) fn label<'s>(
             check.as_expected(&typed)?
         }
     };
+    let declared_value = value;
     let Some(mut writing) = front::take(check) else {
         return Err(not_a_jump(check, node));
     };
@@ -1131,7 +1148,8 @@ pub(crate) fn label<'s>(
     let Some(&(_, Value::Local(value))) = bound.get(written.len()) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    Ok(check.variable(Fresh::NEW, value)?)
+    let parameter = check.variable(Fresh::NEW, value)?;
+    crate::expression::checked(check, node, parameter, declared_value)
 }
 
 /// The function type of a label: what its part writes and is used once
@@ -1232,7 +1250,8 @@ pub(crate) fn writing_part<'s>(
     let walked = walk(check, asked);
     check.run_mut().ends.pop();
     let walked = walked?;
-    opened(check, node, &subject, walked, &written, &[]).map(Some)
+    let opened = opened(check, node, &subject, walked, &written, &[])?;
+    crate::expression::checked(check, node, opened, value).map(Some)
 }
 
 /// `mutable name = value;` (`language/syntax.md`, Blocks): a new local
@@ -1353,7 +1372,7 @@ pub(crate) fn local_recursion<'s>(
         operands.push((None, Operand::Walked { node, part }));
     }
     let called = call_with(check, node, function, subject, operands)?;
-    Ok(check.checked(called, result)?)
+    crate::expression::checked(check, node, called, result)
 }
 
 fn recursive_join<'s>(
