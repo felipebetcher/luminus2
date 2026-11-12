@@ -349,7 +349,37 @@ built yet, and what is open.
   one definition tried as written, the higher definition opened first, and
   the type found for a term in an environment. Not in them: pairs found
   different, and the value of a definition's body kept across its
-  mentions. The rest is to be argued one by one.
+  mentions. The rest is to be argued one by one. What is measured: with
+  the kept answers, the step of a function computed in binary, the test
+  of two proofs before either opens and the neutrals kept as stuck all
+  off (`Shortcuts`), every program of `tests/` and every block the oracle
+  admits answers the same; the switch for computing first turned off the
+  arithmetic of conversion too, which is a rule.
+- Whether the kernel's walk can leave the path of a check, to run apart
+  from the elaboration or later. It is the only thing that has refused a
+  block the elaborator accepted (LUS7001), and what it caught, by cause,
+  is the measure. Eight causes in all, each one term the elaborator wrote
+  that the kernel's walk types otherwise, all found by programs:
+  - fixed: a solution of an unknown written with no type, so a function
+    stood where none was expected (`FunctionUnexpected`, `91bf00b`); a
+    new value named in front of a sequence inside an expression
+    (`NewValueInsideExpression`, `21123c0`); data taken out of a proof in
+    a block, judged against the wrong type, a soundness hole the
+    elaborator alone let through (`DataOutOfProof`, `21b4ffa`); a use
+    the elaborator logged otherwise than the kernel (a fault of the
+    count, `9f1bd65`); a type written back with a kind its rule would
+    not find (`Kind`, `448d52a`);
+  - open, owed to phases 14 and 16 (`tests/meetings/waits.txt`, and
+    `phases.md`): a lambda whose walk waited, given to a call as the
+    value of a statement (`Mismatch`); a call of a member not decided
+    yet, named in front inside a tuple (`NewValueInsideExpression`,
+    shown by every pair of rewrites only); a hypothesis the kernel does
+    not find on a recursion through unknowns (`FieldCount`).
+  The oracle shows the kernel alone refuses every one of about 26,000
+  wrong blocks; none of the eight is a check the elaborator made and the
+  kernel lacked. So far the kernel's walk is where the elaborator's
+  mistakes are seen, and three are open: moving it off the path would
+  move those to a later report.
 - A walk that nests as a term or a value nests costs a frame of the
   thread's stack a level, on a stack that grows: 3.5 to 21 kilobytes in
   a build that is not optimized, about a third optimized, against the
