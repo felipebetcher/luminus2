@@ -71,3 +71,81 @@ cargo test -p luminus_cli --test programs -- a_stray_brace
 ```
 
 The compiler builds no program yet, so no test of the third kind exists.
+
+## The test of meetings
+
+A defect lives where two features meet, and a program is written for
+one feature at a time. So every program here is also put through
+rewrites of its source that keep its meaning, each of which makes a part
+of it pass through one more feature: under a `match`, under a default
+branch, behind a name, through a tuple, declared ahead, in another
+module, and so on (`luminus_cli/tests/meetings/rewrites.rs` lists them,
+each with the places it applies at and why). The compiler must say of
+the rewritten program what it said of the program: the same codes on the
+same top-level statements, each counted once, and the same definitions
+left not checked. Lines are not compared, since a rewrite moves them. So
+LUS7001, a fault of the compiler (LUS9003) or a panic that the program
+itself did not give is a failure, and so is a valid program refused. A
+statement the compiler refuses is not rewritten.
+
+```text
+cd compiler
+cargo test -p luminus_cli --test meetings -- matching/ rewrite=tuple
+cargo test -p luminus_cli --test meetings
+cargo test -p luminus_cli --test meetings -- pairs
+```
+
+The first is for while you work: a part of a path and a part of the
+name of a rewrite, a second or two. The second is every rewrite over
+every program, about 1,300 checks in 7 seconds. The third adds each
+rewrite applied to what another gave, on the three smallest programs
+that have a place for both, 2,100 checks in 20 seconds: run it once
+before a commit, with the suite. `pairs=all` takes every program for
+every pair, in minutes, and is for when a block of phases closes.
+
+A failure is written with the fewest places of the rewrite that still
+fail, as the statements that changed. Read it. It is one of two things:
+
+- a defect of the compiler. Fix it at its cause, as a rule and not as a
+  case for the program that showed it, and keep the statements as a
+  program of the folder of the feature;
+- a rewrite that does not keep the meaning there. Tighten what it asks
+  of a place, and say why beside it.
+
+`tests/meetings/` holds what the test keeps beside the programs:
+
+- programs written for a meeting that no rewrite reaches, each a test as
+  any other;
+- `pairs.txt`, the table of which pairs of features stand together in a
+  statement the compiler accepts: a row for each feature and a letter
+  for each feature before it, `p` where a program as written has such a
+  statement, `r` where only a program a rewrite gave has one, `.` where
+  none has. The test computes the table at each whole run and fails
+  where the file differs; `write-table` writes it. A `.` is a program
+  to write;
+- `waits.txt`, the failures that are known and owed, one on a line as
+  `program rewrite statement code phase`: the code reported in that
+  statement of that program under that rewrite, and the phase that fixes
+  it. The rewrite is `-` where the program itself is marked with a code
+  that is a fault of the compiler. A line that no longer fails is a
+  failure, so the list holds only what is still wrong. It is no place
+  for a defect to rest: a line is written only where the fix is the
+  work of a phase to come, and that phase takes it out.
+
+**What a phase that adds a feature owes.** The test says most of it
+itself:
+
+- a folder of `tests/` that no feature claims fails the test, which
+  names the folder. Add the feature to `Feature`
+  (`luminus_cli/tests/meetings/features.rs`): its name, how a statement
+  shows it from the syntax, and the folders that are about it. A form
+  the parser gains does not compile there until it is given a feature or
+  said to be plain;
+- the table then has a new row, and `pairs.txt` differs. Read the row:
+  write a program for each `.` that a real program would write, the
+  likeliest meetings first, and then `write-table`;
+- where the feature can be put around any typed place, or made from a
+  form that exists, write the rewrite: a variant of `Rewrite`, its
+  places, and what it declares at the top of a file. Run it over the
+  suite and read each failure once;
+- take out of `waits.txt` the lines that name the phase, by fixing them.

@@ -27,6 +27,10 @@ The program `luminus`, and the library it is made of.
 
 `tests/programs.rs` is the runner of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --
-[FILTER]...`. `tests/modules.rs` holds what no program shows of a run of
+[FILTER]...`. `tests/meetings/` is the test of meetings over the same
+programs: each rewritten so that a part of it passes through one more
+feature, and answered as it was (`tests/CLAUDE.md`, The test of
+meetings). `tests/runner/` is what the two share: which programs there
+are, what one is to a run, and one check of it. `tests/modules.rs` holds what no program shows of a run of
 many modules: a chain of thousands, a module of thousands of names read
 by one, and the order of a report.

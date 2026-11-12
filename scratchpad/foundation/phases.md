@@ -103,6 +103,14 @@ What is asked of the process:
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`). Before the compiler reads a program, a crate is
   tested by a few Rust tests through its public interface.
+- The test of meetings runs with the suite before you report
+  (`tests/CLAUDE.md`, The test of meetings): `cargo test -p luminus_cli
+  --test meetings -- pairs`. A phase that adds a feature gives it its
+  row in the table and, where it can be one, its rewrite; the test says
+  so when the row is missing. The lines of `tests/meetings/waits.txt`
+  that name your phase are yours to fix. A failure it raises is read: a
+  defect is fixed at its cause, in your phase or, where it is the work
+  of a later one, written there with that phase.
 - Commit on the current branch, in commits that each say one change
   (Conventional Commits, with a body, no attribution lines). Do not push.
 - Leave nothing behind that is not of use: no dead code, no file of notes
@@ -877,6 +885,48 @@ What phase 13 leaves to those after it:
   `Addition(Natural) = .(sum = function (a, b) { a })`, and one
   definition with `FieldCount` (`representation_without_array_is_filled`);
   `self()` with every argument left out is LUS5001 (5 statements).
+
+What the test of meetings leaves to those after it:
+
+- Phase 14: a field read of a call whose body stops at a statement that
+  takes a value apart, on a value that waits, is a fault of the compiler
+  (`tests/meetings/waiting_statement.lus`): the refusal is raised where
+  the elaborator asks whether what stands before the dot is a type
+  (`expression.rs`, `stands_for_a_type`), and a `match` that waits in
+  the same place stands. A
+  function that calls itself with an argument whose call leaves binders
+  out, in a branch of a `match`, is written with a hypothesis on its
+  first branch that the kernel does not find
+  (`tests/meetings/recursion_through_unknowns.lus`, the second defect
+  phase 13 left): with the binders written it stands. An operator of the
+  machine in a block or a branch at the top level is accepted and
+  nothing computes it, where the same operator written as the value is
+  LUS2016: what the top level computes is yours.
+- Phase 16: a call that leaves types out, given a lambda whose walk
+  waits on them, as the value of a statement that names it
+  (`meeting = both(function (g, taken) { g(taken) }, eat, resource);`,
+  `tests/elaboration/order.lus`, `in_time`) is a term the kernel
+  refuses (LUS7001, Mismatch). As the value of a body it stands. It is
+  of the kind phase 12b named for the statement reserved in front: a
+  part that waited and then gives a new value.
+- A branch for a constructor that does not fit is no code, so a call
+  that is no term is LUS4021 in it: `match Choice.Left { .Left { give(t)
+  } .Right { give(t) } }` is refused at its second row. `language/` says
+  such a branch "is accepted and is no code", and both readings follow
+  from it. The user decides which programs this accepts.
+- A function written with its whole signature for a field whose type
+  calls an earlier field left to its default is LUS2001 where a lambda
+  stands: the signature is compared before the default is filled.
+- A rewrite states what it expects of the program it gives
+  (`Rewrite::expects`): today always what the program gave. A rewrite
+  that breaks the meaning and must be refused with a given code is one
+  more `Expectation`, read where `compare` reads this one, and no other
+  harness.
+- Each check of a program checks `tests/std` again, about ten
+  milliseconds: the whole of the pairs over every program is minutes for
+  that reason. A module checked once and stood beside (`Kernel::beside`,
+  a frozen `Module`) needs the number of a file not to be the place of
+  its module in a run, which is phase 31's.
 
 ### Block 2: the whole theory
 
