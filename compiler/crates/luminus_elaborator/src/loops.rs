@@ -36,7 +36,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
     BinderPart, Binds, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
 };
-use luminus_syntax::{Children, Expression, Node, Postfix, Token};
+use luminus_syntax::{Children, Expression, Node, NodeKind, Postfix, Token};
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
@@ -54,6 +54,8 @@ pub(crate) struct Ends<'s> {
     /// carried, before and after the value.
     written: Vec<&'s str>,
     carried: Vec<&'s str>,
+    /// The type of its value.
+    value: Value<Unknown>,
 }
 
 /// A loop in work.
@@ -68,6 +70,98 @@ pub(crate) struct InWork<'s> {
     written: Vec<&'s str>,
     carried: Vec<&'s str>,
 }
+
+/// Of the names a part writes, those read after it: written in what
+/// follows the part on its way out of the body of the function in work,
+/// or handed on by a loop or a part in work around it, at a call or an
+/// end. What follows a part is what follows it in each form around it:
+/// the items after it in a block, the parts after it in any other form,
+/// and nothing of the other branches of a `match`, nor of the block an
+/// exit of a binding with `else` leaves. A name read on no way out of a
+/// part is not handed out of it, so a value used once that its value
+/// takes is not taken twice. O(the forms around the part, and the log
+/// of the places of each name), beside the places and the parents of
+/// the statement, read once.
+fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s str> {
+    let run = check.run_mut();
+    let statement = run.statement;
+    let body = run.body.unwrap_or_else(|| statement.root());
+    let (places, parents) = run.name_places.get_or_insert_with(|| places_of(statement));
+    let end =
+        |node: Node| (statement.first_token(node).index() + statement.token_count(node)) as u32;
+    // The ranges of tokens that follow the part on its way out.
+    let mut after = Vec::new();
+    let (mut at, mut leaving) = (node, false);
+    while at != body {
+        let Some(parent) = parents[at.index()] else {
+            break;
+        };
+        match statement.kind(parent) {
+            // The other branches of a `match` do not follow one.
+            NodeKind::Match if statement.kind(at) == NodeKind::Branch => {}
+            // An exit of a binding with `else` leaves the block of the
+            // binding.
+            NodeKind::Binding if statement.kind(at) == NodeKind::Branch => leaving = true,
+            NodeKind::Block if leaving => leaving = false,
+            _ => after.push((end(at), end(parent))),
+        }
+        at = parent;
+    }
+    let follows = |name: &str| {
+        places.get(name).is_some_and(|places| {
+            after.iter().any(|&(from, until)| {
+                let first = places.partition_point(|&place| place < from);
+                places.get(first).is_some_and(|&place| place < until)
+            })
+        })
+    };
+    // An end of a part in work hands out what it writes, and a call of a
+    // loop in work that follows passes all it writes and carries.
+    let handed_on = |name: &str| {
+        run.ends
+            .iter()
+            .any(|ends| ends.written.contains(&name) || ends.carried.contains(&name))
+            || run.loops.iter().any(|in_work| {
+                (in_work.written.contains(&name) || in_work.carried.contains(&name))
+                    && follows(in_work.name)
+            })
+    };
+    names
+        .iter()
+        .copied()
+        .filter(|name| follows(name) || handed_on(name))
+        .collect()
+}
+
+/// Where each name is written in a statement, by the place of its token,
+/// and the parent of each node. O(the tokens and the nodes).
+fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
+    let mut places: std::collections::HashMap<&'s str, Vec<u32>> = std::collections::HashMap::new();
+    for token in statement.tokens(statement.root()) {
+        if statement.token_kind(token) == luminus_syntax::TokenKind::Name {
+            places
+                .entry(statement.token_text(token))
+                .or_default()
+                .push(token.index() as u32);
+        }
+    }
+    let mut parents = vec![None; statement.node_count()];
+    let mut work = vec![statement.root()];
+    while let Some(node) = work.pop() {
+        for child in statement.children(node) {
+            parents[child.index()] = Some(node);
+            work.push(child);
+        }
+    }
+    (places, parents)
+}
+
+/// Where each name is written in a statement, and the parent of each
+/// node (`places_of`).
+pub(crate) type NamePlaces<'s> = (
+    std::collections::HashMap<&'s str, Vec<u32>>,
+    Vec<Option<Node>>,
+);
 
 /// The names a part of the statement in work writes and does not bind.
 fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
@@ -195,6 +289,15 @@ fn exit<'s>(
         let ends = &check.run().ends[ends];
         (ends.written.clone(), ends.carried.clone())
     };
+    // The value runs as a statement of the block, whatever its type, and
+    // the tuple holds its name.
+    let value = match value {
+        Some(value) => {
+            let asked = check.run().ends[ends].value;
+            Some(crate::expression::bind_unnamed(check, value, asked)?)
+        }
+        None => None,
+    };
     stand_at(check, at_node(node));
     check.tuple(
         Fresh::NEW,
@@ -205,8 +308,11 @@ fn exit<'s>(
             let part = if position < written.len() {
                 current(check, written[position])?
             } else if position == written.len() {
-                let asked = parameter.expected;
-                return crate::expression::block_value(check, node, value, Some(asked));
+                let Some(Value::Local(local)) = value else {
+                    let asked = parameter.expected;
+                    return crate::expression::block_value(check, node, None, Some(asked));
+                };
+                check.walked_apart(|check| check.variable(Fresh::NEW, local))?
             } else {
                 current(check, carried[position - written.len() - 1])?
             };
@@ -382,6 +488,11 @@ pub(crate) fn loop_<'s>(
         }
     }
     let carried = carried(check, body, &written)?;
+    // What the loop hands out is what is read after it.
+    let handed = (
+        read_after(check, node, &written),
+        read_after(check, node, &carried),
+    );
     // At an end of another part the loop gives that part's result.
     let inherited = ends_of(check, expected);
     let (ends, own) = match inherited {
@@ -394,13 +505,14 @@ pub(crate) fn loop_<'s>(
                     check.as_expected(&typed)?
                 }
             };
-            let result = result_type(check, &written, &carried, value.type_())?;
+            let result = result_type(check, &handed.0, &handed.1, value.type_())?;
             let result = check.as_expected(&result)?;
             let run = check.run_mut();
             run.ends.push(Ends {
                 result,
-                written: written.clone(),
-                carried: carried.clone(),
+                written: handed.0.clone(),
+                carried: handed.1.clone(),
+                value: value.type_(),
             });
             (run.ends.len() - 1, true)
         }
@@ -429,7 +541,7 @@ pub(crate) fn loop_<'s>(
             None => Ok(call),
         };
     }
-    opened(check, node, &subject, call, &written, &carried)
+    opened(check, node, &subject, call, &handed.0, &handed.1)
 }
 
 /// The join point of a loop, bound in front of the statement in work.
@@ -795,6 +907,7 @@ pub(crate) fn writing_part<'s>(
             written.push(name)
         }
     }
+    let written = read_after(check, node, &written);
     if written.is_empty() {
         return Ok(None);
     }
@@ -812,6 +925,7 @@ pub(crate) fn writing_part<'s>(
         result: asked,
         written: written.clone(),
         carried: Vec::new(),
+        value: value.type_(),
     });
     let walked = walk(check, asked);
     check.run_mut().ends.pop();

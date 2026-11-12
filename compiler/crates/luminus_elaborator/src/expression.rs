@@ -2801,6 +2801,22 @@ enum Declared {
     Of(Value<Unknown>),
 }
 
+/// A statement of the block in work that binds a value the source writes
+/// to no name, of a type: the value of an exit of a loop, which runs as a
+/// statement does whatever its type (`loops.rs`, `exit`). The answer is
+/// the name.
+pub(crate) fn bind_unnamed(
+    check: &mut Ck<'_>,
+    value: Node,
+    type_: Value<Unknown>,
+) -> Elab<Value<Unknown>> {
+    let begun = check.statement_depth();
+    if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
+        writing.statement = begun;
+    }
+    bind(check, None, Some(Declared::Of(type_)), value).map(|(_, binding)| binding)
+}
+
 /// The statement of a write, `mutable name = value;`: a new local of the
 /// name, of the type of the local it hides (`loops.rs`, `write`).
 pub(crate) fn bind_written(

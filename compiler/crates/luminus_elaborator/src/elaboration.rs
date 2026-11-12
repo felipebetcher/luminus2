@@ -326,6 +326,9 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) loops: Vec<crate::loops::InWork<'s>>,
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
+    /// Where each name is written in the statement in work, by the place
+    /// of its token, read when first asked (`loops.rs`, `read_after`).
+    pub(crate) name_places: Option<crate::loops::NamePlaces<'s>>,
     /// The functions written in a body that call themselves, in work,
     /// innermost last.
     pub(crate) selves: Vec<crate::loops::Recursive<'s>>,
@@ -431,6 +434,7 @@ impl<'s> Elaboration<'s> {
             ends: Vec::new(),
             loops: Vec::new(),
             body: None,
+            name_places: None,
             selves: Vec::new(),
             proposal: None,
             hypotheses: crate::unify::Hypotheses::default(),
@@ -490,6 +494,7 @@ impl<'s> Elaboration<'s> {
         self.ends.clear();
         self.loops.clear();
         self.body = None;
+        self.name_places = None;
         self.selves.clear();
         self.defining = None;
         self.block_types.clear();
