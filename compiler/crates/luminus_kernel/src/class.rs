@@ -306,7 +306,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A class found before a variable was defined may be less than
         // the type has under the definition.
         let floor = self.state.region.class_floor().0;
-        if let Some(known) = self.state.region.classes.get_since(type_, floor) {
+        if self.state.shortcuts.kept
+            && let Some(known) = self.state.region.classes.get_since(type_, floor)
+        {
             return Ok(known);
         }
         let depth = self.classes_inside.len();

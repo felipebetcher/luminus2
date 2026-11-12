@@ -21,4 +21,4 @@ pub use marks::Marks;
 pub use memo::Memo;
 pub use names::{Name, Names};
 pub use persistent::PersistentMap;
-pub use stack::{GrowingStack, deeper};
+pub use stack::{GrowingStack, Stacks, deeper};

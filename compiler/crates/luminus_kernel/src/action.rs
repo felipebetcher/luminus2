@@ -121,7 +121,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Some(Declaration::External { .. }) => {
                 let key = (global.source.0, global.member);
-                if let Some(known) = self.state.region.by_type.get(&key) {
+                if self.state.shortcuts.kept
+                    && let Some(known) = self.state.region.by_type.get(&key)
+                {
                     return Ok(Some(*known));
                 }
                 let root = self.state.root;
@@ -417,7 +419,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn holds_code(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
         let type_ = self.weak_head(type_)?;
         let floor = self.state.region.class_floor().1;
-        if let Some(known) = self.state.region.codes.get_since(type_, floor) {
+        if self.state.shortcuts.kept
+            && let Some(known) = self.state.region.codes.get_since(type_, floor)
+        {
             return Ok(known);
         }
         let depth = self.codes_inside.len();
@@ -508,7 +512,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let node = self.state.region.closures[closure.0];
         let source = self.state.region.instances[node.instance.0].source;
         let key = (source.0, node.term);
-        if let Some(&(start, end)) = self.state.region.called.get(&key) {
+        if self.state.shortcuts.kept
+            && let Some(&(start, end)) = self.state.region.called.get(&key)
+        {
             return Ok(self.state.region.called_positions[start as usize..end as usize].to_vec());
         }
         let mut called = Vec::new();

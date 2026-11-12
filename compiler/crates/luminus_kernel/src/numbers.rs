@@ -109,6 +109,14 @@ pub(crate) struct Call<U> {
     pub(crate) operands: u32,
 }
 
+impl<U> Call<U> {
+    /// Whether the function called is a definition, which answers in
+    /// place of the computation where the shortcut is not taken.
+    pub(crate) fn is_definition(&self) -> bool {
+        self.function.is_some()
+    }
+}
+
 impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     /// The known name a member is stated to be. O(1).
     pub(crate) fn known<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> Option<Known> {

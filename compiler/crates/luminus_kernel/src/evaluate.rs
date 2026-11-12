@@ -86,7 +86,7 @@ use std::sync::Arc;
 use luminus_structures::{GrowingStack, deeper};
 
 use crate::collect::Visitor;
-use crate::run::{Collection, Limits, Part, Run, Wrong};
+use crate::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
     Global, Head, Instance, InstanceNode, LiteralNode, Neutral, Region, RigidNode, Source,
@@ -115,11 +115,13 @@ pub(crate) struct State<'s, U> {
     /// The bytes the region and the stack of the machine may hold after
     /// a collection, and when a collection runs.
     pub(crate) space: usize,
-    /// Whether a call of a function the rules compute is computed in
-    /// binary. The check of the equations that define such a function
-    /// turns it off, so that the definition alone answers
-    /// (`known.rs`, `stated_computed`).
+    /// Whether a function the rules compute is read as one: computed in
+    /// binary, and a head of the arithmetic of conversion. The check of
+    /// the equations that define such a function turns it off, so that
+    /// the definition alone answers (`known.rs`, `stated_computed`).
     pub(crate) computing: bool,
+    /// The shortcuts the rules take.
+    pub(crate) shortcuts: Shortcuts,
     collection: Collection,
     /// How many young nodes the last collection of the run in work
     /// left.
@@ -354,11 +356,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }],
             root,
             steps: limits.steps,
-            stack: GrowingStack::new(limits.stack),
+            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
             pending: Vec::new(),
             space: limits.space,
             computing: true,
-            collection: limits.collection,
+            shortcuts: limits.tuning.shortcuts,
+            collection: limits.tuning.collection,
             alive: 0,
             dropped: 0,
             running: false,
@@ -2084,7 +2087,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         // A call of a function the rules compute: its operands are
         // opened first, each on the stack of the machine.
-        if computed && let Some(call) = self.computed_call(run, neutral) {
+        // A function computed with no definition has no other way.
+        if computed
+            && let Some(call) = self.computed_call(run, neutral)
+            && (self.shortcuts.computing || !call.is_definition())
+        {
             let opened = self.region.reserve(call.operands as usize);
             self.pending.push(Pending::Operand {
                 neutral,
@@ -2202,7 +2209,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         let Some(of) = spine else {
             return Control::Unfold(neutral);
         };
-        if let Some(kept) = self.region.through.get(neutral) {
+        if self.shortcuts.kept
+            && let Some(kept) = self.region.through.get(neutral)
+        {
             // An answer may have read what a refinement gave.
             self.region.dependent = self.region.dependent.wrapping_add(1);
             return Control::Return(kept);
@@ -2212,7 +2221,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         // a spine that waits is walked to its head each time it is
         // asked, and a comparison asks at each level.
         let now = self.settled(run);
-        if self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now) {
+        if self.shortcuts.stuck && self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now)
+        {
             return Control::Kept(neutral);
         }
         let seen = self.region.dependent;

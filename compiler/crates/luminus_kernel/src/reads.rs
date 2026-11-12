@@ -183,7 +183,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Result<Option<(u32, u32)>, Wrong> {
         let source = self.region.instances[closure.instance.0].source.0;
         let key = (source, closure.term, past_scrutinee);
-        if let Some(kept) = self.region.reads.get(&key) {
+        if self.shortcuts.kept
+            && let Some(kept) = self.region.reads.get(&key)
+        {
             return Ok(*kept);
         }
         let instance = closure.instance;

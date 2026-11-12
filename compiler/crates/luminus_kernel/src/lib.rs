@@ -39,11 +39,14 @@ pub use count::{Apart, Fault, FaultKind, Faults, Later, Raised, Standing, Subjec
 pub use evaluate::Arm;
 pub use facts::{Facts, Node, Ranks};
 pub use level::{Found, Level};
+pub use luminus_structures::Stacks;
 pub use matching::{Hypothesis, Offer, Respects, Taking};
 pub use ranks::LeastRanks;
 pub use rule_stands::{Rank, RuleRefused, rule_stands};
 pub use rules::{Rule, Rules, Symbol};
-pub use run::{Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Wrong};
+pub use run::{
+    Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Shortcuts, Tuning, Wrong,
+};
 pub use shape::{
     Arms, Asked, BinderShape, Body, BodyShape, DefaultShape, Differs, EliminationShape, HeadShape,
     LiteralShape, Mentioned, NeutralShape, SequenceReader, Shape, Shaped, Sign, StatementShape,

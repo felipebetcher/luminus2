@@ -330,7 +330,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // no variable was defined and no unknown solved
             // (`Region::stuck`).
             let now = self.state.settled(&self.run);
-            if self.state.region.stuck.get(neutral) == Some(now << 1 | 1) {
+            if self.state.shortcuts.stuck
+                && self.state.region.stuck.get(neutral) == Some(now << 1 | 1)
+            {
                 return Ok(value);
             }
             let stepped = match self.cast_step(neutral)? {
@@ -2094,6 +2096,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // A term that is counted is walked where it stands: the type
         // found for it elsewhere says nothing of its uses here.
         if self.count.erased > 0
+            && self.state.shortcuts.kept
             && let Some(type_) = self.state.region.types.get(key)
         {
             return Ok(type_);

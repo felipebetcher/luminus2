@@ -292,7 +292,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // Two proofs of one proposition, or two tokens, before either
             // is opened.
-            if self.single(left)? && self.single(right)? {
+            if self.state.shortcuts.single && self.single(left)? && self.single(right)? {
                 break;
             }
             if mode == Mode::Opened {
@@ -304,7 +304,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             let pair = (left.min(right), left.max(right));
             let kept = left.has_node() && right.has_node();
-            if kept && self.state.region.equal.get(pair).is_some() {
+            if kept && self.state.shortcuts.kept && self.state.region.equal.get(pair).is_some() {
                 break;
             }
             if kept && keeps_pairs && first.is_none() {
@@ -659,7 +659,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// binders).
     fn skipped_positions(&mut self, global: Global, count: u32) -> Answer<Option<u32>> {
         let key = (global.source.0, global.member);
-        if let Some(&(start, length, any)) = self.state.region.skipped.get(&key) {
+        if self.state.shortcuts.kept
+            && let Some(&(start, length, any)) = self.state.region.skipped.get(&key)
+        {
             return Ok((any && length == count).then_some(start));
         }
         let root = self.state.root;
@@ -915,7 +917,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// at each level, the square of the depth where each level walked.
     fn opened(&mut self, neutral: Neutral<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let now = self.state.settled(&self.run);
-        if self.state.region.stuck.get(neutral) == Some(now << 1 | 1) {
+        if self.state.shortcuts.stuck && self.state.region.stuck.get(neutral) == Some(now << 1 | 1)
+        {
             return Ok(None);
         }
         if let Some(read) = self.rule_step_where_stuck(neutral)? {
@@ -1449,7 +1452,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut at = Some(neutral);
         let mut type_ = None;
         while let Some(neutral) = at {
-            if let Some(kept) = self.state.region.neutral_types.get(neutral) {
+            if self.state.shortcuts.kept
+                && let Some(kept) = self.state.region.neutral_types.get(neutral)
+            {
                 type_ = Some(kept);
                 break;
             }

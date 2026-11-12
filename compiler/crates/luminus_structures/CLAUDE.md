@@ -27,7 +27,9 @@ uses it. Nothing here knows a term or a rule.
   after those it reaches, with a stack of its own.
 - `GrowingStack` and `deeper`: a recursion that goes on to a new stack
   where the one in use is near its end, so its depth is bounded by the
-  bytes allowed and not by the stack of a thread. The one module of the
+  bytes allowed and not by the stack of a thread. `Stacks` is the size
+  it takes the first thread to have and the size of the first stack it
+  grows, which changes no answer. The one module of the
   workspace with `unsafe` (`stack.rs` says what it stands on).
 
 It depends on nothing.

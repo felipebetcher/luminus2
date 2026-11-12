@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use luminus_structures::{GrowingStack, deeper};
+use luminus_structures::{GrowingStack, Stacks, deeper};
 
 struct Walk {
     stack: GrowingStack,
@@ -30,7 +30,7 @@ fn descend(walk: &mut Walk, depth: u64) -> Option<u64> {
 #[test]
 fn a_recursion_goes_deeper_than_the_stack_of_its_thread() {
     let mut walk = Walk {
-        stack: GrowingStack::new(4 << 30),
+        stack: GrowingStack::new(4 << 30, Stacks::default()),
         visited: 0,
     };
     // More than a gigabyte of frames.
@@ -43,7 +43,7 @@ fn a_recursion_goes_deeper_than_the_stack_of_its_thread() {
 #[test]
 fn a_recursion_is_refused_at_its_limit() {
     let mut walk = Walk {
-        stack: GrowingStack::new(24 << 20),
+        stack: GrowingStack::new(24 << 20, Stacks::default()),
         visited: 0,
     };
     assert_eq!(descend(&mut walk, 10_000), Some(10_000));
@@ -62,7 +62,7 @@ fn a_panic_on_a_grown_stack_goes_on_in_the_caller() {
     }
     let caught = std::panic::catch_unwind(|| {
         let mut walk = Walk {
-            stack: GrowingStack::new(1 << 30),
+            stack: GrowingStack::new(1 << 30, Stacks::default()),
             visited: 0,
         };
         fall(&mut walk, 20_000);
@@ -91,7 +91,7 @@ fn work_that_is_not_send_is_handed_over() {
     }
     let seen = Rc::new(std::cell::Cell::new(0));
     let mut shared = Shared {
-        stack: GrowingStack::new(1 << 30),
+        stack: GrowingStack::new(1 << 30, Stacks::default()),
         seen: Rc::clone(&seen),
     };
     count(&mut shared, 50_000);
@@ -133,7 +133,7 @@ fn a_loop_at_a_boundary_crosses_it_at_every_turn() {
         total
     }
     let mut walk = Walk {
-        stack: GrowingStack::new(1 << 30),
+        stack: GrowingStack::new(1 << 30, Stacks::default()),
         visited: 0,
     };
     let started = std::time::Instant::now();

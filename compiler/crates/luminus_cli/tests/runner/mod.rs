@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use luminus_cli::{Report, Sources, check, check_syntax, check_within};
 use luminus_diagnostics::{Code, Diagnostic, Location, Severity, Sources as _, write_text};
-use luminus_kernel::{Collection, Limits};
+use luminus_kernel::{Collection, Limits, Shortcuts, Stacks, Tuning};
 
 /// The folder of the programs.
 pub fn tests() -> PathBuf {
@@ -226,11 +226,10 @@ impl<'program> Checked<'program> {
         })
     }
 
-    /// Checks a program as `once` does, and again with a collection at
-    /// every turn of the machine, and with one at every turn it may run
-    /// at, where a run wrote an older cell several times between two: no
-    /// rule holds a value that a collection moves, so the report is the
-    /// same.
+    /// Checks a program as `once` does, and again under each tuning of
+    /// `tunings`: no answer depends on how a check runs, so the report
+    /// is the same. Where a tuning runs within a smaller bound, a budget
+    /// passed may stand for an answer: a bound only refuses.
     pub fn new(
         program: &'program Program,
         texts: &HashMap<PathBuf, String>,
@@ -239,16 +238,26 @@ impl<'program> Checked<'program> {
         if program.name.starts_with("syntax/") {
             return Ok(checked);
         }
-        for during in [0, 1] {
-            let often = Limits {
-                collection: Collection { during, after: 0 },
-                ..Limits::default()
-            };
-            let collected = check_within(&checked.sources, often);
-            if collected.diagnostics() != checked.report.diagnostics()
-                || collected.not_checked() != checked.report.not_checked()
+        let passed = |report: &Report| {
+            report
+                .diagnostics()
+                .iter()
+                .filter(|diagnostic| diagnostic.code == Code::BudgetPassed)
+                .count()
+        };
+        for (limits, said) in tunings() {
+            let tuned = check_within(&checked.sources, limits);
+            if limits.steps < Limits::default().steps && passed(&tuned) > passed(&checked.report) {
+                continue;
+            }
+            if tuned.diagnostics() != checked.report.diagnostics()
+                || tuned.not_checked() != checked.report.not_checked()
             {
-                return Err("  the report differs where collections run more often\n".to_owned());
+                let mut how = format!("  the report differs {said}:\n");
+                for diagnostic in tuned.diagnostics() {
+                    checked.write(diagnostic, &mut how);
+                }
+                return Err(how);
             }
         }
         Ok(checked)
@@ -328,4 +337,70 @@ pub fn severity_word(severity: Severity) -> &'static str {
         Severity::Error => "ERROR",
         Severity::Warning => "WARNING",
     }
+}
+
+/// The limits each program is checked under beside the default, each
+/// with how a failure says it: every field of `Tuning` and of
+/// `Shortcuts` at its extremes. `Tuning` is destructured with no rest,
+/// so a field added does not compile until it is run here.
+pub fn tunings() -> Vec<(Limits, &'static str)> {
+    let Tuning {
+        collection: _,
+        shortcuts:
+            Shortcuts {
+                kept: _,
+                computing: _,
+                single: _,
+                stuck: _,
+            },
+        stacks: Stacks { room: _, first: _ },
+    } = Tuning::default();
+    let tuned = |tuning| Limits {
+        tuning,
+        ..Limits::default()
+    };
+    let often = |during| Tuning {
+        collection: Collection { during, after: 0 },
+        ..Tuning::default()
+    };
+    let plain = Tuning {
+        collection: Collection {
+            during: usize::MAX,
+            after: usize::MAX,
+        },
+        shortcuts: Shortcuts {
+            computing: true,
+            ..Shortcuts::NONE
+        },
+        stacks: Stacks::SMALLEST,
+    };
+    vec![
+        // A collection at every turn of the machine, and at every turn it
+        // may run at where a run wrote an older cell several times
+        // between two: no rule holds a value a collection moves.
+        (tuned(often(0)), "where collections run at every turn"),
+        (tuned(often(1)), "where collections run often"),
+        // No shortcut, no collection, and the walks on the smallest
+        // stacks, crossing to another often.
+        (
+            tuned(plain),
+            "with no shortcut, no collection and the smallest stacks",
+        ),
+        // A function computed in binary that has a definition answers by
+        // it: on the numbers the programs write, in more steps than a
+        // test waits for, so within a smaller bound.
+        (
+            Limits {
+                steps: 1 << 22,
+                ..tuned(Tuning {
+                    shortcuts: Shortcuts {
+                        computing: false,
+                        ..Shortcuts::ALL
+                    },
+                    ..Tuning::default()
+                })
+            },
+            "where a function computed in binary answers by its definition",
+        ),
+    ]
 }

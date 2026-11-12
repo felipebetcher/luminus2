@@ -5,7 +5,7 @@
 use std::fmt::Write;
 
 use luminus_elaborator::{BlockSource, Elaborated, Header, Names, Program, blocks, elaborate};
-use luminus_kernel::{Collection, Kernel, Limits, Part, Region};
+use luminus_kernel::{Collection, Kernel, Limits, Part, Region, Tuning};
 use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
 
@@ -47,7 +47,10 @@ fn elaborated_within(text: &str, limits: Limits) -> Vec<Elaborated> {
         };
         for during in [0, 1] {
             let often = Limits {
-                collection: Collection { during, after: 0 },
+                tuning: Tuning {
+                    collection: Collection { during, after: 0 },
+                    ..Tuning::default()
+                },
                 ..limits
             };
             assert_eq!(written(&elaborated_under(text, often).0), written(&all));
@@ -1282,7 +1285,10 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
     );
     for (during, after) in [(0, 0), (1, 0), (7, 3), (100, 0), (1_000, 256), (50, 1_000)] {
         let limits = Limits {
-            collection: Collection { during, after },
+            tuning: Tuning {
+                collection: Collection { during, after },
+                ..Tuning::default()
+            },
             ..Limits::default()
         };
         elaborated_under(&text, limits);
@@ -1364,7 +1370,10 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
             .map(|&(during, after)| {
                 let limits = Limits {
                     space: space * LENGTH,
-                    collection: Collection { during, after },
+                    tuning: Tuning {
+                        collection: Collection { during, after },
+                        ..Tuning::default()
+                    },
                     ..Limits::default()
                 };
                 let text = text.clone();

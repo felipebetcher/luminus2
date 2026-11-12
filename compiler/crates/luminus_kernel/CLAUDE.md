@@ -363,10 +363,17 @@ could stand here.
   - a cell of a value older than the run is written only through
     `Region::unfold`, `force`, `solve` and `give`, which note it.
   A build with assertions checks after each marking that nothing kept
-  names a value dropped. `Limits::collection` says when a collection
+  names a value dropped. `Tuning::collection` says when a collection
   runs and changes no answer: the programs of `tests/` and the tests of
   the elaborator are checked again with one at every turn, and with one
   at every turn it may run at, and must say the same.
+- `Limits` holds the bounds of a check, which only refuse, and its
+  `Tuning`, which changes no answer: when a collection runs, the sizes
+  of the stacks a walk grows, and the shortcuts (`Shortcuts`), each
+  read at the one place it is taken. A shortcut that is off takes the
+  plain path it stands for, and the programs of `tests/` are checked
+  again with each off (`luminus_cli/tests/runner`). A new memo or a new
+  shortcut gets its switch there.
 - The cell of a neutral holds one step, or, once an opening ended at a
   value that is no neutral with nothing read that rests on a refinement,
   that value (`NeutralNode::whole`). A cell a rule that compares filled

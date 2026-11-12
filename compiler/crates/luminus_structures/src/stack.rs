@@ -12,7 +12,7 @@
 //! Here a new stack is the stack of a thread, which needs nothing but the
 //! standard library: the thread that ran out hands the level over and
 //! waits, so one thread runs at a time and the two never share anything.
-//! Each stack is twice the one before, from `FIRST` up to `LARGEST`. A
+//! Each stack is twice the one before, from `Stacks::first` up to `LARGEST`. A
 //! thread is kept until its `GrowingStack` is dropped, parked while its
 //! stack is not in use, so its pages are touched once and a walk that
 //! goes back to a depth it left finds the stack there.
@@ -50,12 +50,6 @@ use std::thread::{JoinHandle, Thread};
 /// What is kept free at the end of a stack: more than a level of any
 /// walk uses between two calls of `deeper`.
 const RED_ZONE: usize = 256 << 10;
-/// What a thread that nothing sized is taken to have below the place
-/// where its `GrowingStack` is made. The standard library gives a thread
-/// two megabytes.
-const ROOM: usize = 1 << 20;
-/// The first stack grown.
-const FIRST: usize = 8 << 20;
 /// The largest stack grown: those after it are of this size.
 const LARGEST: usize = 1 << 30;
 /// How many times a side looks for the other's answer before it parks.
@@ -94,6 +88,38 @@ struct Segment {
     size: usize,
 }
 
+/// The sizes a `GrowingStack` starts from. They change no answer: a
+/// walk on small stacks crosses to another more often, and reaches the
+/// same depth within the same limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stacks {
+    /// What the thread a `GrowingStack` is made on is taken to have below
+    /// the place where it is made, the red zone included.
+    pub room: usize,
+    /// The first stack grown. Each after it is twice the one before.
+    pub first: usize,
+}
+
+impl Stacks {
+    /// The smallest sizes a walk runs on: a level beyond the red zone on
+    /// the thread it began on, and on the first stack it grows.
+    pub const SMALLEST: Self = Self {
+        room: RED_ZONE + (64 << 10),
+        first: RED_ZONE + (64 << 10),
+    };
+}
+
+impl Default for Stacks {
+    /// The standard library gives a thread two megabytes; half of it is
+    /// taken to be below the caller.
+    fn default() -> Self {
+        Self {
+            room: 1 << 20,
+            first: 8 << 20,
+        }
+    }
+}
+
 /// The stacks of one walk: that of the thread it began on, and those it
 /// grew.
 pub struct GrowingStack {
@@ -107,6 +133,8 @@ pub struct GrowingStack {
     limit: usize,
     /// The bytes of the stacks grown so far.
     grown: usize,
+    /// The size of the first stack grown.
+    first: usize,
 }
 
 /// The address of a local of the caller, which is where its stack is.
@@ -118,16 +146,17 @@ fn here() -> usize {
 
 impl GrowingStack {
     /// The stack of the thread this is called on, which may grow by
-    /// `limit` bytes. The thread has at least a megabyte below the
-    /// caller, as any thread the standard library starts.
+    /// `limit` bytes. The thread has at least `stacks.room` below the
+    /// caller.
     #[must_use]
-    pub fn new(limit: usize) -> Self {
+    pub fn new(limit: usize, stacks: Stacks) -> Self {
         Self {
-            floor: here().saturating_sub(ROOM - RED_ZONE),
+            floor: here().saturating_sub(stacks.room.saturating_sub(RED_ZONE)),
             floors: Vec::new(),
             segments: Vec::new(),
             limit,
             grown: 0,
+            first: stacks.first.max(RED_ZONE),
         }
     }
 
@@ -142,7 +171,7 @@ impl GrowingStack {
         let level = self.floors.len();
         if level == self.segments.len() {
             let size = match self.segments.last() {
-                None => FIRST,
+                None => self.first,
                 Some(last) => (last.size * 2).min(LARGEST),
             };
             if self.grown.checked_add(size)? > self.limit {

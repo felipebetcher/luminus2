@@ -163,7 +163,7 @@ impl<'s> Facts<'s> {
             trail: Vec::new(),
             blamed: None,
             budget: limits.steps,
-            stack: GrowingStack::new(limits.stack),
+            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
         }
     }
 

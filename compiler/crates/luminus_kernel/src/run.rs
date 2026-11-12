@@ -1,5 +1,6 @@
 //! Who runs the rules, and what a rule answers.
 
+use luminus_structures::Stacks;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -413,8 +414,8 @@ impl<U> From<Wrong> for Refusal<U> {
     }
 }
 
-/// The bounds of one check. A bound only refuses: no answer depends on
-/// one.
+/// The bounds of one check, and how it runs within them. A bound only
+/// refuses: no answer depends on one, and none depends on the tuning.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// The steps of evaluation and of conversion.
@@ -428,10 +429,74 @@ pub struct Limits {
     /// machine may hold once what nothing reaches is dropped
     /// (`collect.rs`). It is asked while the machine runs.
     pub space: usize,
-    /// When a collection runs. It is no bound: no answer depends on it.
-    pub collection: Collection,
+    /// How the check runs. It is no bound: no answer depends on it.
+    pub tuning: Tuning,
 }
 
+/// What changes the work of a check and none of its answers. The tests
+/// run each program with every field at its extremes, and compare.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tuning {
+    /// When a collection runs.
+    pub collection: Collection,
+    /// Which shortcuts the rules take.
+    pub shortcuts: Shortcuts,
+    /// The sizes the stacks of a walk start from.
+    pub stacks: Stacks,
+}
+
+/// The shortcuts of the rules, each of which saves work and changes no
+/// answer: with one off, the rule takes the plain path it stands for.
+/// Each is read at the one place it is taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcuts {
+    /// An answer kept is read again: the pairs found equal, the type
+    /// found for a term or a neutral, the elimination on a weak head, the
+    /// class of a type, whether a type holds a code address, what a term
+    /// reads, whether a member is an action by its type, whether a
+    /// `type` needs a tag, the binders a function type calls through,
+    /// and the positions of a member skipped by conversion. Off, each is
+    /// found again where it is asked. What is shared rather than
+    /// answered (the neutral of a mention, the instance of a path, the
+    /// level of a site) is not a shortcut.
+    pub kept: bool,
+    /// A call of a function the rules compute and the block defines is
+    /// computed in binary on closed numbers (`numbers.rs`). Off, the
+    /// definition answers. A function computed with no definition is
+    /// computed either way, and each is still read as a head of the
+    /// arithmetic of conversion: those are rules, and no shortcut.
+    pub computing: bool,
+    /// Two values known to be of a proposition or a token type are equal
+    /// before either is opened (`convert.rs`, `single`). Off, they are
+    /// compared by their parts, and by their type where the parts differ.
+    pub single: bool,
+    /// A neutral found to open no further is not opened again while
+    /// nothing it could wait on changed (`Region::stuck`).
+    pub stuck: bool,
+}
+
+impl Shortcuts {
+    /// Every shortcut taken.
+    pub const ALL: Self = Self {
+        kept: true,
+        computing: true,
+        single: true,
+        stuck: true,
+    };
+    /// None taken.
+    pub const NONE: Self = Self {
+        kept: false,
+        computing: false,
+        single: false,
+        stuck: false,
+    };
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
 /// When what a run of the machine made and nothing reaches is dropped
 /// (`collect.rs`). With both numbers at zero a collection runs at every
 /// turn of the machine, which is how the tests show that no rule holds
@@ -440,7 +505,7 @@ pub struct Limits {
 /// collection. `after` says how much a run may leave that nothing
 /// reaches, which the check then holds to its end, so the bound of
 /// space is said for one `after`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Collection {
     /// During a run: once the run made this many nodes, and four times
     /// what the collection before left, so the passes of a run that
@@ -469,7 +534,7 @@ impl Default for Limits {
             steps: 1 << 28,
             stack: 2 << 30,
             space: 16 << 30,
-            collection: Collection::default(),
+            tuning: Tuning::default(),
         }
     }
 }

@@ -867,7 +867,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         }
         let key = (former.source.0, former.member);
-        if let Some(known) = self.state.region.tags.get(&key) {
+        if self.state.shortcuts.kept
+            && let Some(known) = self.state.region.tags.get(&key)
+        {
             return Ok(*known);
         }
         let root = self.state.root;
