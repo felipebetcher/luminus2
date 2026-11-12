@@ -164,12 +164,39 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   alone. A step that opens a neutral by comparing, a cast, a `match` on
   a proof and this, is in one list, `compared_step`, which
   `Check::weak_head` and conversion both ask.
+- `join.rs` is the join point: a function bound by a statement of a
+  sequence, typed in the scope around it under its own name, whose
+  name is never a value. Its statement states its list over its own
+  binders, or that it is `unbounded`; a call of it inside its function
+  is read against its binders where it stands (`termination.rs`, a body
+  in work is a member or a join point). While its sequence is typed its
+  name is a variable whose calls run what its function runs
+  (`Origin::Join`); an evaluated sequence gives it the head
+  `Head::Join`, the sequence and the cursor of its statement, which
+  opens behind the guard of a list and compares as one statement of
+  one term. Its function reads what is around it but a value used once
+  (`JoinCaptured`), and its name stands only as a callee
+  (`JoinNotCalled`).
+- What may not end: a definition states it with its list
+  (`Termination::may_not_end`). The rule of a mention of one, and an
+  `unbounded` join point, say so of the definition in work and are
+  refused where nothing runs or in a tracked function
+  (`MayNotEndErased`, LUS5003); admission refuses a definition stated
+  to end that holds one (`MayNotEnd`). Such a definition never
+  unfolds.
+- A driver that binds a statement in front of the statement in work
+  marks where that statement began (`Check::statement_depth`) and
+  writes the one in front inside `Check::in_front`: the replay stands
+  its events where the statement began, as the kernel walks it among
+  the statements of its sequence (`Event::Front`).
 - `termination.rs` is termination. A block states for each definition a
   list of parameters and ranks and the position its cycle of calls was
   whole at. The rule of a mention logs a mention, in a body, of a
   definition of the block whose cycle is not whole (`Run::whole`); the
   rule of a call adds what each argument is of the parameters of the
-  definition in work, read off its value; `stated_termination` compares
+  definition in work, read off its value where the call stands, or,
+  for an argument still an unknown, when the mentions are taken;
+  `stated_termination` compares
   each with the lists. A driver says which body it walks
   (`caller_begins`, `caller_ends`). A definition of the block in work
   unfolds only where its cycle is whole, and a call of one whose list

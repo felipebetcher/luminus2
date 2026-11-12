@@ -603,8 +603,9 @@ never a loop ([Definitions](syntax.md#definitions)).
   taken, at its type read over those values, and the type of the value may name
   them. What else is known is what the value of the exit says: an invariant
   need not hold at an exit, and what the body learned stays in it.
-- **Tokens.** A value used once from outside that the body uses and does not
-  write enters the loop, which **carries** it. At every call, and at every
+- **Tokens.** The body reads the locals around it as they are, a loop being
+  no value that holds them. A value used once from outside that the body uses
+  and does not write enters the loop, which **carries** it. At every call, and at every
   exit that does not take it, it is in scope at its carried type (below), read
   over the current values of the written variables, and after the loop it has
   that type with its opened parts as at the exit taken. So the body takes it

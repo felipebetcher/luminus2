@@ -253,11 +253,12 @@ built yet, and what is open.
 - A row of a `match` reached on two paths is checked on each, where
   `syntax.md` asks one body checked once with its names as variables:
   the body once for each leaf that takes it, exponential for or-patterns
-  over many places. What it asks, for phase 16, whose `loop` is the same
-  thing: a function that is code of the function around it and never a
-  value, a kind of function beside the three, bound by a statement in
-  front of the `match` and called at each leaf with the names of the
-  row. Its body may read the locals around it, since nothing closes over
+  over many places. The statement it needs exists: the join point
+  (`luminus_kernel`, `join.rs`), which `loop` and local recursion use.
+  What is left, for the second session of phase 16, is binding it in
+  front of the `match` before the tree is walked, the statement
+  reserved in front (below), and calling it at each leaf with the
+  names of the row. Its body may read the locals around it, since nothing closes over
   them; the count logs the body once, skipped where it stands, and
   replays it at each call (`count.rs`, `Splice`); its name where no call
   stands is an erased function used where it runs. Evaluation,
@@ -291,6 +292,26 @@ built yet, and what is open.
   takes a value apart defines what its unification solved; a scrutinee
   that is fields of records from a name is then the nested pattern on
   the name.
+- What is read after a part that writes is found off the syntax, on
+  the way out of the part (`luminus_elaborator`, `loops.rs`,
+  `read_after`): a name written later on that way, or handed on by a
+  part or a loop around it. A name the program reads only through a
+  path the syntax does not show, as a jump of a loop around it whose
+  name is not written after the part, is not handed out, and a loop
+  whose body never leaves is counted as leaving (`tests/meetings/
+  waits.txt`, phase 16b).
+- While the sequence that binds it is typed, a join point's name is a
+  variable (`join.rs`): a value a loop gives does not compute in a type
+  written after it in the same block, where the theory would unfold the
+  call on closed arguments. An evaluated sequence opens it. Giving the
+  name its head while the sequence is typed asks the head of a
+  sequence not yet written.
+- A `match` on a value in the program runs where a value nothing keeps
+  flows (`count.rs`, `taken`), as a call there does: a binding of a
+  proposition that is not written `ghost` and takes a value used once
+  apart uses it. Whether the class of the binder (ghost) or what runs
+  decides there is read from `syntax.md`, Blocks, as "runs once and is
+  counted once, at the class of the binder"; the count takes what runs.
 - A part whose walk waited on an unknown, and which gives a new value
   once it is walked, is refused (LUS2002) unless it is the whole value of
   the statement still in work: terms were written around where it stood,

@@ -793,7 +793,9 @@ runs is LUS5002: no call there is a jump ([`loop`](values.md#loop)).
 **Recursion.** A function that calls itself, through `self`, a label or a
 forward declaration, ends: structurally on a parameter or a written `fuel`, or
 by a measure the checker finds ([Termination](#termination),
-[`loop`](values.md#loop)). A tracked function ends, whatever it calls.
+[`loop`](values.md#loop)). A tracked function ends, whatever it calls. One
+written in a body is, as any function that runs, closed over erased variables
+only (LUS4004): what it needs of the program it takes as binders.
 
 ## `match`
 
@@ -1067,7 +1069,8 @@ e;` (below).
 **Writes.** `mutable path = e;` is the only write. Through an address, or on a
 local with an address, it writes a cell and asks its whole access
 ([Cells and paths](memory.md)). On any other local it rebinds the name for the
-rest of the block. A top-level definition is never written (LUS2040); a cell of
+rest of the block, to a value of the type of the local it hides (LUS2001
+otherwise). A top-level definition is never written (LUS2040); a cell of
 static memory is written through its address. A write in a `match` branch
 reaches the enclosing block ([`match`](#match)); one in a `loop` to a local
 bound outside it makes the local a written variable of the loop

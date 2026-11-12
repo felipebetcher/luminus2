@@ -979,6 +979,45 @@ What phase 14 leaves to those after it:
 - Phases 31 and 32: the record of a computed constant is keyed by the
   structure of its closed term.
 
+What phase 16 leaves to those after it:
+
+- A function the code around it calls, a `loop`, a function written in
+  a body that calls itself, is a join point (`luminus_kernel`,
+  `join.rs`): one statement of a sequence, its function under its own
+  name, its list over its own binders or `unbounded`. A new use of a
+  body bound once and jumped to binds one, as `loops.rs` does
+  (`join_in`, `recursive_join`); a statement whose body is the rest of
+  its sequence, a label in a flat sequence, is a fifth kind of statement
+  read by the same head, whose cursor then names where the sequence
+  goes on (`Head::Join`).
+- Phase 16b, the second session of this phase: the statement reserved
+  in front, and its users: the join point after a part that holds a
+  jump and that code follows (LUS9003 today), a row reached on several
+  paths checked once, an or-pattern in a binding with `else`, a part
+  that waited and then gives a new value, a member not decided yet named
+  in front inside a tuple (`pairs=all`), the block written again for
+  actions and for kinds, a `type` in a block, a function a block binds
+  with a key, LUS2034, and what may not end followed through a record;
+  and the lines of `tests/meetings/waits.txt` that name it: a loop with
+  no exit that agrees with every value used once, the mark of a field
+  of the value of a loop, an instance found through it, a rule of
+  computation proved through it.
+- Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
+  a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
+  until then a loop with no list and no fuel is LUS5005 with its ways
+  out.
+- Phase 24: a token a loop carries keeps its type at the entry; where a
+  call or an exit gives it another, the rounds that open parts and the
+  choice of the token that comes back are the search's. A carried
+  value taken on an exit is the same question.
+- Phases 22 and 23: a write through a field, an index or an address,
+  and a local with an address a loop writes (LUS9003 today).
+- Phase 27: a call of a join point that is no jump, where nothing runs
+  or in local recursion, compiles as a call; LUS5002 is the source's
+  rule and the kernel checks nothing of it.
+- What is read after a part that writes, and the opacity of a join
+  point while its sequence is typed: `README.md`, Open.
+
 What the round on one answer for each question leaves:
 
 - The elaborator's refusals that name a rule are not checked against the

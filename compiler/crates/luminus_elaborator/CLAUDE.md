@@ -89,6 +89,19 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
+- `loops`: a write to a local, a `loop`, and a function written in a
+  body that calls itself. A write binds a new local of the name. A part
+  that writes a local bound outside it gives the tuple of what is read
+  of its writes on its way out and of its value, opened in front; a
+  loop is a join point bound in front (`luminus_kernel`, `join.rs`),
+  whose binders are its written variables, what it carries and its
+  invariants. An end of a part is a block checked against that part's
+  tuple type, where a jump stands; a jump anywhere else in code that
+  runs is LUS5002. A function in a body whose body names `self` or its
+  label is a join point called with its binders. What each part writes
+  is read once a statement by the walk of `blocks`.
+- `marks`: what the prefixes at the head of a node say, read in one
+  place (`marking`), which every reader of a mark goes through.
 - `walk`: a step of the walk that reads a type not known yet, kept on
   the unknown it waits on and taken up, in the scope it stood in, when
   the unknown is solved.
@@ -229,19 +242,25 @@ function is expected, a key `name: constant T` on a binder of a definition or of
 declared function, `constant` at the head of the type of a statement,
 `name = constant e`, and `constant e` elsewhere, which is bound in
 front of its statement as a constant where code runs and changes
-nothing where nothing runs or at the top level.
+nothing where nothing runs or at the top level, a write to a local,
+`loop` with its calls, its `break`, its invariants and `unbounded`,
+and a function written in a body that calls itself by `self` or by its
+label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision fills; the value unification
-would give, in the message of LUS2021; a write; a path
+would give, in the message of LUS2021; a write through a field or an
+address; a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a row
 reached on two paths checked once, which is checked on each today; a `type`
 in a block; an or-pattern in a binding with `else`, whose sides and
 exits no statement holds together; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
-`self` in a function written in a body, and the label of a function,
-which wait for `loop`; the edge to `std.memory` of a file that writes a
+a call of a loop from a part that code follows, which waits for a join
+point after that part; a loop whose carried token changes its type,
+which waits for the search for tokens; an inferred measure (LUS5005),
+which waits for decided arithmetic; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`

@@ -104,6 +104,21 @@ needs it, as a definition does. A record, which is a tuple type or a
 is a statement that binds a name for each field, a field is a projection,
 and conversion has eta for it.
 
+A loop, a function written in a body that calls itself, and the code a
+jump goes to are one statement: a join point, a function bound by a
+statement of its sequence, typed in the scope around it under its own
+name, whose name is never a value (`luminus_kernel`, `join.rs`). It is
+code of the function around it: it reads the locals around it, refined
+or bound to values, with nothing closed over, and a value used once it
+is given as an argument. Its statement states the binders its calls go
+down by, or that it is `unbounded`. An evaluated sequence gives its name
+a head that opens behind the guard of a list, so nothing holds a cycle.
+A write to a local is a new binding of the name; a part that writes a
+local bound outside it gives what is read of its writes beside its
+value, opened in front of its statement, so a sequence stays flat. A
+statement bound in front of another is counted where that one began,
+as the kernel walks it among the statements of its sequence.
+
 ## Depth
 
 No walk is refused for the depth of the stack of a thread. Evaluation is
@@ -515,6 +530,14 @@ closed. So nothing unfolds before it is known to end, the typing of a
 body does not lean on whether its own cycle ends, and the kernel and the
 elaborator compare the same. The kernel takes the types of a block and
 then its bodies, so it keeps no answer from one position to another.
+
+A definition states too whether it may not end: it holds an `unbounded`
+loop or mentions a definition that may not end. Such a definition never
+unfolds, and stands nowhere nothing runs (LUS5003). The kernel checks
+only that one stated to end holds no such part: stating it of one that
+ends only keeps it from unfolding. The elaborator sets it on a whole
+cycle when one of its members holds such a part, since each mentions
+the others.
 
 The elaborator closes a cycle when the statement that gives its last body
 stands: the strongly connected parts of the definitions still open, each
