@@ -1005,24 +1005,54 @@ What phase 16 leaves to those after it:
   listed with why. A part that jumps out of itself and is no end is the
   whole value of its statement: a statement form that takes a value
   some other way (a pattern) joins `loops::label` where it walks it.
-- Phase 16c, the third session of this phase: the statement reserved in
-  front (`Check::reserve`, filled by a closure in the scope and position
-  it was opened at), and its users: a part that waited and then gives a
-  new value, a row reached on several paths checked once (an exact
-  count of the rows each leaf takes, since a row checked as a join point
-  loses the refinement of its one path), an or-pattern in a binding
-  with `else` (its sides go on with a label), the block written again
-  for actions and for kinds, a `type` in a block and a function a block
-  binds with a key (one mechanism: a member written over the locals it
-  mentions), LUS2034, and what may not end followed through a record;
-  and the lines of `tests/meetings/waits.txt` that name it: a rule of
-  computation proved through a loop is a mismatch inside its `break`.
-  First, the shape that recurred three times in part B's loop code: two
-  types written for the same thing compared with the kernel's rule,
-  which refuses on an unknown, where the elaborator's waits (the body
-  against its function's result, a part's value against the type
-  expected of it, the exit). Each was fixed by hand; make the wrong
-  comparison one that cannot be written there.
+- Phase 16c built: one rule compares a part with the type asked, and
+  the run says what it does at an unknown (`Run::comparison_stuck`);
+  `Rebinding`, the one writer of a join point's types over its own
+  binders; the statement reserved in front (`Check::reserve`,
+  `settle_reserved`), whose value is an unknown, for a call or a `match`
+  whose walk waits; a row of a `match` reached on several paths, counted
+  exactly by a walk of the tree that writes nothing (`Check::probe`) and
+  bound as a join point, termination reading a binder of a join point
+  its function never calls as the least of what its calls gave; an
+  or-pattern in a binding with `else`, a label whose body is the rest of
+  the block; LUS2034 (`UndecidedPath`); a function with a key and a
+  `type` a block binds, members written over the locals they mention
+  (`luminus_elaborator`, `local.rs`); the four lines of `waits.txt`. A
+  new member a block binds by name goes through `local::over_locals`.
+- Phase 16d, the fourth session of this phase, owes:
+  - What may not end, followed through a record (`syntax.md`, May not
+    end, In a record). Today a mention of what may not end anywhere makes
+    the definition in work one (`typing.rs`, the rule of a mention;
+    `termination.rs`, `may_not_end`), so `make(x).size` where code must
+    end is LUS5003. The design: `Termination` states, beside its bit,
+    the field paths where the definition's value or its result holds
+    what may not end (a path of any depth: the earlier compiler's fixed
+    depth was the hole). The kernel marks the positions that hold, as
+    `at_value_of_definition` marks the whole value (the value of a
+    definition, a function's result, a field of a constructor or a tuple
+    in such a position, a branch and the result of a sequence there); a
+    mention there adds its path in place of setting the bit, and the
+    admission checks every path logged is stated (stating more only
+    refuses more, so no rank is needed). A projection of a stated path
+    of a call of such a definition is a mention; a field whose declared
+    type is a function that takes or gives a value used once counts for
+    none of this, read off the constructor where it is asked.
+  - The block written again for actions and for kinds, as a wait to the
+    end of the block: a binding of a call of a member not decided yet is
+    reserved, its value an unknown decided when the block ends, and a
+    kind that reads a `type` lacking constructors waits on its unknown;
+    the statements whose work waits on those stay open to the end of the
+    block, and `Answer::Again` goes. A verdict that leans on a statement
+    reserved and not settled, as on a member not decided yet, closes
+    `late` in `tests/elaboration/order.lus` (LUS2002 today): the call a
+    function is given to read what the function runs before a part of
+    its body settled.
+  - A row a binding with `else` reaches on several paths is written at
+    each leaf (`rows.rs`, `statements` and `sides_with_exits` share no
+    body); the join point of `match_rows` serves it once the block's
+    sequence is at hand there.
+  - The oracle owes a mutant for `UndecidedPath`: no operator makes a
+    statement or a binder a constant.
 - Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
   a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
   until then a loop with no list and no fuel is LUS5005 with its ways
@@ -1184,7 +1214,7 @@ What the round on one answer for each question leaves:
     `values.md`: Literals, Operators.
 14. Done. Constants and keys. `values.md`: Constants and keys.
 15. Done. Traits and instances. `tokens.md`: Traits and instances.
-16. Done in parts A and B; part C, the statement reserved in front and what the phase still owes ("Phase 16c" below), is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
+16. Done in parts A, B and C; part D, what may not end through a record and the wait to the end of a block ("Phase 16d" below), is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
 
