@@ -1,0 +1,16 @@
+// `ghost` before `function` at the head of the type of a binder states
+// the kind of the function, as it does before a function written with
+// its body: a field so typed takes an erased function of a type that
+// runs.
+Sides = free type { Left, Right };
+side = ghost function (n: Natural) -> Sides { .Left };
+external declared_side: ghost function (n: Natural) -> Sides;
+Chooser = ghost type { public (choose: ghost function (n: Natural) -> Sides) };
+defined: Chooser = .(side);
+declared: Chooser = .(declared_side);
+
+// `free` before `function` states no kind: it marks the binder.
+Runner = type { public (run: free function (n: Natural) -> Sides) };
+runs = function (n: Natural) -> Sides { .Right };
+runner: Runner = .(runs);
+erased_runner: Runner = .(side); //~ ERROR LUS2001

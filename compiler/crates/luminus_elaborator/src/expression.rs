@@ -1382,6 +1382,15 @@ pub(crate) fn unknown_constructor(
 pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
     let statement = check.run().statement;
     match statement.expression(declared_type) {
+        // `ghost` and `tracked` before `function` state its kind, which
+        // the function type holds: they mark no binder.
+        Expression::Marked {
+            mark: Some(Mark::Ghost | Mark::Tracked),
+            constant: false,
+            operand,
+        } if matches!(statement.expression(operand), Expression::Function { .. }) => {
+            (None, false, declared_type)
+        }
         Expression::Marked {
             mark,
             constant,
