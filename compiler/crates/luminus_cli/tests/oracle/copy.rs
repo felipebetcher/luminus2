@@ -94,6 +94,9 @@ pub enum Edit {
     /// A statement that binds a join point states it goes down by no
     /// list.
     JoinOrder { statement: usize },
+    /// A binder of the function of a join point, and of its type, made
+    /// a key.
+    JoinKey { statement: usize, binder: usize },
     /// A number or a list stated at the type `Poison`.
     NumberType,
     /// A number of 97 bits.
@@ -887,11 +890,21 @@ impl<'b> Copy<'b> {
                         } => {
                             // The function, or a label's entry, stands under
                             // the name too.
+                            let key = match edit {
+                                Some(Edit::JoinKey { statement, binder })
+                                    if statement == position =>
+                                {
+                                    Some(Edit::Key { binder })
+                                }
+                                _ => None,
+                            };
+                            self.forced = key.clone();
                             let type_ = self.typed(|copy| copy.term(type_));
                             let variable = self.bind();
                             names.push((variable, self.name(name)));
                             let label = matches!(ends, luminus_terms::Ends::Rest(_));
                             self.join_next = !label;
+                            self.forced = key;
                             let value = self.term(value);
                             let ends = match ends {
                                 // The parameters of a label are names

@@ -168,6 +168,12 @@ pub enum Operator {
     /// stated to go down by none: it calls itself, as `unbounded` says of
     /// a loop that does, so no call of it goes down by an empty list.
     JoinOrder,
+    /// A binder of a join point that goes down by a list, or is
+    /// `unbounded`, is made a key in its type and in its function alike:
+    /// the binder is what each call of the join point gives it, a value
+    /// each round of the program passes on, so the checker cannot fix
+    /// it, and a constant there is on a path it does not decide.
+    JoinKey,
     /// A definition that may not end is stated to end: it holds an
     /// `unbounded` loop or mentions one stated not to end, so a reason
     /// stands against what is stated.
@@ -454,7 +460,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     }
                     // A label's body is the rest of its sequence, which no
                     // list is stated of.
-                    SequenceStatement::Join { ends, .. } => {
+                    SequenceStatement::Join { ends, type_, .. } => {
                         if !matches!(
                             ends,
                             luminus_terms::Ends::Order(&[]) | luminus_terms::Ends::Rest(_)
@@ -464,6 +470,18 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                                 Operator::JoinOrder,
                                 at,
                                 Edit::JoinOrder { statement },
+                            );
+                        }
+                        if !matches!(ends, luminus_terms::Ends::Rest(_))
+                            && let Form::FunctionType { binders, .. } = block.form(type_)
+                            && let Some(binder) =
+                                (0..binders.len()).find(|&binder| !binders.get(binder).constant)
+                        {
+                            term(
+                                found,
+                                Operator::JoinKey,
+                                at,
+                                Edit::JoinKey { statement, binder },
                             );
                         }
                     }
