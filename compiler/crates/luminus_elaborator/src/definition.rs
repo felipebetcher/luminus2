@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
-    Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Value, Wrong,
-    rule_stands,
+    Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Typed, Value,
+    Wrong, rule_stands,
 };
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
@@ -960,7 +960,7 @@ fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<U
     let term = check
         .declared_type(|check| match crate::some::formed(check, node)? {
             Some(some) => Ok(some),
-            None => crate::expression::type_form(check, node),
+            None => Ok(parts(&crate::expression::type_form(check, node)?)),
         })
         .map_err(|stop| blame(check, stop, at_node(node)))?;
     let environment = check.run().writer.environment_now();
@@ -1150,11 +1150,13 @@ fn type_definition(
     check.declaring(true);
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
-    let sort = |check: &mut Ck<'_>| Ok(parts(&check.sort(Fresh::NEW, class)?));
+    let sort = |check: &mut Ck<'_>| Ok(check.sort(Fresh::NEW, class)?);
     let former_type = if all.is_empty() {
-        sort(check)?.0
+        sort(check)?.term()
     } else {
-        binders_to(check, None, false, &as_written(&all), sort)?.0
+        binders_to(check, None, false, &as_written(&all), sort)?
+            .0
+            .term()
     };
     finish(check, first)?;
     let stated = stated_parameters(check, &all, &declared);
@@ -1218,7 +1220,7 @@ fn type_definition(
         let binders: Vec<Node> = parameters.iter().chain(&fields).copied().collect();
         let depth = check.run().scope.len();
         let result = |check: &mut Ck<'_>| match form.result {
-            Some(result) => Ok(parts(&infer(check, result)?)),
+            Some(result) => infer(check, result),
             None if stated == all.len() => at_parameters(check, former, depth, stated),
             // The type at the parameters alone is no type: an index is
             // what the constructor says it is.
@@ -1229,15 +1231,17 @@ fn type_definition(
             )),
         };
         let type_ = if binders.is_empty() {
-            let (term, sort) = result(check)?;
+            let typed = result(check)?;
             check
-                .is_sort(sort)
+                .is_sort(typed.type_())
                 .map_err(|refusal| blame(check, refusal.into(), at_node(constructor)))?;
-            term
+            typed.term()
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?.0
+            binders_to(check, Some(Kind::Runs), true, &as_written(&binders), result)?
+                .0
+                .term()
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);
@@ -1446,10 +1450,10 @@ fn at_parameters(
     former: Member,
     depth: usize,
     count: usize,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let head = own(check, former)?;
     if count == 0 {
-        return Ok(parts(&head));
+        return Ok(head);
     }
     let subject = check.subject();
     let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
@@ -1458,5 +1462,5 @@ fn at_parameters(
         };
         Ok::<_, Stop>(check.variable(Fresh::NEW, local)?)
     })?;
-    Ok(parts(&applied))
+    Ok(applied)
 }

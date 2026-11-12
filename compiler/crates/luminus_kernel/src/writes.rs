@@ -11,7 +11,7 @@ use crate::action::Verdict;
 use crate::check::Check;
 use crate::quote::{Escape, Target, quote};
 use crate::run::{Refusal, Wrong};
-use crate::typed::{Expected, Typed, Writes};
+use crate::typed::{Expected, Typed, Writes, Writing};
 use crate::typing::Sequence;
 use crate::value::Value;
 
@@ -141,7 +141,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         let variable = writer.builder.bind();
         let name = writer.builder.name(name);
         statements.names.push((variable, Some(name)));
-        writer.stand_in(sequence.inside());
+        writer.stand_in(crate::typed::Fresh::NEW, sequence.inside());
         Ok(binding)
     }
 }

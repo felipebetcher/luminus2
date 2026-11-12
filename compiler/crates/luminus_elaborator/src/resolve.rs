@@ -33,9 +33,8 @@ use crate::names::{Found, Module, Names, Program, Reached, Stands};
 
 /// What a name stands for where it is written.
 pub(crate) enum Resolved<'s> {
-    /// A binder in scope: its local, and how many binders stand outside
-    /// it.
-    Local(Value<Unknown>, u32),
+    /// A binder in scope: its local.
+    Local(Value<Unknown>),
     /// A member of the block in work; none where its definition failed.
     Own(Option<Member>),
     /// A name of the file, or one a block binds to a module or a field.
@@ -53,7 +52,7 @@ pub(crate) fn resolve<'s>(run: &Elaboration<'s>, written: &'s str, head: bool) -
         return Resolved::Stands(stands);
     }
     if let Some(entry) = run.find(written) {
-        return Resolved::Local(entry.local, run.binders[entry.binder as usize].level);
+        return Resolved::Local(entry.local);
     }
     let now = run.statement_index;
     if let Some(own) = run.own.get(written).filter(|own| own.statement < now) {

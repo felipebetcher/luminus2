@@ -43,7 +43,8 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Acts, Block, Branch, BranchForm, Declaration, Form, FreezeError, Import, Known, Measure,
-    Member, Name, Never, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Written,
+    Member, Name, Never, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable,
+    Written,
 };
 
 use crate::check::Check;
@@ -94,6 +95,20 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn depth(&self) -> u32;
 
+    /// A kind as the builder writes it.
+    #[doc(hidden)]
+    fn kind(kind: luminus_terms::Kinded<Self::Unknown>) -> luminus_terms::Kinded<Unknown>;
+
+    /// Opens a binder inside every binder open, for a node to write:
+    /// none for a node that exists.
+    #[doc(hidden)]
+    fn bind(&mut self, node: Self::Node) -> Option<Variable>;
+
+    /// Stands in the environment of a scope a rule entered, for a node
+    /// to write.
+    #[doc(hidden)]
+    fn stand_in(&mut self, node: Self::Node, environment: Environment);
+
     /// A term written under `depth` binders as it stands under those
     /// open now, and the unknown it made for that, which whoever runs the
     /// rules is told of (`Run::made`).
@@ -138,6 +153,19 @@ impl Writing for Reads {
     fn depth(&self) -> u32 {
         0
     }
+
+    fn kind(kind: luminus_terms::Kinded<Never>) -> luminus_terms::Kinded<Unknown> {
+        match kind {
+            luminus_terms::Kinded::Is(kind) => luminus_terms::Kinded::Is(kind),
+            luminus_terms::Kinded::Waits(never) => match never {},
+        }
+    }
+
+    fn bind(&mut self, _node: Self::Node) -> Option<Variable> {
+        None
+    }
+
+    fn stand_in(&mut self, _node: Self::Node, _environment: Environment) {}
 
     fn raise(&mut self, term: Term, _depth: u32) -> (Term, Option<Never>) {
         (term, None)
@@ -195,6 +223,20 @@ impl Writing for Writer {
 
     fn depth(&self) -> u32 {
         self.builder.depth()
+    }
+
+    fn kind(kind: luminus_terms::Kinded<Unknown>) -> luminus_terms::Kinded<Unknown> {
+        kind
+    }
+
+    fn bind(&mut self, node: Fresh) -> Option<Variable> {
+        node.0.is_none().then(|| self.builder.bind())
+    }
+
+    fn stand_in(&mut self, node: Fresh, environment: Environment) {
+        if node.0.is_none() {
+            self.environment = environment;
+        }
     }
 
     fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
@@ -256,12 +298,6 @@ impl Writer {
     #[must_use]
     pub fn environment_now(&self) -> Environment {
         self.environment
-    }
-
-    /// Stands in the environment of another scope: a walk taken up where
-    /// it stood.
-    pub fn stand_in(&mut self, environment: Environment) {
-        self.environment = environment;
     }
 
     pub fn name(&mut self, text: &str) -> Name {
@@ -512,6 +548,11 @@ impl<U: Copy> Typed<U> {
     #[must_use]
     pub fn type_(&self) -> Value<U> {
         self.type_
+    }
+
+    /// How many binders were open in the writer where it was made.
+    pub(crate) fn depth(&self) -> u32 {
+        self.made.depth
     }
 
     /// Its term, to read. A term alone is no part of any rule.

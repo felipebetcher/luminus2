@@ -43,9 +43,7 @@ use luminus_kernel::{
 };
 use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
-use luminus_terms::{
-    Binder, Block, Branch, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown, Variable,
-};
+use luminus_terms::{Block, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown};
 
 use crate::front::Front;
 use crate::names::{
@@ -357,13 +355,6 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) provisional: Vec<Local<Unknown>>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
-
-    /// What the parts of a rule in work wrote, taken by the rule's caller.
-    pub(crate) written_binders: Vec<(Variable, Binder)>,
-    /// Each with how many binders stood around it when it was written.
-    pub(crate) written_terms: Vec<(Term, u32)>,
-    pub(crate) written_branches: Vec<Option<Branch>>,
-    pub(crate) written_names: Vec<Option<&'s str>>,
 }
 
 #[derive(Default)]
@@ -434,10 +425,6 @@ impl<'s> Elaboration<'s> {
             leans: Vec::new(),
             provisional: Vec::new(),
             defining: None,
-            written_binders: Vec::new(),
-            written_terms: Vec::new(),
-            written_branches: Vec::new(),
-            written_names: Vec::new(),
         }
     }
 
@@ -465,7 +452,8 @@ impl<'s> Elaboration<'s> {
         self.leave(0);
         self.alias_versions.truncate(1);
         self.aliases = 0;
-        self.writer.stand_in(Environment::EMPTY);
+        self.writer
+            .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unsettled.clear();
         self.unsettled_walks.clear();
         self.statements_open.clear();
@@ -482,10 +470,6 @@ impl<'s> Elaboration<'s> {
         self.fronts.clear();
         self.defining = None;
         self.block_types.clear();
-        self.written_binders.clear();
-        self.written_terms.clear();
-        self.written_branches.clear();
-        self.written_names.clear();
     }
 
     /// Brings a binder into scope, the innermost. O(1).
@@ -629,21 +613,6 @@ impl<'s> Elaboration<'s> {
             dead: false,
             refined: self.refined,
         });
-    }
-
-    /// Keeps a term a rule in work wrote, for the rule's caller.
-    pub(crate) fn push_term(&mut self, term: Term) {
-        self.written_terms.push((term, self.writer.depth()));
-    }
-
-    /// The terms written since `from`, each as it stands under the
-    /// binders open now.
-    pub(crate) fn take_terms(&mut self, from: usize) -> Vec<Term> {
-        let written = self.written_terms.split_off(from);
-        written
-            .into_iter()
-            .map(|(term, depth)| self.raised(term, depth))
-            .collect()
     }
 
     /// A term written under `depth` binders, as it stands under those

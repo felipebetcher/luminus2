@@ -50,6 +50,7 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
+use luminus_kernel::Writing as _;
 use luminus_kernel::{Arm, Equation, Hypothesis, Offer, Respects, Shape, Subject, Value, Wrong};
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::{Bound, Branch, Term, Unknown};
@@ -173,7 +174,11 @@ pub(crate) fn match_rows<'s>(
             gives: Gives::Body(body),
         })
         .collect();
-    front::body(check, |check| rows.tree(check, written, expected))
+    let typed = front::body(check, |check| {
+        let term = rows.tree(check, written, expected)?;
+        Ok(crate::expression::door(check, (term, expected)))
+    })?;
+    Ok(typed.term())
 }
 
 /// A binding by a pattern, as statements of the sequence being written:
@@ -744,7 +749,10 @@ impl Rows {
                     },
                     |check, hypothesis| stated(check, node, &hypothesis),
                     |check, offer| {
-                        check.run_mut().writer.stand_in(offer.inside);
+                        check
+                            .run_mut()
+                            .writer
+                            .stand_in(luminus_kernel::Fresh::NEW, offer.inside);
                         sync_refinement(check);
                         if let Arm::Constructor(number) = offer.arm {
                             let name = constructors[number as usize].name.clone();
@@ -755,7 +763,7 @@ impl Rows {
                         self.places.truncate(places);
                         let run = check.run_mut();
                         run.leave(depth);
-                        run.writer.stand_in(environment);
+                        run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
                         match offer.arm {
                             Arm::Constructor(number) => {
                                 written.borrow_mut().push((number, branch?));
@@ -782,11 +790,14 @@ impl Rows {
                             names,
                             equation,
                         } => {
-                            check.run_mut().writer.stand_in(inside);
+                            check
+                                .run_mut()
+                                .writer
+                                .stand_in(luminus_kernel::Fresh::NEW, inside);
                             let proved = respected(check, node, names, equation);
                             let run = check.run_mut();
                             run.leave(depth);
-                            run.writer.stand_in(environment);
+                            run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
                             let (goal, branch) = proved?;
                             respecting = Some(branch);
                             Ok(goal)
@@ -910,8 +921,10 @@ impl Rows {
         }
         let expected = offer.expected;
         let body = front::body(check, |check| {
-            check.nested(|check| self.tree(check, inner, expected))
-        })?;
+            let term = check.nested(|check| self.tree(check, inner, expected))?;
+            Ok(crate::expression::door(check, (term, expected)))
+        })?
+        .term();
         Ok(check
             .run_mut()
             .writer
@@ -1001,7 +1014,11 @@ impl Rows {
             names: Vec::new(),
             gives: Gives::Names,
         }];
-        let term = front::body(check, |check| self.tree(check, written, motive))?;
+        let term = front::body(check, |check| {
+            let term = self.tree(check, written, motive)?;
+            Ok(crate::expression::door(check, (term, motive)))
+        })?
+        .term();
         let order = self.order.take().unwrap_or_default();
         let Some((fields, signs)) = field_signs(check, motive)? else {
             return Err(Wrong::Malformed.into());
@@ -1209,13 +1226,16 @@ impl Rows {
                         |_, _, binding| bindings.push(binding),
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
-                            check.run_mut().writer.stand_in(offer.inside);
+                            check
+                                .run_mut()
+                                .writer
+                                .stand_in(luminus_kernel::Fresh::NEW, offer.inside);
                             sync_refinement(check);
                             let branch = self.branch(check, others, &numbers, place, &offer);
                             self.places.truncate(places);
                             let run = check.run_mut();
                             run.leave(depth);
-                            run.writer.stand_in(environment);
+                            run.writer.stand_in(luminus_kernel::Fresh::NEW, environment);
                             match offer.arm {
                                 Arm::Constructor(number) => written.push((number, branch?)),
                                 Arm::Default | Arm::Motive | Arm::Respects => {

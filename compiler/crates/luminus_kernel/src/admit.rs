@@ -86,7 +86,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let typed = match (declaration, self.run.root().form(type_)) {
             (Declaration::Constructor { .. }, Form::FunctionType { .. }) => self
                 .infer_function_type_levels(type_, Environment::EMPTY, true)
-                .and_then(|(sort, levels)| self.is_sort(sort).map(|_| levels)),
+                .and_then(|(typed, levels)| self.is_sort(typed.type_()).map(|_| levels)),
             _ => {
                 self.leave();
                 self.declared_type(|check| {

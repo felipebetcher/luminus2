@@ -36,6 +36,7 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
+use luminus_kernel::Writing as _;
 use luminus_kernel::{Environment, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Member, Term, Unknown};
@@ -172,7 +173,8 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     let depth = run.writer.raw().unknown_depth(walk.placeholder);
     run.move_to(walk.scope);
     let detached = run.writer.raw().detach(depth);
-    run.writer.stand_in(walk.environment);
+    run.writer
+        .stand_in(luminus_kernel::Fresh::NEW, walk.environment);
     run.self_value = walk.self_value;
     run.self_type = walk.self_type;
 
@@ -190,7 +192,7 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     run.writer.raw().attach(detached);
     run.move_to(from.0);
     run.aliases = aliases;
-    run.writer.stand_in(from.1);
+    run.writer.stand_in(luminus_kernel::Fresh::NEW, from.1);
     (run.self_value, run.self_type) = (from.2, from.3);
     run.result_parameters = result_parameters;
 

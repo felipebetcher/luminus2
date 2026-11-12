@@ -36,7 +36,7 @@
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Raised, Standing, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
-use luminus_terms::{Term, Unknown};
+use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{Writing, stand_at};
@@ -59,15 +59,21 @@ pub(crate) enum Front<'s> {
 /// its value.
 pub(crate) fn body<'s>(
     check: &mut Ck<'s>,
-    walk: impl FnOnce(&mut Ck<'s>) -> Elab<Term>,
-) -> Elab<Term> {
+    walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     let (depth, environment) = (run.scope.len(), run.writer.environment_now());
     run.fronts.push(Front::Body);
-    let term = walk(check)?;
-    Ok(match check.run_mut().fronts.pop() {
-        Some(Front::Writing(writing)) => writing.finish(check, depth, environment, term),
-        _ => term,
+    let walked = walk(check);
+    let front = check.run_mut().fronts.pop();
+    let typed = walked?;
+    Ok(match front {
+        Some(Front::Writing(writing)) => {
+            let type_ = typed.type_();
+            let term = writing.finish(check, depth, environment, typed.term());
+            crate::expression::door(check, (term, type_))
+        }
+        _ => typed,
     })
 }
 

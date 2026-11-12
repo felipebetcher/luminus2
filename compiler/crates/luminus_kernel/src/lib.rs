@@ -59,7 +59,9 @@ pub use shape::{
 };
 pub use termination::{CycleMention, Passed, goes_down};
 pub use typed::{Expected, Fresh, Over, Reads, Typed, Writer, Writes, Writing};
-pub use typing::{Binding, Fields, Numeric, Parameter, Sequence, Telescope};
+pub use typing::{
+    BinderPart, Binding, Binds, DefaultPart, Fields, Numeric, Parameter, Sequence, Telescope,
+};
 pub use unify::Equation;
 pub use value::{
     Arguments, Checkpoint, Closure, Environment, Flexible, Instance, Local, Neutral, Refinement,

@@ -14,9 +14,9 @@
 
 use std::cell::RefCell;
 
-use luminus_kernel::{Asked, Fresh, Shape, Value};
+use luminus_kernel::{Asked, BinderPart, DefaultPart, Fresh, Shape, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
-use luminus_terms::{Binder, Class, Default, Term, Unknown};
+use luminus_terms::{Class, Term, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -46,9 +46,6 @@ struct Forming {
     /// The argument for each binder given: a term and the depth it was
     /// written at, or the level of the field that stands for it.
     arguments: Vec<Result<(Term, u32), u32>>,
-    /// The field whose type was just written: the type, its name, its
-    /// mark.
-    field: Option<(Term, Option<String>, Option<Class>)>,
 }
 
 /// The some-type an expression is, where it stands as a type: the former
@@ -134,20 +131,17 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
         return Ok(None);
     }
 
-    let run = check.run_mut();
-    let (depth, written) = (run.scope.len(), run.written_binders.len());
+    let depth = check.run().scope.len();
     let forming = RefCell::new(Forming {
         telescope,
         next: 0,
         arguments: Vec::new(),
-        field: None,
     });
     let count = left.len() + 1;
     let type_ = check.tuple_type(
-        environment,
+        Fresh::NEW,
         count,
         |check, position, inside| {
-            check.run_mut().writer.stand_in(inside);
             let mut forming = forming.borrow_mut();
             // The parameters written before this field are walked where
             // they stand, under the fields before it.
@@ -174,8 +168,12 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
                 let type_ = check.parameter(&forming.telescope)?;
                 let term = write_back(check, type_)?;
                 let name = signs[upto].name.clone();
-                forming.field = Some((term, name, Some(Class::Ghost)));
-                return Ok::<_, Stop>((Some(Class::Ghost), (Value::sort(None), type_)));
+                let name = name.map(|name| check.run_mut().writer.name(&name));
+                return Ok::<_, Stop>(BinderPart {
+                    name,
+                    mark: Some(Class::Ghost),
+                    type_: door(check, (term, Value::sort(None))),
+                });
             }
             // The value: the former at what was written and at the
             // fields.
@@ -189,28 +187,18 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             }
             let head = run.raised(head, head_depth);
             let applied = run.writer.raw().application(head, &terms);
-            let value = check.evaluate(applied, inside)?;
-            forming.field = Some((applied, Some("self".to_owned()), None));
-            Ok((None, (Value::sort(None), value)))
+            let name = Some(check.run_mut().writer.name("self"));
+            Ok(BinderPart {
+                name,
+                mark: None,
+                type_: door(check, (applied, Value::sort(None))),
+            })
         },
-        |_, _, _, _| Ok(Default::Written),
+        |_, _, _, _| Ok(DefaultPart::Written),
         |check, position, local| {
             let mut forming = forming.borrow_mut();
-            let Some((type_, name, mark)) = forming.field.take() else {
-                return;
-            };
+            let mark = (position < left.len()).then_some(Class::Ghost);
             let run = check.run_mut();
-            let variable = run.writer.raw().bind();
-            let name = name.map(|name| run.writer.name(&name));
-            run.written_binders.push((
-                variable,
-                Binder {
-                    type_,
-                    name,
-                    mark,
-                    default: Default::Written,
-                },
-            ));
             let level = run.scope.len() as u32;
             run.enter_marked(None, local, mark);
             if position < left.len() && check.give(&mut forming.telescope, local).is_ok() {
@@ -219,12 +207,9 @@ pub(crate) fn formed<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Option<(Term, V
             }
         },
     );
-    let run = check.run_mut();
-    run.leave(depth);
-    run.writer.stand_in(environment);
-    let binders = run.written_binders.split_off(written);
+    check.run_mut().leave(depth);
     let type_ = type_?;
-    Ok(Some((run.writer.raw().tuple_type(&binders), type_)))
+    Ok(Some(parts(&type_)))
 }
 
 /// A value of the full type, packed where a some-type is expected: the
