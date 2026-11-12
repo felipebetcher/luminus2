@@ -1540,9 +1540,18 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     ..
                 } => {
                     let fields = (names.len() - hypotheses.len()) as u32;
-                    let rigid = match self.constructor_form(run, value)? {
-                        Value::Rigid(rigid) => self.region.rigids[rigid.0],
-                        stuck => {
+                    let taken = match self.constructor_form(run, value)? {
+                        Value::Rigid(rigid) => {
+                            let rigid = self.region.rigids[rigid.0];
+                            self.constructor_number(run, rigid)?
+                                .map(|number| (rigid, number))
+                        }
+                        _ => None,
+                    };
+                    let (rigid, number) = match taken {
+                        Some(taken) => taken,
+                        None => {
+                            let stuck = value;
                             let stopped = self.region.closure(ClosureNode {
                                 instance,
                                 term,
@@ -1551,11 +1560,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             let taken = Elimination::Take(stopped, cursor.word());
                             return Ok(Control::Return(self.eliminated(stuck, taken)?));
                         }
-                    };
-                    let Some(Declaration::Constructor { number, .. }) =
-                        self.declaration(run, rigid.global, Part::Kind)
-                    else {
-                        return Err(Wrong::Malformed);
                     };
                     let arguments = rigid.arguments.unwrap_or(Arguments::NONE);
                     if number != constructor {
@@ -1925,6 +1929,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         )
     }
 
+    /// The number of the constructor a value written with a member is
+    /// of, for whoever takes it apart: a `match` and a statement. None
+    /// for what a declared member gives, which waits. O(1).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a member that is neither, as a former.
+    fn constructor_number<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        rigid: RigidNode,
+    ) -> Result<Option<u32>, Wrong> {
+        match self.declaration(run, rigid.global, Part::Kind) {
+            Some(Declaration::Constructor { number, .. }) => Ok(Some(number)),
+            _ if self.has_no_body(run, rigid.global) => Ok(None),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
     /// The `match` of a closure on the value of its scrutinee, forced.
     /// `made` is the closure in the region, where it is there already.
     fn scrutinize<R: Run<'s, Unknown = U>>(
@@ -1936,9 +1959,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     ) -> Result<Control<U>, Wrong> {
         if let Value::Rigid(handle) = scrutinee {
             let rigid = self.region.rigids[handle.0];
-            if let Some(Declaration::Constructor { number, .. }) =
-                self.declaration(run, rigid.global, Part::Kind)
-            {
+            if let Some(number) = self.constructor_number(run, rigid)? {
                 let branch = self.branch(run, closure, Arm::Constructor(number))?;
                 let given = rigid.arguments.unwrap_or(Arguments::NONE);
                 // The default branch binds no field.
@@ -1949,10 +1970,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     closure.environment,
                     given,
                 )?));
-            }
-            // A `match` on what a declared function gives waits.
-            if !self.has_no_body(run, rigid.global) {
-                return Err(Wrong::Malformed);
             }
         }
         // A number and a list are the constructor they stand for.

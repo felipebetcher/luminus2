@@ -1,6 +1,6 @@
 // A field read of a call whose body stops at a statement that takes a
-// value apart, on a value that waits. The compiler faults (LUS9003)
-// where it must accept: `tests/meetings/waits.txt` names who owes it.
+// value apart, on a value that waits: on what a declared member gives,
+// the statement waits, as a `match` does.
 
 Point = type { (x: Natural, y: Natural) };
 Choice = free type { Left, Right };
@@ -11,4 +11,4 @@ mirror = function (p: Point) -> Point {
     p
 };
 
-read = function (p: Point) -> Natural { mirror(p).x }; //~ ERROR LUS9003
+read = function (p: Point) -> Natural { mirror(p).x };
