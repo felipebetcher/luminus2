@@ -68,6 +68,10 @@ pub trait Writing: sealed::Sealed {
     /// and the term read and its environment, for one that reads.
     type Node: Copy;
 
+    /// Whether the run writes the block: what only a writer does is not
+    /// in a run that reads, not even as code.
+    const WRITES: bool;
+
     /// The node of a term that exists, as the kernel's driver reads it.
     #[doc(hidden)]
     fn read(term: Term, environment: Environment) -> Self::Node;
@@ -139,23 +143,29 @@ impl sealed::Sealed for Reads {}
 impl Writing for Reads {
     type Unknown = Never;
     type Node = (Term, Environment);
+    const WRITES: bool = false;
 
+    #[inline]
     fn fresh() -> Option<Self::Node> {
         None
     }
 
+    #[inline]
     fn existing(node: Self::Node) -> Option<(Term, Environment)> {
         Some(node)
     }
 
+    #[inline]
     fn site(&mut self) -> Option<Site> {
         None
     }
 
+    #[inline]
     fn read(term: Term, environment: Environment) -> Self::Node {
         (term, environment)
     }
 
+    #[inline]
     fn write(
         &mut self,
         (term, _): (Term, Environment),
@@ -164,14 +174,17 @@ impl Writing for Reads {
         term
     }
 
+    #[inline]
     fn environment(&self, (_, environment): (Term, Environment)) -> Environment {
         environment
     }
 
+    #[inline]
     fn depth(&self) -> u32 {
         0
     }
 
+    #[inline]
     fn kind(kind: luminus_terms::Kinded<Never>) -> luminus_terms::Kinded<Unknown> {
         match kind {
             luminus_terms::Kinded::Is(kind) => luminus_terms::Kinded::Is(kind),
@@ -179,6 +192,7 @@ impl Writing for Reads {
         }
     }
 
+    #[inline]
     fn write_branch(
         &mut self,
         _names: &[(Variable, Option<Name>)],
@@ -188,12 +202,15 @@ impl Writing for Reads {
         unreachable!("a run that reads opens no binder, so it writes no branch")
     }
 
+    #[inline]
     fn bind(&mut self, _node: Self::Node) -> Option<Variable> {
         None
     }
 
+    #[inline]
     fn stand_in(&mut self, _node: Self::Node, _environment: Environment) {}
 
+    #[inline]
     fn raise(&mut self, term: Term, _depth: u32) -> (Term, Option<Never>) {
         (term, None)
     }
@@ -223,6 +240,7 @@ impl Fresh {
 impl Writing for Writer {
     type Unknown = Unknown;
     type Node = Fresh;
+    const WRITES: bool = true;
 
     fn fresh() -> Option<Fresh> {
         Some(Fresh::NEW)
@@ -821,6 +839,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ///
     /// `Misplaced` where it was walked in another position.
     pub(crate) fn take(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        // A run that reads walks each part where its term stands.
+        if !<R::Writing as Writing>::WRITES {
+            return Ok(());
+        }
         match part.made.apart {
             Some(apart) => self.stands(apart),
             None if part.made.position != self.position() => return Err(Wrong::Misplaced),

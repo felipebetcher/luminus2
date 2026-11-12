@@ -475,7 +475,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         fields: &[Value<R::Unknown>],
         hypotheses: &[Value<R::Unknown>],
     ) -> Result<Option<Opened>, E> {
-        if <R::Writing as Writing>::existing(node).is_some() {
+        if !<R::Writing as Writing>::WRITES || <R::Writing as Writing>::existing(node).is_some() {
             return Ok(None);
         }
         let mut opened = Opened::default();
@@ -643,7 +643,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             hypotheses: &[],
             expected,
             dead,
-            given_back: Some(check.given_back(scrutinee, scrutinee_type, environment)),
+            given_back: <R::Writing as Writing>::WRITES
+                .then(|| check.given_back(scrutinee, scrutinee_type, environment)),
         };
         let written = if others > 0 {
             self.branch_begins();
@@ -1471,7 +1472,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The statement, then a binder for each name, the type of each
         // hypothesis written under the names before it.
-        if sequence.writes() {
+        if <R::Writing as Writing>::WRITES && sequence.writes() {
             let mut types = Vec::with_capacity(hypotheses.len());
             let mut named = names.iter();
             let mut naming = Vec::with_capacity(names.len());

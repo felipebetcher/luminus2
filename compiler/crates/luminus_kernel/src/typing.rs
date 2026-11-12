@@ -1763,7 +1763,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             names: self.names(environment, slots),
             expected,
             owes: false,
-            writes: <R::Writing as Writing>::existing(node).is_none(),
+            writes: <R::Writing as Writing>::WRITES
+                && <R::Writing as Writing>::existing(node).is_none(),
             written: Statements::default(),
             taken: Vec::new(),
         }
@@ -1866,7 +1867,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let verdict = self.verdict_since(binding.raised);
         let members = self.undecided_since(binding.raised).to_vec();
         let named = self.name_value(&mut sequence.names, mark, type_, bound, verdict, &members)?;
-        if sequence.writes {
+        if <R::Writing as Writing>::WRITES && sequence.writes {
             let stated = match &binding.written {
                 Some(written) => self.here(written),
                 None => R::written_back(self, type_, Value::sort(None), &[])?,
@@ -1977,7 +1978,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => false,
             };
         self.room(sequence, count);
-        if sequence.writes {
+        if <R::Writing as Writing>::WRITES && sequence.writes {
             let value = self.here(&value);
             sequence
                 .written
