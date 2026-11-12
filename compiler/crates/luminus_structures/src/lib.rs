@@ -8,6 +8,7 @@ mod lines;
 mod marks;
 mod memo;
 mod names;
+pub mod natural;
 mod persistent;
 mod stack;
 
