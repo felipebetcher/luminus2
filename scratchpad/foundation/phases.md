@@ -1032,6 +1032,13 @@ What phase 16 leaves to those after it:
   call of a member not decided whose value waits for the end of the
   block (`Check::decide_late`), the block written once for actions.
 - Still owed of phase 16, for the session after part D:
+  - First, two shapes part D fixed where they appeared: the targets of
+    the places, kept beside a term, were not renumbered by `freeze` or
+    by the oracle's copy (a panic); and the kernel's `check` built a new
+    part and dropped what the old one held. Each is a fact a function
+    must remember to carry: a copy that must know every table beside a
+    term, a part that must be rebuilt with all it carries. Make
+    forgetting one impossible to write, or say why no such change fits.
   - The kinds: a rule that branches on the kind of a function type
     while a `type` of the block lacks constructors leans on the least
     kind, and the block is written again where it rose
@@ -1214,7 +1221,7 @@ What the round on one answer for each question leaves:
     `values.md`: Literals, Operators.
 14. Done. Constants and keys. `values.md`: Constants and keys.
 15. Done. Traits and instances. `tokens.md`: Traits and instances.
-16. Done in parts A, B and C; part D, what may not end through a record and the wait to the end of a block ("Phase 16d" below), is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
+16. Done in parts A to D; part E, what is "Still owed of phase 16" below, is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
 
