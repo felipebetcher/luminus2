@@ -1121,7 +1121,9 @@ pub(crate) fn label<'s>(
     // The entry gives the value of the sequence: what its calls give
     // that is a new value, the sequence gives, and not the statement in
     // work, which takes the label's parameter.
-    writing.holds_new_value |= check.verdict_since(mark) == luminus_kernel::Verdict::NoTerm;
+    let verdict = check.verdict_since(mark);
+    let members = check.undecided_since(mark).to_vec();
+    writing.holds.join(verdict, &members);
     check.bound_since(mark);
     front::put(check, writing);
     outcome?;

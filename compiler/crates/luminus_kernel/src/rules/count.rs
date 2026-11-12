@@ -270,6 +270,34 @@ impl Began {
     }
 }
 
+/// What a sequence holds of the calls bound in front of its statements:
+/// one verdict joined over them, and the members not decided yet it
+/// leans on.
+#[derive(Clone, Debug)]
+pub struct Holds {
+    verdict: Verdict,
+    members: Vec<Member>,
+}
+
+impl Default for Holds {
+    fn default() -> Self {
+        Self {
+            verdict: Verdict::Term,
+            members: Vec::new(),
+        }
+    }
+}
+
+impl Holds {
+    /// Joins what one more part bound in front holds.
+    pub fn join(&mut self, verdict: Verdict, members: &[Member]) {
+        self.verdict = self.verdict.max(verdict);
+        if verdict == Verdict::Undecided {
+            self.members.extend_from_slice(members);
+        }
+    }
+}
+
 /// How many calls that are no term were typed and are not bound yet, and
 /// how many members not decided yet the calls typed lean on: a mark to
 /// compare with later.
@@ -1421,9 +1449,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Says that what was just written holds a call that is no term:
     /// the value of the statement in work, where a part walked later
-    /// found one, and a sequence a part was bound in front in.
+    /// found one.
     pub fn gives_new_value(&mut self) {
         self.count.new_values += 1;
+    }
+
+    /// Says that what was just written holds what a sequence holds: a
+    /// part bound in front of a statement of it was counted as bound
+    /// there, and the sequence, as a part of what holds it, gives a new
+    /// value, or one where a member not decided yet is an action.
+    pub fn gives(&mut self, holds: &Holds) {
+        match holds.verdict {
+            Verdict::NoTerm => self.count.new_values += 1,
+            Verdict::Undecided => self.count.undecided.extend_from_slice(&holds.members),
+            Verdict::Term => {}
+        }
     }
 
     /// Leaves the position entered last.

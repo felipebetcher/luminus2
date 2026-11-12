@@ -2288,10 +2288,10 @@ pub(crate) struct Writing<'s> {
     pub(crate) sequence: Sequence<Unknown>,
     /// The names the statement in work bound, to refuse one bound twice.
     in_statement: Vec<&'s str>,
-    /// Whether a part that gives a new value was bound in front of a
-    /// statement of the sequence: the sequence then holds a new value,
-    /// and gives one to whatever it stands in.
-    pub(crate) holds_new_value: bool,
+    /// What the parts bound in front of its statements hold: where one
+    /// gives a new value, or leans on a member not decided yet, the
+    /// sequence does, to whatever it stands in.
+    pub(crate) holds: luminus_kernel::Holds,
     /// Where the statement in work began: what is bound in front of it
     /// stands there (`Check::in_front`).
     pub(crate) statement: luminus_kernel::StatementDepth,
@@ -2308,7 +2308,7 @@ impl<'s> Writing<'s> {
         Self {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
-            holds_new_value: false,
+            holds: luminus_kernel::Holds::default(),
             statement: check.statement_depth(),
         }
     }
@@ -2430,10 +2430,9 @@ impl<'s> Writing<'s> {
         // A part bound in front was counted as bound for the statement
         // it stood in. The statement that names it is of this sequence,
         // which the rules read as they read any statement whose value
-        // is a new one: what holds a new value gives one.
-        if self.holds_new_value {
-            check.gives_new_value();
-        }
+        // is a new one: what holds a new value gives one, and what
+        // leans on a member not decided yet leans on it too.
+        check.gives(&self.holds);
         let took = self.sequence.took();
         let ended = check.sequence_ends(Fresh::NEW, self.sequence, result);
         // What a statement that took a value apart learned held to here.
