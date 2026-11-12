@@ -238,32 +238,6 @@ pub(crate) fn fits(
     drain(check)
 }
 
-/// As `fits`, but that two types that differ are answered and not
-/// refused: whoever asks may cast between them
-/// (`language/proofs.md`, Equal types).
-pub(crate) fn differs(
-    check: &mut Ck<'_>,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-    at: At,
-) -> Elab<bool> {
-    let place = check.run().place(at);
-    match check.fits(found, expected) {
-        Err(Refusal::Wrong(Wrong::Mismatch)) => Ok(true),
-        Ok(()) => {
-            drain(check)?;
-            Ok(false)
-        }
-        // What waits is kept, and what else is refused is blamed, as
-        // `fits` does.
-        Err(_) => {
-            compare(check, found, expected, place, None)?;
-            drain(check)?;
-            Ok(false)
-        }
-    }
-}
-
 /// Compares a type found with the type expected where no place is
 /// blamed: what waits on an unknown is kept, and a refusal goes back to
 /// the walk, which blames it.

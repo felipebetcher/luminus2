@@ -14,15 +14,14 @@
 
 use std::cell::RefCell;
 
-use luminus_kernel::{Asked, BinderPart, DefaultPart, Fresh, Shape, Value};
+use luminus_kernel::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Class, Term, Unknown};
 
 use crate::call::{Callee, Entries, read_entries};
 use crate::elaboration::Role;
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
-use crate::expression::{check_against, door, infer, parts, unknown_at, write_back};
-use crate::unify::fits;
+use crate::expression::{check_against, checked, infer, parts, unknown_at, write_back};
 
 /// How many fields a type has where it is a some-type: a tuple type
 /// whose last field is `self`.
@@ -154,7 +153,7 @@ pub(crate) fn formed<'s>(
                 let expected = check.parameter(&forming.telescope)?;
                 let made = check.run().writer.depth();
                 let term = match filled[forming.next] {
-                    Some(entry) => check_against(check, entry, expected)?.term(),
+                    Some(entry) => check_against(check, entry, check.expecting(expected))?.term(),
                     // A parameter left out that has a default takes it,
                     // read at the parameters before it; one that writes
                     // `= _` is found as a binder left out is.
@@ -220,28 +219,34 @@ pub(crate) fn formed<'s>(
     Ok(Some(type_))
 }
 
+/// Whether a value of a type found is packed where a type is expected:
+/// the type expected is a some-type, and the type found is a former at
+/// its arguments.
+pub(crate) fn packs(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<bool> {
+    if fields(check, expected)?.is_none() {
+        return Ok(false);
+    }
+    let weak = check.weak_head(found)?;
+    Ok(matches!(check.shape(weak)?, (Shape::Rigid(..), _)))
+}
+
 /// A value of the full type, packed where a some-type is expected: the
 /// tuple of the parameters it leaves out, each found from the type of
-/// the value, and the value. None where nothing is to pack.
+/// the value, and the value.
 pub(crate) fn packed(
     check: &mut Ck<'_>,
     node: Node,
-    term: Term,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-) -> Elab<Option<Term>> {
-    let Some(count) = fields(check, expected)? else {
-        return Ok(None);
-    };
-    let weak = check.weak_head(found)?;
-    if !matches!(check.shape(weak)?, (Shape::Rigid(..), _)) {
-        return Ok(None);
-    }
-    through(check, node, expected, count, |check, type_| {
-        fits(check, found, type_, at_node(node))?;
-        Ok(term)
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let count = fields(check, expected.type_())?.ok_or(luminus_kernel::Wrong::Malformed)?;
+    through(check, node, expected, count, |check, asked| {
+        checked(check, node, typed, asked)
     })
-    .map(Some)
 }
 
 /// The tuple of a some-type whose value `value` writes, given the type
@@ -249,20 +254,19 @@ pub(crate) fn packed(
 pub(crate) fn through<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
     count: usize,
-    mut value: impl FnMut(&mut Ck<'s>, Value<Unknown>) -> Elab<Term>,
-) -> Elab<Term> {
-    let asked = check.expecting(expected);
-    let typed = check.tuple(Fresh::NEW, asked, count, |check, parameter| {
-        let type_ = parameter.expected.type_();
+    value: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let mut value = Some(value);
+    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
         if parameter.position + 1 < count {
             return Ok::<_, Stop>(
                 unknown_at(check, parameter.expected, at_node(node), Role::Made)?.1,
             );
         }
-        let term = value(check, type_)?;
-        Ok::<_, Stop>(door(check, (term, type_)))
-    })?;
-    Ok(typed.term())
+        let value = value.take().ok_or(luminus_kernel::Wrong::FieldCount)?;
+        let typed = value(check, parameter.expected)?;
+        checked(check, node, typed, parameter.expected)
+    })
 }

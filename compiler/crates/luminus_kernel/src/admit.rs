@@ -60,7 +60,7 @@ use crate::facts::{Facts, Ranks};
 use crate::level::{Level, check_table};
 use crate::rules::{Rule, Rules, Symbol};
 use crate::run::{Conversion, Limits, Refusal, Run, Wrong};
-use crate::typed::Reads;
+use crate::typed::{Expected, Reads};
 use crate::value::{Environment, Global, Instance, Region, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -248,20 +248,40 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .root()
             .declaration(member)
             .ok_or(Wrong::Undeclared)?;
-        let Declaration::Definition { type_, body } = declaration else {
+        let Declaration::Definition { body, .. } = declaration else {
             return Ok(());
         };
-        let expected = self.evaluate(type_, Environment::EMPTY)?;
-        if self.acts_by_type(expected)? {
-            self.own_reason();
-        }
         let function = matches!(self.run.root().form(body), Form::Function { .. });
         self.caller_begins(member, function);
-        let checked = self.definition(expected, |check| {
-            check.check(body, Environment::EMPTY, expected)
+        let checked = self.body_of(member, |check, expected| {
+            if check.acts_by_type(expected.type_())? {
+                check.own_reason();
+            }
+            check.check(body, Environment::EMPTY, expected.type_())
         });
         self.caller_ends();
         checked.map(|_| ())
+    }
+
+    /// The rule of the body of a definition: it is walked at the type the
+    /// member declares, where nothing runs. `body` walks it.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared`, and what `body` refuses.
+    pub fn body_of<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        member: Member,
+        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let type_ = match self.run.root().declaration(member) {
+            Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
+            _ => return Err(E::from(Refusal::Wrong(Wrong::Undeclared))),
+        };
+        let expected = self
+            .evaluate(type_, Environment::EMPTY)
+            .map_err(|error| E::from(Refusal::from(error)))?;
+        self.definition(expected, |check| body(check, Expected::of(expected)))
     }
 
     /// Whether a definition of a type is an action by that type alone: it

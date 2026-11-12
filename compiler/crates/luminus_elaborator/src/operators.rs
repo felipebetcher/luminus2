@@ -40,17 +40,16 @@
 //! Time: O(1) beside the walk of the operands and the rule of the call.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Numeric, Shape, Standing, Typed, Value};
+use luminus_kernel::{Expected, Numeric, Shape, Standing, Typed, Value};
 use luminus_syntax::{Expression, Node, Operands, TokenKind};
-use luminus_terms::{Term, Unknown};
+use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, door, field_written, has, not_read,
-    parts, walked,
+    Operand, call_written, check_against, checked, construct_numbered, field_written, not_read,
+    walked,
 };
 use crate::literals::library;
-use crate::unify::fits;
 
 /// What the operands of an operator are.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,9 +204,10 @@ pub(crate) fn operation<'s>(
     check: &mut Ck<'s>,
     node: Node,
     operands: Operands<'s>,
-    expected: Option<Value<Unknown>>,
+    asked: Option<Expected<Unknown>>,
     read: Read,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
+    let expected = asked.map(|asked| asked.type_());
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
         return Err(not_read(check, node, "an operation with no operand"));
@@ -269,11 +269,10 @@ pub(crate) fn operation<'s>(
     let Operand::Walked { typed, .. } = left else {
         return Err(not_read(check, node, "an operation of one operand"));
     };
-    let (term, type_) = parts(&typed);
-    if let Some(expected) = expected {
-        has(check, node, term, type_, expected)?;
+    match asked {
+        Some(asked) => checked(check, node, typed, asked),
+        None => Ok(typed),
     }
-    Ok((term, type_))
 }
 
 /// An operator of arithmetic on two operands.
@@ -414,7 +413,7 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
 
 /// An operator of arithmetic written at the type its comparison meets
 /// in: each leaf read at that type, then each operator from the left.
-fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Value<Unknown>) -> Elab<Operand> {
+fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> Elab<Operand> {
     match sum {
         Sum::Leaf(leaf) => {
             let node = leaf.node();
@@ -430,7 +429,7 @@ fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Value<Unknown>) -> Ela
                 let right = check.nested(|check| folded(check, right, meet, of))?;
                 let operator = operator.unwrap_or(TokenKind::Plus);
                 let typed = check.walked_apart(|check| {
-                    arithmetic(check, node, operator, left, right, Some(of), false)
+                    arithmetic(check, node, operator, left, right, Some(of.type_()), false)
                 })?;
                 left = Operand::Walked { node, typed };
             }
@@ -449,7 +448,7 @@ fn met(
     operator: TokenKind,
     operand: Operand,
     meet: Domain,
-    of: Value<Unknown>,
+    of: Expected<Unknown>,
 ) -> Elab<Operand> {
     let kind = numeric_of(check, &operand)?;
     let reading = match meet {
@@ -471,8 +470,9 @@ fn met(
             Operand::Walked { node, typed }
         }
         (Operand::Walked { typed, .. }, Some(Numeric::Natural)) if meet == Domain::Integer => {
-            let term = construct_numbered(check, node, of, 0, |_, _| Ok(typed))?;
-            let typed = door(check, (term, of));
+            let typed = construct_numbered(check, node, of, 0, |check, asked| {
+                checked(check, node, typed, asked)
+            })?;
             Operand::Walked { node, typed }
         }
         (Operand::Node(part), _) => {
@@ -607,7 +607,7 @@ fn comparison(
             _ => "Integer",
         };
         let of = library(check, node, written, form(operator))?;
-        let of = check.value(&of)?;
+        let of = check.as_expected(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
                 Some(sum) => folded(check, sum, meet, of)?,
@@ -651,17 +651,17 @@ fn taken(place: &mut Operand) -> Operand {
 pub(crate) fn read_as_number(
     check: &mut Ck<'_>,
     node: Node,
-    term: Term,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-) -> Elab<Option<Term>> {
-    if check.waits_on(expected)?.is_some() || check.waits_on(found)?.is_some() {
-        return Ok(None);
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Result<Typed<Unknown>, Typed<Unknown>>> {
+    let found = typed.type_();
+    if check.waits_on(expected.type_())?.is_some() || check.waits_on(found)?.is_some() {
+        return Ok(Err(typed));
     }
     let Numeric::Fixed { signed, .. } = check.numeric(found)? else {
-        return Ok(None);
+        return Ok(Err(typed));
     };
-    let reading = match check.numeric(expected)? {
+    let reading = match check.numeric(expected.type_())? {
         Numeric::Natural if signed != Some(false) => {
             return Err(check.run_mut().error(
                 Code::TypeMismatch,
@@ -671,13 +671,11 @@ pub(crate) fn read_as_number(
         }
         Numeric::Natural => "natural",
         Numeric::Integer => "integer",
-        _ => return Ok(None),
+        _ => return Ok(Err(typed)),
     };
     let form = "an integer where a number is expected";
     let function = library(check, node, reading, form)?;
-    let typed = door(check, (term, found));
     let word = Operand::Walked { node, typed };
-    let typed = call_written(check, node, function, vec![(Some("x"), word)])?;
-    fits(check, typed.type_(), expected, at_node(node))?;
-    Ok(Some(typed.term()))
+    let read = call_written(check, node, function, vec![(Some("x"), word)])?;
+    checked(check, node, read, expected).map(Ok)
 }

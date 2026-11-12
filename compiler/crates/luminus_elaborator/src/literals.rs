@@ -26,14 +26,14 @@
 //! (`luminus_structures::natural`), and O(the values) for a list.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Fresh, Numeric, Standing, Typed, Value};
+use luminus_kernel::{Expected, Fresh, Numeric, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
-use luminus_terms::{Term, Unknown};
+use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, known_name, not_read, parts,
+    Operand, call_written, check_against, construct_numbered, known_name, not_read,
 };
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
@@ -89,25 +89,24 @@ pub(crate) fn number(
     check: &mut Ck<'_>,
     node: Node,
     token: Token,
-    expected: Option<Value<Unknown>>,
+    expected: Option<Expected<Unknown>>,
     forced: bool,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let expected = match expected {
         Some(expected) => expected,
-        None => crate::expression::unknown_value(check, node)?,
+        None => crate::expression::unknown_expected(check, node)?,
     };
     let (negative, words) = read(check, token);
     // A number waits on the type expected of it, and at an integer
     // type on its sign and its width.
-    let waits = match check.waits_on(expected)? {
+    let waits = match check.waits_on(expected.type_())? {
         Some(on) => Some(on),
-        None => check.numeric_waits(expected)?,
+        None => check.numeric_waits(expected.type_())?,
     };
     if let Some(on) = waits {
         if !forced {
             let step = Step::Check { node, expected };
-            let typed = postpone(check, step, Some(expected), on, at_node(node))?;
-            return Ok(parts(&typed));
+            return postpone(check, step, Some(expected), on, at_node(node));
         }
         // No integer type is the default: where nothing runs the
         // number is of the numbers the checker reasons with.
@@ -120,7 +119,7 @@ pub(crate) fn number(
                 ),
             ));
         }
-        if check.waits_on(expected)?.is_none() {
+        if check.waits_on(expected.type_())?.is_none() {
             return Err(check.run_mut().error(
                 Code::CannotInfer,
                 at_node(node),
@@ -129,14 +128,14 @@ pub(crate) fn number(
         }
         let name = if negative { "Integer" } else { "Natural" };
         let default = library_type(check, node, name, "a number that nothing gives a type")?;
-        fits(check, default, expected, at_node(node))?;
+        fits(check, default, expected.type_(), at_node(node))?;
     }
-    let term = match check.numeric(expected)? {
+    match check.numeric(expected.type_())? {
         Numeric::Natural
         | Numeric::Fixed {
             signed: Some(_),
             bits: Some(_),
-        } => number_at(check, expected, negative, &words)?.term(),
+        } => Ok(check.number(Fresh::NEW, expected, negative, &words)?),
         Numeric::Integer => {
             // `-n` is `.Negative(n - 1)`: every integer has one
             // spelling.
@@ -150,33 +149,16 @@ pub(crate) fn number(
                 node,
                 expected,
                 u32::from(negative),
-                |check, type_| number_at(check, type_, false, &field),
-            )?
+                |check, asked| Ok(check.number(Fresh::NEW, asked, false, &field)?),
+            )
         }
-        Numeric::Fixed { .. } => {
-            return Err(not_read(
-                check,
-                node,
-                "a number at an integer type whose sign or width is a key",
-            ));
-        }
-        Numeric::Other => {
-            return Err(Stop::from(luminus_kernel::Wrong::NoNumber));
-        }
-    };
-    Ok((term, expected))
-}
-
-/// The node of a number at the `Natural` or at an integer type, which
-/// the kernel's rule checks it against.
-fn number_at(
-    check: &mut Ck<'_>,
-    type_: Value<Unknown>,
-    negative: bool,
-    words: &[u32],
-) -> Elab<Typed<Unknown>> {
-    let expected = check.expecting(type_);
-    Ok(check.number(Fresh::NEW, expected, negative, words)?)
+        Numeric::Fixed { .. } => Err(not_read(
+            check,
+            node,
+            "a number at an integer type whose sign or width is a key",
+        )),
+        Numeric::Other => Err(Stop::from(luminus_kernel::Wrong::NoNumber)),
+    }
 }
 
 /// A list against the type expected of it: one node, its values walked
@@ -184,17 +166,15 @@ fn number_at(
 pub(crate) fn list<'s>(
     check: &mut Ck<'s>,
     items: Children<'s>,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let items: Vec<Node> = items.collect();
-    let expected = check.expecting(expected);
     let count = items.len();
-    let typed = check.list(Fresh::NEW, expected, count, |check, position, asked| {
+    check.list(Fresh::NEW, expected, count, |check, position, asked| {
         let raised = check.raised();
-        let typed = check_against(check, items[position], asked.type_())?;
+        let typed = check_against(check, items[position], asked)?;
         crate::front::named(check, items[position], raised, typed)
-    })?;
-    Ok(typed.term())
+    })
 }
 
 /// `[e; n]`: `replicate(n, e)` of the library.
@@ -203,9 +183,9 @@ pub(crate) fn repeated(
     node: Node,
     item: Node,
     count: Node,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let function = library(check, node, "replicate", "a value repeated, `[e; n]`,")?;
-    let typed = call_written(
+    call_written(
         check,
         node,
         function,
@@ -213,6 +193,5 @@ pub(crate) fn repeated(
             (Some("count"), Operand::Node(count)),
             (Some("item"), Operand::Node(item)),
         ],
-    )?;
-    Ok(parts(&typed))
+    )
 }

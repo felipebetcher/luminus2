@@ -269,6 +269,13 @@ impl<U: Copy> Binding<U> {
     pub fn declared(&self) -> Option<Value<U>> {
         self.declared
     }
+
+    /// The type the statement declares, as the type its value is asked
+    /// at.
+    #[must_use]
+    pub fn expected(&self) -> Option<Expected<U>> {
+        self.declared.map(Expected::of)
+    }
 }
 
 /// The fields of a record type, for whoever reads their names.
@@ -2708,7 +2715,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Err(Wrong::Malformed.into());
                     }
                     self.number_fits(type_, negative, &magnitude)?;
-                    self.check(rest, environment, type_)?;
+                    let _rest = self.check(rest, environment, type_)?;
                     return Ok(self.found(term, environment, type_));
                 }
                 let expected = self.expected(type_);
@@ -2997,7 +3004,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let body = form.body;
         Ok(BranchPart {
             names: Vec::new(),
-            body: self.check(body, offer.inside, offer.expected)?,
+            body: self.check(body, offer.inside, offer.expected.type_())?,
         })
     }
 

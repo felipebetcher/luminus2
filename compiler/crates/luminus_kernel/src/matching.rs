@@ -94,7 +94,7 @@ pub struct Offer<'a, U> {
     /// each equation it began with.
     pub hypotheses: &'a [Value<U>],
     /// The type the branch has.
-    pub expected: Value<U>,
+    pub expected: Expected<U>,
     /// Whether the constructor does not fit, so that the branch is no
     /// code.
     pub dead: bool,
@@ -382,7 +382,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         inside: entered.inside,
                         fields: &entered.fields,
                         hypotheses: &entered.hypotheses,
-                        expected,
+                        expected: self.expected(expected),
                         dead: entered.dead,
                     },
                     environment,
@@ -451,7 +451,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
     ) -> Result<Option<Branch>, E> {
         let opened = self.open_branch(node, offer.fields, offer.hypotheses)?;
-        let expected = self.expected(offer.expected);
+        let expected = offer.expected;
         self.run.writing().stand_in(node, offer.inside);
         let answered = branch(self, offer).and_then(|answered| {
             self.part_at::<E>(&answered.body, expected)?;
@@ -631,6 +631,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         taken: Option<u32>,
         branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
     ) -> Result<(usize, Option<Branch>), E> {
+        let expected = self.expected(expected);
         let offer = |dead| Offer {
             arm: Arm::Default,
             inside: environment,
@@ -1376,7 +1377,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 inside: entered.inside,
                 fields: &entered.fields,
                 hypotheses: &entered.hypotheses,
-                expected,
+                expected: self.expected(expected),
                 dead: entered.dead,
             };
             let checked = match node {

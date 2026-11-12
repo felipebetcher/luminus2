@@ -51,7 +51,7 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Arm, BranchPart, Equation, Fresh, Hypothesis, Motive, Offer, QuoteTarget, Respects,
+    Arm, BranchPart, Equation, Expected, Fresh, Hypothesis, Motive, Offer, QuoteTarget, Respects,
     RespectsPart, Shape, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
@@ -152,8 +152,8 @@ pub(crate) fn match_rows<'s>(
     branches: &[(Node, Node)],
     (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
     subject: Subject,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let depth = check.run().writer.depth();
     let mut rows = Rows {
         places: vec![Place {
@@ -176,11 +176,7 @@ pub(crate) fn match_rows<'s>(
             gives: Gives::Body(body),
         })
         .collect();
-    let typed = front::body(check, expected, |check| {
-        let term = rows.tree(check, written, expected)?;
-        Ok(crate::expression::door(check, (term, expected)))
-    })?;
-    Ok(typed.term())
+    front::body(check, expected, |check| rows.tree(check, written, expected))
 }
 
 /// A binding by a pattern, as statements of the sequence being written:
@@ -196,7 +192,6 @@ pub(crate) fn bind_rows<'s>(
     others: &[(Node, Node)],
     (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
     subject: Subject,
-    expected: Value<Unknown>,
 ) -> Elab<()> {
     let depth = check.run().writer.depth();
     let mut rows = Rows {
@@ -213,7 +208,7 @@ pub(crate) fn bind_rows<'s>(
         taken: HashMap::new(),
     };
     if others.is_empty() && has_sides(check, pattern) {
-        return rows.bind_sides(check, writing, pattern, expected);
+        return rows.bind_sides(check, writing, pattern);
     }
     let mut written = vec![Row {
         tests: vec![(0, pattern)],
@@ -225,7 +220,7 @@ pub(crate) fn bind_rows<'s>(
         names: Vec::new(),
         gives: Gives::Body(body),
     }));
-    rows.statements(check, writing, written, expected)
+    rows.statements(check, writing, written)
 }
 
 impl Rows {
@@ -495,7 +490,6 @@ impl Rows {
         rows: &[Row],
         place: usize,
         pattern: Node,
-        _expected: Value<Unknown>,
     ) -> Elab<Vec<Row>> {
         let Place {
             type_, value: _, ..
@@ -641,8 +635,8 @@ impl Rows {
         &mut self,
         check: &mut Ck<'s>,
         rows: Vec<Row>,
-        expected: Value<Unknown>,
-    ) -> Elab<Term> {
+        expected: Expected<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
         let rows = self.read(check, rows)?;
         // A `match` with no row looks at its scrutinee still: no
         // constructor may fit.
@@ -667,15 +661,14 @@ impl Rows {
                     Kind::Through(count) => {
                         self.through(check, &mut writing, &rows, place, pattern, count)?
                     }
-                    _ => self.open(check, &mut writing, &rows, place, pattern, expected)?,
+                    _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
                 check.run_mut().fronts.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
                 let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
                     return Err(Wrong::Malformed.into());
                 };
-                let body = crate::expression::door(check, (body?, expected));
-                Ok(writing.finish(check, depth, body)?.term())
+                writing.finish(check, depth, body?)
             }
             Kind::Variant(constructors, of) => {
                 let (numbers, own, default) =
@@ -704,14 +697,19 @@ impl Rows {
                     &own,
                     default,
                     |check, inside, _| {
-                        let constant = Motive::Constant(check.expecting(expected));
+                        let constant = Motive::Constant(expected);
                         if !waits {
                             return Ok::<_, Stop>(constant);
                         }
                         let level = check.run().writer.depth() - 1;
-                        let written = luminus_kernel::quote(check, expected, QuoteTarget::Here);
-                        let family =
-                            luminus_kernel::quote_abstracting(check, expected, value, level);
+                        let written =
+                            luminus_kernel::quote(check, expected.type_(), QuoteTarget::Here);
+                        let family = luminus_kernel::quote_abstracting(
+                            check,
+                            expected.type_(),
+                            value,
+                            level,
+                        );
                         Ok(match (family, written) {
                             (Ok(family), Ok(written)) if family != written => {
                                 match check.infer(family, inside) {
@@ -756,7 +754,7 @@ impl Rows {
                 }
                 let eliminated = eliminated?;
                 sync_refinement(check);
-                Ok(eliminated.term())
+                Ok(eliminated)
             }
         }
     }
@@ -855,15 +853,19 @@ impl Rows {
         }
         let expected = offer.expected;
         let body = front::body(check, expected, |check| {
-            let term = check.nested(|check| self.tree(check, inner, expected))?;
-            Ok(crate::expression::door(check, (term, expected)))
+            check.nested(|check| self.tree(check, inner, expected))
         })?;
         Ok(BranchPart { names, body })
     }
 
     /// The row taken: each name it bound that is not the name of its
     /// place already is a statement in front of its body.
-    fn leaf<'s>(&mut self, check: &mut Ck<'s>, row: &Row, expected: Value<Unknown>) -> Elab<Term> {
+    fn leaf<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        row: &Row,
+        expected: Expected<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
         if row.gives == Gives::Rest {
             return Err(Wrong::Malformed.into());
         }
@@ -882,7 +884,7 @@ impl Rows {
         match row.gives {
             Gives::Body(body) => {
                 self.name_places(check, row)?;
-                Ok(check_against(check, body, expected)?.term())
+                check_against(check, body, expected)
             }
             Gives::Names => self.names(check, row, expected),
             Gives::Rest => Err(Wrong::Malformed.into()),
@@ -892,7 +894,12 @@ impl Rows {
     /// The tuple of the names a side of an or-pattern bound, each field
     /// the place of its name: the sides give one type, which the first
     /// taken makes of its fields.
-    fn names<'s>(&mut self, check: &mut Ck<'s>, row: &Row, expected: Value<Unknown>) -> Elab<Term> {
+    fn names<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        row: &Row,
+        expected: Expected<Unknown>,
+    ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
         let order = self
             .order
@@ -921,9 +928,8 @@ impl Rows {
                 held,
             });
         }
-        let (term, found) = crate::expression::tuple_of(check, self.node, fields, true)?;
-        crate::unify::fits(check, found, expected, at_node(self.node))?;
-        Ok(term)
+        let typed = crate::expression::tuple_of(check, self.node, fields, true)?;
+        crate::expression::checked(check, self.node, typed, expected)
     }
 
     /// A binding whose pattern has sides, `p | q = e;`: the `match` of
@@ -936,25 +942,19 @@ impl Rows {
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
         pattern: Node,
-        expected: Value<Unknown>,
     ) -> Elab<()> {
         let node = self.node;
-        let motive = crate::expression::unknown_value(check, node)?;
+        let motive = crate::expression::unknown_expected(check, node)?;
         let written = vec![Row {
             tests: vec![(0, pattern)],
             names: Vec::new(),
             gives: Gives::Names,
         }];
-        let term = front::body(check, motive, |check| {
-            let term = self.tree(check, written, motive)?;
-            Ok(crate::expression::door(check, (term, motive)))
-        })?
-        .term();
+        let typed = front::body(check, motive, |check| self.tree(check, written, motive))?;
         let order = self.order.take().unwrap_or_default();
-        let Some((fields, signs)) = field_signs(check, motive)? else {
+        let Some((_, signs)) = field_signs(check, motive.type_())? else {
             return Err(Wrong::Malformed.into());
         };
-        let typed = crate::expression::door(check, (term, motive));
         let subject = check.subject();
         stand_at(check, at_node(pattern));
         let statement = check.run().statement;
@@ -969,7 +969,6 @@ impl Rows {
                 })
             })
             .collect();
-        let _ = (fields, expected);
         Self::opened(check, writing, typed, &subject, &names)?;
         Ok(())
     }
@@ -1066,7 +1065,6 @@ impl Rows {
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
         mut rows: Vec<Row>,
-        expected: Value<Unknown>,
     ) -> Elab<()> {
         loop {
             rows = self.read(check, rows)?;
@@ -1106,7 +1104,7 @@ impl Rows {
                     rows = self.through(check, writing, &rows, place, pattern, count)?;
                 }
                 Kind::Record => {
-                    rows = self.open(check, writing, &rows, place, pattern, expected)?;
+                    rows = self.open(check, writing, &rows, place, pattern)?;
                 }
                 Kind::Variant(constructors, of) => {
                     let (all, _, _) = Self::arms(check, &rows, place, None, of, &constructors)?;

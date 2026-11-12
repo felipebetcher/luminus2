@@ -34,7 +34,7 @@ use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
 };
 use luminus_terms::{
-    Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Term, Unknown,
+    Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Unknown,
 };
 
 use crate::actions::Answer;
@@ -969,7 +969,7 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
     // A body that fails leaves the member with its type alone. One that
     // stands is the definition, whatever the class of its type refuses,
     // as it is where the definition states its type itself.
-    if let Err(stop) = body(check, member, type_, value, first) {
+    if let Err(stop) = body(check, member, value, first) {
         check.run_mut().writer.keep_declared(member);
         return Err(stop);
     }
@@ -977,18 +977,18 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
     top_level_class(check, type_, false, None, value)
 }
 
-fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usize) -> Elab<()> {
+fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
     let run = check.run_mut();
     run.self_value = Some(member);
     run.self_function = own_function(run.statement, value);
     run.defining = Some(member);
-    let environment = run.writer.environment_now();
-    let expected = check.evaluate(type_, environment)?;
     // The calls of a part walked when the statement ends are of this
     // body too.
     check.caller_begins(member, is_function(check, value));
     let body = check
-        .definition(expected, |check| check_against(check, value, expected))
+        .body_of(member, |check, expected| {
+            check_against(check, value, expected)
+        })
         .and_then(|body| finish(check, first).map(|()| body));
     check.caller_ends();
     let body = body?;
@@ -1039,7 +1039,7 @@ fn definition<'s>(
         check.run_mut().writer.declare(reserved, &typed);
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
-        body(check, reserved, typed.term(), value, first)?;
+        body(check, reserved, value, first)?;
         return top_level_class(check, type_, false, None, declared_type);
     }
     let (mark, form) = match statement.expression(value) {

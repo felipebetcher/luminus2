@@ -25,13 +25,14 @@
 use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Asked, DefaultShape, Held, Parameter, Refusal, Sign, Standing, Typed, Value};
+use luminus_kernel::{
+    Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
+};
 use luminus_syntax::{Expression, Node, Pattern, Statement, Token};
 use luminus_terms::{Class, Unknown};
 
 use crate::elaboration::{Ck, Elab, Role, node as at_node, token as at_token};
 use crate::expression::check_against;
-use crate::unify::fits;
 
 /// What the entries are applied to, for what a bare name means.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -173,7 +174,7 @@ pub(crate) fn argument(
     match entry {
         Some(entry) => {
             let raised = check.raised();
-            let typed = check_against(check, entry, parameter.expected.type_())?;
+            let typed = check_against(check, entry, parameter.expected)?;
             // An argument that gives a new value is bound in front of the
             // statement, and its name is given.
             crate::front::named(check, entry, raised, typed)
@@ -237,7 +238,7 @@ fn left_out(
 pub(crate) fn hole(
     check: &mut Ck<'_>,
     node: Node,
-    expected: Option<Value<Unknown>>,
+    expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     // A `_` of a signature is the binder made for it.
     let run = check.run_mut();
@@ -249,10 +250,10 @@ pub(crate) fn hole(
         .copied();
     if let Some((_, _, local)) = of_signature {
         let typed = check.variable(luminus_kernel::Fresh::NEW, local)?;
-        if let Some(expected) = expected {
-            fits(check, typed.type_(), expected, at_node(node))?;
-        }
-        return Ok(typed);
+        return match expected {
+            Some(expected) => crate::expression::checked(check, node, typed, expected),
+            None => Ok(typed),
+        };
     }
     let held = match check.standing() {
         Standing::Erased => Ok(Held::Ghost),
@@ -281,7 +282,7 @@ pub(crate) fn hole(
         Err(Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
     let expected = match expected {
-        Some(expected) => check.expecting(expected),
+        Some(expected) => expected,
         None => {
             let type_ = crate::expression::unknown_type(check, at_node(node))?;
             check.as_expected(&type_)?

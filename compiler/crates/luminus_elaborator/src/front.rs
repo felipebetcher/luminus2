@@ -34,7 +34,7 @@
 //! written back. Space: one statement for each part bound.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Fresh, Raised, Standing, Typed, Value, Verdict};
+use luminus_kernel::{Expected, Fresh, Raised, Standing, Typed, Value, Verdict};
 use luminus_syntax::{Node, Statement};
 use luminus_terms::Unknown;
 
@@ -47,7 +47,7 @@ pub(crate) enum Front<'s> {
     Writing(Writing<'s>),
     /// The body of a function or of a branch, which has bound no name
     /// yet, and the type expected of it.
-    Body(Value<Unknown>),
+    Body(Expected<Unknown>),
     /// Nothing is bound here: the sequence is in the hands of the
     /// statement that is being added to it, or the part is one whose walk
     /// was taken up late.
@@ -59,7 +59,7 @@ pub(crate) enum Front<'s> {
 /// its value.
 pub(crate) fn body<'s>(
     check: &mut Ck<'s>,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();

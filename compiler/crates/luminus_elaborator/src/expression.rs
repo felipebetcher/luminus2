@@ -141,10 +141,10 @@ pub(crate) fn unknown_type(check: &mut Ck<'_>, at: At) -> Elab<Typed<Unknown>> {
     Ok(typed)
 }
 
-/// A type left to be found, as a value.
-pub(crate) fn unknown_value(check: &mut Ck<'_>, node: Node) -> Elab<Value<Unknown>> {
+/// A type left to be found, as the type a part is checked against.
+pub(crate) fn unknown_expected(check: &mut Ck<'_>, node: Node) -> Elab<Expected<Unknown>> {
     let typed = unknown_type(check, at_node(node))?;
-    Ok(check.value(&typed)?)
+    Ok(check.as_expected(&typed)?)
 }
 
 /// Says where what is walked next stands, for the count of uses.
@@ -181,14 +181,11 @@ pub(crate) fn infer<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> 
 pub(crate) fn check_against<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     stand_at(check, at_node(node));
     check
-        .nested(|check| {
-            let term = check_form(check, node, expected)?;
-            Ok(door(check, (term, expected)))
-        })
+        .nested(|check| check_form(check, node, expected))
         .map_err(|stop| blame(check, stop, at_node(node)))
 }
 
@@ -227,8 +224,8 @@ pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> 
                     crate::operators::Read::Type,
                 )
             })
-            .map_err(|stop| blame(check, stop, at_node(node)))?;
-        return Ok(door(check, written));
+            .map_err(|stop| blame(check, stop, at_node(node)));
+        return written;
     }
     infer(check, node)
 }
@@ -264,15 +261,14 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
             own(check, member)
         }
-        _ => {
-            let written = infer_written(check, node)?;
-            Ok(door(check, written))
-        }
+        _ => infer_other(check, node),
     }
 }
 
-/// The forms of `infer_form` not yet written by their rules.
-fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)> {
+/// The other forms of `infer_form`, apart so that the frame of that walk
+/// holds none of them.
+#[inline(never)]
+fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     match statement.expression(node) {
         Expression::Marked {
@@ -281,7 +277,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             operand,
         } => match (mark, statement.expression(operand)) {
             (mark, Expression::Function { .. }) => {
-                function(check, operand, mark, None).map(|written| (written.typed.term(), written.type_))
+                function(check, operand, mark, None).map(|written| written.typed)
             }
             (Some(_), _) => Err(check.run_mut().error(
                 Code::MarkDoesNotFit,
@@ -292,7 +288,7 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             )),
             _ => Err(not_read(check, node, "`constant` here")),
         },
-        Expression::Hole => hole(check, node, None).map(|typed| parts(&typed)),
+        Expression::Hole => hole(check, node, None),
         Expression::SelfType => Err(not_read(
             check,
             node,
@@ -304,15 +300,14 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             "`self` outside the function of a definition",
         )),
         Expression::Function { .. } => {
-            function(check, node, None, None).map(|written| (written.typed.term(), written.type_))
+            function(check, node, None, None).map(|written| written.typed)
         }
         Expression::Match {
             scrutinee,
             branches,
         } => {
-            let motive = unknown_value(check, node)?;
-            let term = match_(check, node, scrutinee, branches, motive)?;
-            Ok((term, motive))
+            let motive = unknown_expected(check, node)?;
+            match_(check, node, scrutinee, branches, motive)
         }
         Expression::Block { items, has_value } => block(check, node, items, has_value, None),
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
@@ -324,8 +319,8 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
         // A list has no type of its own: it waits for the one expected
         // of it.
         Expression::List { .. } => {
-            let type_ = unknown_value(check, node)?;
-            Ok((check_against(check, node, type_)?.term(), type_))
+            let expected = unknown_expected(check, node)?;
+            check_against(check, node, expected)
         }
         Expression::Lambda { .. } => Err(check.run_mut().error(
             Code::CannotInfer,
@@ -343,7 +338,11 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
     }
 }
 
-fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
+fn check_form<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     // A lambda, a constructor and a tuple read the type expected of them:
     // where it waits on an unknown, so does their walk.
@@ -359,9 +358,9 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         ),
         _ => false,
     };
-    if takes_its_type && let Some(on) = check.waits_on(expected)? {
+    if takes_its_type && let Some(on) = check.waits_on(expected.type_())? {
         let step = Step::Check { node, expected };
-        return Ok(postpone(check, step, Some(expected), on, at_node(node))?.term());
+        return postpone(check, step, Some(expected), on, at_node(node));
     }
     match statement.expression(node) {
         Expression::Lambda { parameters, body } if lifts(check) => {
@@ -382,9 +381,7 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         {
             lifted_function(check, node, operand, mark, expected)
         }
-        Expression::Lambda { parameters, body } => {
-            Ok(lambda(check, node, parameters, body, expected)?.term())
-        }
+        Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
         Expression::Constructor { name } => {
             construct(check, node, expected, Which::Name(Some(name)), None)
         }
@@ -403,23 +400,22 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             scrutinee,
             branches,
         } => match_(check, node, scrutinee, branches, expected),
-        Expression::Hole => Ok(hole(check, node, Some(expected))?.term()),
+        Expression::Hole => hole(check, node, Some(expected)),
         Expression::Block { items, has_value } => {
-            Ok(block(check, node, items, has_value, Some(expected))?.0)
+            block(check, node, items, has_value, Some(expected))
         }
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
         Expression::Number(token) => {
-            Ok(crate::literals::number(check, node, token, Some(expected), false)?.0)
+            crate::literals::number(check, node, token, Some(expected), false)
         }
         Expression::List { items } => crate::literals::list(check, items, expected),
-        Expression::Operation { operands, .. } => Ok(crate::operators::operation(
+        Expression::Operation { operands, .. } => crate::operators::operation(
             check,
             node,
             operands,
             Some(expected),
             crate::operators::Read::Value,
-        )?
-        .0),
+        ),
         _ => check_inferred(check, node, expected),
     }
 }
@@ -427,42 +423,72 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
 /// A form whose type is found, against the type expected: the two fit.
 /// Apart from `check_form`, whose frame the walk nests on.
 #[inline(never)]
-fn check_inferred(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
-    let (term, found) = parts(&infer(check, node)?);
-    let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
-    if let (Value::Sort(..), Value::Sort(..)) = sorts {
-        // A type belongs to a marked sort by its class.
-        stand_at(check, at_node(node));
-        check.has_type(found, expected, |check| {
-            let environment = check.run().writer.environment_now();
-            Ok::<_, Stop>(check.evaluate(term, environment)?)
-        })?;
-    } else if let Some(packed) = crate::some::packed(check, node, term, found, expected)? {
+fn check_inferred(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    // Where some value of a type is expected, a value of the full type
+    // is packed: it stands in a field of the tuple, so its events stand
+    // where that field does.
+    let typed = match crate::some::fields(check, expected.type_())? {
+        Some(_) => check.walked_apart(|check| infer(check, node))?,
+        None => infer(check, node)?,
+    };
+    let (found, wanted) = (typed.type_(), expected.type_());
+    if crate::some::packs(check, found, wanted)? {
         // A value of the full type where some value of the type
         // is expected.
-        return Ok(packed);
-    } else if let Some(read) = crate::operators::read_as_number(check, node, term, found, expected)?
-    {
-        // An integer of a fixed type where a number is expected.
-        return Ok(read);
-    } else if crate::unify::differs(check, found, expected, at_node(node))? {
-        // Two types that differ: one former at arguments proved equal
-        // is a cast, and any other pair the mismatch.
-        let typed = door(check, (term, found));
-        return match cast_where_equal(check, node, typed, expected)? {
-            Ok(cast) => Ok(cast.term()),
-            Err(_) => {
-                fits(check, found, expected, at_node(node))?;
-                Ok(term)
-            }
-        };
+        return crate::some::packed(check, node, typed, expected);
     }
-    Ok(term)
+    let typed = match crate::operators::read_as_number(check, node, typed, expected)? {
+        // An integer of a fixed type where a number is expected.
+        Ok(read) => return Ok(read),
+        Err(typed) => typed,
+    };
+    stand_at(check, at_node(node));
+    let typed = match check.checked_waiting(typed, expected)? {
+        Ok(checked) => return Ok(checked),
+        Err(typed) => typed,
+    };
+    // Two types that differ: one former at arguments proved equal is a
+    // cast, and any other pair the mismatch.
+    let sorts = (check.weak_head(found)?, check.weak_head(wanted)?);
+    if !matches!(sorts, (Value::Sort(..), Value::Sort(..)))
+        && let Ok(cast) = cast_where_equal(check, node, typed, wanted)?
+    {
+        return Ok(cast);
+    }
+    // The comparison says where the two differ.
+    fits(check, found, wanted, at_node(node))?;
+    Err(luminus_kernel::Wrong::Mismatch.into())
+}
+
+/// A part against the type expected: the rule that fits the two, and
+/// where they differ, the comparison that says where.
+pub(crate) fn checked(
+    check: &mut Ck<'_>,
+    node: Node,
+    typed: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let found = typed.type_();
+    match check.checked_waiting(typed, expected)? {
+        Ok(checked) => Ok(checked),
+        Err(_) => {
+            fits(check, found, expected.type_(), at_node(node))?;
+            Err(luminus_kernel::Wrong::Mismatch.into())
+        }
+    }
 }
 
 /// A constructor called on its entries, against the type expected.
 #[inline(never)]
-fn construct_called(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> Elab<Term> {
+fn construct_called(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     let Expression::Operand {
         primary,
@@ -507,8 +533,9 @@ fn lifts(check: &Ck<'_>) -> bool {
 fn lifted<'s>(
     check: &mut Ck<'s>,
     node: Node,
+    expected: Expected<Unknown>,
     walk: impl FnOnce(&mut Ck<'s>) -> Elab<(Typed<Unknown>, Value<Unknown>, Typed<Unknown>)>,
-) -> Elab<Term> {
+) -> Elab<Typed<Unknown>> {
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
     check.caller_begins(member, true);
@@ -523,7 +550,8 @@ fn lifted<'s>(
             run.writer.declare(member, &signature);
             run.lifted.push((member, function));
             crate::definition::decide_by_type(check, member, type_);
-            Ok(check.mention(Fresh::NEW, Target::Own(member))?.term())
+            let mention = check.mention(Fresh::NEW, Target::Own(member))?;
+            checked(check, node, mention, expected)
         }
         Err(stop) => {
             run.writer.failed(member);
@@ -540,12 +568,12 @@ fn lifted_lambda<'s>(
     node: Node,
     parameters: Children<'s>,
     body: Node,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
-    lifted(check, node, |check| {
-        let signature = check.written_typed(expected)?;
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    lifted(check, node, expected, |check| {
+        let signature = check.written_typed(expected.type_())?;
         let function = lambda(check, node, parameters, body, expected)?;
-        Ok((signature, expected, function))
+        Ok((signature, expected.type_(), function))
     })
 }
 
@@ -556,11 +584,10 @@ fn lifted_function(
     node: Node,
     function_node: Node,
     mark: Option<Mark>,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
-    lifted(check, node, |check| {
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    lifted(check, node, expected, |check| {
         let written = function(check, function_node, mark, None)?;
-        fits(check, written.type_, expected, at_node(node))?;
         let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok((signature, written.type_, written.typed))
     })
@@ -751,8 +778,7 @@ fn operand<'s>(
         };
         // What stands before the dot is the type of the constructor.
         let type_ = former_applied(check, primary, typed)?;
-        let term = construct(check, node, type_, Which::Name(name), entries)?;
-        typed = door(check, (term, type_));
+        typed = construct(check, node, type_, Which::Name(name), entries)?;
     }
     Ok(typed)
 }
@@ -969,28 +995,6 @@ pub(crate) fn call<'s>(
     })
 }
 
-/// A term the checker wrote, of a type found, where a type is
-/// expected: the two fit, and a type belongs to a marked sort by its
-/// class.
-pub(crate) fn has(
-    check: &mut Ck<'_>,
-    node: Node,
-    term: Term,
-    found: Value<Unknown>,
-    expected: Value<Unknown>,
-) -> Elab<()> {
-    let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
-    if let (Value::Sort(..), Value::Sort(..)) = sorts {
-        stand_at(check, at_node(node));
-        check.has_type(found, expected, |check| {
-            let environment = check.run().writer.environment_now();
-            Ok::<_, Stop>(check.evaluate(term, environment)?)
-        })?;
-        return Ok(());
-    }
-    fits(check, found, expected, at_node(node))
-}
-
 /// An operand of a call the checker writes for a form of the language,
 /// as an operator or a literal (`operators.rs`, `literals.rs`).
 
@@ -1089,16 +1093,16 @@ fn former_applied<'s>(
     check: &mut Ck<'s>,
     former: Node,
     typed: Typed<Unknown>,
-) -> Elab<Value<Unknown>> {
+) -> Elab<Expected<Unknown>> {
     let value = check.value(&typed)?;
     let weak = check.weak_head(value)?;
     let (Shape::Rigid(_, None), _) = check.shape(weak)? else {
-        return Ok(value);
+        return Ok(check.as_expected(&typed)?);
     };
     let type_ = typed.type_();
     let weak_type = check.weak_head(type_)?;
     let (Shape::FunctionType, _) = check.shape(weak_type)? else {
-        return Ok(value);
+        return Ok(check.as_expected(&typed)?);
     };
     let telescope = check.telescope(type_)?;
     let signs = check.signature(&telescope)?;
@@ -1108,7 +1112,7 @@ fn former_applied<'s>(
         let position = parameter.position;
         argument(check, former, None, parameter, &signs[position])
     })?;
-    Ok(check.value(&applied)?)
+    Ok(check.as_expected(&applied)?)
 }
 
 /// A constructor of the type expected, with its entries: the parameters of
@@ -1117,29 +1121,28 @@ fn former_applied<'s>(
 fn construct<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
     name: Which,
     entries: Option<Children<'s>>,
-) -> Elab<Term> {
+) -> Elab<Typed<Unknown>> {
     // A some-type is the one tuple type a constructor goes through.
-    if let Some(count) = crate::some::fields(check, expected)? {
-        return crate::some::through(check, node, expected, count, |check, type_| {
-            check.nested(|check| construct(check, node, type_, name, entries))
+    if let Some(count) = crate::some::fields(check, expected.type_())? {
+        return crate::some::through(check, node, expected, count, |check, asked| {
+            check.nested(|check| construct(check, node, asked, name, entries))
         });
     }
     let Constructing {
         head,
         count,
         parameters,
-    } = constructing(check, node, expected, name)?;
+    } = constructing(check, node, expected.type_(), name)?;
     let declared = head.type_();
     let weak = check.weak_head(declared)?;
-    let callee = builds(check, expected)?;
+    let callee = builds(check, expected.type_())?;
     let entries = entries.into_iter().flatten();
     let (Shape::FunctionType, _) = check.shape(weak)? else {
         read_entries(check, node, entries, &[], callee, Entries::Values, true)?;
-        fits(check, declared, expected, at_node(node))?;
-        return Ok(head.term());
+        return checked(check, node, head, expected);
     };
     let telescope = check.telescope(declared)?;
     let signs = check.signature(&telescope)?;
@@ -1171,8 +1174,7 @@ fn construct<'s>(
             ),
         }
     })?;
-    fits(check, built.type_(), expected, at_node(node))?;
-    Ok(built.term())
+    checked(check, node, built, expected)
 }
 
 /// The constructor of that number of the type expected, over the one
@@ -1182,15 +1184,15 @@ fn construct<'s>(
 pub(crate) fn construct_numbered(
     check: &mut Ck<'_>,
     node: Node,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
     number: u32,
-    field: impl FnOnce(&mut Ck<'_>, Value<Unknown>) -> Elab<Typed<Unknown>>,
-) -> Elab<Term> {
+    field: impl FnOnce(&mut Ck<'_>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Typed<Unknown>> {
     let Constructing {
         head,
         count,
         parameters,
-    } = constructing(check, node, expected, Which::Numbered(number))?;
+    } = constructing(check, node, expected.type_(), Which::Numbered(number))?;
     let telescope = check.telescope(head.type_())?;
     let signs = check.signature(&telescope)?;
     let subject = check.subject();
@@ -1205,15 +1207,14 @@ pub(crate) fn construct_numbered(
             }
             None => match field.take() {
                 Some(field) => {
-                    let typed = field(check, parameter.expected.type_())?;
-                    Ok(check.checked(typed, parameter.expected)?)
+                    let typed = field(check, parameter.expected)?;
+                    checked(check, node, typed, parameter.expected)
                 }
                 None => Err(Stop::from(luminus_kernel::Wrong::ArgumentCount)),
             },
         }
     })?;
-    fits(check, built.type_(), expected, at_node(node))?;
-    Ok(built.term())
+    checked(check, node, built, expected)
 }
 
 /// The address of a block, as `Elaboration::sees` is told it.
@@ -1545,7 +1546,7 @@ impl<'a> SourceBinders<'a> {
             Some(node) if matches!(statement.expression(node), Expression::Hole) => {
                 DefaultPart::Found
             }
-            Some(node) => DefaultPart::Given(check_against(check, node, asked.type_())?),
+            Some(node) => DefaultPart::Given(check_against(check, node, asked)?),
         };
         // What the rule says of the default is said at the binder.
         stand_at(check, at_node(binder));
@@ -1651,18 +1652,17 @@ fn tuple<'s>(
     check: &mut Ck<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
-    let weak = check.weak_head(expected)?;
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let weak = check.weak_head(expected.type_())?;
     let signs = match check.shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.open(weak)?;
             check.signature(&telescope)?
         }
         (Shape::Unknown { .. }, _) => {
-            let (term, found) = tuple_of_its_fields(check, node, entries)?;
-            fits(check, found, expected, at_node(node))?;
-            return Ok(term);
+            let typed = tuple_of_its_fields(check, node, entries)?;
+            return checked(check, node, typed, expected);
         }
         // A proof of an equality that stands for a tuple of proofs: its
         // fields have the names of the fields compared, and each is
@@ -1681,15 +1681,13 @@ fn tuple<'s>(
             None => return Err(luminus_kernel::Wrong::TupleUnexpected.into()),
         },
     };
-    let callee = builds(check, expected)?;
+    let callee = builds(check, expected.type_())?;
     let fields = read_entries(check, node, entries, &signs, callee, Entries::Values, true)?;
-    let expected = check.expecting(expected);
     let count = signs.len();
-    let typed = check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
         let position = parameter.position;
         argument(check, node, fields[position], parameter, &signs[position])
-    })?;
-    Ok(typed.term())
+    })
 }
 
 /// A tuple with no type to take: it makes its own from its fields, each
@@ -1705,7 +1703,7 @@ pub(crate) fn tuple_of_its_fields<'s>(
     check: &mut Ck<'s>,
     node: Node,
     entries: impl Iterator<Item = Node>,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     let mut fields: Vec<TupleField<'s>> = Vec::new();
     for entry in entries {
@@ -1769,7 +1767,7 @@ pub(crate) fn tuple_of<'s>(
     node: Node,
     mut fields: Vec<TupleField<'s>>,
     uses: bool,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     type Field<'s> = TupleField<'s>;
     let _environment = check.run().writer.environment_now();
     // A local that several fields hold, and that the type of a field
@@ -1893,29 +1891,19 @@ pub(crate) fn tuple_of<'s>(
         },
     );
     check.run_mut().leave(depth);
-    let tuple_type = tuple_type?;
-    let type_ = check.value(&tuple_type)?;
-    let expected = check.expecting(type_);
+    let expected = check.as_expected(&tuple_type?)?;
     let count = fields.len();
-    let typed = check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
         let field = &mut fields[parameter.position];
-        let (part, held, type_) = (field.part.take(), field.held, field.type_);
+        let (part, held) = (field.part.take(), field.held);
         // A field a pattern bound is its place, used where it stands.
         let typed = match (part, uses, held) {
             (Some(FieldPart::Walked(typed)), _, _) => typed,
             (None, true, Some(local)) => check.variable(Fresh::NEW, local)?,
             _ => return Err(luminus_kernel::Wrong::Malformed.into()),
         };
-        let _ = type_;
-        fits(
-            check,
-            typed.type_(),
-            parameter.expected.type_(),
-            at_node(node),
-        )?;
-        Ok::<_, Stop>(check.checked(typed, parameter.expected)?)
-    })?;
-    Ok(parts(&typed))
+        checked(check, node, typed, parameter.expected)
+    })
 }
 
 /// The `Equal` declared in the file at a type and two sides; an error
@@ -1999,8 +1987,11 @@ pub(crate) struct Writing<'s> {
 impl<'s> Writing<'s> {
     /// A sequence of `names` names or more, of the type expected of it
     /// where one is.
-    pub(crate) fn new(check: &mut Ck<'s>, names: usize, expected: Option<Value<Unknown>>) -> Self {
-        let expected = expected.map(|expected| check.expecting(expected));
+    pub(crate) fn new(
+        check: &mut Ck<'s>,
+        names: usize,
+        expected: Option<Expected<Unknown>>,
+    ) -> Self {
         Self {
             sequence: check.sequence(Fresh::NEW, expected, names.max(1)),
             in_statement: Vec::new(),
@@ -2154,8 +2145,8 @@ fn block<'s>(
     node: Node,
     items: Children<'s>,
     has_value: bool,
-    expected: Option<Value<Unknown>>,
-) -> Elab<(Term, Value<Unknown>)> {
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
     let mut items: Vec<Node> = items.collect();
     let value = if has_value { items.pop() } else { None };
     if items.is_empty() {
@@ -2189,9 +2180,7 @@ fn block<'s>(
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
     let expected = match check.run().fronts.last() {
-        Some(Front::Writing(writing)) => {
-            writing.sequence.expected().map(|expected| expected.type_())
-        }
+        Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
     let walked = walked.and_then(|()| {
@@ -2204,9 +2193,7 @@ fn block<'s>(
     let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let (term, type_) = walked?;
-    let result = door(check, (term, type_));
-    Ok(parts(&writing.finish(check, depth, result)?))
+    writing.finish(check, depth, walked?)
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
@@ -2225,8 +2212,8 @@ fn block_value(
     check: &mut Ck<'_>,
     node: Node,
     value: Option<Node>,
-    expected: Option<Value<Unknown>>,
-) -> Elab<(Term, Value<Unknown>)> {
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
     match (value, expected) {
         (Some(value), Some(expected)) => {
             let statement = check.run().statement;
@@ -2240,37 +2227,34 @@ fn block_value(
                     | Expression::Block { .. }
                     | Expression::Match { .. }
             );
-            if !takes_its_type && matches!(check.is_the_unit(expected), Ok(true)) {
-                let (term, found) = parts(&infer(check, value)?);
-                if !matches!(check.is_the_unit(found), Ok(true) | Err(_)) {
+            if !takes_its_type && matches!(check.is_the_unit(expected.type_()), Ok(true)) {
+                let typed = infer(check, value)?;
+                if !matches!(check.is_the_unit(typed.type_()), Ok(true) | Err(_)) {
                     return Err(check.run_mut().error(
                         Code::BlockHasValue,
                         at_node(value),
                         Message::new("no value is expected here: end the statement with `;`"),
                     ));
                 }
-                fits(check, found, expected, at_node(value))?;
-                return Ok((term, expected));
+                return checked(check, value, typed, expected);
             }
-            Ok((check_against(check, value, expected)?.term(), expected))
+            check_against(check, value, expected)
         }
-        (Some(value), None) => Ok(parts(&infer(check, value)?)),
+        (Some(value), None) => infer(check, value),
         (None, None) => unit(check, node),
         (None, Some(expected)) => {
-            let weak = check.weak_head(expected)?;
-            let term = match check.shape(weak)? {
+            let weak = check.weak_head(expected.type_())?;
+            match check.shape(weak)? {
                 // A body that ends with no value leaves every field of a
                 // result tuple out.
-                (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected)?,
-                (Shape::Rigid(..), _) => construct(check, node, expected, Which::Only, None)?,
+                (Shape::TupleType, _) => tuple(check, node, std::iter::empty(), expected),
+                (Shape::Rigid(..), _) => construct(check, node, expected, Which::Only, None),
                 (Shape::Unknown { .. }, _) => {
-                    let (term, found) = unit(check, node)?;
-                    fits(check, found, expected, at_node(node))?;
-                    term
+                    let typed = unit(check, node)?;
+                    checked(check, node, typed, expected)
                 }
-                _ => return Err(no_value(check, node)),
-            };
-            Ok((term, expected))
+                _ => Err(no_value(check, node)),
+            }
         }
     }
 }
@@ -2281,22 +2265,6 @@ fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
     check
         .run_mut()
         .error(Code::BlockHasNoValue, at_node(node), Message::new(""))
-}
-
-/// The prelude's `Unit` as a type, with its term: what a function with
-/// no `->` gives. LUS1004, naming the form, where the run has none.
-pub(crate) fn unit_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
-    let Some(unit) = known_name(check, "Unit")? else {
-        return Err(check.run_mut().error(
-            Code::UnknownName,
-            at_node(node),
-            Message::new(
-                "a function with no `->` and a block with no value give a `Unit`, which this run does not have: give the root `std` with its prelude",
-            ),
-        ));
-    };
-    let type_ = check.value(&unit)?;
-    Ok((unit.term(), type_))
 }
 
 /// The prelude's `Unit` as a type, typed by the rule of a mention.
@@ -2315,9 +2283,10 @@ pub(crate) fn unit_typed(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>>
 
 /// The value of `Unit` and its type: what a block with no value is where
 /// nothing is expected of it.
-fn unit(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
-    let (_, type_) = unit_type(check, node)?;
-    Ok((construct(check, node, type_, Which::Only, None)?, type_))
+fn unit(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    let type_ = unit_typed(check, node)?;
+    let expected = check.as_expected(&type_)?;
+    construct(check, node, expected, Which::Only, None)
 }
 
 /// One statement of a block.
@@ -2366,7 +2335,7 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                                 crate::operators::Read::Whole,
                             )
                             .map_err(|stop| blame(check, stop, at_node(value)))?;
-                            door(check, written)
+                            written
                         }
                         _ => infer(check, value)?,
                     };
@@ -2380,17 +2349,14 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     // The other branches give the value of the block, and
                     // a proof is taken apart for what the block gives.
                     let of_proof = matches!(check.is_proposition(type_), Ok(true));
-                    let expected = match others.is_empty() && !of_proof {
-                        true => Ok(type_),
+                    let typed_block = match others.is_empty() && !of_proof {
+                        true => Ok(()),
                         false => block_type(check, &mut writing),
                     };
-                    let expected = match expected {
-                        Ok(expected) => expected,
-                        Err(stop) => {
-                            front::put(check, writing);
-                            return Err(stop);
-                        }
-                    };
+                    if let Err(stop) = typed_block {
+                        front::put(check, writing);
+                        return Err(stop);
+                    }
                     let written = value;
                     let value = check.argument(term, environment)?;
                     let bound = crate::rows::bind_rows(
@@ -2402,7 +2368,6 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         &others,
                         (term, type_, value),
                         subject,
-                        expected,
                     );
                     front::put(check, writing);
                     bound
@@ -2498,7 +2463,7 @@ fn bind<'s>(
     let run = check.run_mut();
     run.statements_made += 1;
     run.statements_open.push(run.statements_made);
-    let typed = match binding.declared() {
+    let typed = match binding.expected() {
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),
     };
@@ -2524,11 +2489,12 @@ fn bind<'s>(
     Ok((level, binding))
 }
 
-/// The type of the block in work, which the other branches of a statement
-/// that takes a value apart give: the type expected of the block, or one
-/// left to be found.
-fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<Value<Unknown>> {
-    Ok(check.sequence_type(&mut writing.sequence)?.type_())
+/// Gives the block in work a type, which the other branches of a
+/// statement that takes a value apart give: the type expected of the
+/// block, or one left to be found.
+fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<()> {
+    check.sequence_type(&mut writing.sequence)?;
+    Ok(())
 }
 
 /// What is told the type of a function before its body is read.
@@ -2626,11 +2592,7 @@ pub(crate) fn function<'s>(
             run.enter_marked(name, local, mark);
             stand_at(check, at_node(binders[position].node()));
         },
-        |check, _, result| {
-            front::body(check, result.type_(), |check| {
-                check_against(check, body, result.type_())
-            })
-        },
+        |check, _, result| front::body(check, result, |check| check_against(check, body, result)),
     );
     check.run_mut().leave(depth);
     Ok(Written {
@@ -2650,15 +2612,17 @@ fn lambda<'s>(
     node: Node,
     parameters: Children<'s>,
     body: Node,
-    expected: Value<Unknown>,
+    expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
-    let telescope = check.telescope(expected).map_err(|refusal| match refusal {
-        Refusal::Wrong(luminus_kernel::Wrong::NotAFunction) => {
-            luminus_kernel::Wrong::FunctionUnexpected.into()
-        }
-        other => Stop::Refusal(other),
-    })?;
+    let telescope = check
+        .telescope(expected.type_())
+        .map_err(|refusal| match refusal {
+            Refusal::Wrong(luminus_kernel::Wrong::NotAFunction) => {
+                luminus_kernel::Wrong::FunctionUnexpected.into()
+            }
+            other => Stop::Refusal(other),
+        })?;
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
     let patterns = read_entries(
@@ -2691,11 +2655,10 @@ fn lambda<'s>(
     }
     let opened: std::cell::RefCell<Vec<OpenedBinder>> = std::cell::RefCell::default();
     let depth = check.run().scope.len();
-    let asked = check.expecting(expected);
     // A lambda states no kind: it takes that of the type expected.
     let function = check.function(
         Fresh::NEW,
-        asked,
+        expected,
         None,
         names.len(),
         |check, position, _, _| {
@@ -2718,7 +2681,7 @@ fn lambda<'s>(
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
         },
         |check, _, result| {
-            front::body(check, result.type_(), |check| {
+            front::body(check, result, |check| {
                 // Each pattern is a binding of its binder, in order, in
                 // front of the body.
                 for (pattern, level, type_, local) in opened.take() {
@@ -2738,12 +2701,11 @@ fn lambda<'s>(
                         &[],
                         (term, type_, local),
                         subject,
-                        result.type_(),
                     );
                     front::put(check, writing);
                     bound?;
                 }
-                check_against(check, body, result.type_())
+                check_against(check, body, result)
             })
         },
     );
@@ -2807,11 +2769,13 @@ type OpenedBinder = (Node, u32, Value<Unknown>, Value<Unknown>);
 /// walk of the branch.
 fn transport<'s>(
     check: &mut Ck<'s>,
+    node: Node,
     rows: &[(Node, Node)],
-    (scrutinee_term, scrutinee_type, scrutinee_value): (Term, Value<Unknown>, Value<Unknown>),
+    (scrutinee_type, scrutinee_value): (Value<Unknown>, Value<Unknown>),
     subject: &Subject,
-    expected: Value<Unknown>,
-) -> Elab<Option<Term>> {
+    asked: Expected<Unknown>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let expected = asked.type_();
     let statement = check.run().statement;
     let [(pattern, body)] = rows else {
         return Ok(None);
@@ -2867,7 +2831,6 @@ fn transport<'s>(
         (expected, variable),
         scrutinee_value,
         |check, expected| {
-            let expected = expected.type_();
             // The cast is typed with nothing refined, so the branch is
             // walked with the name of the variable bound to the other
             // side: where it names the variable, it names that value.
@@ -2893,8 +2856,7 @@ fn transport<'s>(
             writing.finish(check, depth, walked?)
         },
     )?;
-    let _ = scrutinee_term;
-    Ok(Some(cast.term()))
+    checked(check, node, cast, asked).map(Some)
 }
 
 /// Writes `cast(F(from), F(to), ap(F, from, to, proof), value)`, where
@@ -3184,8 +3146,8 @@ fn match_<'s>(
     node: Node,
     scrutinee: Node,
     branches: Children<'s>,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     let subject = check.subject();
     let raised = check.raised();
     let typed = infer(check, scrutinee)?;
@@ -3208,8 +3170,8 @@ pub(crate) fn match_on<'s>(
     branches: Children<'s>,
     (scrutinee_term, scrutinee_type, scrutinee_value): (Term, Value<Unknown>, Value<Unknown>),
     subject: Subject,
-    expected: Value<Unknown>,
-) -> Elab<Term> {
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
     if let Some(on) = check.waits_on(scrutinee_type)? {
         let step = Step::Match {
             node,
@@ -3219,7 +3181,7 @@ pub(crate) fn match_on<'s>(
             subject,
             expected,
         };
-        return Ok(postpone(check, step, Some(expected), on, at_node(node))?.term());
+        return postpone(check, step, Some(expected), on, at_node(node));
     }
     let statement = check.run().statement;
     let rows: Vec<(Node, Node)> = branches
@@ -3227,7 +3189,8 @@ pub(crate) fn match_on<'s>(
         .map(|branch| (branch.pattern, branch.body))
         .collect();
     let value = (scrutinee_term, scrutinee_type, scrutinee_value);
-    if let Some(cast) = transport(check, &rows, value, &subject, expected)? {
+    let sides = (scrutinee_type, scrutinee_value);
+    if let Some(cast) = transport(check, node, &rows, sides, &subject, expected)? {
         return Ok(cast);
     }
     crate::rows::match_rows(check, node, scrutinee, &rows, value, subject, expected)

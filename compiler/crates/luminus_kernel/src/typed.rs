@@ -618,6 +618,39 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// The rule of a term found where a type is asked, for a run whose
+    /// comparisons may wait: where the comparison waits on an unknown,
+    /// whoever runs the rules keeps it and asks it again once the unknown
+    /// is solved (`Writes::stands_for`). The answer is the term at the
+    /// type asked, or the term given back where the two types differ, for
+    /// whoever may cast between them.
+    ///
+    /// # Errors
+    ///
+    /// What the comparison refuses other than a mismatch.
+    pub fn checked_waiting(
+        &mut self,
+        found: Typed<Unknown>,
+        expected: Expected<Unknown>,
+    ) -> Result<Result<Typed<Unknown>, Typed<Unknown>>, Refusal<Unknown>> {
+        if found.type_ != expected.0 {
+            let compared = self.has_type(found.type_, expected.0, |check| {
+                check.value(&found).map_err(Refusal::from)
+            });
+            match compared {
+                Ok(()) => {}
+                Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(found)),
+                Err(Refusal::Stuck(_)) => R::stands_for(self, found.type_, expected.0)?,
+                Err(refusal) => return Err(refusal),
+            }
+        }
+        Ok(Ok(Typed {
+            term: found.term,
+            type_: expected.0,
+            made: found.made,
+        }))
+    }
+
     /// A new unknown of the scope of another, of a type. O(1).
     pub(crate) fn unknown_beside(&mut self, other: Unknown, type_: Value<Unknown>) -> Unknown {
         let builder = &mut self.run.writing().builder;
@@ -689,6 +722,10 @@ impl<U: Copy> Typed<U> {
 pub struct Expected<U>(Value<U>);
 
 impl<U: Copy> Expected<U> {
+    pub(crate) fn of(type_: Value<U>) -> Self {
+        Self(type_)
+    }
+
     /// The type.
     #[must_use]
     pub fn type_(&self) -> Value<U> {
@@ -843,9 +880,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Expected<R::Unknown>,
     ) -> Result<Typed<R::Unknown>, Refusal<R::Unknown>> {
         if found.type_ != expected.0 {
-            let value = self.value(&found)?;
-            self.has_type(found.type_, expected.0, |_| {
-                Ok::<_, Refusal<R::Unknown>>(value)
+            self.has_type(found.type_, expected.0, |check| {
+                check.value(&found).map_err(Refusal::from)
             })?;
         }
         Ok(Typed {

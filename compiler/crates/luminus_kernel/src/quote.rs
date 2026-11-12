@@ -247,10 +247,11 @@ impl Quote {
                 return Ok(Self::builder(check).at(level));
             }
         }
-        check.nested(|check| self.shape(check, value))
+        check.nested(|check| self.of_shape(check, value))
     }
 
-    fn shape<'s, R: Writes<'s>>(
+    /// A value written by its shape, one level deep.
+    fn of_shape<'s, R: Writes<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
@@ -329,7 +330,7 @@ impl Quote {
             } => self.unknown(check, unknown, environment),
             Shape::Neutral(neutral) => {
                 let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
-                match self.neutral(check, neutral) {
+                match self.of_neutral(check, neutral) {
                     Err(Escape::OutOfScope) => {
                         Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);
@@ -729,14 +730,15 @@ impl Quote {
         Ok(Self::builder(check).unknown_mention(restricted))
     }
 
-    fn neutral<'s, R: Writes<'s>>(
+    /// A neutral written as its head and what eliminates it.
+    fn of_neutral<'s, R: Writes<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
         neutral: Neutral<Unknown>,
     ) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
         let inner = match shape.of {
-            Some(of) => check.nested(|check| self.neutral(check, of))?,
+            Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             None => match shape.head {
                 HeadShape::Local(local) => self.local(check, local)?,
                 HeadShape::Unknown {

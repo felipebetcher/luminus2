@@ -37,12 +37,12 @@
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::Writing as _;
-use luminus_kernel::{Environment, Later, Subject, Typed, Value};
+use luminus_kernel::{Environment, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
 use luminus_terms::{Member, Term, Unknown};
 
-use crate::elaboration::{Ck, Elab, Role, Waiting, Waits, blame, node as at_node};
-use crate::expression::{call, check_against, match_on, project, tuple_of_its_fields};
+use crate::elaboration::{Ck, Elab, Role, Waiting, Waits, blame};
+use crate::expression::{call, check_against, checked, match_on, project, tuple_of_its_fields};
 use crate::names::{At, Place};
 use crate::unify::fits;
 
@@ -52,7 +52,7 @@ pub(crate) enum Step<'s> {
     /// An expression against the type expected of it.
     Check {
         node: Node,
-        expected: Value<Unknown>,
+        expected: Expected<Unknown>,
     },
     /// A field of a value that is walked.
     Project {
@@ -75,7 +75,7 @@ pub(crate) enum Step<'s> {
         branches: Children<'s>,
         value: (Term, Value<Unknown>, Value<Unknown>),
         subject: Subject,
-        expected: Value<Unknown>,
+        expected: Expected<Unknown>,
     },
 }
 
@@ -104,7 +104,7 @@ pub(crate) struct Walk<'s> {
 pub(crate) fn postpone<'s>(
     check: &mut Ck<'s>,
     step: Step<'s>,
-    type_: Option<Value<Unknown>>,
+    type_: Option<Expected<Unknown>>,
     on: Unknown,
     at: At,
 ) -> Elab<Typed<Unknown>> {
@@ -112,14 +112,14 @@ pub(crate) fn postpone<'s>(
     let run = check.run_mut();
     let place = run.place(at);
     let environment = run.writer.environment_now();
-    let type_ = match type_ {
+    let asked = match type_ {
         Some(type_) => type_,
         None => {
             let typed = crate::expression::unknown_type(check, at)?;
-            check.value(&typed)?
+            check.as_expected(&typed)?
         }
     };
-    let asked = check.expecting(type_);
+    let type_ = asked.type_();
     let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Role::Part)?;
     let run = check.run_mut();
     let walk = Walk {
@@ -233,18 +233,16 @@ impl<'s> Step<'s> {
             Self::Check { node, expected } => {
                 let statement = check.run().statement;
                 if let (true, Expression::Tuple { entries }) = (forced, statement.expression(node))
-                    && check.waits_on(expected)?.is_some()
+                    && check.waits_on(expected.type_())?.is_some()
                 {
                     // A tuple with no type to take makes its own.
-                    let (term, found) = tuple_of_its_fields(check, node, entries)?;
-                    fits(check, found, expected, at_node(node))?;
-                    return Ok((crate::expression::door(check, (term, expected)), None));
+                    let typed = tuple_of_its_fields(check, node, entries)?;
+                    return Ok((checked(check, node, typed, expected)?, None));
                 }
                 if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
                     // A number whose type nothing gave is decided.
-                    let (term, _) =
-                        crate::literals::number(check, node, token, Some(expected), true)?;
-                    return Ok((crate::expression::door(check, (term, expected)), None));
+                    let typed = crate::literals::number(check, node, token, Some(expected), true)?;
+                    return Ok((typed, None));
                 }
                 Ok((check_against(check, node, expected)?, None))
             }
@@ -275,8 +273,8 @@ impl<'s> Step<'s> {
                 subject,
                 expected,
             } => {
-                let term = match_on(check, node, scrutinee, branches, value, subject, expected)?;
-                Ok((crate::expression::door(check, (term, expected)), None))
+                let typed = match_on(check, node, scrutinee, branches, value, subject, expected)?;
+                Ok((typed, None))
             }
         }
     }
