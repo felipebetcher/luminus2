@@ -355,10 +355,11 @@ built yet, and what is open.
   a build that is not optimized, about a third optimized, against the
   few bytes a level of the machine of evaluation takes. A list written
   as a million nested constructors is so checked in gigabytes, and
-  refused past `Limits::stack`. A literal of a list or of an array as
-  one node of n parts (phase 13) makes it a loop; conversion as a work
-  list of pairs would do the same for a value nested through a field
-  that is not its last.
+  refused past `Limits::stack`. A list written as one literal is one node
+  of n parts, walked by a loop: a million items are checked on a stack
+  that does not grow. An array is the same node once arrays are values
+  (phase 22); conversion as a work list of pairs would do the same for a
+  value nested through a field that is not its last.
 - The cache: hashing modulo alpha equivalence, sharing of equal terms,
   the orchestrator. What the user asked and what was measured is in
   [cache.md](cache.md); the design is to be made from it. What exists:

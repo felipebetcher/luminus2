@@ -41,14 +41,22 @@ only way to make one, and the block a finished one is frozen into.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
   `Quotient` with its `Equivalent`, `Objective`, `Computes` with its
-  `Equal`. A member states whether
+  `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
+  `Width`, `FixedInteger`) and the functions the kernel computes in
+  binary (`Computed`). A member states whether
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.
-- A block states the rules of computation its check reads
-  (`state_rule`, `Block::rules`): each is a mention of the lemma of the
-  rule, copied by `freeze` as any term, so the lemma is an import and
-  has a site where its block has levels.
+- A number is one node that states its type, its sign and its
+  magnitude, words of 32 bits in the node; `Offset` is a closed number
+  more than a term, `.Successor` that many times in one node; a list is
+  one node of its type and its items. Whatever their size, each is one
+  structure and nests nothing.
+- A block states what its check reads that no term of it need mention
+  (`state_rule`, `Block::rules`): the lemma of each rule of computation,
+  and the member that reads the number of an integer of a fixed type.
+  Each is a mention, copied by `freeze` as any term, so the member is
+  an import and has a site where its block has levels.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

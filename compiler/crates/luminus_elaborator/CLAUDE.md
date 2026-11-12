@@ -39,6 +39,20 @@ language. Where a rule does not serve it, the rule changes in
   of the names it bound, and the statement that opens the tuple; a
   pattern as a binder of a lambda is a binding of the binder at the
   head of the body.
+- `literals`: a number and a list, each one node at the type expected
+  of it. A number whose type is an unknown, or an integer type whose
+  sign or width is, waits as a step of the walk; when its definition
+  ends it is of the `Natural`, or of the `Integer` below zero, where
+  nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
+  `replicate`.
+- `operators`: the one table from an operator and what its operands are
+  to a name of the library, found whatever the library exports, and the
+  call written as any call. A comparison is its proposition where a sort
+  is expected and the call that decides it elsewhere; the operands of a
+  proposition over numbers meet in the `Natural` or in the `Integer`; a
+  word where a number is expected is read by `natural` or `integer`; an
+  operator of the machine is bound in front of its statement, and a
+  tuple pattern on it names its result and its equation.
 - `some`: some value of a type, which is a tuple type to the kernel:
   where one is formed, where a value is packed, and where a path, a
   pattern and a constructor go through to the value.
@@ -141,8 +155,8 @@ constructor a field that is copied, and is LUS4022 for one used once
 (`expression.rs`, `taken_out`). Each lookup of a name in another module
 is kept (`Elaborated::names_read`).
 
-A top-level declaration of the prelude, the file whose `Header` says it
-knows, that has the name and the shape of a name the
+A top-level declaration of the library, a file whose `Header` says it
+knows (the prelude and the fixed integers), that has the name and the shape of a name the
 rules know is stated so in its block, and each member is stated to give
 a proof where the result of its type is a proposition. A `match` on a
 proof of `Equal` whose type expected is no proposition, whose branch
@@ -191,8 +205,11 @@ as a callee, as the value a field is read of, a pattern opens or a
 `match` looks at, a function written as a field of a record at the
 top level, a function that calls itself or others of its cycle,
 `self` inside a lambda included, an or-pattern in a binding, a pattern
-as a binder of a lambda, a mark before the type of a declaration, and a
-some-type whose former leaves out a parameter with a default.
+as a binder of a lambda, a mark before the type of a declaration, a
+some-type whose former leaves out a parameter with a default, a number
+at the `Natural`, the `Integer` and an integer type, a list, `[e; n]`
+at a `List`, and every operator at the numbers and at the integer
+types.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; a
 binder that a decision or an instance fills; the value unification
@@ -205,8 +222,12 @@ exits no statement holds together; a part whose walk waited on an unknown and th
 new value, which has no statement to be bound in front of (LUS2002);
 `self` in a function written in a body, and the label of a function,
 which wait for `loop`; the edge to `std.memory` of a file that writes a
-step of Cells and paths, and the name of the library that a form stands
-for in LUS1004, which wait for those forms. A term in a message is not
+step of Cells and paths, which waits for those forms; a float, a
+string, an array and a vector, whose values are of `floats.lus` and
+`memory.lus`, with the operators on floats and on addresses; `!=`
+deciding two numbers, which goes through `decide_not`; `minimum` and
+`maximum`; what an operator owes, which only a hypothesis in scope or
+a type of one value fills until a hole is decided. A term in a message is not
 written: a mismatch says no more than its code and its place, and a
 definition is not yet printed behind its module.
 
@@ -217,7 +238,10 @@ the count of uses, of `tests/actions/` for rule 6 of Rules, of
 with indices, positivity and some-types, of `tests/matching/` for
 the rows of a `match`, refinement, `else` and two `match`es that wait,
 of `tests/propositions/` for proofs that convert, hypotheses in scope,
-rule 4 and the classical module, of `tests/equality/` for the rows of
+rule 4 and the classical module, of `tests/literals/` for numbers,
+lists, the functions computed on closed numbers and the arithmetic of
+conversion, of `tests/operators/` for the operators at the numbers, as
+propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients and equal types, and of
 `tests/termination/` for recursion, cycles, a fuel and when a definition
 unfolds inside its block, and of `tests/modules/` for paths, visibility,
@@ -231,6 +255,9 @@ cycle of thousands of actions with the rank of each, which ends by a
 list the block states, the lists found for a cycle, a `match` of a few
 rows over a type of thousands of constructors, thousands of bindings
 with `else` in one sequence, a pattern nested sixty deep, a `cast` and an
-`ap` written by hand that the kernel admits or refuses, and programs shaped
+`ap` written by hand that the kernel admits or refuses, programs shaped
 like mathematics at a size and at twice it, with what their blocks state
-of levels.
+of levels, and what a number costs: a sum and a product of numbers of
+thousands of digits within one bound of steps, a computation in steps
+that follow the bits, and a list of a million items as one literal on a
+stack that may not grow.

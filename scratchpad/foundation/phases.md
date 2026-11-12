@@ -816,6 +816,68 @@ What phase 12c leaves to those after it:
   2,000). The block elaborated a second time for actions waits for the
   statement reserved in front (phase 16).
 
+What phase 13 leaves to those after it:
+
+- A number, a closed number more than a term and a list are each one
+  node of the term that states its type, and one kind of value, the
+  literal (`luminus_kernel`, `numbers.rs`). A new literal is a variant
+  of `LiteralNode`, with its fields shown to the collection (`each`)
+  and its reading as a constructor in `constructor_parts`. A new
+  function computed in binary is a variant of `Computed`
+  (`luminus_terms`), its equations in `stated_computed` (`known.rs`),
+  its step in `operate`, and its name in `state_known`
+  (`luminus_elaborator`, `definition.rs`). The kernel trusts the
+  routines of `luminus_structures::natural` and nothing of the library.
+- Phase 14: `constant` is all that LUS9003 still says of
+  `library/prelude.lus` (9 statements of 258) and of
+  `library/fixed_integers.lus` (51 of 105). An operator of the machine
+  is already the call of its external, found by name (`operators.rs`,
+  `named`, `related`) and written by `call_written`, its keys binders
+  the call leaves out: `tests/operators/machine` declares them with
+  plain binders in a `std` of its own, which goes when the keys are
+  read. The value of an integer of a fixed type holds a sign and a
+  magnitude and no width, which is in its type: an external computed on
+  literals reads the magnitude where `number_of_word` does, and the
+  width from the keys of the call. A float literal is `from_bits` of
+  `floats.lus` at its bits, which has a key; a literal at a key is not
+  read.
+- Phase 15: the rows of `related` that an instance answers, `<` and
+  `<=` in a proposition, are asked of the table of instances there;
+  `minimum` and `maximum` are two more rows.
+- Phase 17: what an operator owes is a binder its call leaves out, so
+  it is an unknown of role `Binder` at the end of its statement, filled
+  today by a hypothesis in scope or by the one value of its type, asked
+  under the refinement the unknown was made under (`unify.rs`,
+  `settle`). 34 statements of the two files stop at a `_` or a proof
+  left out. `!=` deciding two numbers goes through `decide_not`, and
+  the functions that decide an equality of numbers need those holes.
+  `arithmetic.rs` reads a value as a linear form over atoms compared by
+  conversion.
+- Phases 22 and 23: a string, a part, `.Uninitialized`, an array and a
+  vector are values of `memory.lus`, and the rows of `Equal` for
+  floats, addresses and arrays stand with them. An array is one more
+  case of `Check::list`, whose node holds its type already. A list
+  written in the left side of a rule is no pattern yet (`rules.rs`).
+- What a block reads that no term of it mentions is stated among its
+  rules (`Block::rules`): the lemma of a rule of computation, and the
+  member that reads the number of an integer of a fixed type
+  (`Run::number_read`). A rule that needs a member declared after the
+  type it reads states it the same way.
+- A recursion that conversion opens a call at a time leaves the
+  argument of each call until its check ends, which was a few words a
+  call and is now the bits of a number: halving two to the power 4,000
+  down to one holds more than a megabyte. Conversion that goes to the
+  weak head where the other side is no neutral would run it as one run
+  of the machine, which collects.
+- A decimal numeral is read in the square of its digits
+  (`luminus_structures`, `natural.rs`): a million digits is seconds.
+- Found in the library and older than this phase: the kernel refuses
+  (LUS7001, `FunctionUnexpected`) a function given for a field whose
+  type calls an earlier field left to its default, as
+  `Addition(Natural) = .(sum = function (a, b) { a })`, and one
+  definition with `FieldCount` (`representation_without_array_is_filled`);
+  `self()` with every argument left out is LUS5001 (5 statements).
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

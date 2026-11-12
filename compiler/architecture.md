@@ -291,6 +291,46 @@ declared (`luminus_kernel`, `rule_stands.rs`), with the rules in scope
 and the order of the definitions, which no block holds. A set of rules
 that does not end reaches the bound of a check, which refuses.
 
+## Numbers
+
+A number, a closed number more than a value, and a list are each one
+node of the term that states its type (`luminus_terms`: `Number`,
+`Offset`, `List`), and one kind of value of the kernel: a closed
+`Natural` in binary, a closed number more than a value that is no
+number, an integer of a fixed type as a sign and a magnitude, a list as
+a run of values. So a numeral costs its bits to read, to hold, to
+compare and to add, a list of a million items is one node walked by a
+loop, and nothing costs the value of a number.
+
+`Natural`, `Integer`, `List`, `Sign`, `Width` and `FixedInteger` are
+types of the library, and the functions the kernel computes in binary
+are definitions of the library by recursion. A block states which
+member is which, as it does for `Equal`, and the kernel checks each
+statement: the shape of a type, and for a function the equations that
+define it on `.Zero` and `.Successor`, by conversion on variables with
+nothing computed in binary. What is trusted is that the routines of
+`luminus_structures::natural` compute the functions of arithmetic
+(`luminus_kernel`, `numbers.rs`, gives the argument). One function
+reads a number or a list as the constructor it stands for, for a
+`match`, the unification of indices, a row of `Equal`, a `cast` and a
+rule of computation; a number written in the left side of a rule is one
+position of it.
+
+Conversion reads two values with an arithmetic head as linear forms
+(`arithmetic.rs`). Two integers of a fixed type are equal where their
+numbers are. The type is declared before the members that read its
+numbers, so no statement of its block can name them: the block in work
+states the member it read, as it states a rule of computation.
+
+The elaborator types a literal by the type expected of it. Where that
+type is an unknown the literal waits, and when its definition ends it
+is of the `Natural`, or of the `Integer` below zero, where nothing
+runs, and LUS2002 where code runs. An operator is a name of the
+library, by one table (`luminus_elaborator`, `operators.rs`): the name
+is looked up in the modules of the library always in scope, whatever
+they export, and the call is written as any call. The rows of that
+table an instance answers are where traits enter.
+
 ## Classes and the count of uses
 
 The class of a type is found on its value, after substitution: whether a

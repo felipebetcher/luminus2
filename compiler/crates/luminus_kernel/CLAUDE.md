@@ -205,9 +205,35 @@ could stand here.
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
-  `Objective` and `Computes`, each with the members its rule produces, and
+  `Objective` and `Computes`, the types of numbers `Natural`, `Integer`,
+  `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
+  in binary (`Computed`), each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
   trust, and no table of the run holds them.
+- `numbers.rs` is numbers in binary. A value has one more kind of node,
+  the literal: a closed `Natural`, a closed number more than a value, an
+  integer of a fixed type, a list. The magnitudes are in one table of
+  words of the region, which the collection slides. `constructor_parts`
+  and `constructor_form` are the one place a literal is read as the
+  constructor it stands for. A call of a function stated `Computed` is
+  one step of the machine: its operands are opened on the machine's own
+  stack, each through every layer of it, so `.Successor` over a number
+  is the number, and `operate` gives the answer from the routines of
+  `luminus_structures::natural`, or says that the definition goes on.
+  `stated_computed` (`known.rs`) checks the equations that define the
+  function with `State::computing` off, so no equation is answered by
+  the step it justifies; the top of the module says what is trusted and
+  why the equations fix the function.
+- `arithmetic.rs` is the arithmetic of conversion: two values of which
+  one has an arithmetic head are read as linear forms, a constant plus
+  atoms with coefficients, before they are compared by their parts. A
+  value that computes is read at its weak head, and a value still to
+  read is read once however many sums hold it.
+- The row of `Equal` at two integers of a fixed type is the equality of
+  their numbers (`equality.rs`, `row_of_numbers`). The member that
+  reads the number is asked of the run (`Run::number_read`): the block
+  in work states it among what it read (`Block::rules`), and the rule
+  checks it is stated to read the number of that former.
 - Proofs and tokens (`convert.rs`, `class.rs`). The class of a type says
   whether it is a proposition, a function type to one and a tuple of
   them included, and whether it is a token of one value. Two values that
@@ -379,8 +405,7 @@ levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told where the term is in a type of a
 `type` or of an `external`, in the body of a member that gives a proof,
 in what such a member is called on, and in the proof of a `cast` and in
-an `ap`. Of a `match`: a closed `Natural` is no constructor
-to it. Of positivity: a
+an `ap`. Of positivity: a
 declared former is positive in each argument of a sort, but one the
 rules know to read a property of a type, `Objective`, which is positive
 in none; the other formers of the library that read a type so are known
@@ -393,6 +418,13 @@ indices, the hypotheses of a branch, a class of a quotient, the equality
 of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
 convert, which waits; a hypothesis for the branch of every other
-constructor; what an `Equal` stands for kept across its openings;
-arithmetic. The rules of computation are there; a literal in a left
-side and a closed `Natural` read as a constructor wait for literals.
+constructor; what an `Equal` stands for kept across its openings.
+The rules of computation are there, a number in a left side and a
+closed `Natural` read as a constructor included; a list written in a
+left side is no pattern yet. Numbers are there: a closed `Natural` in
+binary, the functions of the library computed on it, a number more
+than a value, integers of a fixed type and lists as values, the
+arithmetic of conversion and the row of `Equal` at an integer type.
+Not there yet: the externals of the fixed integers computed on
+literals, which wait for keys; floats, addresses and arrays, with
+their rows.
