@@ -232,10 +232,12 @@ pub(crate) fn match_rows<'s>(
         })
         .collect();
     let shared = rows.shared(check, &written)?;
-    for (body, reached) in &shared {
-        if let Some(join) = Rows::join_row(check, *body, &reached.names, expected)? {
-            rows.joins.insert(*body, join);
-        }
+    if !shared.is_empty()
+        && let Some(mut writing) = front::take(check)
+    {
+        let joined = rows.join_rows(check, &mut writing, shared, expected);
+        front::put(check, writing);
+        joined?;
     }
     front::body(check, expected, |check| rows.tree(check, written, expected))
 }
@@ -272,11 +274,9 @@ pub(crate) fn bind_rows<'s>(
         rest: None,
         dead: 0,
     };
-    if has_sides(check, pattern) {
-        return match others.is_empty() {
-            true => rows.bind_sides(check, writing, pattern),
-            false => rows.sides_with_exits(check, writing, pattern, others),
-        };
+    let sides = has_sides(check, pattern);
+    if sides && others.is_empty() {
+        return rows.bind_sides(check, writing, pattern);
     }
     let mut written = vec![Row {
         tests: vec![(0, pattern)],
@@ -288,7 +288,26 @@ pub(crate) fn bind_rows<'s>(
         names: Vec::new(),
         gives: Gives::Body(body),
     }));
-    rows.statements(check, writing, written)
+    // The tree is walked once as it will be written: what the rest is
+    // given, and the branches after `else` several leaves take, each
+    // then one join point in front of the binding (`match_rows`).
+    let mut reached = match others.is_empty() {
+        true => HashMap::new(),
+        false => rows.reached(check, &written)?,
+    };
+    let rest = reached.remove(&Gives::Rest);
+    let shared = Rows::taken_twice(reached);
+    if !shared.is_empty() {
+        let expected = check.sequence_type(&mut writing.sequence)?;
+        rows.join_rows(check, writing, shared, expected)?;
+    }
+    match sides {
+        true => {
+            let names = rest.map(|reached| reached.names).unwrap_or_default();
+            rows.sides_with_exits(check, writing, names, written)
+        }
+        false => rows.statements(check, writing, written),
+    }
 }
 
 impl Rows {
@@ -1081,8 +1100,13 @@ impl Rows {
         if rows.len() < 2 && !has_alternatives(check, rows) {
             return Ok(Vec::new());
         }
-        let mut shared: Vec<(Node, Reached)> = self
-            .reached(check, rows)?
+        Ok(Self::taken_twice(self.reached(check, rows)?))
+    }
+
+    /// The bodies of `reached` that more than one leaf takes, in the order
+    /// they are written.
+    fn taken_twice(reached: HashMap<Gives, Reached>) -> Vec<(Node, Reached)> {
+        let mut shared: Vec<(Node, Reached)> = reached
             .into_iter()
             .filter_map(|(gives, reached)| match gives {
                 Gives::Body(body) if reached.live > 1 => Some((body, reached)),
@@ -1090,7 +1114,23 @@ impl Rows {
             })
             .collect();
         shared.sort_by_key(|(body, _)| body.index());
-        Ok(shared)
+        shared
+    }
+
+    /// Binds the join point of each body several leaves take in front of
+    /// the statement of `writing`, for the leaves to call.
+    fn join_rows<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        shared: Vec<(Node, Reached)>,
+        expected: Expected<Unknown>,
+    ) -> Elab<()> {
+        for (body, reached) in shared {
+            let join = Self::join_row(check, writing, body, &reached.names, expected)?;
+            self.joins.insert(body, join);
+        }
+        Ok(())
     }
 
     /// The join point of a body several leaves take, bound in front of
@@ -1099,41 +1139,32 @@ impl Rows {
     /// binders are the names of the row, then the values used once around
     /// it that the body names, and its body is written once, with its
     /// names as variables. Termination reads each binder as the least of
-    /// what the leaves give it. None where no sequence stands to take the
-    /// statement: the body is then written at each leaf.
-    fn join_row(
-        check: &mut Ck<'_>,
+    /// what the leaves give it. Where no sequence stands to take the
+    /// statement, no join point is bound and the body is written at each
+    /// leaf.
+    fn join_row<'s>(
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
         body: Node,
         names: &[Named],
         expected: Expected<Unknown>,
-    ) -> Elab<Option<Join>> {
+    ) -> Elab<Join> {
         let statement = check.run().statement;
         let texts: Vec<&str> = names
             .iter()
             .map(|(name, _, _)| statement.token_text(*name))
             .collect();
         let carried = crate::loops::carried(check, body, &texts)?;
-        let Some(mut writing) = front::take(check) else {
-            return Ok(None);
-        };
         let at = writing.statement;
-        let made = check.in_front(at, (), |check, ()| {
-            Self::join_in(
-                check,
-                &mut writing,
-                body,
-                (names, &texts, &carried),
-                expected,
-            )
-        });
-        front::put(check, writing);
-        let local = made?;
-        Ok(Some(Join {
+        let local = check.in_front(at, (), |check, ()| {
+            Self::join_in(check, writing, body, (names, &texts, &carried), expected)
+        })?;
+        Ok(Join {
             local,
             names: texts.iter().map(|text| (*text).to_owned()).collect(),
             carried: carried.iter().map(|text| (*text).to_owned()).collect(),
             gives: expected.type_(),
-        }))
+        })
     }
 
     fn join_in<'s>(
@@ -1463,28 +1494,15 @@ impl Rows {
     /// entry is the `match`, whose sides call it and whose other branches
     /// give the value of the block. So the rest is read once and the
     /// block stays flat, as after a part that jumps (`loops.rs`, `label`).
+    /// `names` is what the rest is given, from the walk of the tree that
+    /// counted its leaves (`bind_rows`).
     fn sides_with_exits<'s>(
         &mut self,
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
-        pattern: Node,
-        others: &[(Node, Node)],
+        names: Vec<Named>,
+        rows: Vec<Row>,
     ) -> Elab<()> {
-        let mut rows = vec![Row {
-            tests: vec![(0, pattern)],
-            names: Vec::new(),
-            gives: Gives::Rest,
-        }];
-        rows.extend(others.iter().map(|&(pattern, body)| Row {
-            tests: vec![(0, pattern)],
-            names: Vec::new(),
-            gives: Gives::Body(body),
-        }));
-        let names = self
-            .reached(check, &rows)?
-            .remove(&Gives::Rest)
-            .map(|reached| reached.names)
-            .unwrap_or_default();
         let statement = check.run().statement;
         let texts: Vec<&'s str> = names
             .iter()

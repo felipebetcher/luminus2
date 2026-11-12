@@ -55,3 +55,35 @@ pick = function (n: Natural) -> Natural {
 };
 at_zero: Is(pick(.Zero)) = Is(.Successor(.Zero)).Shown;
 at_two: Is(pick(.Successor(.Successor(.Zero)))) = Is(.Successor(.Zero)).Shown;
+
+// A branch after `else` that several leaves take is one body too: here
+// `_` is taken where `option` is `.None` and where its value is not
+// `.Red`, and is given the token at each.
+otherwise = function (option: Option(Color), token: Token) -> Token {
+    .Some(value = .Red) = option else {
+        _ { token }
+    };
+    pass(token)
+};
+
+// Beside an or-pattern, each branch after `else` that several leaves
+// take is one body, and the rest of the block is read once.
+either = function (pair: Pair(Color, Color), token: Token) -> Token {
+    .(first = .Red, second = kept) | .(first = .Green, second = kept) = pair else {
+        .(first = _, second = .Red) { pass(token) }
+        _ { token }
+    };
+    match kept {
+        .Blue { pass(token) }
+        _ { pass(pass(token)) }
+    }
+};
+
+// Such a body computes where a type reads it.
+step = function (n: Natural) -> Natural {
+    .Successor(.Zero) = n else {
+        _ { .Successor(.Zero) }
+    };
+    .Zero
+};
+stepped: Is(step(.Successor(.Successor(.Zero)))) = Is(.Successor(.Zero)).Shown;
