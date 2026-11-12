@@ -11,7 +11,9 @@
 //! - a value nested through its first field, compared with another;
 //! - a level read under a chain of mentions as long as a chain of
 //!   definitions;
-//! - two values that each wait through a spine of `match`es, compared.
+//! - two values that each wait through a spine of `match`es, compared;
+//! - a rule of computation whose left side nests as deep, read for the
+//!   order that shows it ends.
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on.
@@ -177,4 +179,29 @@ fn two_values_that_wait_through_deep_spines_are_compared() {
     }
     text.push_str(") { .Reflexivity };\n");
     assert_eq!(diagnostics("spines", &text), 0);
+}
+
+#[test]
+fn a_rule_whose_left_side_nests_deep_is_read_for_its_order() {
+    // The left side is `strip` of a value nested ten thousand deep, the
+    // right side `strip` of what it nests: below it in the order, and
+    // what the definition computes it to.
+    const DEPTH: usize = 10_000;
+    let mut nested = ".Node(".repeat(DEPTH);
+    nested.push('w');
+    nested.push_str(&")".repeat(DEPTH));
+    let text = format!(
+        "
+Wrap = type {{ Leaf, Node(inner: Self) }};
+strip = function (w: Wrap) -> Wrap {{
+    match w {{
+        .Leaf {{ .Leaf }}
+        .Node(inner) {{ self(inner) }}
+    }}
+}};
+external proved: function (w: Wrap) -> Equal(strip({nested}), strip(w));
+rule = function (w: Wrap) -> Computes(strip({nested}), strip(w)) {{ proved(w) }};
+"
+    );
+    assert_eq!(diagnostics("rule", &text), 0);
 }

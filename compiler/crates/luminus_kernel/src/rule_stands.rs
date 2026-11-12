@@ -58,7 +58,7 @@ use luminus_terms::{
     Block, Declaration, Form, Import, Member, Read, Target, Term, TermBuilder, Unknown,
 };
 
-use luminus_structures::natural;
+use luminus_structures::{GrowingStack, deeper, natural};
 
 use crate::check::Check;
 use crate::rules::{Key, Rule, Rules, Symbol, named};
@@ -107,8 +107,10 @@ pub fn rule_stands<'a>(
     limits: Limits,
 ) -> Result<Arc<Rule>, RuleRefused> {
     let rule = Rule::read(block, member).ok_or(RuleRefused::NoPattern)?;
-    if !ends(&rule, precedence) {
-        return Err(RuleRefused::MayNotEnd);
+    match ends(&rule, precedence, limits) {
+        Ok(true) => {}
+        Ok(false) => return Err(RuleRefused::MayNotEnd),
+        Err(Stopped) => return Err(RuleRefused::Bound),
     }
     let rule = Arc::new(rule);
     let with = scope.with(Arc::clone(&rule));
@@ -206,12 +208,21 @@ impl<'s> Run<'s> for Proposal<'s> {
     }
 }
 
-/// A side of a rule as a first-order term, for the order.
+/// A side of a rule as a first-order term, for the order. Its walks nest
+/// as the terms do, each level through `deeper`, so a side as deep as
+/// the stacks of the check may grow is read, and one deeper is refused
+/// as the check's bound.
 struct Shapes {
     nodes: Vec<(Symbolic, Vec<u32>)>,
     greater: HashMap<(u32, u32), bool>,
     equal: HashMap<(u32, u32), bool>,
+    stack: GrowingStack,
 }
+
+/// The stacks of the walk may grow no more.
+struct Stopped;
+
+type Deep<T> = Result<T, Stopped>;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Symbolic {
@@ -224,30 +235,30 @@ enum Symbolic {
     Sort,
 }
 
-/// How deep a side of a rule may nest and still be read for the order.
-const DEEPEST: u32 = 1 << 12;
-
 impl Shapes {
+    /// One level deeper on the stacks of the walk.
+    fn deeper<T>(&mut self, level: impl FnOnce(&mut Self) -> Deep<T>) -> Deep<T> {
+        deeper(self, |shapes| &mut shapes.stack, level).unwrap_or(Err(Stopped))
+    }
+
+    /// A side as a node of the shapes; none where it is no first-order
+    /// term.
     fn read(
         &mut self,
         block: &Arc<Block>,
         binders: u32,
         term: Term,
         precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
-        depth: u32,
-    ) -> Option<u32> {
-        if depth > DEEPEST {
-            return None;
-        }
+    ) -> Deep<Option<u32>> {
         let (target, arguments) = match block.form(term) {
             Form::Variable(index) if index < binders => {
                 self.nodes
                     .push((Symbolic::Parameter(binders - 1 - index), Vec::new()));
-                return Some(self.nodes.len() as u32 - 1);
+                return Ok(Some(self.nodes.len() as u32 - 1));
             }
             Form::Sort(..) => {
                 self.nodes.push((Symbolic::Sort, Vec::new()));
-                return Some(self.nodes.len() as u32 - 1);
+                return Ok(Some(self.nodes.len() as u32 - 1));
             }
             Form::Number {
                 negative,
@@ -256,7 +267,7 @@ impl Shapes {
             } => {
                 let number = Symbolic::Number(negative, magnitude.into());
                 self.nodes.push((number, Vec::new()));
-                return Some(self.nodes.len() as u32 - 1);
+                return Ok(Some(self.nodes.len() as u32 - 1));
             }
             Form::Mention(target, _) => (target, None),
             Form::Application {
@@ -264,9 +275,9 @@ impl Shapes {
                 arguments,
             } => match block.form(function) {
                 Form::Mention(target, _) => (target, Some(arguments)),
-                _ => return None,
+                _ => return Ok(None),
             },
-            _ => return None,
+            _ => return Ok(None),
         };
         let (of, member) = named(block, target);
         let rank = matches!(
@@ -277,63 +288,72 @@ impl Shapes {
         let mut children = Vec::new();
         if let Some(arguments) = arguments {
             for argument in arguments.iter() {
-                children.push(self.read(block, binders, argument, precedence, depth + 1)?);
+                let child =
+                    self.deeper(|shapes| shapes.read(block, binders, argument, precedence))?;
+                let Some(child) = child else {
+                    return Ok(None);
+                };
+                children.push(child);
             }
         }
         self.nodes
             .push((Symbolic::Member(Symbol::of(of, member), rank), children));
-        Some(self.nodes.len() as u32 - 1)
+        Ok(Some(self.nodes.len() as u32 - 1))
     }
 
-    fn equal(&mut self, left: u32, right: u32) -> bool {
+    fn equal(&mut self, left: u32, right: u32) -> Deep<bool> {
         if left == right {
-            return true;
+            return Ok(true);
         }
         if let Some(known) = self.equal.get(&(left, right)) {
-            return *known;
+            return Ok(*known);
         }
         let (one, other) = (&self.nodes[left as usize], &self.nodes[right as usize]);
-        let same = one.0 == other.0 && one.1.len() == other.1.len();
+        let mut answer = one.0 == other.0 && one.1.len() == other.1.len();
         let pairs: Vec<(u32, u32)> = one.1.iter().copied().zip(other.1.iter().copied()).collect();
-        let answer = same && pairs.into_iter().all(|(one, other)| self.equal(one, other));
+        for (one, other) in pairs {
+            if !answer {
+                break;
+            }
+            answer = self.deeper(|shapes| shapes.equal(one, other))?;
+        }
         self.equal.insert((left, right), answer);
-        answer
+        Ok(answer)
     }
 
     /// Whether the left term is above the right one in the order.
-    fn greater(&mut self, left: u32, right: u32) -> bool {
+    fn greater(&mut self, left: u32, right: u32) -> Deep<bool> {
         if let Some(known) = self.greater.get(&(left, right)) {
-            return *known;
+            return Ok(*known);
         }
-        let answer = self.greater_asked(left, right);
+        let answer = self.deeper(|shapes| shapes.greater_asked(left, right))?;
         self.greater.insert((left, right), answer);
-        answer
+        Ok(answer)
     }
 
-    fn greater_asked(&mut self, left: u32, right: u32) -> bool {
+    fn greater_asked(&mut self, left: u32, right: u32) -> Deep<bool> {
         let (head, arguments) = self.nodes[left as usize].clone();
         let (symbol, rank) = match head {
             Symbolic::Member(symbol, rank) => (symbol, rank),
             // A number is above a lesser number of its sign.
             Symbolic::Number(negative, magnitude) => {
-                return matches!(
+                return Ok(matches!(
                     &self.nodes[right as usize].0,
                     Symbolic::Number(other, lesser) if *other == negative
                         && natural::compare(&magnitude, lesser) == std::cmp::Ordering::Greater
-                );
+                ));
             }
             // A parameter and a sort are above nothing.
-            Symbolic::Parameter(_) | Symbolic::Sort => return false,
+            Symbolic::Parameter(_) | Symbolic::Sort => return Ok(false),
         };
-        if arguments
-            .iter()
-            .any(|argument| self.equal(*argument, right) || self.greater(*argument, right))
-        {
-            return true;
+        for argument in &arguments {
+            if self.equal(*argument, right)? || self.greater(*argument, right)? {
+                return Ok(true);
+            }
         }
         let (other, theirs) = self.nodes[right as usize].clone();
         let (same, above) = match other {
-            Symbolic::Parameter(_) => return false,
+            Symbolic::Parameter(_) => return Ok(false),
             Symbolic::Sort | Symbolic::Number(..) => (false, rank.is_some()),
             Symbolic::Member(other_symbol, other_rank) => (
                 symbol == other_symbol,
@@ -345,44 +365,74 @@ impl Shapes {
             ),
         };
         if above {
-            return theirs.iter().all(|argument| self.greater(left, *argument));
+            for argument in &theirs {
+                if !self.greater(left, *argument)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
         }
-        same && self.multiset_greater(&arguments, &theirs)
+        Ok(same && self.multiset_greater(&arguments, &theirs)?)
     }
 
     /// The multiset extension: what is left of each side once the items
     /// they share are taken out, where something is left on the left and
     /// each item left on the right is below one of them.
-    fn multiset_greater(&mut self, left: &[u32], right: &[u32]) -> bool {
+    fn multiset_greater(&mut self, left: &[u32], right: &[u32]) -> Deep<bool> {
         let mut mine = left.to_vec();
         let mut theirs = Vec::new();
         for item in right {
-            match mine.iter().position(|other| self.equal(*other, *item)) {
+            let mut place = None;
+            for (at, other) in mine.iter().enumerate() {
+                if self.equal(*other, *item)? {
+                    place = Some(at);
+                    break;
+                }
+            }
+            match place {
                 Some(place) => {
                     mine.remove(place);
                 }
                 None => theirs.push(*item),
             }
         }
-        !mine.is_empty()
-            && theirs
-                .iter()
-                .all(|item| mine.iter().any(|big| self.greater(*big, *item)))
+        if mine.is_empty() {
+            return Ok(false);
+        }
+        for item in theirs {
+            let mut below = false;
+            for big in &mine {
+                if self.greater(*big, item)? {
+                    below = true;
+                    break;
+                }
+            }
+            if !below {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
-/// Whether the right side of a rule is below its left side in the order.
-fn ends(rule: &Rule, precedence: &dyn Fn(&Arc<Block>, Member) -> Rank) -> bool {
+/// Whether the right side of a rule is below its left side in the order;
+/// `Stopped` where the stacks of the walk may grow no more.
+fn ends(
+    rule: &Rule,
+    precedence: &dyn Fn(&Arc<Block>, Member) -> Rank,
+    limits: Limits,
+) -> Deep<bool> {
     let mut shapes = Shapes {
         nodes: Vec::new(),
         greater: HashMap::new(),
         equal: HashMap::new(),
+        stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
     };
-    let left = shapes.read(&rule.lemma, rule.binders, rule.lhs, precedence, 0);
-    let right = shapes.read(&rule.lemma, rule.binders, rule.rhs, precedence, 0);
+    let left = shapes.read(&rule.lemma, rule.binders, rule.lhs, precedence)?;
+    let right = shapes.read(&rule.lemma, rule.binders, rule.rhs, precedence)?;
     match (left, right) {
         (Some(left), Some(right)) => shapes.greater(left, right),
-        _ => false,
+        _ => Ok(false),
     }
 }
 
