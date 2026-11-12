@@ -22,15 +22,21 @@ The program `luminus`, and the library it is made of.
 - `command`: `run`, from the arguments to what is written and the exit
   status: 0, 1 for an error in the files, 2 for a wrong use.
 - `parallel`: `in_parallel`, the same work over many things on several
-  threads, and `in_parallel_with_stack` for work that nests as deep as what
-  it reads.
+  threads. A walk that nests grows its own stack, so no thread is sized.
 
 `tests/programs.rs` is the runner of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --
 [FILTER]...`. `tests/meetings/` is the test of meetings over the same
 programs: each rewritten so that a part of it passes through one more
 feature, and answered as it was (`tests/CLAUDE.md`, The test of
-meetings). `tests/runner/` is what the two share: which programs there
-are, what one is to a run, and one check of it. `tests/modules.rs` holds what no program shows of a run of
+meetings). `tests/runner/` is what they share: which programs there
+are, what one is to a run, one check of it, and the tunings each is
+checked again under. `tests/oracle/` is the test of the kernel alone:
+every block admitted, written again with one change that makes it
+wrong, must be refused (`tests/CLAUDE.md`, The oracle).
+`tests/structure.rs` holds the recursions that pass no guard and the
+integer constants, each with its reason. `check_with` checks with a
+kernel the caller gives, which then reads what was admitted.
+`tests/modules.rs` holds what no program shows of a run of
 many modules: a chain of thousands, a module of thousands of names read
 by one, and the order of a report.

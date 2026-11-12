@@ -591,10 +591,7 @@ type Held = (Option<Class>, Option<Term>);
 /// The marks and the closed types of the binders of a member called,
 /// where its type is a function that runs, and the block of the member;
 /// none otherwise.
-fn callee_binders(
-    block: &Block,
-    callee: Term,
-) -> Option<(Vec<Held>, &Block)> {
+fn callee_binders(block: &Block, callee: Term) -> Option<(Vec<Held>, &Block)> {
     let Form::Mention(target, _) = block.form(callee) else {
         return None;
     };

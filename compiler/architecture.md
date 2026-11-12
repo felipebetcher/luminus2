@@ -110,7 +110,10 @@ argument of a call. Each level of those goes through `Check::nested`,
 which goes on to a new stack where the one in use is near its end
 (`luminus_structures`, `GrowingStack`), up to the bytes `Limits::stack`
 allows. So a check starts on any thread, and reserves nothing it does
-not reach.
+not reach. A recursion that passes no guard is bounded by construction,
+and `luminus_cli/tests/structure.rs` lists each with its bound; the
+programs are checked again on threads of the smallest stacks, where one
+that nests with what it reads overflows.
 
 ## Space
 

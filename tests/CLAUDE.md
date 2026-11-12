@@ -72,6 +72,46 @@ cargo test -p luminus_cli --test programs -- a_stray_brace
 
 The compiler builds no program yet, so no test of the third kind exists.
 
+Each program is checked again under each tuning of `Limits` at its
+extremes (`luminus_cli/tests/runner`, `tunings`): a collection at every
+turn, none at all, no shortcut taken (`Shortcuts`), and the smallest
+stacks on a thread of that size. No answer depends on how a check runs,
+so the report must be the same; where a run has a smaller bound, a
+budget passed may stand for an answer. A memo or a shortcut added to the
+kernel gets its switch in `Shortcuts`, and a knob added to `Tuning` does
+not compile in `tunings` until it is run there.
+
+## The oracle
+
+The kernel alone must refuse what is wrong, whatever the elaborator
+does. `luminus_cli/tests/oracle/` checks each program, takes every block
+the kernel admitted, and writes it again with one change that makes it
+wrong by construction: a value of a type nothing else has at any place,
+a kind, a mark, a branch, an argument, a use of a value used once, a
+fact the block states. Each mutant is shown to the kernel and must be
+refused, with every shortcut and with none. Each operator says, in
+`mutants.rs`, why what it writes cannot stand, read off the block alone;
+a mutant the kernel admits is a defect of the kernel or of that
+argument, and is read once.
+
+```text
+cd compiler
+cargo test -p luminus_cli --test oracle
+cargo test -p luminus_cli --test oracle -- usage/ operator=exchange
+```
+
+`refusals.rs` says, for every reason the kernel refuses for, the mutant
+that reaches it, the one owed, or why no block can. A reason added to
+`Wrong` or `FaultKind` does not compile there until it is said, and a
+whole run fails where a reason said to be reached is reached by none.
+A phase that adds a rule adds the operator that breaks it, or the
+program that gives an operator a place to.
+
+`luminus_cli/tests/structure.rs` holds what the code must keep: every
+recursion of the compiler that passes no guard of depth, with its bound,
+and every integer constant, said a bound or a tuning. A new one fails
+there until it is listed with its reason.
+
 ## The test of meetings
 
 A defect lives where two features meet, and a program is written for
