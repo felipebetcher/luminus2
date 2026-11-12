@@ -1,0 +1,14 @@
+// A branch states the hypothesis of a scrutinee that is no variable, against
+// a constructor with a field that is a proof: the type it states is typed,
+// so a term no rule types cannot sit in the field conversion skips.
+Three = free type (S: ghost Type) { L(proof: S = _), E, G };
+Ord = free type (T: free Type) {
+    public (decide: function (a: T, b: T) -> Three(Unit)),
+};
+least = function (T: free Type, ord: constant Ord(T), a: T, b: T) -> T {
+    match ord.decide(a, b) {
+        .L { a }
+        .E { a }
+        .G { b }
+    }
+};

@@ -3277,8 +3277,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if hypothesis.position >= stated.len() {
             return Err(Wrong::FieldCount.into());
         }
+        // The stated type is typed, and a type, before the rule compares
+        // it with its equation: conversion skips a part of it that is a
+        // proof, which no rule would read otherwise.
         let type_ = stated.get(hypothesis.position);
-        Ok(self.evaluate(type_, hypothesis.inside)?)
+        let typed = self.infer(type_, hypothesis.inside)?;
+        self.is_sort(typed.type_())?;
+        Ok(self.value(&typed)?)
     }
 
     /// The rule of a function type over a finished term. The kind the
