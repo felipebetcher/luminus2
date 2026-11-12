@@ -1,0 +1,45 @@
+// A function that calls itself with an argument whose call leaves two
+// binders out, in a branch of a `match`: the first branch is written
+// with a hypothesis the kernel does not find (LUS7001, FieldCount), as
+// `representation_without_array_is_filled` of the library is. With the
+// two binders written the definition stands. `tests/meetings/waits.txt`
+// names who owes it.
+
+Flag = free type { Yes, No };
+Layout = free type { Scalar, Field(layout: Self, rest: Self) };
+
+either = function (a: Flag, b: Flag) -> Flag {
+    match a {
+        .Yes { .Yes }
+        .No { b }
+    }
+};
+
+both_no = function (a: Flag = _, b: Flag = _, none: Equal(either(a, b), .No))
+    -> (left: Equal(a, .No), right: Equal(b, .No)) {
+    match a {
+        .Yes { match none { } }
+        .No { (.Reflexivity, none) }
+    }
+};
+
+has = function (layout: Layout) -> Flag {
+    match layout {
+        .Scalar { .No }
+        .Field(layout, rest) { either(self(layout), self(rest)) }
+    }
+};
+
+written = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
+    match layout {
+        .Scalar { 0 }
+        .Field(inner, rest) { self(inner, both_no(a = has(inner), b = has(rest), none).left) }
+    }
+};
+
+left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural { //~ ERROR LUS7001
+    match layout {
+        .Scalar { 0 }
+        .Field(inner, rest) { self(inner, both_no(none).left) }
+    }
+};

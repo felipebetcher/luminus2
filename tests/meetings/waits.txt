@@ -2,3 +2,4 @@ elaboration/order.lus bound-local in_time LUS7001 phase 16
 elaboration/order.lus tuple-field in_time LUS7001 phase 16
 elaboration/order.lus tuple-pattern in_time LUS7001 phase 16
 meetings/waiting_statement.lus - read LUS9003 phase 14
+meetings/recursion_through_unknowns.lus - left_out LUS7001 phase 14

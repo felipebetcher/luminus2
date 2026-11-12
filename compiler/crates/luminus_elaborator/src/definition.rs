@@ -955,15 +955,15 @@ fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -
     let Some(Declaration::Declared { type_ }) = check.run().builder.declaration(member) else {
         return Err(Wrong::Malformed.into());
     };
-    let outcome = body(check, member, type_, value, first);
-    let outcome = outcome.and_then(|()| {
-        let type_ = check.evaluate(type_, check.run().environment)?;
-        top_level_class(check, type_, false, None, value)
-    });
-    if outcome.is_err() {
+    // A body that fails leaves the member with its type alone. One that
+    // stands is the definition, whatever the class of its type refuses,
+    // as it is where the definition states its type itself.
+    if let Err(stop) = body(check, member, type_, value, first) {
         check.run_mut().builder.external(member, type_);
+        return Err(stop);
     }
-    outcome
+    let type_ = check.evaluate(type_, check.run().environment)?;
+    top_level_class(check, type_, false, None, value)
 }
 
 fn body(check: &mut Ck<'_>, member: Member, type_: Term, value: Node, first: usize) -> Elab<()> {
