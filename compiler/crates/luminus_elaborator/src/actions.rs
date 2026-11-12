@@ -15,17 +15,19 @@
 //! propositional Horn formulae", 1984), not a round over the bodies for
 //! each member found.
 //!
-//! The block then stands as it was written, unless a rule read the value
-//! of a call that the answer makes a new value: such a binding was
-//! written as standing for its call. Only then is the block elaborated a
-//! second time, with the answer given from the start, as Koka infers a
-//! recursive group under assumed types and checks them after
-//! (`inferDefGroup`, `src/Type/Infer.hs`). The second pass is the last:
-//! where its own answer differs, the definition is refused.
+//! A binding of a call that leans on a member not decided yet has, until
+//! the answer, an unknown for its value (`front::decided_late`), so no
+//! rule opened it: the answer decides each such binding, a new value or
+//! its call, and a comparison that waited on one is asked then, as Agda
+//! wakes the constraints of a mutual block blocked on a meta when the
+//! meta is solved, at the end of the block (`checkMutual`,
+//! `wakeupConstraints`). The block is written once. Nothing that runs
+//! after the answer finds a reason, since only comparisons wait for it,
+//! so the answer is the least one and final.
 //!
-//! Time: O(members + mentions) for the answer, and the elaboration of the
-//! block once, or twice in the case above. Space: one entry for each
-//! mention of a member of the block where code runs.
+//! Time: O(members + mentions) for the answer, and O(1) for each binding
+//! decided. Space: one entry for each mention of a member of the block
+//! where code runs.
 
 use std::num::NonZeroU32;
 
@@ -33,22 +35,14 @@ use luminus_diagnostics::{Code, Diagnostic, Message};
 use luminus_kernel::Reason;
 use luminus_terms::{Acts, Declaration, Member, Read};
 
-use crate::elaboration::Ck;
+use luminus_kernel::{Conversion, Wrong};
 
-/// What the end of a block answers.
-pub(crate) enum Answer {
-    /// The block stands as written, with what each member is stated on
-    /// it.
-    Stands,
-    /// A rule leaned on a member that is an action: the block is to be
-    /// elaborated again, with each member stated so.
-    Again(Vec<bool>),
-}
+use crate::elaboration::{Ck, Stop, blame, stand_under};
 
 /// States on each definition of the block whether it is an action, from
-/// the reasons its walk found, and answers whether the block stands.
-/// `whole` says every statement was elaborated.
-pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
+/// the reasons its walk found, decides each binding that waited for it,
+/// and asks again each comparison that waited on one.
+pub(crate) fn settle(check: &mut Ck<'_>) {
     let run = check.run_mut();
     let count = run.places.len();
     let mut rank: Vec<u32> = vec![0; count];
@@ -84,33 +78,25 @@ pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
         }
     }
     let acts: Vec<bool> = rank.iter().map(|rank| *rank > 0).collect();
-
-    if let Some(stated) = run.proposal.clone() {
-        // The second pass was written under the answer of the first. A
-        // statement that failed left no reason, and says why itself.
-        for (index, found) in acts.iter().enumerate().filter(|_| whole) {
-            if stated.get(index) != Some(found) {
-                run.diagnostics.push(Diagnostic::new(
-                    Code::CannotInfer,
-                    run.places[index],
-                    Message::new(
-                        "whether this definition is an action depends on what the answer makes of its own body",
-                    ),
-                ));
-            }
-        }
-    } else {
-        let provisional = std::mem::take(&mut check.run_mut().provisional);
-        let leaned = provisional.iter().any(|&local| {
-            check.relied(local)
-                && check
-                    .provisional(local)
-                    .iter()
-                    .any(|member| acts[member.index()])
-        });
-        if leaned {
-            return Answer::Again(acts);
-        }
+    let rank = rank;
+    for late in std::mem::take(&mut run.late) {
+        // What waited on the value in its statement was kept apart
+        // (`late_comparisons`): its statement's list of waits is gone.
+        check.run_mut().unknowns[late.unknown().index()].waiting = None;
+        check.settle_late(late, |member| acts[member.index()]);
+    }
+    check.run_mut().ready.clear();
+    for kept in std::mem::take(&mut check.run_mut().late_comparisons) {
+        let from = stand_under(check, kept.refined);
+        let compared = check.convert_at_last(kept.found, kept.expected);
+        stand_under(check, from);
+        let wrong = match compared {
+            Ok(Conversion::Equal) => continue,
+            Ok(Conversion::Different) => Wrong::Mismatch.into(),
+            Ok(Conversion::Stuck(_)) => Stop::from(Wrong::Mismatch),
+            Err(wrong) => wrong.into(),
+        };
+        blame(check, wrong, kept.place.at);
     }
 
     let run = check.run_mut();
@@ -141,5 +127,4 @@ pub(crate) fn settle(check: &mut Ck<'_>, whole: bool) -> Answer {
             run.writer.set_acts(member, Acts::Yes { rank });
         }
     }
-    Answer::Stands
 }

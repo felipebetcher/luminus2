@@ -146,8 +146,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   so what such a call gives is the name of a statement. Where whoever runs
   the rules has not decided a member (`Run::acts`), a rule reads it as no
   action and says where it leaned on that: the verdict `Undecided`, the
-  binding marked provisional and whether its value was opened, and
-  `Run::leans`.
+  binding marked provisional, and `Run::leans`. A run that writes the
+  block sets the value of such a binding aside until the block ends
+  (`Check::decide_late`, `settle_late`): its value is an unknown, so no
+  rule opens it meanwhile.
 - `constant.rs` is what the checker computes (`language/values.md`,
   Constants and keys). A binder and a statement of a sequence hold
   whether their type is written `constant T`. The argument of a key at

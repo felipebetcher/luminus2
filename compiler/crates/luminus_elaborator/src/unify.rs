@@ -82,8 +82,9 @@ fn solved_with(
     other: Value<Unknown>,
 ) -> Result<Conversion<Unknown>, Wrong> {
     let entry = &check.run().unknowns[unknown.index()];
-    if let Role::Token { .. } = entry.role {
-        // A token is found by the search alone.
+    if let Role::Token { .. } | Role::Late = entry.role {
+        // A token is found by the search alone, and the value of a
+        // binding decided late by the end of the block.
         return Ok(Conversion::Stuck(unknown));
     }
     let (home, made_under) = (entry.home, entry.refined);
@@ -450,7 +451,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
         Role::Binder { owed, .. } => (owed, Code::WrongNumberOfArguments),
         Role::Hole { owed } => (owed, Code::HoleInRuntimePosition),
-        Role::Made | Role::Part | Role::Kind => return Ok(()),
+        Role::Made | Role::Part | Role::Kind | Role::Late => return Ok(()),
     };
     if let Some((mark, type_)) = owed
         && let Ok(Held::Free | Held::Linear) = check.held(mark, type_, Held::Linear)
@@ -676,7 +677,22 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                 check.run_mut().waiting[kept].what = Waits::Done;
                 drain(check)?;
             }
-            Ok(Conversion::Stuck(_)) => give_up(check, trial),
+            Ok(Conversion::Stuck(on)) => {
+                give_up(check, trial);
+                // A value the end of the block decides is compared then.
+                let run = check.run_mut();
+                if run.late.iter().any(|late| late.unknown() == on) {
+                    let refined = run.waiting[kept].refined;
+                    run.waiting[kept].what = Waits::Done;
+                    run.late_comparisons
+                        .push(crate::elaboration::LateComparison {
+                            found,
+                            expected,
+                            place,
+                            refined,
+                        });
+                }
+            }
             Ok(Conversion::Different) => {
                 give_up(check, trial);
                 return Err(blame(check, Wrong::Mismatch.into(), place.at));
@@ -698,7 +714,9 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
             Role::Kind => run.writer.kind_found(entry.unknown).is_some(),
             _ => run.writer.solution(entry.unknown).is_some(),
         };
-        !entry.dead && !found
+        // A value the end of the block decides is not found yet.
+        let late = run.late.iter().any(|late| late.unknown() == entry.unknown);
+        !entry.dead && !found && !late
     });
     let Some(index) = unsolved else {
         return Ok(());

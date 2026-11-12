@@ -35,7 +35,6 @@ use luminus_terms::{
     Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Unknown,
 };
 
-use crate::actions::Answer;
 use crate::blocks::BlockSource;
 use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
@@ -89,15 +88,6 @@ pub fn elaborate<'s>(
             (Err(again), region) => (again, region),
         };
         match again {
-            // A rule leaned on a member that the block's answer makes an
-            // action: the block is written again under that answer, once.
-            Again::Acts(acts) => {
-                assert!(
-                    proposal.acts.is_none(),
-                    "a block written under its answer is not written again"
-                );
-                proposal.acts = Some(acts);
-            }
             // A rule branched on the kind of a function type while a
             // type of the block lacked constructors, and the kind is
             // another now: the block is written again with the kinds
@@ -111,13 +101,11 @@ pub fn elaborate<'s>(
 /// What a block is written under where it is written again.
 #[derive(Clone, Default)]
 struct Proposal {
-    acts: Option<Vec<bool>>,
     kinds: std::collections::HashMap<Place, Kind, luminus_structures::WordBuildHasher>,
 }
 
 /// Why a block is written again.
 enum Again {
-    Acts(Vec<bool>),
     Kinds(Vec<(Place, Kind)>),
 }
 
@@ -140,7 +128,6 @@ fn elaborate_once<'s>(
 ) -> (Result<Elaborated, Again>, Region<Unknown>) {
     let first = statements[source.statements[0] as usize];
     let mut check = Check::new(Elaboration::new(first, names, program), region, limits);
-    check.run_mut().proposal = proposal.acts;
     check.run_mut().kinds = proposal.kinds;
     let mut exports = Vec::new();
     let mut whole = true;
@@ -251,9 +238,7 @@ fn elaborate_once<'s>(
     whole &= check.run().diagnostics.len() == errors;
     whole &= positivity(&mut check);
     let errors = check.run().diagnostics.len();
-    if let Answer::Again(acts) = crate::actions::settle(&mut check, whole) {
-        return (Err(Again::Acts(acts)), check.finish().1);
-    }
+    crate::actions::settle(&mut check);
     whole &= check.run().diagnostics.len() == errors;
 
     let (mut run, region) = check.finish();

@@ -557,24 +557,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(called)
     }
 
-    /// Whether a rule opened the value of a provisional binding, so that
-    /// what was typed leans on the members it was bound under being no
-    /// actions.
-    #[must_use]
-    pub fn relied(&self, local: Local<R::Unknown>) -> bool {
-        self.state.region.locals[local.0].relied
-    }
-
-    /// The members a provisional binding leans on; none for any other
-    /// local.
-    #[must_use]
-    pub fn provisional(&self, local: Local<R::Unknown>) -> &[Member] {
-        match self.state.region.locals[local.0].provisional {
-            Some((start, end)) => &self.state.region.provisional[start as usize..end as usize],
-            None => &[],
-        }
-    }
-
     /// Checks what is stated of a member of the block in work against the
     /// reasons its typing found (`take_reasons`): closed, and least.
     ///

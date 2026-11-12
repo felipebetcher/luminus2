@@ -394,17 +394,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             .map(|block| &**block)
     }
 
-    /// The value of a binding, for a rule that reads it: where the
-    /// binding is provisional, what is typed leans on it from here on.
-    /// None for a variable.
+    /// The value of a binding, for a rule that reads it. None for a
+    /// variable.
     pub(crate) fn opened_local(
         &mut self,
         local: crate::rules::value::Local<U>,
     ) -> Option<Value<U>> {
         let node = &mut self.region.locals[local.0];
-        if node.provisional.is_some() {
-            node.relied = true;
-        }
         if node.refined {
             self.region.dependent = self.region.dependent.wrapping_add(1);
         }

@@ -110,3 +110,19 @@ through_declared = function (word: Word) -> Word {
     proof: Same(value, double(word)) = reflexive(value);
     value
 };
+
+// A member of a cycle not decided yet, whose call a proof reads: the
+// value of the binding waits for the end of the block, which finds the
+// member no action, and the proof stands.
+calm: function (n: Natural, word: Word) -> Word;
+calm = function (n: Natural, word: Word) -> Word {
+    match n {
+        .Zero { word }
+        .Successor(m) {
+            rest = calm(m, word);
+            other = calm(m, word);
+            proof: Same(rest, other) = reflexive(rest);
+            other
+        }
+    }
+};

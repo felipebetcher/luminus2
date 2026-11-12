@@ -192,6 +192,9 @@ struct Span {
 /// fills it, and what is said where nothing does.
 #[derive(Clone, Debug)]
 pub(crate) enum Role {
+    /// The value of a binding the end of the block decides
+    /// (`front::decided_late`): no comparison solves it.
+    Late,
     /// A `_` of the source. `owed` is the mark and the type of the binder
     /// it is given to, where how that binder holds a value waited on an
     /// unknown: it must not run.
@@ -242,6 +245,15 @@ pub(crate) struct UnknownEntry {
 }
 
 /// What waits on an unknown, and is taken up when the unknown is solved.
+/// A comparison kept to the end of the block: it waited on the value of
+/// a binding decided there (`Elaboration::late`).
+pub(crate) struct LateComparison {
+    pub(crate) found: Value<Unknown>,
+    pub(crate) expected: Value<Unknown>,
+    pub(crate) place: Place,
+    pub(crate) refined: Option<Refinement<Unknown>>,
+}
+
 pub(crate) struct Waiting<'s> {
     pub(crate) what: Waits<'s>,
     pub(crate) place: Place,
@@ -421,9 +433,6 @@ pub(crate) struct Elaboration<'s> {
     /// The functions written in a body that call themselves, in work,
     /// innermost last.
     pub(crate) selves: Vec<crate::loops::Recursive<'s>>,
-    /// What each member of the block is stated to be, where the block is
-    /// elaborated again with its answer known (`actions.rs`).
-    pub(crate) proposal: Option<Vec<bool>>,
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `hypothesis`).
     pub(crate) hypotheses: crate::unify::Hypotheses,
@@ -459,7 +468,13 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) leans: Vec<(Member, Place)>,
     /// The bindings that stand for a call only where the members they
     /// lean on are no actions.
-    pub(crate) provisional: Vec<Local<Unknown>>,
+    /// The bindings whose values wait for the end of the block, which
+    /// decides the members their calls lean on (`front::decided_late`).
+    pub(crate) late: Vec<luminus_kernel::Late>,
+    /// The comparisons that wait on one of those values at the end of
+    /// their statement, asked again when the block ends: what was
+    /// compared, where, and the refinement it stood under.
+    pub(crate) late_comparisons: Vec<LateComparison>,
     /// The member whose body the statement in work gives.
     pub(crate) defining: Option<Member>,
 }
@@ -530,7 +545,6 @@ impl<'s> Elaboration<'s> {
             body: None,
             name_places: None,
             selves: Vec::new(),
-            proposal: None,
             hypotheses: crate::unify::Hypotheses::default(),
             kinds: HashMap::default(),
             kinds_least: std::collections::HashSet::default(),
@@ -541,7 +555,8 @@ impl<'s> Elaboration<'s> {
             lifted: Vec::new(),
             known_owed: Vec::new(),
             leans: Vec::new(),
-            provisional: Vec::new(),
+            late: Vec::new(),
+            late_comparisons: Vec::new(),
             defining: None,
         }
     }
@@ -1026,10 +1041,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
     }
 
     fn acts(&self, member: Member) -> Option<bool> {
-        match &self.proposal {
-            Some(stated) => stated.get(member.index()).copied(),
-            None => self.decided.get(&member).copied(),
-        }
+        self.decided.get(&member).copied()
     }
 
     fn whole(&self, member: Member) -> bool {

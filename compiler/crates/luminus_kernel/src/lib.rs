@@ -47,4 +47,4 @@ pub use writer::quote::{
 };
 pub use writer::ranks::LeastRanks;
 pub use writer::rule_stands::{Rank, RuleRefused, rule_stands};
-pub use writer::writes::{Reserved, Writes};
+pub use writer::writes::{Late, Reserved, Writes};

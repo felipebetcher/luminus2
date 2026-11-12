@@ -77,16 +77,16 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `front`: a part that gives a new value, written as a statement in
   front of the statement in work, and the sequences such a statement can
   be added to: a block, the body of a function, a branch.
-- `definition` writes a block again under what the block found, in two
-  cases and no other: a call whose value a rule read turns out a call
-  of an action (`actions`), and a rule that branched on the kind of a
-  function type before a `type` of the block had its constructors,
-  where the kind is another with them. A kind only rises, so the second
-  ends. A kind nothing branched on is found in place when the block
+- `definition` writes a block again under what the block found in one
+  case and no other: a rule that branched on the kind of a function
+  type before a `type` of the block had its constructors, where the
+  kind is another with them. A kind only rises, so this ends. A kind nothing branched on is found in place when the block
   ends, and `Elaborated::written` counts the writes.
 - `actions`: which definitions of a block are actions, found in one walk
-  of the reasons the rules logged, and whether the block is to be written
-  a second time under that answer.
+  of the reasons the rules logged; each binding of a call that leaned on
+  a member not decided, whose value waited as an unknown
+  (`front::decided_late`, `Role::Late`), is then a new value or its
+  call, and the comparisons that waited on one are asked again.
 - `termination`: which cycles of calls of the block are whole, closed
   when the statement that gives their last body stands, and the list
   each definition goes down by, found by strongly connected parts and

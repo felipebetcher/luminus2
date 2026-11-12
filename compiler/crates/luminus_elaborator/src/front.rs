@@ -318,11 +318,21 @@ fn bind<'s>(
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };
-    if verdict == Verdict::Undecided {
-        check.run_mut().provisional.push(local);
-    }
+    decided_late(check, binding)?;
     writing.holds.join(verdict, members);
     Ok(local)
+}
+
+/// Sets aside the value of a binding whose call leans on members not
+/// decided yet, until the end of the block decides them
+/// (`Check::decide_late`): a rule that needs the value waits for it.
+pub(crate) fn decided_late(check: &mut Ck<'_>, binding: Value<Unknown>) -> Elab<()> {
+    if let Some(late) = check.decide_late(binding)? {
+        let run = check.run_mut();
+        run.unknowns[late.unknown().index()].role = crate::elaboration::Role::Late;
+        run.late.push(late);
+    }
+    Ok(())
 }
 
 /// A statement reserved in front of the statement in work, for a part
@@ -380,9 +390,7 @@ pub(crate) fn settle(
 ) -> Elab<bool> {
     let local = reservation.reserved.local();
     check.settle_reserved(reservation.reserved, verdict, &members)?;
-    if verdict == Verdict::Undecided {
-        check.run_mut().provisional.push(local);
-    }
+    decided_late(check, Value::Local(local))?;
     let run = check.run_mut();
     if run.sequences_ended[reservation.serial as usize] {
         return Ok(verdict == Verdict::Term);

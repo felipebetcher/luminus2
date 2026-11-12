@@ -459,11 +459,14 @@ action never unfolds, and nothing else of such a call is ever evaluated.
 
 An elaborator does not know, while it writes a cycle, which members their
 bodies make actions. It reads a member not decided as none, and the rules
-say where they leaned on that: the call is bound as a binding that keeps
-its value, marked provisional, and the rule that opens the value marks it.
-When the block ends, one walk over the reasons gives every action and its
-rank. The block is written a second time, under that answer, only where a
-value that was opened is the call of a member found to be an action.
+say where they leaned on that: the call is bound as a binding whose value
+is an unknown until the block ends, so a rule that needs the value waits
+on it as on any unknown, and a comparison that still waits when its
+statement ends is kept to the end of the block. When the block ends, one
+walk over the reasons gives every action and its rank; each such binding
+is then a new value or its call, and the comparisons kept are asked
+again. Only comparisons wait for the answer, so nothing that runs after
+it finds a reason, and the block is written once.
 
 A function written whole as a field of a record, in the value of a
 top-level definition, is written as a member of its own, and the field

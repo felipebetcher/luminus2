@@ -3062,11 +3062,7 @@ fn bind<'s>(
     });
     front::put(check, writing);
     let (level, binding) = named?;
-    if let Value::Local(local) = binding
-        && !check.provisional(local).is_empty()
-    {
-        check.run_mut().provisional.push(local);
-    }
+    front::decided_late(check, binding)?;
     Ok((level, binding))
 }
 

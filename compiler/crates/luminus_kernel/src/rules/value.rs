@@ -355,10 +355,9 @@ pub(crate) struct LocalNode<U> {
     pub(crate) called_through: bool,
     /// For a binding whose value is a call that is a term only where
     /// some members not decided yet are no actions: where those members
-    /// are kept.
+    /// are kept, until whoever writes the block sets its value aside to
+    /// the end of the block (`Check::decide_late`).
     pub(crate) provisional: Option<(u32, u32)>,
-    /// Whether a rule opened the value of a provisional binding.
-    pub(crate) relied: bool,
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
     pub(crate) refined: bool,
@@ -1168,7 +1167,6 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             origin: Origin::Made,
             called_through: false,
             provisional: None,
-            relied: false,
             refined: false,
             holding: None,
         })))

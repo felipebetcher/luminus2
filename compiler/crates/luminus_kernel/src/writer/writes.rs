@@ -560,6 +560,88 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     }
 }
 
+impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A binding whose value is a call that is a term only where some
+    /// members not decided yet are no actions (`Verdict::Undecided`): its
+    /// value is set aside, and the name's value is an unknown of the scope
+    /// inside it until the end of the block decides those members
+    /// (`settle_late`). So no rule opens the value meanwhile: a rule that
+    /// needs it waits on the unknown, as on any. None for a binding that
+    /// leans on nothing. O(the value written back).
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn decide_late(
+        &mut self,
+        binding: Value<Unknown>,
+    ) -> Result<Option<Late>, Refusal<Unknown>> {
+        let Value::Local(local) = binding else {
+            return Ok(None);
+        };
+        let node = self.state.region.locals[local.0];
+        let (Some(value), Some((start, end))) = (node.value, node.provisional) else {
+            return Ok(None);
+        };
+        let members = self.state.region.provisional[start as usize..end as usize].to_vec();
+        // The value as a term, and the name, of the scope inside it, where
+        // the unknown stands.
+        let term = self.stated_value(value, node.type_, &[])?;
+        let builder = &mut self.run.writing().builder;
+        let name = builder.at(builder.depth() - 1);
+        let (unknown, mention) = self.unknown_here(node.type_)?;
+        let environment = self.run.writing().environment_now();
+        let read = self.evaluate(mention, environment)?;
+        let node = &mut self.state.region.locals[local.0];
+        node.value = Some(read);
+        node.provisional = None;
+        Ok(Some(Late {
+            local,
+            members,
+            value: term,
+            name,
+            unknown,
+        }))
+    }
+
+    /// Decides a binding set aside by `decide_late`, once the members it
+    /// leans on are: the call it binds gives a new value where one of
+    /// them is an action, and the name has no value; otherwise its value
+    /// is the call. Solving the unknown wakes what waited on it. O(1).
+    pub fn settle_late(&mut self, late: Late, acts: impl Fn(Member) -> bool) {
+        let term = match late.members.iter().any(|member| acts(*member)) {
+            true => {
+                self.state.region.locals[late.local.0].value = None;
+                late.name
+            }
+            false => late.value,
+        };
+        self.solve_unknown(late.unknown, term);
+    }
+}
+
+/// A binding set aside until the end of its block (`Check::decide_late`):
+/// its name, the members its call leans on, its value written back and the
+/// name itself, each a term of the scope of the unknown that stands for
+/// the name's value.
+#[derive(Debug)]
+#[must_use]
+pub struct Late {
+    local: crate::rules::value::Local<Unknown>,
+    members: Vec<Member>,
+    value: Term,
+    name: Term,
+    unknown: Unknown,
+}
+
+impl Late {
+    /// The unknown that stands for the value of the name.
+    #[must_use]
+    pub fn unknown(&self) -> Unknown {
+        self.unknown
+    }
+}
+
 /// A statement reserved in front of the statement in work
 /// (`Check::reserve`): its name, the unknown that stands for its part,
 /// and the one that stands for the value of its name. It is not `Send`,
