@@ -289,6 +289,32 @@ fn not_smaller(calls: &[Call], left: &[usize]) -> Diagnostic<Place> {
 
 /// The list of each of `count` definitions that every call goes down
 /// by; or the calls of a part that no column orders.
+/// The positions of the binders of a join point that each call of it
+/// in its function goes down by, from what each argument of each call
+/// is (`luminus_kernel`, `join.rs`); none where no list orders them.
+/// One function's lists, as `lists` finds them.
+pub(crate) fn join_order(calls: &[Box<[Passed]>], place: Place) -> Option<Vec<u32>> {
+    let calls: Vec<Call> = calls
+        .iter()
+        .map(|passed| Call {
+            caller: 0,
+            callee: 0,
+            passed: passed.clone(),
+            place,
+        })
+        .collect();
+    let lists = lists(1, &calls).ok()?;
+    Some(
+        lists[0]
+            .iter()
+            .filter_map(|measure| match *measure {
+                Measure::Parameter(position) => Some(position),
+                Measure::Rank(_) => None,
+            })
+            .collect(),
+    )
+}
+
 fn lists(count: usize, calls: &[Call]) -> Result<Vec<Vec<Measure>>, Vec<usize>> {
     let mut lists = vec![Vec::new(); count];
     // The parts still to order: their definitions and their calls.

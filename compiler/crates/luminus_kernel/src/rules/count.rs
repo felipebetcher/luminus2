@@ -1184,6 +1184,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// Enters a position where nothing is counted.
+    /// Whether a local was bound where uses are counted: a write to it
+    /// where nothing is counted changes nothing after it
+    /// (`language/syntax.md`, Blocks).
+    #[must_use]
+    pub fn bound_where_counted(&self, local: Local<R::Unknown>) -> bool {
+        matches!(
+            self.state.region.locals[local.0].origin,
+            Origin::Bound(Holding::Held { .. })
+                | Origin::Field {
+                    holding: Holding::Held { .. },
+                    ..
+                }
+                | Origin::Join { .. }
+        )
+    }
+
     pub(crate) fn enter_erased(&mut self) {
         self.count.erased += 1;
     }

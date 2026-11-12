@@ -69,6 +69,11 @@ impl<U: Copy> JoinBinding<U> {
         self.type_
     }
 
+    /// The type its function is asked at, which the rule found a type.
+    pub fn expected(&self) -> crate::rules::typed::Expected<U> {
+        crate::rules::typed::Expected(self.type_)
+    }
+
     /// Its name, in scope in its function and after the statement.
     pub fn name(&self) -> Value<U> {
         Value::Local(self.local)

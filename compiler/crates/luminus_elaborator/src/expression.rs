@@ -280,9 +280,23 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             branches,
         } => {
             let motive = unknown_expected(check, node)?;
-            match_(check, node, scrutinee, branches, motive)
+            let writes = crate::loops::writing_part(check, node, Some(motive), |check, asked| {
+                match_(check, node, scrutinee, branches, asked)
+            })?;
+            match writes {
+                Some(typed) => Ok(typed),
+                None => match_(check, node, scrutinee, branches, motive),
+            }
         }
-        Expression::Block { items, has_value } => block(check, node, items, has_value, None),
+        Expression::Block { items, has_value } => {
+            let writes = crate::loops::writing_part(check, node, None, |check, asked| {
+                block(check, node, items, has_value, Some(asked))
+            })?;
+            match writes {
+                Some(typed) => Ok(typed),
+                None => block(check, node, items, has_value, None),
+            }
+        }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
         Expression::Number(token) => crate::literals::number(check, node, token, None, false),
         Expression::Operation { operands, .. } => {
@@ -300,6 +314,12 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             at_node(node),
             Message::new("nothing gives the type of this function: write the types of its binders"),
         )),
+        Expression::Loop {
+            name,
+            invariants,
+            unbounded,
+            body,
+        } => crate::loops::loop_(check, node, (name, invariants, unbounded, body), None),
         Expression::Constructor { .. } | Expression::UnnamedConstructor { .. } => {
             Err(check.run_mut().error(
                 Code::ConstructorWithoutType,
@@ -378,11 +398,38 @@ fn check_form<'s>(
         Expression::Match {
             scrutinee,
             branches,
-        } => match_(check, node, scrutinee, branches, expected),
+        } => {
+            let writes =
+                crate::loops::writing_part(check, node, Some(expected), |check, asked| {
+                    match_(check, node, scrutinee, branches, asked)
+                })?;
+            match writes {
+                Some(typed) => Ok(typed),
+                None => match_(check, node, scrutinee, branches, expected),
+            }
+        }
         Expression::Hole => hole(check, node, Some(expected)),
         Expression::Block { items, has_value } => {
-            block(check, node, items, has_value, Some(expected))
+            let writes =
+                crate::loops::writing_part(check, node, Some(expected), |check, asked| {
+                    block(check, node, items, has_value, Some(asked))
+                })?;
+            match writes {
+                Some(typed) => Ok(typed),
+                None => block(check, node, items, has_value, Some(expected)),
+            }
         }
+        Expression::Loop {
+            name,
+            invariants,
+            unbounded,
+            body,
+        } => crate::loops::loop_(
+            check,
+            node,
+            (name, invariants, unbounded, body),
+            Some(expected),
+        ),
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
         Expression::Number(token) => {
             crate::literals::number(check, node, token, Some(expected), false)
@@ -873,6 +920,13 @@ fn operand<'s>(
             Message::new(""),
         ));
     }
+    // The name of a loop in work stands only as a jump, at an end of
+    // the loop (`loops.rs`, `end`).
+    if let Expression::Name(head) = statement.expression(primary)
+        && crate::loops::loop_named(check, statement.token_text(head)).is_some()
+    {
+        return Err(crate::loops::not_a_jump(check, node));
+    }
     let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.
@@ -1247,6 +1301,52 @@ pub(crate) fn call_written(
     }
     stand_at(check, at_node(node));
     let subject = check.subject();
+    fill_and_call(check, node, function, subject, signs, filled)
+}
+
+/// The rule of a call over operands the checker gives, as
+/// `call_written`, of a function walked since `subject` was asked.
+pub(crate) fn call_with(
+    check: &mut Ck<'_>,
+    node: Node,
+    function: Typed<Unknown>,
+    subject: Subject,
+    operands: Vec<(Option<&str>, Operand)>,
+) -> Elab<Typed<Unknown>> {
+    let telescope = check.telescope(function.type_())?;
+    let signs = check.signature(&telescope)?;
+    let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
+    for (name, operand) in operands {
+        let named = name.and_then(|name| {
+            signs
+                .iter()
+                .position(|sign| sign.name.as_deref() == Some(name))
+        });
+        match named.filter(|position| filled[*position].is_none()) {
+            Some(position) => filled[position] = Some(operand),
+            None => {
+                return Err(check.run_mut().error(
+                    Code::NoSuchField,
+                    at_node(operand.node()),
+                    Message::new("the loop has no invariant of this name"),
+                ));
+            }
+        }
+    }
+    stand_at(check, at_node(node));
+    fill_and_call(check, node, function, subject, signs, filled)
+}
+
+/// The rule of a call whose entries are filled: each binder its operand,
+/// or what a call that leaves it out gets.
+fn fill_and_call(
+    check: &mut Ck<'_>,
+    node: Node,
+    function: Typed<Unknown>,
+    subject: Subject,
+    signs: Vec<luminus_kernel::Sign>,
+    mut filled: Vec<Option<Operand>>,
+) -> Elab<Typed<Unknown>> {
     let count = signs.len();
     check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
         let position = parameter.position;
@@ -1543,7 +1643,7 @@ pub(crate) enum Item {
 }
 
 impl Item {
-    fn node(self) -> Node {
+    pub(crate) fn node(self) -> Node {
         match self {
             Self::Binder(node) | Self::Hole(node) => node,
         }
@@ -1607,7 +1707,7 @@ fn argument_holes(statement: luminus_syntax::Statement<'_>, node: Node, holes: &
 
 /// The binders of the source of a function type or of a tuple type, as
 /// the three parts their rule asks of its driver.
-struct SourceBinders<'a> {
+pub(crate) struct SourceBinders<'a> {
     binders: &'a [Item],
     /// Where the binders of the function whose result these are start in
     /// the scope: a bare name then names one of them.
@@ -1615,7 +1715,7 @@ struct SourceBinders<'a> {
 }
 
 impl<'a> SourceBinders<'a> {
-    fn new(check: &mut Ck<'_>, binders: &'a [Item]) -> Self {
+    pub(crate) fn new(check: &mut Ck<'_>, binders: &'a [Item]) -> Self {
         Self {
             binders,
             parameters: check.run_mut().result_parameters.take(),
@@ -1623,7 +1723,7 @@ impl<'a> SourceBinders<'a> {
     }
 
     /// The name of a binder, as the block holds it.
-    fn name(&self, check: &mut Ck<'_>, position: usize) -> Option<luminus_terms::Name> {
+    pub(crate) fn name(&self, check: &mut Ck<'_>, position: usize) -> Option<luminus_terms::Name> {
         let written = self.written_name(check, position)?;
         Some(check.run_mut().writer.name(written))
     }
@@ -1644,7 +1744,7 @@ impl<'a> SourceBinders<'a> {
 
     /// The type of a binder: the one it writes, or, for a bare name of a
     /// result, the type and the mark of the parameter of that name.
-    fn binder(&self, check: &mut Ck<'_>, position: usize) -> Elab<BinderPart<Unknown>> {
+    pub(crate) fn binder(&self, check: &mut Ck<'_>, position: usize) -> Elab<BinderPart<Unknown>> {
         let statement = check.run().statement;
         let name = self.name(check, position);
         let binder = match self.binders[position] {
@@ -1712,7 +1812,7 @@ impl<'a> SourceBinders<'a> {
 
     /// What a binder writes for a call that leaves it out: nothing, `= _`,
     /// or a default, which has the type of the binder.
-    fn default(
+    pub(crate) fn default(
         &self,
         check: &mut Ck<'_>,
         position: usize,
@@ -1745,7 +1845,7 @@ impl<'a> SourceBinders<'a> {
 
     /// Brings the variable of a binder into scope, with the mark it
     /// writes.
-    fn bound(&self, check: &mut Ck<'_>, position: usize, local: Value<Unknown>) {
+    pub(crate) fn bound(&self, check: &mut Ck<'_>, position: usize, local: Value<Unknown>) {
         let written = self.written_name(check, position);
         let mark = match self.binders[position] {
             Item::Binder(binder) => match check.run().statement.binder(binder) {
@@ -2336,13 +2436,42 @@ fn block<'s>(
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
     let mut items: Vec<Node> = items.collect();
-    let value = if has_value { items.pop() } else { None };
+    let mut value = if has_value { items.pop() } else { None };
+    // A jump that ends a block as its last statement ends it as its
+    // value would (`language/values.md`, `loop`).
+    if value.is_none()
+        && let Some(&last) = items.last()
+        && let StatementForm::Expression(jump) = check.run().statement.statement(last)
+        && crate::loops::is_jump(check, jump)
+    {
+        items.pop();
+        value = Some(jump);
+    }
+    block_in(check, node, items, value, expected)
+}
+
+/// A block's statements, then its value: where it is an end of a part in
+/// work, what that part's end gives (`loops.rs`, `end`).
+fn block_in<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    items: Vec<Node>,
+    value: Option<Node>,
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let value_of = |check: &mut Ck<'s>, expected: Option<Expected<Unknown>>| match (
+        crate::loops::ends_of(check, expected),
+        expected,
+    ) {
+        (Some(ends), Some(expected)) => crate::loops::end(check, node, value, ends, expected),
+        _ => block_value(check, node, value, expected),
+    };
     if items.is_empty() {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
         let since = Since::begin(check);
-        let written = block_value(check, node, value, expected)?;
+        let written = value_of(check, expected)?;
         crate::unify::settle_hypotheses(check, since)?;
         return Ok(written);
     }
@@ -2373,7 +2502,7 @@ fn block<'s>(
     };
     let walked = walked.and_then(|()| {
         let since = Since::begin(check);
-        let written = block_value(check, node, value, expected)?;
+        let written = value_of(check, expected)?;
         crate::unify::settle_hypotheses(check, since)?;
         Ok(written)
     });
@@ -2396,7 +2525,7 @@ fn writing<'s>(check: &mut Ck<'s>) -> Elab<Writing<'s>> {
 /// Where nothing is expected it is the value of `Unit`. A value given
 /// where the `Unit` of a function with no `->` is expected, and that is
 /// no `Unit`, is LUS2027.
-fn block_value(
+pub(crate) fn block_value(
     check: &mut Ck<'_>,
     node: Node,
     value: Option<Node>,
@@ -2489,7 +2618,13 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
             declared_type,
             value,
             ..
-        } => bind(check, Some(name), declared_type, value).map(|_| ()),
+        } => bind(
+            check,
+            Some(name),
+            declared_type.map(Declared::Written),
+            value,
+        )
+        .map(|_| ()),
         StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
         StatementForm::Binding {
             pattern,
@@ -2566,7 +2701,9 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 }
             }
         }
-        StatementForm::Write { .. } => Err(not_read(check, item, "a write")),
+        StatementForm::Write { name, steps, value } => {
+            crate::loops::write(check, item, name, steps, value)
+        }
         _ => Err(not_read(check, item, "this statement in a block")),
     }
 }
@@ -2635,18 +2772,38 @@ fn module_bound<'s>(check: &mut Ck<'s>, item: Node) -> Elab<bool> {
 /// The sequence is that of the front, which stays one while the value is
 /// walked, so that a part of the value is bound in front of the
 /// statement. The answer is the level of the name, and the binding.
+/// The type a statement that binds one name declares.
+#[derive(Clone, Copy)]
+enum Declared {
+    /// As the source writes it.
+    Written(Node),
+    /// The type of the local a write hides.
+    Of(Value<Unknown>),
+}
+
+/// The statement of a write, `mutable name = value;`: a new local of the
+/// name, of the type of the local it hides (`loops.rs`, `write`).
+pub(crate) fn bind_written(
+    check: &mut Ck<'_>,
+    name: Token,
+    type_: Value<Unknown>,
+    value: Node,
+) -> Elab<()> {
+    bind(check, Some(name), Some(Declared::Of(type_)), value).map(|_| ())
+}
+
 fn bind<'s>(
     check: &mut Ck<'s>,
     name: Option<Token>,
-    declared_type: Option<Node>,
+    declared: Option<Declared>,
     value: Node,
 ) -> Elab<(u32, Value<Unknown>)> {
-    let (mark, constant, declared_type) = match declared_type {
-        Some(declared_type) => {
+    let (mark, constant, declared) = match declared {
+        Some(Declared::Written(declared_type)) => {
             let (mark, constant, type_node) = marked_type(check, declared_type);
-            (mark, constant, Some(type_node))
+            (mark, constant, Some(Declared::Written(type_node)))
         }
-        None => (None, false, None),
+        other => (None, false, other),
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does.
@@ -2660,8 +2817,9 @@ fn bind<'s>(
             check.standing(),
             Standing::Erased | Standing::Constant { .. }
         );
-    let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared_type {
-        Some(type_node) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
+    let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared {
+        Some(Declared::Written(type_node)) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
+        Some(Declared::Of(type_)) => Ok(Some(check.written_typed(type_)?)),
         None => Ok(None),
     })?;
     let run = check.run_mut();

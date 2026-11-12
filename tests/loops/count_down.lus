@@ -1,0 +1,37 @@
+// A loop that counts down a natural number by its predecessor: the
+// written variable goes down at each call, a piece of what it held at
+// the head of the turn.
+
+Flag = type { Yes, No };
+
+count_down = function (start: Natural) -> Natural {
+    n = start;
+    steps: Natural = .Zero;
+    loop down {
+        match n {
+            .Zero { steps }
+            .Successor(p) {
+                mutable n = p;
+                mutable steps = .Successor(steps);
+                down()
+            }
+        }
+    }
+};
+
+// What the loop leaves is read after it.
+twice = function (start: Natural) -> Natural {
+    n = start;
+    total: Natural = .Zero;
+    loop again {
+        match n {
+            .Zero { again.break() }
+            .Successor(p) {
+                mutable n = p;
+                mutable total = .Successor(.Successor(total));
+                again()
+            }
+        }
+    };
+    total
+};

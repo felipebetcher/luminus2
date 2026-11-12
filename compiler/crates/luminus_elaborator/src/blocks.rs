@@ -90,6 +90,9 @@ enum Work<'s> {
     Pattern(Node),
     /// The end of a scope: the names bound past this many are let go.
     Leave(usize),
+    /// The end of a block, a `match`, a `loop` or a function, whose
+    /// writes are followed.
+    Close,
 }
 
 /// The names followed that are hidden where the walk stands.
@@ -99,11 +102,20 @@ struct Hidden<'a, 's> {
     bound: Vec<&'s str>,
     /// How many locals hide each.
     times: HashMap<&'s str, u32>,
+    /// Where writes are followed: the place in `bound` of each local of
+    /// each name, innermost last.
+    places: Option<HashMap<&'s str, Vec<u32>>>,
 }
 
 impl<'s> Hidden<'_, 's> {
     fn bind(&mut self, name: &'s str) {
         if (self.followed)(name) {
+            if let Some(places) = &mut self.places {
+                places
+                    .entry(name)
+                    .or_default()
+                    .push(self.bound.len() as u32);
+            }
             self.bound.push(name);
             *self.times.entry(name).or_insert(0) += 1;
         }
@@ -114,11 +126,50 @@ impl<'s> Hidden<'_, 's> {
             if let Some(times) = self.times.get_mut(name) {
                 *times -= 1;
             }
+            if let Some(places) = &mut self.places
+                && let Some(at) = places.get_mut(name)
+            {
+                at.pop();
+            }
         }
+    }
+
+    /// Where the innermost local of a name was bound; none where the
+    /// statement binds none.
+    fn place(&self, name: &str) -> Option<u32> {
+        self.places.as_ref()?.get(name)?.last().copied()
     }
 
     fn mentions(&self, name: &str) -> bool {
         (self.followed)(name) && self.times.get(name).is_none_or(|times| *times == 0)
+    }
+}
+
+/// The writes of a statement, followed through its parts: for each
+/// block, `match`, `loop`, lambda and function of it, the names written
+/// inside it that it does not bind (`language/syntax.md`, Blocks).
+struct Writes<'s> {
+    /// The parts open where the walk stands, each with how many locals
+    /// were bound when it opened, innermost last.
+    open: Vec<(Node, usize)>,
+    written: HashMap<Node, Vec<&'s str>>,
+}
+
+impl<'s> Writes<'s> {
+    /// A write of `name`, whose innermost local was bound at `place`: it
+    /// is written by each part open since, from the innermost out.
+    /// O(the parts it crosses).
+    fn write(&mut self, name: &'s str, place: Option<u32>) {
+        for &(node, bound) in self.open.iter().rev() {
+            if place.is_some_and(|place| (place as usize) < bound) || place.is_none() {
+                let names = self.written.entry(node).or_default();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            } else {
+                break;
+            }
+        }
     }
 }
 
@@ -131,13 +182,59 @@ pub(crate) fn walk<'s>(
     followed: &dyn Fn(&str) -> bool,
     found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
 ) -> bool {
+    walk_with(statement, None, followed, found, None)
+}
+
+/// Walks a part of a statement as `walk` walks a statement: each
+/// mention in it that no local of the part hides.
+pub(crate) fn walk_from<'s>(
+    statement: Statement<'s>,
+    part: Node,
+    followed: &dyn Fn(&str) -> bool,
+    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+) -> bool {
+    walk_with(statement, Some(part), followed, found, None)
+}
+
+/// The names each block, `match`, `loop`, lambda and function of a
+/// statement writes and does not bind, in the order of their first
+/// write. O(the nodes of the statement, and for each write the parts it
+/// is written by).
+pub(crate) fn writes(statement: Statement<'_>) -> HashMap<Node, Vec<&str>> {
+    let mut writes = Writes {
+        open: Vec::new(),
+        written: HashMap::new(),
+    };
+    walk_with(
+        statement,
+        None,
+        &|_| true,
+        &mut |_, _| false,
+        Some(&mut writes),
+    );
+    writes.written
+}
+
+/// The walk of a statement, or of `part` of it, following its writes
+/// where `writes` asks.
+fn walk_with<'s>(
+    statement: Statement<'s>,
+    part: Option<Node>,
+    followed: &dyn Fn(&str) -> bool,
+    found: &mut dyn FnMut(Token, Option<Children<'s>>) -> bool,
+    mut writes: Option<&mut Writes<'s>>,
+) -> bool {
     let mut hidden = Hidden {
         followed,
         bound: Vec::new(),
         times: HashMap::new(),
+        places: writes.is_some().then(HashMap::new),
     };
     let mut work = Vec::new();
-    match statement.statement(statement.root()) {
+    match part.map_or_else(
+        || statement.statement(statement.root()),
+        |_| StatementForm::Error,
+    ) {
         StatementForm::Definition {
             declared_type,
             value,
@@ -156,10 +253,16 @@ pub(crate) fn walk<'s>(
         StatementForm::Expression(value) => work.push(Work::Expression(value)),
         StatementForm::Error => {}
     }
+    work.extend(part.map(Work::Expression));
     // What is pushed last is walked first.
     while let Some(next) = work.pop() {
         match next {
             Work::Leave(depth) => hidden.leave(depth),
+            Work::Close => {
+                if let Some(writes) = &mut writes {
+                    writes.open.pop();
+                }
+            }
             Work::Bind(name) => hidden.bind(statement.token_text(name)),
             Work::Pattern(pattern) => match statement.pattern(pattern) {
                 Pattern::Name(name) => hidden.bind(statement.token_text(name)),
@@ -231,7 +334,11 @@ pub(crate) fn walk<'s>(
                     work.push(Work::Expression(value));
                 }
                 StatementForm::Write { name, steps, value } => {
-                    if hidden.mentions(statement.token_text(name)) && found(name, None) {
+                    let written = statement.token_text(name);
+                    if let Some(writes) = &mut writes {
+                        writes.write(written, hidden.place(written));
+                    }
+                    if hidden.mentions(written) && found(name, None) {
                         return true;
                     }
                     work.push(Work::Expression(value));
@@ -247,6 +354,20 @@ pub(crate) fn walk<'s>(
                 | StatementForm::Error => {}
             },
             Work::Expression(node) => {
+                if let Some(writes) = &mut writes
+                    && matches!(
+                        statement.expression(node),
+                        Expression::Block { .. }
+                            | Expression::Match { .. }
+                            | Expression::Loop { .. }
+                            | Expression::Lambda { .. }
+                            | Expression::Function { body: Some(_), .. }
+                    )
+                {
+                    // What is pushed first is walked last.
+                    work.push(Work::Close);
+                    writes.open.push((node, hidden.bound.len()));
+                }
                 match statement.expression(node) {
                     Expression::Name(name) => {
                         if hidden.mentions(statement.token_text(name)) && found(name, None) {

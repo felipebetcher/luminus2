@@ -316,6 +316,14 @@ pub(crate) struct Elaboration<'s> {
     /// Where a part that gives a new value is bound, innermost last
     /// (`front.rs`).
     pub(crate) fronts: Vec<Front<'s>>,
+    /// The names each part of the statement in work writes and does not
+    /// bind (`blocks.rs`, `writes`), read when first asked.
+    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<&'s str>>>,
+    /// The parts in work whose ends give what they write
+    /// (`loops.rs`), innermost last.
+    pub(crate) ends: Vec<crate::loops::Ends<'s>>,
+    /// The loops in work, innermost last.
+    pub(crate) loops: Vec<crate::loops::InWork<'s>>,
     /// What each member of the block is stated to be, where the block is
     /// elaborated again with its answer known (`actions.rs`).
     pub(crate) proposal: Option<Vec<bool>>,
@@ -414,6 +422,9 @@ impl<'s> Elaboration<'s> {
             rule_mentions: HashMap::new(),
             reads: RefCell::default(),
             fronts: Vec::new(),
+            writes: None,
+            ends: Vec::new(),
+            loops: Vec::new(),
             proposal: None,
             hypotheses: crate::unify::Hypotheses::default(),
             kinds: HashMap::default(),
@@ -468,6 +479,9 @@ impl<'s> Elaboration<'s> {
         self.self_type = None;
         self.mentions_untyped = None;
         self.fronts.clear();
+        self.writes = None;
+        self.ends.clear();
+        self.loops.clear();
         self.defining = None;
         self.block_types.clear();
     }

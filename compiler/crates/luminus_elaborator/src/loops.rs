@@ -1,0 +1,832 @@
+//! A write to a local, a `loop`, and the ends of a part that writes
+//! (`language/syntax.md`, Blocks; `language/values.md`, `loop`).
+//!
+//! **A write** `mutable x = e;` binds a new local of the name `x`, of the
+//! type of the local it hides, for the rest of its block. A part of a
+//! statement that writes a local bound outside it, a block or a `match`,
+//! gives the tuple of the values its writes leave and of its own value,
+//! and the statement in front opens it: the names written are bound again
+//! for the rest of the block, as a branch of `match` would hand them on.
+//! So values flow through terms, and the sequence stays flat. Which names
+//! a part writes is read once for each statement, by the walk that reads
+//! what it mentions (`blocks.rs`, `writes`).
+//!
+//! **A loop** is a join point (`luminus_kernel`, `join.rs`) bound in front
+//! of its statement and called where it is written. Its binders are its
+//! written variables, the values used once around it that its body names,
+//! which it carries, and its invariants; its result is the tuple of the
+//! written variables, its value and what it carries, which the statement
+//! in front opens. A loop at an end of another, where nothing follows it
+//! in that one's body, gives that one's result.
+//!
+//! **An end** of a part is a block whose value is the part's: a block is
+//! one where the type expected of it is the tuple type of a part in work,
+//! so the branches of a `match`, the other branches of a binding with
+//! `else` and a block that ends a block are ends by the type they are
+//! checked against, and nothing is listed. At an end, a call of a loop or
+//! `name.break(e)` is a jump, of the result of the loop; any other value
+//! is the tuple of the current values of the names written and carried
+//! and of that value. A jump anywhere else in code that runs is LUS5002.
+//!
+//! Time: for each part that writes, its tuple, and one statement in
+//! front; for a loop, its body once, and O(its binders) at each call.
+//! Space: one entry for each part and loop in work.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::{
+    BinderPart, Binds, DefaultPart, Expected, Fresh, Held, Standing, Subject, Typed, Value,
+};
+use luminus_syntax::{Children, Expression, Node, Postfix, Token};
+use luminus_terms::Unknown;
+
+use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::expression::{
+    Item, Operand, SourceBinders, call_with, check_against, stand_at, unknown_type,
+};
+use crate::front;
+
+/// A part in work whose ends give what it writes.
+pub(crate) struct Ends<'s> {
+    /// The tuple type of its result: a block checked against it is an
+    /// end of it.
+    result: Expected<Unknown>,
+    /// The names its ends give the current values of, written then
+    /// carried, before and after the value.
+    written: Vec<&'s str>,
+    carried: Vec<&'s str>,
+    /// The type of its value.
+    value: Expected<Unknown>,
+}
+
+/// A loop in work.
+pub(crate) struct InWork<'s> {
+    name: &'s str,
+    /// Its join point.
+    join: Value<Unknown>,
+    /// The scope where its name came in: a local bound since hides it.
+    depth: usize,
+    /// The part whose result it gives, among `Elaboration::ends`.
+    ends: usize,
+    written: Vec<&'s str>,
+    carried: Vec<&'s str>,
+}
+
+/// The names a part of the statement in work writes and does not bind.
+fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<&'s str> {
+    let run = check.run_mut();
+    let statement = run.statement;
+    run.writes
+        .get_or_insert_with(|| crate::blocks::writes(statement))
+        .get(&node)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The local a name is bound to where the walk stands, and how many
+/// binders stand outside it.
+fn local_of(check: &Ck<'_>, name: &str) -> Option<(Value<Unknown>, usize)> {
+    let run = check.run();
+    let depth = run.find_depth(name)?;
+    let entry = run.find(name)?;
+    Some((run.binders[entry.binder as usize].local, depth))
+}
+
+/// The value a name has where the walk stands, typed apart, for a rule
+/// that places it.
+fn current<'s>(check: &mut Ck<'s>, name: &str) -> Elab<Typed<Unknown>> {
+    let Some((Value::Local(local), _)) = local_of(check, name) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
+}
+
+/// The type of a local a name is bound to where the walk stands.
+fn type_of(check: &Ck<'_>, name: &str) -> Elab<Value<Unknown>> {
+    let Some((Value::Local(local), _)) = local_of(check, name) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.local_type(local))
+}
+
+/// The tuple type of a part's result: its written names at their types,
+/// its value, then what it carries.
+fn result_type<'s>(
+    check: &mut Ck<'s>,
+    written: &[&'s str],
+    carried: &[&'s str],
+    value: Value<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
+    for name in written {
+        fields.push((Some(*name), type_of(check, name)?));
+    }
+    fields.push((Some("value"), value));
+    for name in carried {
+        fields.push((Some(*name), type_of(check, name)?));
+    }
+    let depth = check.run().scope.len();
+    let typed = check.tuple_type(
+        Fresh::NEW,
+        fields.len(),
+        |check, position, _| {
+            let (name, type_) = fields[position];
+            let type_ = check.written_typed(type_)?;
+            let name = name.map(|name| check.run_mut().writer.name(name));
+            Ok::<_, Stop>(BinderPart {
+                name,
+                mark: None,
+                constant: false,
+                type_,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, local| check.run_mut().enter(None, local),
+    );
+    check.run_mut().leave(depth);
+    typed
+}
+
+/// The part in work a block checked against `expected` is an end of.
+pub(crate) fn ends_of(check: &Ck<'_>, expected: Option<Expected<Unknown>>) -> Option<usize> {
+    let expected = expected?.type_();
+    check
+        .run()
+        .ends
+        .iter()
+        .rposition(|ends| ends.result.type_() == expected)
+}
+
+/// The value of a block that is an end of a part in work: a jump, a
+/// part that hands its ends on, or the tuple of the current values and
+/// of the value.
+pub(crate) fn end<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    value: Option<Node>,
+    ends: usize,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let statement = check.run().statement;
+    if let Some(value) = value {
+        if let Some(jump) = jump(check, value) {
+            return jumped(check, value, jump, ends, expected);
+        }
+        // A part that ends the block ends the part in work at its own
+        // ends.
+        if matches!(
+            statement.expression(value),
+            Expression::Block { .. } | Expression::Match { .. } | Expression::Loop { .. }
+        ) {
+            return check_against(check, value, expected);
+        }
+    }
+    let asked = check.run().ends[ends].value;
+    let typed = crate::expression::block_value(check, node, value, Some(asked))?;
+    exit(check, node, ends, typed, expected)
+}
+
+/// The tuple a part's end gives: the current value of each name written,
+/// the value, then each name carried.
+fn exit<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    ends: usize,
+    value: Typed<Unknown>,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let (written, carried) = {
+        let ends = &check.run().ends[ends];
+        (ends.written.clone(), ends.carried.clone())
+    };
+    let mut value = Some(value);
+    stand_at(check, at_node(node));
+    check.tuple(
+        Fresh::NEW,
+        expected,
+        written.len() + 1 + carried.len(),
+        |check, parameter| {
+            let position = parameter.position;
+            let part = if position < written.len() {
+                current(check, written[position])?
+            } else if position == written.len() {
+                value.take().ok_or(luminus_kernel::Wrong::Malformed)?
+            } else {
+                current(check, carried[position - written.len() - 1])?
+            };
+            Ok::<_, Stop>(check.checked(part, parameter.expected)?)
+        },
+    )
+}
+
+/// What a jump is: a call of a loop in work, `name(...)`, or its
+/// `name.break(...)`.
+#[derive(Clone, Copy)]
+struct Jump<'s> {
+    /// Which loop of `Elaboration::loops`.
+    of: usize,
+    breaks: bool,
+    entries: Children<'s>,
+}
+
+/// Whether an expression is a jump.
+pub(crate) fn is_jump(check: &Ck<'_>, node: Node) -> bool {
+    jump(check, node).is_some()
+}
+
+/// The jump an expression is, where it is one.
+fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
+    let statement = check.run().statement;
+    let Expression::Operand { primary, postfixes } = statement.expression(node) else {
+        return None;
+    };
+    let Expression::Name(name) = statement.expression(primary) else {
+        return None;
+    };
+    let of = loop_named(check, statement.token_text(name))?;
+    let postfixes: Vec<Postfix<'s>> = postfixes
+        .map(|postfix| statement.postfix(postfix))
+        .collect();
+    match postfixes[..] {
+        [Postfix::Call(entries)] => Some(Jump {
+            of,
+            breaks: false,
+            entries,
+        }),
+        [Postfix::Break, Postfix::Call(entries)] => Some(Jump {
+            of,
+            breaks: true,
+            entries,
+        }),
+        _ => None,
+    }
+}
+
+/// The loop in work a name names, where no local bound since hides it.
+pub(crate) fn loop_named(check: &Ck<'_>, name: &str) -> Option<usize> {
+    let run = check.run();
+    let of = run.loops.iter().rposition(|in_work| in_work.name == name)?;
+    match run.find_depth(name) {
+        Some(depth) if depth >= run.loops[of].depth => None,
+        _ => Some(of),
+    }
+}
+
+/// The error of the name of a loop where it is no jump: in code that
+/// runs a call of it comes back nowhere (LUS5002).
+pub(crate) fn not_a_jump(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::LoopCallNotInTailPosition,
+        at_node(node),
+        Message::new(
+            "a call of a loop is a jump: it stands as the last expression, or the last statement, of a block that ends the loop's body",
+        ),
+    )
+}
+
+/// A jump at an end of a part in work: a call of the loop, at its
+/// binders, or the tuple its exit gives.
+fn jumped<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    jump: Jump<'s>,
+    ends: usize,
+    expected: Expected<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let gives = check.run().loops[jump.of].ends;
+    if gives != ends {
+        // A jump out of a part with code after it waits for the code
+        // after it to be a join point of its own.
+        return Err(crate::expression::not_read(
+            check,
+            node,
+            "a call of a loop from a part that code follows",
+        ));
+    }
+    let statement = check.run().statement;
+    if jump.breaks {
+        let entries: Vec<Node> = jump.entries.collect();
+        let value = match entries[..] {
+            [] => None,
+            [entry] => Some(statement.entry(entry).value),
+            _ => {
+                return Err(check.run_mut().error(
+                    Code::WrongNumberOfArguments,
+                    at_node(node),
+                    Message::new("`break` leaves a loop with one value, or with none"),
+                ));
+            }
+        };
+        let asked = check.run().ends[ends].value;
+        let typed = crate::expression::block_value(check, node, value, Some(asked))?;
+        return exit(check, node, ends, typed, expected);
+    }
+    let typed = call_loop(check, node, jump.of, Some(jump.entries))?;
+    Ok(check.checked(typed, expected)?)
+}
+
+/// A call of a loop: its written variables and what it carries at their
+/// current values, and its invariants as `entries` writes them, by name,
+/// and found where they are left out.
+fn call_loop<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    of: usize,
+    entries: Option<Children<'s>>,
+) -> Elab<Typed<Unknown>> {
+    let (join, written, carried) = {
+        let in_work = &check.run().loops[of];
+        (
+            in_work.join,
+            in_work.written.clone(),
+            in_work.carried.clone(),
+        )
+    };
+    let Value::Local(join) = join else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let statement = check.run().statement;
+    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    for name in written.iter().chain(&carried) {
+        let typed = current(check, name)?;
+        operands.push((Some(*name), Operand::Walked { node, typed }));
+    }
+    for entry in entries.into_iter().flatten() {
+        let entry = statement.entry(entry);
+        let Some(name) = entry.name else {
+            return Err(check.run_mut().error(
+                Code::WrongNumberOfArguments,
+                at_node(entry.value),
+                Message::new(
+                    "a call of a loop gives an invariant by its name: the written variables go by themselves",
+                ),
+            ));
+        };
+        operands.push((Some(statement.token_text(name)), Operand::Node(entry.value)));
+    }
+    let subject = check.subject();
+    let function = check.variable(Fresh::NEW, join)?;
+    call_with(check, node, function, subject, operands)
+}
+
+/// A `loop` (`language/values.md`, `loop`): its join point bound in front
+/// of the statement, and its call. `expected` is the type of its value.
+pub(crate) fn loop_<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    (name, invariants, unbounded, body): (Token, Option<Children<'s>>, bool, Node),
+    expected: Option<Expected<Unknown>>,
+) -> Elab<Typed<Unknown>> {
+    let subject = check.subject();
+    let statement = check.run().statement;
+    let text = statement.token_text(name);
+    // The written variables are the locals around it the body writes.
+    let mut written = Vec::new();
+    for written_name in written_by(check, node) {
+        if local_of(check, written_name).is_some() {
+            written.push(written_name);
+        }
+    }
+    let carried = carried(check, body, &written)?;
+    // At an end of another part the loop gives that part's result.
+    let inherited = ends_of(check, expected);
+    let (ends, own) = match inherited {
+        Some(ends) => (ends, false),
+        None => {
+            let value = match expected {
+                Some(expected) => expected,
+                None => {
+                    let typed = unknown_type(check, at_node(node))?;
+                    check.as_expected(&typed)?
+                }
+            };
+            let result = result_type(check, &written, &carried, value.type_())?;
+            let result = check.as_expected(&result)?;
+            let run = check.run_mut();
+            run.ends.push(Ends {
+                result,
+                written: written.clone(),
+                carried: carried.clone(),
+                value,
+            });
+            (run.ends.len() - 1, true)
+        }
+    };
+    let walked = join_point(
+        check,
+        node,
+        (text, ends),
+        (&written, &carried),
+        invariants,
+        unbounded,
+        body,
+    );
+    let walked = walked.and_then(|join| {
+        let call = call_loop_at_entry(check, node, join, &written, &carried)?;
+        Ok(call)
+    });
+    if own {
+        check.run_mut().ends.pop();
+    }
+    let call = walked?;
+    if !own {
+        // The call is the end itself.
+        return match expected {
+            Some(expected) => Ok(check.checked(call, expected)?),
+            None => Ok(call),
+        };
+    }
+    opened(check, node, &subject, call, &written, &carried)
+}
+
+/// The join point of a loop, bound in front of the statement in work.
+/// The answer is the loop in work, popped, with its join point.
+fn join_point<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    (name, ends): (&'s str, usize),
+    (written, carried): (&[&'s str], &[&'s str]),
+    invariants: Option<Children<'s>>,
+    unbounded: bool,
+    body: Node,
+) -> Elab<InWork<'s>> {
+    let Some(mut writing) = front::take(check) else {
+        return Err(check.run_mut().error(
+            Code::CallIsNoTerm,
+            at_node(node),
+            Message::new("a loop runs, and nothing runs here"),
+        ));
+    };
+    let outcome = join_in(
+        check,
+        &mut writing,
+        node,
+        (name, ends),
+        (written, carried),
+        invariants,
+        unbounded,
+        body,
+    );
+    front::put(check, writing);
+    outcome
+}
+
+#[expect(clippy::too_many_arguments, reason = "the parts of a loop")]
+fn join_in<'s>(
+    check: &mut Ck<'s>,
+    writing: &mut crate::expression::Writing<'s>,
+    node: Node,
+    (name, ends): (&'s str, usize),
+    (written, carried): (&[&'s str], &[&'s str]),
+    invariants: Option<Children<'s>>,
+    unbounded: bool,
+    body: Node,
+) -> Elab<InWork<'s>> {
+    let invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
+    let given = written.len() + carried.len();
+    let count = given + invariants.len();
+    let result = check.run().ends[ends].result;
+    writing.reserve(check, 1);
+    let interned = check.run_mut().writer.name(name);
+    // A join point is code of the function around it, and of its kind
+    // where it stands.
+    let kind = match check.standing() {
+        Standing::Erased => luminus_terms::Kind::Erased,
+        _ => luminus_terms::Kind::Runs,
+    };
+    let binding = check.join_begins(
+        Fresh::NEW,
+        &mut writing.sequence,
+        Some(interned),
+        |check, _| signature(check, kind, (written, carried), &invariants, result.type_()),
+    )?;
+    // The join point is a name of the sequence with no name of the
+    // source: the loop's name is in scope in its body alone.
+    check.run_mut().enter(None, binding.name());
+    let in_work = InWork {
+        name,
+        join: binding.name(),
+        depth: check.run().scope.len(),
+        ends,
+        written: written.to_vec(),
+        carried: carried.to_vec(),
+    };
+    check.run_mut().loops.push(in_work);
+    let inside = check.run().scope.len();
+    let source = SourceBinders::new(check, &invariants);
+    let expected = binding.expected();
+    let names: Vec<Option<&'s str>> = written
+        .iter()
+        .chain(carried)
+        .map(|name| Some(*name))
+        .collect();
+    let function = check.function(
+        Fresh::NEW,
+        expected,
+        Some(kind),
+        count,
+        |check, position, _, _| {
+            let name = match names.get(position) {
+                Some(name) => name.map(|name| check.run_mut().writer.name(name)),
+                None => source.name(check, position - given),
+            };
+            Ok::<_, Stop>(Binds::Stated { name })
+        },
+        |check, position, local, _| match names.get(position) {
+            Some(name) => check.run_mut().enter(*name, local),
+            None => source.bound(check, position - given, local),
+        },
+        // The body is checked against the result of the part in work, so
+        // that its ends are told by that type.
+        |check, _, _| front::body(check, result, |check| check_against(check, body, result)),
+    );
+    check.run_mut().leave(inside);
+    let in_work = check.run_mut().loops.pop();
+    let function = function?;
+    let in_work = in_work.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let calls = check.join_calls()?;
+    let order = if unbounded {
+        None
+    } else {
+        match crate::termination::join_order(&calls, check.run_mut().place(at_node(node))) {
+            Some(order) => Some(order),
+            None => {
+                // The statement is written as one that may not end, so
+                // the sequence stays whole; the error refuses it.
+                check.join_ends(&mut writing.sequence, binding, function, None)?;
+                return Err(check.run_mut().error(
+                    Code::CannotProveItEnds,
+                    at_node(node),
+                    Message::new(
+                        "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
+                    ),
+                ));
+            }
+        }
+    };
+    check.join_ends(&mut writing.sequence, binding, function, order.as_deref())?;
+    Ok(in_work)
+}
+
+/// The function type of a loop's join point: its written variables and
+/// what it carries at their types, its invariants as written, to its
+/// result.
+fn signature<'s>(
+    check: &mut Ck<'s>,
+    kind: luminus_terms::Kind,
+    (written, carried): (&[&'s str], &[&'s str]),
+    invariants: &[Item],
+    result: Value<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let given: Vec<(&'s str, Value<Unknown>)> = written
+        .iter()
+        .chain(carried)
+        .map(|name| Ok((*name, type_of(check, name)?)))
+        .collect::<Elab<_>>()?;
+    let depth = check.run().scope.len();
+    let source = SourceBinders::new(check, invariants);
+    let typed = check.function_type(
+        Fresh::NEW,
+        given.len() + invariants.len(),
+        Some(kind),
+        false,
+        |check, position, _| match given.get(position) {
+            Some(&(name, type_)) => {
+                let type_ = check.written_typed(type_)?;
+                let name = Some(check.run_mut().writer.name(name));
+                Ok::<_, Stop>(BinderPart {
+                    name,
+                    mark: None,
+                    constant: false,
+                    type_,
+                })
+            }
+            None => {
+                let part = source.binder(check, position - given.len())?;
+                invariant_erased(check, &part, invariants[position - given.len()])?;
+                Ok(part)
+            }
+        },
+        |check, position, _, asked| match given.get(position) {
+            Some(_) => Ok(DefaultPart::Written),
+            // An invariant left out is found, as a binder with `= _` is.
+            None => Ok(
+                match source.default(check, position - given.len(), asked)? {
+                    DefaultPart::Written => DefaultPart::Found,
+                    other => other,
+                },
+            ),
+        },
+        |check, position, local| match given.get(position) {
+            Some(&(name, _)) => check.run_mut().enter(Some(name), local),
+            None => source.bound(check, position - given.len(), local),
+        },
+        |check, _| Ok(check.written_typed(result)?),
+    );
+    check.run_mut().leave(depth);
+    Ok(typed?.0)
+}
+
+/// An invariant runs nothing: a value that runs is a written variable
+/// (LUS2022).
+fn invariant_erased(check: &mut Ck<'_>, part: &BinderPart<Unknown>, item: Item) -> Elab<()> {
+    let type_ = check.value(&part.type_)?;
+    match check.held(part.mark, type_, Held::Linear) {
+        Ok(Held::Ghost | Held::Tracked) => Ok(()),
+        Ok(Held::Free | Held::Linear) => Err(check.run_mut().error(
+            Code::DefaultDoesNotFit,
+            at_node(item.node()),
+            Message::new(
+                "an invariant does not run: a value that runs is a local bound before the loop and written in its body",
+            ),
+        )),
+        Err(luminus_kernel::Refusal::Stuck(_)) => Ok(()),
+        Err(luminus_kernel::Refusal::Wrong(wrong)) => Err(wrong.into()),
+    }
+}
+
+/// The call of a loop where it is written: its written variables and what
+/// it carries as they are before it.
+fn call_loop_at_entry<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    join: InWork<'s>,
+    written: &[&'s str],
+    carried: &[&'s str],
+) -> Elab<Typed<Unknown>> {
+    let Value::Local(local) = join.join else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    for name in written.iter().chain(carried) {
+        let typed = current(check, name)?;
+        operands.push((Some(*name), Operand::Walked { node, typed }));
+    }
+    let subject = check.subject();
+    let function = check.variable(Fresh::NEW, local)?;
+    call_with(check, node, function, subject, operands)
+}
+
+/// The values used once around a loop that its body names and does not
+/// write: it carries each, as a binder and in its result.
+fn carried<'s>(check: &mut Ck<'s>, body: Node, written: &[&'s str]) -> Elab<Vec<&'s str>> {
+    let statement = check.run().statement;
+    let mut named = Vec::new();
+    crate::blocks::walk_from(
+        statement,
+        body,
+        &|name| local_of(check, name).is_some() && !written.contains(&name),
+        &mut |name, _| {
+            let text = statement.token_text(name);
+            if !named.contains(&text) {
+                named.push(text);
+            }
+            false
+        },
+    );
+    let mut carried = Vec::new();
+    for name in named {
+        let type_ = type_of(check, name)?;
+        let mark = local_of(check, name)
+            .and_then(|_| check.run().find(name))
+            .and_then(|entry| check.run().binders[entry.binder as usize].mark);
+        if let Ok(Held::Linear | Held::Tracked) = check.held(mark, type_, Held::Linear) {
+            carried.push(name);
+        }
+    }
+    Ok(carried)
+}
+
+/// The result of a part opened in front of the statement in work: each
+/// name written and carried bound again, and the value. The answer is
+/// the value.
+fn opened<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    subject: &Subject,
+    result: Typed<Unknown>,
+    written: &[&'s str],
+    carried: &[&'s str],
+) -> Elab<Typed<Unknown>> {
+    let began = subject.began();
+    let result = front::named(check, node, &began, result)?;
+    let Some(mut writing) = front::take(check) else {
+        return Err(check.run_mut().error(
+            Code::CallIsNoTerm,
+            at_node(node),
+            Message::new("this writes a local, and nothing runs here"),
+        ));
+    };
+    writing.reserve(check, written.len() + 1 + carried.len());
+    let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
+    names.push(None);
+    names.extend(carried.iter().map(|name| Some(*name)));
+    let interned: Vec<Option<luminus_terms::Name>> = names
+        .iter()
+        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .collect();
+    let mut bindings = Vec::with_capacity(names.len());
+    let outcome = check.open_statement(
+        &mut writing.sequence,
+        result,
+        subject,
+        names.len(),
+        |_, field, binding| {
+            bindings.push(binding);
+            interned[field]
+        },
+    );
+    let value = bindings.get(written.len()).copied();
+    for (binding, name) in bindings.iter().zip(&names) {
+        writing.entered(check, *name, *binding);
+    }
+    front::put(check, writing);
+    outcome?;
+    check.bound_since(began.raised());
+    stand_at(check, at_node(node));
+    let Some(Value::Local(value)) = value else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.variable(Fresh::NEW, value)?)
+}
+
+/// A block or a `match` that writes locals bound outside it, where its
+/// value is no end of a part in work: it gives its writes beside its
+/// value, opened in front of the statement in work.
+pub(crate) fn writing_part<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    expected: Option<Expected<Unknown>>,
+    walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+) -> Elab<Option<Typed<Unknown>>> {
+    if ends_of(check, expected).is_some() {
+        return Ok(None);
+    }
+    let mut written = Vec::new();
+    for name in written_by(check, node) {
+        if let Some(_) = local_of(check, name) { written.push(name) }
+    }
+    if written.is_empty() {
+        return Ok(None);
+    }
+    let subject = check.subject();
+    let value = match expected {
+        Some(expected) => expected,
+        None => {
+            let typed = unknown_type(check, at_node(node))?;
+            check.as_expected(&typed)?
+        }
+    };
+    let result = result_type(check, &written, &[], value.type_())?;
+    let asked = check.as_expected(&result)?;
+    check.run_mut().ends.push(Ends {
+        result: asked,
+        written: written.clone(),
+        carried: Vec::new(),
+        value,
+    });
+    let walked = walk(check, asked);
+    check.run_mut().ends.pop();
+    let walked = walked?;
+    opened(check, node, &subject, walked, &written, &[]).map(Some)
+}
+
+/// `mutable name = value;` (`language/syntax.md`, Blocks): a new local
+/// of the name, of the type of the local it hides.
+pub(crate) fn write<'s>(
+    check: &mut Ck<'s>,
+    item: Node,
+    name: Token,
+    steps: Children<'s>,
+    value: Node,
+) -> Elab<()> {
+    let statement = check.run().statement;
+    let text = statement.token_text(name);
+    if steps.into_iter().next().is_some() {
+        return Err(crate::expression::not_read(
+            check,
+            item,
+            "a write through a field",
+        ));
+    }
+    let Some((Value::Local(local), _)) = local_of(check, text) else {
+        return Err(check.run_mut().error(
+            Code::WriteToTopLevelDefinition,
+            at_token(name),
+            Message::new("`{name}` is no local: a top-level definition is never written")
+                .with("name", crate::expression::text(text)),
+        ));
+    };
+    if matches!(check.standing(), Standing::Erased) && check.bound_where_counted(local) {
+        return Err(check.run_mut().error(
+            Code::ErasedWriteToOuterLocal,
+            at_token(name),
+            Message::new(
+                "nothing runs here, so a write changes nothing after it: `{name}` is bound outside",
+            )
+            .with("name", crate::expression::text(text)),
+        ));
+    }
+    let type_ = check.local_type(local);
+    crate::expression::bind_written(check, name, type_, value)?;
+    Ok(())
+}

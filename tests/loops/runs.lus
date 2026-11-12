@@ -1,0 +1,79 @@
+// Loops in code that runs, over a type of the program.
+
+Count = type {
+    None,
+    More(less: Self),
+};
+
+Flag = type { Yes, No };
+
+// The value of a loop, given by `break`.
+last_more = function (start: Count) -> Count {
+    n = start;
+    found: Count = .None;
+    loop walk {
+        match n {
+            .None { walk.break(found) }
+            .More(less) {
+                mutable found = n;
+                mutable n = less;
+                walk()
+            }
+        }
+    }
+};
+
+// What a loop writes is read after it.
+length = function (start: Count) -> Count {
+    n = start;
+    total: Count = .None;
+    loop walk {
+        match n {
+            .None { }
+            .More(less) {
+                mutable n = less;
+                mutable total = .More(total);
+                walk()
+            }
+        }
+    };
+    total
+};
+
+// A write in a branch reaches the block around the `match`.
+pick = function (flag: Flag, a: Count, b: Count) -> Count {
+    chosen = a;
+    match flag {
+        .Yes { mutable chosen = b; }
+        .No { }
+    };
+    chosen
+};
+
+// Loops nest: the inner one ends the outer one's body, so a call of
+// either is a jump, and `break` leaves the one it names.
+rows = function (height: Count, width: Count) -> Count {
+    row = height;
+    seen: Count = .None;
+    loop outer {
+        match row {
+            .None { outer.break(seen) }
+            .More(above) {
+                column = width;
+                loop inner {
+                    match column {
+                        .None {
+                            mutable row = above;
+                            outer()
+                        }
+                        .More(left) {
+                            mutable seen = .More(seen);
+                            mutable column = left;
+                            inner()
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
