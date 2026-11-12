@@ -184,8 +184,8 @@ pub struct Header {
     /// Its place among the modules of the run, in the order of the run:
     /// a module stands after those it reaches.
     pub position: u32,
-    /// Whether its declarations are the names the rules know: it is
-    /// `std.prelude`.
+    /// Whether its declarations are names the rules know: it is
+    /// `std.prelude` or `std.fixed_integers`.
     pub knows: bool,
     /// The modules whose `public` names are bare in the file, below its
     /// own, in the order they are looked in.
@@ -343,6 +343,13 @@ impl Module {
             Some(_) => (Found::Private, None),
             None => (Found::Absent, None),
         }
+    }
+
+    /// What a name of the module stands for, `public` or not: a form of
+    /// the language stands for a name of the library whatever the
+    /// library lets a program write (`language/values.md`, Operators).
+    pub(crate) fn known_field(&self, name: &str) -> Option<&Stands> {
+        self.names.entries.get(name).map(|named| &named.stands)
     }
 
     /// The `public` names, for the names close to one that is none.

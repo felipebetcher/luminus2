@@ -88,8 +88,6 @@ pub struct Sources {
     reached: Vec<(String, Reached)>,
     /// The modules bare in every file, in the order they are looked in.
     bare: Vec<File>,
-    /// The module whose declarations are the names the rules know.
-    knows: Option<File>,
     /// The errors of the roots and of the paths.
     diagnostics: Vec<Diagnostic<Location>>,
 }
@@ -201,7 +199,6 @@ impl Sources {
         let named = loader.wave.len();
         // The modules always in scope are loaded whoever reaches them.
         let mut bare = Vec::new();
-        let mut knows = None;
         if let Some(library) = roots.iter().find(|root| root.name == LIBRARY) {
             for name in BARE {
                 if loader.entry(&library.directory, name).file {
@@ -211,9 +208,6 @@ impl Sources {
                         real: library.directory.join(&file),
                     });
                     bare.push(number);
-                    if name == BARE[0] {
-                        knows = Some(number);
-                    }
                 }
             }
         }
@@ -264,7 +258,6 @@ impl Sources {
             command,
             reached,
             bare,
-            knows,
             diagnostics,
         })
     }
@@ -290,7 +283,6 @@ impl Sources {
             command: None,
             reached: Vec::new(),
             bare: Vec::new(),
-            knows: None,
             diagnostics: Vec::new(),
         })
     }
@@ -344,9 +336,10 @@ impl Sources {
         &self.bare[..own.unwrap_or(self.bare.len())]
     }
 
-    /// Whether a file is the module whose declarations the rules know.
+    /// Whether the declarations of a file are names the rules know: it
+    /// is one of the modules always in scope.
     pub(crate) fn knows(&self, file: File) -> bool {
-        self.knows == Some(file)
+        self.bare.contains(&file)
     }
 
     /// The errors of the roots and of the paths written.

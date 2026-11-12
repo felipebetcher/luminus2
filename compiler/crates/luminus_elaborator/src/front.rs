@@ -151,6 +151,28 @@ pub(crate) fn named(
     Ok(check.run_mut().builder.at(level))
 }
 
+/// Binds a part in front of the statement in work whatever it gives,
+/// and answers its name: an operator of the machine is bound so, and its
+/// equation is then a field of a name in scope
+/// (`language/values.md`, Hoisting). None where no sequence stands to
+/// take the statement.
+pub(crate) fn bound(
+    check: &mut Ck<'_>,
+    node: Node,
+    term: Term,
+    type_: Value<Unknown>,
+) -> Elab<Option<Term>> {
+    let Some(mut writing) = take(check) else {
+        return Ok(None);
+    };
+    let bound = bind(check, &mut writing, node, term, type_, Verdict::Term, &[]);
+    put(check, writing);
+    let (level, local) = bound?;
+    stand_at(check, at_node(node));
+    check.mention_local(local);
+    Ok(Some(check.run_mut().builder.at(level)))
+}
+
 /// Adds the statement that binds a part to a sequence. The answer is the
 /// level of the name and its local.
 fn bind<'s>(

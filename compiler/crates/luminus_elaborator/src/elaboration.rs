@@ -339,6 +339,11 @@ pub(crate) struct Elaboration<'s> {
     /// own, each with its type and its term: they are given their bodies
     /// when the statement stands (`expression.rs`, `lifted`).
     pub(crate) lifted: Vec<(Member, Term, Term)>,
+    /// The definitions of the statement in work that may be names the
+    /// rules know: each is stated once its cycle of calls is closed,
+    /// since what the rules ask of one is asked of its body
+    /// (`definition.rs`, `state_known`).
+    pub(crate) known_owed: Vec<(&'s str, Member)>,
     /// The places that are refused where a member is an action.
     pub(crate) leans: Vec<(Member, Place)>,
     /// The bindings that stand for a call only where the members they
@@ -419,6 +424,7 @@ impl<'s> Elaboration<'s> {
             decided: HashMap::default(),
             reasons: Vec::new(),
             lifted: Vec::new(),
+            known_owed: Vec::new(),
             leans: Vec::new(),
             provisional: Vec::new(),
             defining: None,
@@ -850,6 +856,21 @@ impl<'s> Elaboration<'s> {
             });
         }
         (found, stands)
+    }
+
+    /// What a name the language itself stands for is in a module of the
+    /// library, whether or not the module exports it, kept as a lookup
+    /// as `field` keeps one.
+    pub(crate) fn known_field(
+        &mut self,
+        module: &'s Arc<Module>,
+        name: &'s str,
+    ) -> Option<&'s Stands> {
+        let (found, _) = self.field(module, name);
+        match found {
+            Found::Absent => None,
+            Found::Public | Found::Private => module.known_field(name),
+        }
     }
 
     pub(crate) fn names_read(&mut self) -> Vec<NameRead> {

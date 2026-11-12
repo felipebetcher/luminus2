@@ -230,6 +230,12 @@ impl<'s> Step<'s> {
                     fits(check, found, expected, at_node(node))?;
                     return Ok((term, None));
                 }
+                if let (true, Expression::Number(token)) = (forced, statement.expression(node)) {
+                    // A number whose type nothing gave is decided.
+                    let (term, _) =
+                        crate::literals::number(check, node, token, Some(expected), true)?;
+                    return Ok((term, None));
+                }
                 Ok((check_against(check, node, expected)?, None))
             }
             Self::Project {
@@ -272,6 +278,21 @@ impl<'s> Step<'s> {
             Self::Check { node, .. } => matches!(
                 check.run().statement.expression(node),
                 Expression::Tuple { .. }
+            ),
+            _ => false,
+        }
+    }
+}
+
+impl<'s> Step<'s> {
+    /// Whether the step is a number that waits on the type expected of
+    /// it: it is decided when its definition ends
+    /// (`language/values.md`, Literals).
+    pub(crate) fn is_number(self, check: &Ck<'s>) -> bool {
+        match self {
+            Self::Check { node, .. } => matches!(
+                check.run().statement.expression(node),
+                Expression::Number(_)
             ),
             _ => false,
         }

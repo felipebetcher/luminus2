@@ -626,6 +626,18 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
 /// inferred.
 pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
     settle_statement(check, Since::WHOLE)?;
+    // The literals are decided first: a number that still waits on its
+    // type is of the numbers the checker reasons with, where nothing
+    // runs.
+    for kept in 0..check.run().waiting.len() {
+        let waiting = &check.run().waiting[kept];
+        if let (false, Waits::Walk(walk)) = (waiting.done, &waiting.what)
+            && walk.step().is_number(check)
+        {
+            take_up(check, kept as u32, true)?;
+            drain(check)?;
+        }
+    }
     for kept in 0..check.run().waiting.len() {
         let waiting = &check.run().waiting[kept];
         let (false, Waits::Comparison { found, expected }) = (waiting.done, &waiting.what) else {

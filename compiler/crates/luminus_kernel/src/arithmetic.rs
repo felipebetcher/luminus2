@@ -193,11 +193,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let mut work = vec![(value, Signed::one())];
         while let Some((value, coefficient)) = work.pop() {
-            self.state.step()?;
-            let head = self.weak_head(value)?;
-            if self.state.flexible(head).is_some() {
-                return Ok(None);
-            }
+            // The value is opened a step at a time, and read at the
+            // first head the arithmetic knows: a call of the sum that
+            // waits on its first operand opens to a `match`, which says
+            // nothing.
+            let mut head = self.state.force(&self.run, value)?;
+            let call = loop {
+                self.state.step()?;
+                if self.state.flexible(head).is_some() {
+                    return Ok(None);
+                }
+                let call = match head {
+                    Value::Neutral(neutral) => {
+                        self.state.computed_call(&self.run, neutral).filter(|call| {
+                            matches!(
+                                call.computed,
+                                Computed::Sum { .. }
+                                    | Computed::Product { .. }
+                                    | Computed::SignedDifference { .. }
+                            )
+                        })
+                    }
+                    _ => None,
+                };
+                if call.is_some() || self.is_arithmetic(head) {
+                    break call;
+                }
+                match self.opened_value(head)? {
+                    Some(next) => head = self.state.force(&self.run, next)?,
+                    None => break None,
+                }
+            };
             let layer = self.state.layer(&self.run, head);
             if layer.of.is_some() {
                 form.constant = form.constant.plus(&coefficient.times(&layer.closed));
@@ -215,10 +241,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 continue;
             }
-            let call = match head {
-                Value::Neutral(neutral) => self.state.computed_call(&self.run, neutral),
-                _ => None,
-            };
             match call.map(|call| (call.computed, call)) {
                 Some((Computed::Sum { .. }, call)) => {
                     for position in 0..2 {

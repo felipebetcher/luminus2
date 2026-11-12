@@ -33,7 +33,7 @@ use luminus_kernel::{
 use luminus_syntax::{
     BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
 };
-use luminus_terms::{Block, Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
+use luminus_terms::{Block, Computed, Declaration, Kind, Known, Member, Read, Site, Term, Unknown};
 
 use crate::actions::Answer;
 use crate::blocks::BlockSource;
@@ -177,7 +177,13 @@ fn elaborate_once<'s>(
             }));
             // Each cycle of calls that is whole now is closed.
             crate::termination::bodies_written(&mut check, &bodies, mentions);
+            // A definition the rules know is checked by its body, which
+            // unfolds once its cycle is closed.
+            for (name, member) in std::mem::take(&mut check.run_mut().known_owed) {
+                state_known(&mut check, name, Some(member));
+            }
         } else {
+            check.run_mut().known_owed.clear();
             check.discard_count();
             check.take_reasons();
             check.take_mentions();
@@ -691,8 +697,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             }
             let mut member = None;
             let outcome = definition(check, name, declared_type, value, first, &mut member);
-            if outcome.is_ok() {
-                state_known(check, written, member);
+            if let (Ok(()), Some(member)) = (&outcome, member) {
+                check.run_mut().known_owed.push((written, member));
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
@@ -829,26 +835,85 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
     let Some(member) = member.filter(|_| check.run().names.header.knows) else {
         return;
     };
-    let mut companion = |name: &str| {
+    // A name the member names beside itself: of the file, or of a
+    // module of the library always in scope, whatever it exports.
+    let mut companion = |name: &'static str| {
         let run = check.run_mut();
         let names = run.names;
-        let Stands::Member(block, member) = &names.entries.get(name)?.stands else {
+        let stands = match names.entries.get(name) {
+            Some(named) => Some(&named.stands),
+            None => names
+                .header
+                .bare
+                .iter()
+                .filter(|module| module.knows())
+                .find_map(|module| run.known_field(module, name)),
+        };
+        let Stands::Member(block, member) = stands? else {
             return None;
         };
         Some(run.import(block, *member))
+    };
+    let mut computed = |computed: &dyn Fn(luminus_terms::Target) -> Computed| {
+        companion("Natural").map(|natural| Known::Computed(computed(natural)))
     };
     let known = match name {
         "Unit" => Some(Known::Unit),
         "Empty" => Some(Known::Empty),
         "Equivalent" => Some(Known::Equivalent),
         "Objective" => Some(Known::Objective),
+        "Natural" => Some(Known::Natural),
+        "List" => Some(Known::List),
+        "Sign" => Some(Known::Sign),
+        "Width" => Some(Known::Width),
+        "natural_sum" => computed(&|natural| Computed::Sum { natural }),
+        "truncated_difference" => computed(&|natural| Computed::TruncatedDifference { natural }),
+        "half" => computed(&|natural| Computed::Half { natural }),
+        "quotient_count" => computed(&|natural| Computed::QuotientCount { natural }),
+        "remainder_count" => computed(&|natural| Computed::RemainderCount { natural }),
+        _ => None,
+    };
+    let known = known.or_else(|| match name {
         "Equal" => companion("Unit")
             .zip(companion("Empty"))
             .map(|(unit, empty)| Known::Equal { unit, empty }),
         "Quotient" => companion("Equivalent").map(|equivalent| Known::Quotient { equivalent }),
         "Computes" => companion("Equal").map(|equal| Known::Computes { equal }),
+        "Integer" => companion("Natural").map(|natural| Known::Integer { natural }),
+        "FixedInteger" => companion("Sign")
+            .zip(companion("Width"))
+            .map(|(sign, width)| Known::FixedInteger { sign, width }),
+        "natural_product" => companion("Natural")
+            .zip(companion("natural_sum"))
+            .map(|(natural, sum)| Known::Computed(Computed::Product { natural, sum })),
+        "power_of_two" => companion("Natural")
+            .zip(companion("natural_sum"))
+            .map(|(natural, sum)| Known::Computed(Computed::PowerOfTwo { natural, sum })),
+        "NaturalLessOrEqual" => companion("Natural")
+            .zip(companion("Unit"))
+            .zip(companion("Empty"))
+            .map(|((natural, unit), empty)| {
+                Known::Computed(Computed::LessOrEqual {
+                    natural,
+                    unit,
+                    empty,
+                })
+            }),
+        "signed_difference" => {
+            companion("Natural")
+                .zip(companion("Integer"))
+                .map(|(natural, integer)| {
+                    Known::Computed(Computed::SignedDifference { natural, integer })
+                })
+        }
+        "natural" => companion("Natural")
+            .zip(companion("FixedInteger"))
+            .map(|(natural, fixed)| Known::Computed(Computed::NaturalOf { natural, fixed })),
+        "integer" => companion("Integer")
+            .zip(companion("FixedInteger"))
+            .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),
         _ => None,
-    };
+    });
     if known.is_none() {
         return;
     }
@@ -876,7 +941,7 @@ fn declared(check: &mut Ck<'_>, node: Node, first: usize) -> Elab<(Term, Value<U
     let term = check
         .declared_type(|check| match crate::some::formed(check, node)? {
             Some(some) => Ok(some),
-            None => infer(check, node),
+            None => crate::expression::type_form(check, node),
         })
         .map_err(|stop| blame(check, stop, at_node(node)))?;
     let environment = check.run().environment;

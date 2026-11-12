@@ -190,6 +190,22 @@ fn written_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> 
     if let Some(some) = crate::some::formed(check, node)? {
         return Ok(some);
     }
+    type_form(check, node)
+}
+
+/// An expression where a type is written, with the type of its term.
+pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
+    // A comparison where a type is written is its proposition.
+    if let Expression::Operation {
+        level: luminus_syntax::Level::Comparison,
+        operands,
+    } = check.run().statement.expression(node)
+    {
+        stand_at(check, at_node(node));
+        return check
+            .nested(|check| crate::operators::operation(check, node, operands, None, true))
+            .map_err(|stop| blame(check, stop, at_node(node)));
+    }
     infer(check, node)
 }
 
@@ -251,6 +267,11 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)
             tuple_type(check, &binders)
         }
         Expression::Tuple { entries } => tuple_of_its_fields(check, node, entries),
+        Expression::Number(token) => crate::literals::number(check, node, token, None, false),
+        Expression::Operation { operands, .. } => {
+            crate::operators::operation(check, node, operands, None, false)
+        }
+        Expression::Array { item, count } => crate::literals::repeated(check, node, item, count),
         Expression::Lambda { .. } => Err(check.run_mut().error(
             Code::CannotInfer,
             at_node(node),
@@ -275,7 +296,8 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
         Expression::Lambda { .. }
         | Expression::Constructor { .. }
         | Expression::UnnamedConstructor { .. }
-        | Expression::Tuple { .. } => true,
+        | Expression::Tuple { .. }
+        | Expression::List { .. } => true,
         Expression::Operand { primary, .. } => matches!(
             statement.expression(primary),
             Expression::Constructor { .. }
@@ -329,6 +351,13 @@ fn check_form<'s>(check: &mut Ck<'s>, node: Node, expected: Value<Unknown>) -> E
             Ok(block(check, node, items, has_value, Some(expected))?.0)
         }
         Expression::Tuple { entries } => tuple(check, node, entries, expected),
+        Expression::Number(token) => {
+            Ok(crate::literals::number(check, node, token, Some(expected), false)?.0)
+        }
+        Expression::List { items } => crate::literals::list(check, items, expected),
+        Expression::Operation { operands, .. } => {
+            Ok(crate::operators::operation(check, node, operands, Some(expected), false)?.0)
+        }
         _ => check_inferred(check, node, expected),
     }
 }
@@ -350,6 +379,10 @@ fn check_inferred(check: &mut Ck<'_>, node: Node, expected: Value<Unknown>) -> E
         // A value of the full type where some value of the type
         // is expected.
         return Ok(packed);
+    } else if let Some(read) = crate::operators::read_as_number(check, node, term, found, expected)?
+    {
+        // An integer of a fixed type where a number is expected.
+        return Ok(read);
     } else if crate::unify::differs(check, found, expected, at_node(node))? {
         // Two types that differ: one former at arguments proved equal
         // is a cast, and any other pair the mismatch.
@@ -548,41 +581,38 @@ pub(crate) fn known_name(
 ) -> Elab<Option<(Term, Value<Unknown>)>> {
     let run = check.run_mut();
     let names = run.names;
-    if !names.header.knows {
-        let prelude = names.header.bare.iter().find(|module| module.knows());
-        let Some(prelude) = prelude else {
-            return Ok(None);
-        };
-        return match run.field(prelude, written) {
-            (_, Some(Stands::Member(block, member))) => {
-                crate::resolve::member(check, block, *member).map(Some)
-            }
-            _ => Ok(None),
-        };
-    }
-    let now = run.statement_index;
-    if let Some(found) = run
-        .own
-        .get(written)
-        .copied()
-        .filter(|own| own.statement < now)
-    {
-        return match found.member {
-            Some(member) => own(check, member).map(Some),
-            None => Ok(None),
-        };
-    }
-    match names
-        .entries
-        .get(written)
-        .filter(|named| named.statement < now)
-        .map(|named| &named.stands)
-    {
-        Some(Stands::Member(block, member)) => {
-            crate::resolve::member(check, block, *member).map(Some)
+    if names.header.knows {
+        let now = run.statement_index;
+        if let Some(found) = run
+            .own
+            .get(written)
+            .copied()
+            .filter(|own| own.statement < now)
+        {
+            return match found.member {
+                Some(member) => own(check, member).map(Some),
+                None => Ok(None),
+            };
         }
-        _ => Ok(None),
+        if let Some(Stands::Member(block, member)) = names
+            .entries
+            .get(written)
+            .filter(|named| named.statement < now)
+            .map(|named| &named.stands)
+        {
+            return crate::resolve::member(check, block, *member).map(Some);
+        }
     }
+    // The modules of the library always in scope, whatever they export.
+    for module in &names.header.bare {
+        if !module.knows() {
+            continue;
+        }
+        if let Some(Stands::Member(block, member)) = check.run_mut().known_field(module, written) {
+            return crate::resolve::member(check, block, *member).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 /// A primary and what follows it: calls, and a constructor after the type
@@ -897,6 +927,156 @@ pub(crate) fn call<'s>(
     Ok((run.builder.application(function, &terms), result))
 }
 
+/// A term the checker wrote, of a type found, where a type is
+/// expected: the two fit, and a type belongs to a marked sort by its
+/// class.
+pub(crate) fn has(
+    check: &mut Ck<'_>,
+    node: Node,
+    term: Term,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<()> {
+    let sorts = (check.weak_head(found)?, check.weak_head(expected)?);
+    if let (Value::Sort(..), Value::Sort(..)) = sorts {
+        stand_at(check, at_node(node));
+        check.has_type(found, expected, |check| {
+            let environment = check.run().environment;
+            Ok::<_, Stop>(check.evaluate(term, environment)?)
+        })?;
+        return Ok(());
+    }
+    fits(check, found, expected, at_node(node))
+}
+
+/// An operand of a call the checker writes for a form of the language,
+/// as an operator or a literal (`operators.rs`, `literals.rs`).
+#[derive(Clone, Copy)]
+pub(crate) enum Operand {
+    /// A part of the source, walked against the type of its binder.
+    Node(Node),
+    /// A part walked apart to find its type, or a term the checker
+    /// wrote for it: the term, its type, how many binders were open
+    /// when it was written, and the walk, which stands where the
+    /// binder holds it.
+    Walked {
+        node: Node,
+        term: Term,
+        type_: Value<Unknown>,
+        depth: u32,
+        apart: Option<luminus_kernel::Apart>,
+    },
+}
+
+/// Walks a part apart, to find its type before the call it is an
+/// operand of is known.
+pub(crate) fn walked(check: &mut Ck<'_>, node: Node) -> Elab<Operand> {
+    let (walked, apart) = check.apart(|check| infer(check, node));
+    let (term, type_) = walked?;
+    Ok(Operand::Walked {
+        node,
+        term,
+        type_,
+        depth: check.run().builder.depth(),
+        apart: Some(apart),
+    })
+}
+
+/// The rule of a call of a function of the library, over operands the
+/// checker gives: each fills the binder of its name where it has one
+/// and the function a binder so named, and the next binder that writes
+/// no default otherwise. A binder none fills is left out, as in a call
+/// of the source.
+pub(crate) fn call_written(
+    check: &mut Ck<'_>,
+    node: Node,
+    function: Term,
+    function_type: Value<Unknown>,
+    operands: &[(Option<&str>, Operand)],
+) -> Elab<(Term, Value<Unknown>)> {
+    let telescope = check.telescope(function_type)?;
+    let signs = check.signature(&telescope)?;
+    let mut filled: Vec<Option<Operand>> = vec![None; signs.len()];
+    let mut by_position = Vec::new();
+    for (name, operand) in operands {
+        let named = name.and_then(|name| {
+            signs
+                .iter()
+                .position(|sign| sign.name.as_deref() == Some(name))
+        });
+        match named.filter(|position| filled[*position].is_none()) {
+            Some(position) => filled[position] = Some(*operand),
+            None => by_position.push(*operand),
+        }
+    }
+    let mut by_position = by_position.into_iter();
+    for (slot, sign) in filled.iter_mut().zip(&signs) {
+        if slot.is_none() && sign.asked == Asked::Written {
+            *slot = by_position.next();
+        }
+    }
+    if by_position.next().is_some() {
+        return Err(Stop::from(luminus_kernel::Wrong::ArgumentCount));
+    }
+    let written = check.run().written_terms.len();
+    let depth = check.run().builder.depth();
+    let environment = check.run().environment;
+    let called = check.argument(function, environment)?;
+    stand_at(check, at_node(node));
+    let subject = check.subject();
+    let result = check.call(
+        called,
+        function_type,
+        &subject,
+        signs.len(),
+        |check, parameter| {
+            let position = parameter.position;
+            match filled[position] {
+                Some(Operand::Node(entry)) => {
+                    argument(check, node, Some(entry), parameter, &signs[position])
+                }
+                Some(Operand::Walked {
+                    node: at,
+                    term,
+                    type_,
+                    depth,
+                    apart,
+                }) => {
+                    if let Some(apart) = apart {
+                        check.stands(apart);
+                    }
+                    let term = check.run_mut().raised(term, depth);
+                    has(check, at, term, type_, parameter.type_)?;
+                    let run = check.run_mut();
+                    run.push_term(term);
+                    let environment = run.environment;
+                    Ok(check.argument(term, environment)?)
+                }
+                None => argument(check, node, None, parameter, &signs[position]),
+            }
+        },
+    )?;
+    let run = check.run_mut();
+    let terms = run.take_terms(written);
+    let function = run.raised(function, depth);
+    Ok((run.builder.application(function, &terms), result))
+}
+
+/// The field of that number of a value the checker wrote, with its
+/// type.
+pub(crate) fn field_written(
+    check: &mut Ck<'_>,
+    term: Term,
+    type_: Value<Unknown>,
+    field: u32,
+) -> Elab<(Term, Value<Unknown>)> {
+    let environment = check.run().environment;
+    let value = check.argument(term, environment)?;
+    let subject = check.subject();
+    let (field_type, _) = check.projection(type_, value, &subject, field)?;
+    Ok((check.run_mut().builder.projection(term, field), field_type))
+}
+
 /// The type a constructor is asked of, where a former stands before the
 /// dot: the former as applied, or with every parameter left out, each
 /// found as a binder a call leaves out is.
@@ -1006,6 +1186,59 @@ fn construct<'s>(
     Ok(run.builder.application(head, &terms))
 }
 
+/// The constructor of that number of the type expected, over the one
+/// field `field` writes against the type the constructor asks: what a
+/// literal of a `type` whose values are written with a number stands
+/// for, as a negative number at the `Integer`.
+pub(crate) fn construct_numbered(
+    check: &mut Ck<'_>,
+    node: Node,
+    expected: Value<Unknown>,
+    number: u32,
+    field: impl FnOnce(&mut Ck<'_>, Value<Unknown>) -> Elab<Term>,
+) -> Elab<Term> {
+    let Constructing {
+        head,
+        declared,
+        count,
+        parameters,
+    } = constructing(check, node, expected, Which::Numbered(number))?;
+    let telescope = check.telescope(declared)?;
+    let signs = check.signature(&telescope)?;
+    let written_terms = check.run().written_terms.len();
+    let subject = check.subject();
+    let environment = check.run().environment;
+    let built = check.argument(head, environment)?;
+    let mut field = Some(field);
+    let result = check.call(
+        built,
+        declared,
+        &subject,
+        signs.len(),
+        |check, parameter| {
+            let position = parameter.position;
+            let term = match parameters.filter(|_| position < count) {
+                Some(parameters) => {
+                    let value = check.argument_at(parameters, position)?;
+                    write_back(check, value)?
+                }
+                None => match field.take() {
+                    Some(field) => field(check, parameter.type_)?,
+                    None => return Err(Stop::from(luminus_kernel::Wrong::ArgumentCount)),
+                },
+            };
+            let run = check.run_mut();
+            run.push_term(term);
+            let environment = run.environment;
+            Ok::<_, Stop>(check.argument(term, environment)?)
+        },
+    )?;
+    fits(check, result, expected, at_node(node))?;
+    let run = check.run_mut();
+    let terms = run.take_terms(written_terms);
+    Ok(run.builder.application(head, &terms))
+}
+
 /// The address of a block, as `Elaboration::sees` is told it.
 pub(crate) fn address(block: Option<&std::sync::Arc<luminus_terms::Block>>) -> Option<usize> {
     block.map(|block| std::sync::Arc::as_ptr(block) as usize)
@@ -1018,6 +1251,8 @@ enum Which {
     Name(Option<Token>),
     /// The only one the type has: what a block with no value gives.
     Only,
+    /// The one of that number: what a literal of the type stands for.
+    Numbered(u32),
 }
 
 /// The constructor a value is written with, found in the type expected.
@@ -1046,7 +1281,7 @@ fn constructing(
     let statement = check.run().statement;
     let written = match which {
         Which::Name(name) => name.map(|name| statement.token_text(name)),
-        Which::Only => None,
+        Which::Only | Which::Numbered(_) => None,
     };
     let weak = check.weak_head(expected)?;
     let (shape, _) = check.shape(weak)?;
@@ -1073,10 +1308,15 @@ fn constructing(
             .iter()
             .position(|constructor| constructor.name.as_deref() == written),
         Which::Only => (constructors.len() == 1).then_some(0),
+        Which::Numbered(number) => {
+            Some(number as usize).filter(|number| *number < constructors.len())
+        }
     };
     let Some(number) = number else {
         return Err(match which {
-            Which::Name(_) => unknown_constructor(check, node, written, &constructors),
+            Which::Name(_) | Which::Numbered(_) => {
+                unknown_constructor(check, node, written, &constructors)
+            }
             Which::Only => no_value(check, node),
         });
     };
