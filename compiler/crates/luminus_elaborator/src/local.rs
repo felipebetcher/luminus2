@@ -148,6 +148,7 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
     let written = over_locals(check, (name, node, false), |check, prefix| {
         check.member_begins(member);
         check.caller_begins(member, true);
+        check.signature_first();
         // It is the whole value of a definition, where a function may
         // have keys.
         let written =

@@ -3,11 +3,14 @@
 //! (`language/syntax.md`, Termination; `luminus_kernel`,
 //! `termination.rs`).
 //!
-//! **Closing.** The rules log each mention, in a body, of a definition
-//! of the block whose cycle is not whole. When a statement gives a body,
-//! the definitions that are open, written and not whole, are looked at:
-//! the strongly connected parts of "the body of `a` mentions `b`"
-//! (Tarjan, "Depth-first search and linear graph algorithms", 1972), each
+//! **Closing.** The rules log each mention, in a declared type or a
+//! body, of a definition of the block whose cycle is not whole: every
+//! statement that writes a member walks its type and its value with the
+//! member in work, so the member is reserved before its type is read.
+//! When a statement gives a body, the definitions that are open, written
+//! and not whole, are looked at: the strongly connected parts of "the
+//! type or the body of `a` mentions `b`" (Tarjan, "Depth-first search
+//! and linear graph algorithms", 1972), each
 //! after the parts it mentions. A part closes where every definition it
 //! reaches has its body and closed; it then gets its lists, the builder
 //! is told, and from the next statement on its definitions unfold. The

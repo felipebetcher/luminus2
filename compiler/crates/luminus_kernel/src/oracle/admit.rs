@@ -80,6 +80,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .declaration(member)
             .ok_or(Wrong::Undeclared)?;
         let type_ = declaration.type_();
+        // The declared type of a definition is walked with its member in
+        // work: a mention there of a member of its own cycle is one of its
+        // own, read against the binders of the type (`termination.rs`).
+        let own = matches!(
+            declaration,
+            Declaration::Definition { .. } | Declaration::Declared { .. }
+        );
+        if own {
+            self.caller_begins(member, false);
+            if matches!(self.run.root().form(type_), Form::FunctionType { .. }) {
+                self.signature_first();
+            }
+        }
+        let declared = self.declare_typed(member, declaration, type_);
+        if own {
+            self.caller_ends();
+        }
+        declared
+    }
+
+    fn declare_typed(
+        &mut self,
+        member: Member,
+        declaration: Declaration,
+        type_: Term,
+    ) -> Result<(), Refusal<R::Unknown>> {
         self.enter_erased();
         // The kind of the type of a constructor says nothing: building a
         // value is no call, and the class of its type is not known until
@@ -858,10 +884,17 @@ impl Kernel {
             })
         };
         check.declaring(true);
+        // What the declared type of each member mentions of its own
+        // cycle, read against its binders, beside what its body does.
+        let mut mentioned = Vec::new();
         for member in block.members() {
             check.run_mut().position = position(member)?.declared;
             check.position_moved();
             check.declare(member).map_err(refused(member))?;
+            mentioned.push(check.take_mentions().map_err(|reason| Refused {
+                member: Some(member),
+                reason,
+            })?);
             check.run_mut().declared += 1;
         }
         check.declaring(false);
@@ -894,16 +927,17 @@ impl Kernel {
         }
         // A declared type runs nothing.
         check.take_reasons();
-        for member in block.members() {
+        for (member, mut mentions) in block.members().zip(mentioned) {
             check.run_mut().position = position(member)?.defined;
             check.position_moved();
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
-            // Each call inside a cycle is smaller by the lists stated.
-            let mentions = check.take_mentions().map_err(|reason| Refused {
+            // Each call inside a cycle, in the declared type or the body,
+            // is smaller by the lists stated.
+            mentions.extend(check.take_mentions().map_err(|reason| Refused {
                 member: Some(member),
                 reason,
-            })?;
+            })?);
             check
                 .stated_termination(member, &mentions)
                 .map_err(|reason| Refused {

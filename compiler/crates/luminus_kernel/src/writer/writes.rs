@@ -112,6 +112,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         renaming: Option<Renaming>,
     ) -> Result<Result<(), Escape>, Wrong> {
         let trial = R::attempt(self);
+        let mentions = self.recursion.own_written;
         let written = match renaming {
             Some(renaming) => quote_renamed(self, value, unknown, renaming),
             None => quote(self, value, Target::ScopeOf(unknown)),
@@ -120,6 +121,13 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Ok(term) => {
                 R::keep(self, trial);
                 let term = self.with_its_type(unknown, term);
+                // No rule walked the solution where the unknown stands:
+                // what it mentions of the block in work is logged as the
+                // kernel's driver logs it there.
+                if self.recursion.own_written != mentions {
+                    let home = self.run.home(unknown);
+                    self.written_read(term, home)?;
+                }
                 self.solve_unknown(unknown, term);
                 Ok(Ok(()))
             }

@@ -121,7 +121,7 @@ const DECIDERS: &[Decider] = &[
                 "a normal form is a value form: a constructor at its head",
             ),
             (
-                "luminus_kernel/src/oracle/admit.rs method declare",
+                "luminus_kernel/src/oracle/admit.rs method declare_typed",
                 "the declaration of a constructor of the block in work",
             ),
             (

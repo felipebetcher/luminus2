@@ -245,12 +245,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   of an unknown that has none, so deciding late changes no answer.
 - `termination.rs` is termination. A block states for each definition a
   list of parameters and ranks and the position its cycle of calls was
-  whole at. The rule of a mention logs a mention, in a body, of a
-  definition of the block whose cycle is not whole (`Run::whole`). A
+  whole at. The rule of a mention logs a mention, in a declared type or
+  a body, of a definition of the block whose cycle is not whole
+  (`Run::whole`); the binders of a declared type that is a function type
+  as written are the parameters there (`signature_first`). A
   value the writer writes back as a part where nothing is counted, and
   a type it writes back, are read there by the kernel's driver
   (`Check::written_back`, `written_typed`) where they mention a member
-  of the block, so their mentions are logged as the kernel logs them;
+  of the block, and so is the solution of an unknown (`solve_to`), so
+  their mentions are logged as the kernel logs them;
   the rule of a call adds what each argument is of the parameters of the
   definition in work, read off its value where the call stands, or,
   for an argument still an unknown, when the mentions are taken;

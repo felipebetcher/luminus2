@@ -113,3 +113,33 @@ inner = function (m, n) {
         .Successor(q) { middle(m, q) }
     }
 };
+
+// A declared type is read as a body is: its binders are the parameters,
+// and a call in it of a member of its cycle goes down by the lists. A
+// function and a lemma about it: the lemma's type calls `counted` at the
+// parameter as it is, below it by rank, and `counted` calls the lemma at a
+// piece.
+counted: function (n: Natural) -> Natural;
+stable: function (n: Natural) -> Equal(counted(n), counted(n));
+counted = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            proof: Equal(counted(p), counted(p)) = stable(p);
+            .Successor(counted(p))
+        }
+    }
+};
+stable = function (n: Natural) -> Equal(counted(n), counted(n)) { .Reflexivity };
+
+// So is a type unification gives: the parameter of `Shown` is
+// `measured(p)`, a call at a piece.
+Measured = ghost type (k: Natural) { Shown };
+measured: function (n: Natural) -> Natural;
+measures = function (m: Natural, seen: Measured(measured(m))) -> Natural { m };
+measured = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { measures(p, Measured.Shown) }
+    }
+};

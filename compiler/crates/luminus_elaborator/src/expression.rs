@@ -779,6 +779,7 @@ fn lifted<'s>(
     let member = crate::definition::reserve(check, at_node(node));
     check.member_begins(member);
     check.caller_begins(member, true);
+    check.signature_first();
     let self_value = check.run_mut().self_value.take();
     let walked = walk(check);
     check.run_mut().self_value = self_value;

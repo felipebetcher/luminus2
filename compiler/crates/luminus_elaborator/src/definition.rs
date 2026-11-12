@@ -499,13 +499,19 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             declared_type,
         } => {
             let written = new_name(check, name)?;
-            let declared = declared(check, declared_type, first);
-            let member = declared.as_ref().ok().map(|(typed, type_)| {
-                let member = reserve(check, at_token(name));
-                check.run_mut().writer.declare(member, typed);
-                decide_by_type(check, member, *type_);
-                member
-            });
+            let reserved = reserve(check, at_token(name));
+            let declared = signature(check, reserved, declared_type, first);
+            let member = match &declared {
+                Ok((typed, type_)) => {
+                    check.run_mut().writer.declare(reserved, typed);
+                    decide_by_type(check, reserved, *type_);
+                    Some(reserved)
+                }
+                Err(_) => {
+                    check.run_mut().writer.failed(reserved);
+                    None
+                }
+            };
             check.run_mut().own.insert(
                 written,
                 Own {
@@ -948,6 +954,29 @@ fn declared(
     Ok((typed, type_))
 }
 
+/// The declared type of a member, walked with the member in work: its
+/// binders, where it is a function type, are the parameters the calls in
+/// it are read against.
+fn signature(
+    check: &mut Ck<'_>,
+    member: Member,
+    node: Node,
+    first: usize,
+) -> Elab<(Typed<Unknown>, Value<Unknown>)> {
+    let statement = check.run().statement;
+    let form = match marking(statement, node) {
+        Marking::Kind(_, operand) => operand,
+        _ => node,
+    };
+    check.caller_begins(member, false);
+    if let Expression::Function { body: None, .. } = statement.expression(form) {
+        check.signature_first();
+    }
+    let declared = declared(check, node, first);
+    check.caller_ends();
+    declared
+}
+
 /// The body of a member declared ahead, against its declared type.
 fn define_ahead(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<()> {
     let Some(Declaration::Declared { type_ }) = check.run().writer.declaration(member) else {
@@ -970,8 +999,13 @@ fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<(
     run.self_function = own_function(run.statement, value);
     run.defining = Some(member);
     // The calls of a part walked when the statement ends are of this
-    // body too.
-    check.caller_begins(member, is_function(check, value));
+    // body too. A function that writes its signature is walked as one
+    // with its type declared: the signature first, then the body.
+    let function = is_function(check, value);
+    check.caller_begins(member, function);
+    if function {
+        check.signature_first();
+    }
     let body = check
         .body_of(member, |check, expected| {
             check_against(check, value, expected)
@@ -1015,10 +1049,28 @@ fn definition<'s>(
     first: usize,
     member: &mut Option<Member>,
 ) -> Elab<()> {
+    // The member is reserved before its type is walked: a mention there
+    // of a member of its own cycle is one of its own
+    // (`language/syntax.md`, Termination).
+    let reserved = reserve(check, at_token(name));
+    let defined = definition_of(check, reserved, declared_type, value, first, member);
+    if member.is_none() {
+        check.run_mut().writer.failed(reserved);
+    }
+    defined
+}
+
+fn definition_of<'s>(
+    check: &mut Ck<'s>,
+    reserved: Member,
+    declared_type: Option<Node>,
+    value: Node,
+    first: usize,
+    member: &mut Option<Member>,
+) -> Elab<()> {
     let statement = check.run().statement;
     if let Some(declared_type) = declared_type {
-        let (typed, type_) = declared(check, declared_type, first)?;
-        let reserved = reserve(check, at_token(name));
+        let (typed, type_) = signature(check, reserved, declared_type, first)?;
         check.run_mut().writer.declare(reserved, &typed);
         decide_by_type(check, reserved, type_);
         *member = Some(reserved);
@@ -1032,7 +1084,6 @@ fn definition<'s>(
     if let Expression::Function { body: Some(_), .. } = statement.expression(form) {
         let mut declare = |check: &mut Ck<'s>, signature: &Typed<Unknown>| {
             finish(check, first)?;
-            let reserved = reserve(check, at_token(name));
             let run = check.run_mut();
             run.writer.declare(reserved, signature);
             run.self_value = Some(reserved);
@@ -1040,9 +1091,12 @@ fn definition<'s>(
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);
             *member = Some(reserved);
-            check.caller_begins(reserved, true);
             Ok(())
         };
+        // The signature is walked first, as the declared type of the
+        // member, and then the body.
+        check.caller_begins(reserved, true);
+        check.signature_first();
         let subject = check.subject();
         let written = check
             .definition_walked(|check| function(check, form, kind, Some(&mut declare)))
@@ -1052,19 +1106,29 @@ fn definition<'s>(
             });
         check.caller_ends();
         let written = written?;
-        let (Some(reserved), true) = (*member, written.signature.is_some()) else {
+        if member.is_none() || written.signature.is_none() {
             return Err(Wrong::Malformed.into());
-        };
+        }
         check.run_mut().writer.define(reserved, &written.typed);
         return Ok(());
     }
     let subject = check.subject();
-    let typed = check.definition_walked(|check| infer(check, value))?;
-    let found = typed.type_();
-    check.defined(&subject, &typed);
-    finish(check, first)?;
-    let signature = check.written_typed(found)?;
-    let reserved = reserve(check, at_token(name));
+    check.caller_begins(reserved, false);
+    let walked = check
+        .definition_walked(|check| infer(check, value))
+        .and_then(|typed| {
+            check.defined(&subject, &typed);
+            finish(check, first)?;
+            // The type found is the declared type of the member.
+            let found = typed.type_();
+            if matches!(check.weak_head(found)?, Value::FunctionType(_)) {
+                check.signature_first();
+            }
+            let signature = check.written_typed(found)?;
+            Ok((typed, found, signature))
+        });
+    check.caller_ends();
+    let (typed, found, signature) = walked?;
     let run = check.run_mut();
     run.writer.declare(reserved, &signature);
     run.writer.define(reserved, &typed);

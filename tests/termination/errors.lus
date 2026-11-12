@@ -54,14 +54,43 @@ named = function (n: Natural) -> Natural {
     }
 };
 
-// Nor where no source names it: the parameter of `.Shown` that the type
-// expected gives is the name of the definition in its own cycle.
+// Nor in a type, where nothing runs, since conversion computes there: in
+// a declared type, in a binder type, and where no source names it, as
+// the parameter of `.Shown` that the type expected gives.
 Seen = ghost type (f: function (n: Natural) -> Natural) { Shown };
 seeing: function (n: Natural) -> Natural;
-sees: function (n: Natural, seen: Seen(seeing)) -> Natural = function (n, seen) { n };
+sees: function (n: Natural, seen: Seen(seeing)) -> Natural = function (n, seen) { n }; //~ ERROR LUS5001
 seeing = function (n: Natural) -> Natural {
     sees(.Zero, .Shown) //~ ERROR LUS5001
 };
+
+shown: function (n: Natural) -> Natural;
+shows: function (n: Natural, seen: Seen(shown)) -> Natural; //~ ERROR LUS5001
+shows = function (n: Natural, seen: Seen(shown)) -> Natural { n }; //~ ERROR LUS5001
+shown = function (n: Natural) -> Natural {
+    shows(n, Seen.Shown) //~ ERROR LUS5001
+};
+
+// Nor as the whole value of a definition.
+aliased: function (n: Natural) -> Natural;
+alias = aliased; //~ ERROR LUS5001
+aliased = function (n: Natural) -> Natural { alias(n) };
+
+// A declared type that calls a member of its cycle goes down as a body
+// does: here the lemma's type asks for `growing` at a value it was not
+// given a piece of.
+growing: function (n: Natural) -> Natural;
+grows: function (n: Natural) -> Equal(growing(.Successor(n)), growing(.Successor(n))); //~ ERROR LUS5001
+growing = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) {
+            proof: Equal(growing(n), growing(n)) = grows(p);
+            .Successor(growing(p))
+        }
+    }
+};
+grows = function (n: Natural) -> Equal(growing(.Successor(n)), growing(.Successor(n))) { .Reflexivity };
 
 // A cycle in which no call goes down.
 pong: function (n: Natural) -> Natural;

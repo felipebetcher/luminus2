@@ -7,18 +7,18 @@ binding-with-else p p p p p
 function-in-place p r r p p r
 hole              p p p p p p p
 declared-ahead    p r p p r r r r
-cycle             p r r r r r r r p
-recursion         p p p p p p p p p r
+cycle             p r r p r r r r p
+recursion         p p p p p p p p p p
 another-module    p p r p p r p p r r p
 tuple             p p p p p p p p p p p p
-field             p p r p p p p p r r p p p
+field             p p r p p p p p p r p p p
 indexed-type      p p r p p p p p r r p r p p
 some-type         p r r r p r . p r r . r p p p
 cast              p r r r r r r p r r r r r p r r
 hypothesis        p r r p p r p p r . p r p p p . r
 quotient          p r r r . r . r r . . r . p . . r .
 computation       p r r r r r . p r r . . r p . . r . .
-proposition       p r r p p r p p r r p p p p p r p p p .
+proposition       p r r p p r p p p p p p p p p r p p p .
 level             p r r p p p p p p r p r p p p p p p p p p
 used-once         p p p p p p p p p r p r p p p . r p . . p p
 ghost             p p r p p p p p p r p r p p p p p p p . p p p

@@ -28,13 +28,29 @@
 //! from one parameter at most: the walk follows what a field was taken
 //! out of before the value a branch gave it.
 //!
-//! **Which calls.** A mention, in a body, of a definition of the block
-//! in work whose cycle is not whole there (`Run::whole`) is logged with
-//! the definition in work, and the rule of a call adds what each
-//! argument is of the parameters of that definition: the binders of the
-//! function its body is. `stated_termination` reads the log of a member
-//! against the lists: a mention of a definition whose cycle was whole
-//! earlier is free; one of its own cycle is a call that is smaller.
+//! **Which calls.** A mention, in the declared type or the body of a
+//! definition, of a definition of the block in work whose cycle is not
+//! whole there (`Run::whole`) is logged with the definition in work, and
+//! the rule of a call adds what each argument is of the parameters of
+//! that definition: the binders of the function its body is, and in its
+//! declared type the binders of the function type it is as written
+//! (`signature_first`), which stand at the same positions.
+//! `stated_termination` reads the log of a member against the lists: a
+//! mention of a definition whose cycle was whole earlier is free; one of
+//! its own cycle is a call that is smaller. No place is exempt for being
+//! one where nothing runs: conversion computes inside a type, so
+//! `f = λn. Seen(f)` and `g = λn. Seen(g)` would compare `f(0)` with
+//! `g(0)` without end. Rocq's guard checker reads binder types, return
+//! clauses and propositions alike (`kernel/inductive.ml`,
+//! `check_one_fix`), and its types of a fixpoint, as Lean's headers
+//! (`Elab/MutualDef.lean`, `elabHeaders`), cannot name the functions;
+//! Lean's structural recursion refuses a bare name anywhere in a body
+//! (`Structural/BRecOn.lean`, `replaceRecApps`). Agda reads every body
+//! so and leaves signatures unread (`Termination/TermCheck.hs`,
+//! `termType`), whose soundness its issue 1556 leaves open. Reading a
+//! declared type as a body is read takes the certificate of the lists to
+//! signatures: a type is defined at a smaller stage than what reads it,
+//! so a function and a lemma about it stand in one cycle.
 //! The position at which a cycle was whole is the first rank of every
 //! list, so what unfolds in an item was whole before the item, and
 //! mentions nothing that reaches it.
@@ -104,6 +120,11 @@ struct Caller<U> {
     parameters: usize,
     /// Whether the body is a function whose rule has not started.
     awaits_function: bool,
+    /// Whether the walk begins with the declared type of the member, a
+    /// function type whose rule has not started: its binders are the
+    /// parameters its calls are read against, at the positions of those
+    /// of the body.
+    awaits_signature: bool,
     /// For a join point, the arguments of each call of it.
     calls: Vec<Box<[Argument<U>]>>,
 }
@@ -190,8 +211,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             body,
             parameters: self.recursion.parameters.len() - 1,
             awaits_function: function,
+            awaits_signature: false,
             calls: Vec::new(),
         });
+    }
+
+    /// Says that the walk of the body in work begins with the declared
+    /// type of its member, a function type: its binders are the
+    /// parameters the calls in it are read against, until the function
+    /// that is the body begins.
+    pub fn signature_first(&mut self) {
+        if let Some(caller) = self.recursion.callers.last_mut() {
+            caller.awaits_signature = true;
+        }
     }
 
     pub fn caller_ends(&mut self) {
@@ -290,7 +322,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// join point, whose function is counted as one (`count.rs`).
     pub(crate) fn function_of_caller(&mut self) -> Option<bool> {
         let caller = self.recursion.callers.last_mut()?;
-        std::mem::take(&mut caller.awaits_function).then_some(matches!(caller.body, Body::Join(_)))
+        if !std::mem::take(&mut caller.awaits_function) {
+            return None;
+        }
+        caller.awaits_signature = false;
+        let join = matches!(caller.body, Body::Join(_));
+        self.fresh_parameters();
+        Some(join)
+    }
+
+    /// Whether the function type whose rule starts is the declared type
+    /// of the member in work, whose binders are then its parameters.
+    pub(crate) fn signature_of_caller(&mut self) -> bool {
+        let Some(caller) = self.recursion.callers.last_mut() else {
+            return false;
+        };
+        if !std::mem::take(&mut caller.awaits_signature) {
+            return false;
+        }
+        self.fresh_parameters();
+        true
+    }
+
+    /// Gives the body in work a new list of parameters, which the binders
+    /// of the function or the function type whose rule starts fill.
+    fn fresh_parameters(&mut self) {
+        let parameters = &mut self.recursion.parameters;
+        if let Some(caller) = self.recursion.callers.last_mut()
+            && !parameters[caller.parameters].is_empty()
+        {
+            parameters.push(Vec::new());
+            caller.parameters = parameters.len() - 1;
+        }
     }
 
     /// A binder of the function that is the body in work.

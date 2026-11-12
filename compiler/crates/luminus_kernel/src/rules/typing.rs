@@ -2450,6 +2450,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut written = Vec::with_capacity(count);
         self.enter_erased();
         let ghost = stated == Some(Kind::Erased);
+        // The binders of the declared type of a member in work are the
+        // parameters the calls in it are read against.
+        let of_signature = self.signature_of_caller();
+        let mut bound = |check: &mut Self, position: usize, local: Value<R::Unknown>| {
+            if of_signature {
+                check.parameter_of_caller(local);
+            }
+            bound(check, position, local);
+        };
         let typed = self
             .binders(
                 node,

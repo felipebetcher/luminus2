@@ -1165,7 +1165,16 @@ another of its parameters, and a call may pass every parameter as it is
 where the function it calls goes down before it calls back. Such lists
 exist, or the recursion is LUS5001; which lists the checker finds changes
 nothing. Every occurrence of `self`, a label, or a forward-declared name in
-its own cycle must be such a call: the name is not a value there. A
+its own cycle must be such a call: the name is not a value there. This
+holds wherever the name stands: in the body, in the declared type of a
+member, in a type written in either, and in what the checker writes, as
+the parameter of `.Shown` that the type expected gives. A place where
+nothing runs is no exception, since conversion computes inside types and
+there unfolds what it meets. A declared type that is a function type as
+written is read as the body is: its binders are the parameters, at the
+positions of those of the function the body is. So a lemma about a
+function may be in its cycle, its type calling the function at the
+parameter as it is and the function calling the lemma at a piece. A
 definition whose cycle is whole (below) is mentioned as any name. LUS5001
 stands at the call that is not seen to be smaller and says to write a
 `fuel` or a `loop`. The core keeps the function as written.
@@ -1178,7 +1187,8 @@ a fuel, and the last is also written as two functions of one cycle.
 
 **When a definition unfolds.** The **cycle** of a definition is whole at
 the statement that writes the last body among its own and those of every
-definition of its block that it mentions, itself or through others. From
+definition of its block that it mentions, in its body or its declared
+type, itself or through others. From
 the next statement on it unfolds, in its block as outside it. Before, it
 does not, since it is not known to end: inside its own body, and in a
 statement of its [block](theory.md#universes) written before the last of

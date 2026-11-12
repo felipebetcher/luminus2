@@ -860,7 +860,10 @@ fn stated_types(
             } => (name, stated),
             _ => continue,
         };
-        if !written_again(statement, stated) || reads_what_is_expected(tree, statement, stated) {
+        if !written_again(statement, stated)
+            || reads_what_is_expected(tree, statement, stated)
+            || mentions_declared_ahead(tree, statement, stated)
+        {
             continue;
         }
         sites.push(Site {
@@ -874,6 +877,26 @@ fn stated_types(
         });
     }
     sites
+}
+
+/// Whether a stated type mentions a name declared ahead, which may be of
+/// the cycle of the member that states it. A call there of such a member
+/// is read against the binders of the type as written, its function type
+/// (`language/syntax.md`, Termination): behind a name the type is a
+/// member of the cycle itself, and in a block it is no function type as
+/// written, so the call passes no parameter.
+fn mentions_declared_ahead(
+    tree: &SyntaxTree,
+    statement: Statement<'_>,
+    stated: luminus_syntax::Node,
+) -> bool {
+    let bytes = statement.node_bytes(stated);
+    tree.statements().any(|other| {
+        matches!(
+            other.statement(other.root()),
+            StatementForm::Declaration { .. }
+        ) && name_of(other).is_some_and(|name| mentions(statement, &bytes, name))
+    })
 }
 
 /// A top-level definition that can be declared ahead: one that states
