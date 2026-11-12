@@ -1,0 +1,476 @@
+//! A term that a rule typed, the type a rule asks of a part, and who
+//! writes the node of a rule.
+//!
+//! **Only a rule makes a typed term.** `Typed` has no public constructor.
+//! A rule takes its parts as `Typed`, reads their types and their values
+//! itself, writes its node and answers a `Typed`. So the node written,
+//! the type of each part and the value of each part are each said once,
+//! by the rule, and a driver can tell a rule nothing it did not answer.
+//! This is the certified term of the LCF provers (Isabelle's `cterm`,
+//! which `Thm.apply` makes from two `cterm`s), with two differences the
+//! language asks for: the rules run with unknowns, and a typed term is
+//! true where it was made, so it carries that place.
+//!
+//! **Where a typed term was made** (`Made`) is three things. The
+//! environment it is read in: its value is found there, by
+//! `Check::value`, where it is read, so no driver evaluates a part in the
+//! wrong scope. The binders open in the writer: a name bound in front of
+//! a statement since opens one more, and the rule that writes the node
+//! raises the part over it (`Check::here`), so nobody has to remember to.
+//! And the position of the count of uses it was walked in: a rule takes a
+//! part only in the position it entered for it, so a part walked where
+//! nothing is counted cannot stand where its uses count, nor the other
+//! way round. A part walked apart (`Check::apart`) carries its events,
+//! and the rule that takes it places them where it stands.
+//!
+//! **Who writes.** A run of the rules is either a run that writes the
+//! block in work, the elaborator's, or one that reads a finished block,
+//! the kernel's (`Run::Writing`). The trait is sealed: `Writer` holds the
+//! builder of the block and writes each node a rule makes, and `Reads`
+//! answers the node the kernel's driver read, with no builder at all. So
+//! `Kernel::admit` reaches no constructor of a term, by type, and the
+//! constructors of terms are reached from outside this crate only through
+//! the rules. A rule says what a node states that is a value it holds (the
+//! type of a statement, a motive, the type of a hypothesis) through
+//! `Check::stated`, which writes it back in one run and compares it with
+//! what the node states in the other.
+//!
+//! Time and space: a typed term is a term, a value and its place, some
+//! forty bytes, held on the stack of the walk; taking a part is O(1), and
+//! raising it O(1).
+
+use luminus_terms::{Form, Name, Never, Read, Site, Term, TermBuilder, Unknown, Variable};
+
+use crate::rules::check::Check;
+use crate::rules::count::{Apart, Position};
+use crate::rules::run::Refusal;
+use crate::rules::run::{Run, Wrong};
+use crate::rules::value::{Environment, Value};
+
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
+/// Who writes the nodes the rules make: the builder of a block in work,
+/// or nobody, for a run that reads a finished block. Sealed: `Writer` and
+/// `Reads` are the only two.
+pub trait Writing: sealed::Sealed {
+    /// What an unknown is to it.
+    type Unknown: Copy;
+
+    /// What a rule is run over: a node to write, for a run that writes,
+    /// and the term read and its environment, for one that reads.
+    type Node: Copy;
+
+    /// Whether the run writes the block: what only a writer does is not
+    /// in a run that reads, not even as code.
+    const WRITES: bool;
+
+    /// The node of a term that exists, as the kernel's driver reads it.
+    #[doc(hidden)]
+    fn read(term: Term, environment: Environment) -> Self::Node;
+
+    /// The node of a rule that is done: written, or the one read.
+    #[doc(hidden)]
+    fn write(&mut self, node: Self::Node, make: impl FnOnce(&mut TermBuilder) -> Term) -> Term;
+
+    /// The environment a node stands in.
+    #[doc(hidden)]
+    fn environment(&self, node: Self::Node) -> Environment;
+
+    /// A node to write, for a run that writes; none for one that reads.
+    #[doc(hidden)]
+    fn fresh() -> Option<Self::Node>;
+
+    /// The term and the environment of a node that exists: the one the
+    /// kernel's driver read. None for a node to write.
+    #[doc(hidden)]
+    fn existing(node: Self::Node) -> Option<(Term, Environment)>;
+
+    /// A new site of the block in work, for a sort or a mention a rule
+    /// writes; none for a run that writes nothing.
+    #[doc(hidden)]
+    fn site(&mut self) -> Option<Site>;
+
+    /// How many binders are open in the writer: zero for a run that
+    /// reads.
+    #[doc(hidden)]
+    fn depth(&self) -> u32;
+
+    /// A kind as the builder writes it.
+    #[doc(hidden)]
+    fn kind(kind: luminus_terms::Kinded<Self::Unknown>) -> luminus_terms::Kinded<Unknown>;
+
+    /// Writes a branch, which closes its binders: none is written by a
+    /// run that reads, which opens none.
+    #[doc(hidden)]
+    fn write_branch(
+        &mut self,
+        names: &[(Variable, Option<Name>)],
+        hypotheses: &[Term],
+        body: Term,
+    ) -> luminus_terms::Branch;
+
+    /// Opens a binder inside every binder open, for a node to write:
+    /// none for a node that exists.
+    #[doc(hidden)]
+    fn bind(&mut self, node: Self::Node) -> Option<Variable>;
+
+    /// Stands in the environment of a scope a rule entered, for a node
+    /// to write.
+    #[doc(hidden)]
+    fn stand_in(&mut self, node: Self::Node, environment: Environment);
+
+    /// A term written under `depth` binders as it stands under those
+    /// open now, and the unknown it made for that, which whoever runs the
+    /// rules is told of (`Run::made`).
+    #[doc(hidden)]
+    fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Self::Unknown>);
+}
+
+/// The kernel's: it reads a finished block and writes nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Reads;
+
+impl sealed::Sealed for Reads {}
+
+impl Writing for Reads {
+    type Unknown = Never;
+    type Node = (Term, Environment);
+    const WRITES: bool = false;
+
+    #[inline]
+    fn fresh() -> Option<Self::Node> {
+        None
+    }
+
+    #[inline]
+    fn existing(node: Self::Node) -> Option<(Term, Environment)> {
+        Some(node)
+    }
+
+    #[inline]
+    fn site(&mut self) -> Option<Site> {
+        None
+    }
+
+    #[inline]
+    fn read(term: Term, environment: Environment) -> Self::Node {
+        (term, environment)
+    }
+
+    #[inline]
+    fn write(
+        &mut self,
+        (term, _): (Term, Environment),
+        _make: impl FnOnce(&mut TermBuilder) -> Term,
+    ) -> Term {
+        term
+    }
+
+    #[inline]
+    fn environment(&self, (_, environment): (Term, Environment)) -> Environment {
+        environment
+    }
+
+    #[inline]
+    fn depth(&self) -> u32 {
+        0
+    }
+
+    #[inline]
+    fn kind(kind: luminus_terms::Kinded<Never>) -> luminus_terms::Kinded<Unknown> {
+        match kind {
+            luminus_terms::Kinded::Is(kind) => luminus_terms::Kinded::Is(kind),
+            luminus_terms::Kinded::Waits(never) => match never {},
+        }
+    }
+
+    #[inline]
+    fn write_branch(
+        &mut self,
+        _names: &[(Variable, Option<Name>)],
+        _hypotheses: &[Term],
+        _body: Term,
+    ) -> luminus_terms::Branch {
+        unreachable!("a run that reads opens no binder, so it writes no branch")
+    }
+
+    #[inline]
+    fn bind(&mut self, _node: Self::Node) -> Option<Variable> {
+        None
+    }
+
+    #[inline]
+    fn stand_in(&mut self, _node: Self::Node, _environment: Environment) {}
+
+    #[inline]
+    fn raise(&mut self, term: Term, _depth: u32) -> (Term, Option<Never>) {
+        (term, None)
+    }
+}
+
+/// What a rule is run over, for whoever runs it.
+pub type Over<'s, R> = <<R as Run<'s>>::Writing as Writing>::Node;
+
+/// A term of the block in work that a rule typed, its type, and where it
+/// was made. Only a rule makes one (the top of this module).
+#[derive(Debug)]
+#[must_use]
+pub struct Typed<U> {
+    pub(crate) term: Term,
+    pub(crate) type_: Value<U>,
+    pub(crate) made: Made,
+}
+
+/// Where a typed term is true.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Made {
+    /// The environment its term is read in.
+    pub(crate) environment: Environment,
+    /// How many binders were open in the writer.
+    pub(crate) depth: u32,
+    /// The position of the count of uses it was walked in.
+    pub(crate) position: Position,
+    /// Its events in the log of the count, where it was walked apart.
+    pub(crate) apart: Option<Apart>,
+}
+
+impl<U: Copy> Typed<U> {
+    /// Its type.
+    #[must_use]
+    pub fn type_(&self) -> Value<U> {
+        self.type_
+    }
+
+    /// How many binders were open in the writer where it was made.
+    pub(crate) fn depth(&self) -> u32 {
+        self.made.depth
+    }
+
+    /// Its term, to read. A term alone is no part of any rule.
+    #[must_use]
+    pub fn term(&self) -> Term {
+        self.term
+    }
+}
+
+/// The type a rule asks a part at. Only a rule makes one, so a driver
+/// hands down the type the rule wanted there and no other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Expected<U>(pub(crate) Value<U>);
+
+impl<U: Copy> Expected<U> {
+    pub(crate) fn of(type_: Value<U>) -> Self {
+        Self(type_)
+    }
+
+    /// The type.
+    #[must_use]
+    pub fn type_(&self) -> Value<U> {
+        self.0
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A new site of the block in work, of which whoever runs the rules
+    /// is told (`Run::site_made`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a run that writes nothing.
+    pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
+        let site = self.run.writing().site().ok_or(Wrong::Malformed)?;
+        self.run.site_made(site);
+        Ok(site)
+    }
+
+    /// A value a node states: the type of a number or of a list, of a
+    /// statement, of a hypothesis, a motive. Where the rule writes its
+    /// node it is written back (`Run::written_back`); where it reads one,
+    /// it is the term the node states there, which `slot` reads, and the
+    /// driver read the value from that term.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the node read states no such term, and what
+    /// writing the value back refuses.
+    pub(crate) fn stated(
+        &mut self,
+        node: Over<'s, R>,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+        slot: impl FnOnce(Form<'_, R::Unknown>) -> Option<Term>,
+    ) -> Result<Term, Refusal<R::Unknown>> {
+        match <R::Writing as Writing>::existing(node) {
+            Some((term, _)) => Ok(slot(self.run.root().form(term)).ok_or(Wrong::Malformed)?),
+            None => R::written_back(self, value, type_, &[]),
+        }
+    }
+
+    /// The node of a term the kernel's driver reads.
+    pub(crate) fn read_node(term: Term, environment: Environment) -> Over<'s, R> {
+        <R::Writing as Writing>::read(term, environment)
+    }
+
+    /// The type a rule asks a part at.
+    pub(crate) fn expected(&self, type_: Value<R::Unknown>) -> Expected<R::Unknown> {
+        Expected(type_)
+    }
+
+    /// A typed term a rule answers: its node, written or read, of a type,
+    /// standing where the node does.
+    pub(crate) fn typed(
+        &mut self,
+        node: Over<'s, R>,
+        type_: Value<R::Unknown>,
+        make: impl FnOnce(&mut TermBuilder) -> Term,
+    ) -> Typed<R::Unknown> {
+        let writing = self.run.writing();
+        let environment = writing.environment(node);
+        let term = writing.write(node, make);
+        let depth = writing.depth();
+        Typed {
+            term,
+            type_,
+            made: Made {
+                environment,
+                depth,
+                position: self.position(),
+                apart: None,
+            },
+        }
+    }
+
+    /// A part a rule takes: it was walked in the position the rule
+    /// entered for it, or apart, and then its events are placed here.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where it was walked in another position.
+    pub(crate) fn take(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        // A run that reads walks each part where its term stands.
+        if !<R::Writing as Writing>::WRITES {
+            return Ok(());
+        }
+        match part.made.apart {
+            Some(apart) => self.stands(apart),
+            None if part.made.position != self.position() => return Err(Wrong::Misplaced),
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// The value of a typed term, in the environment it was made in. A
+    /// suspension: O(1), and the term is evaluated where the value is
+    /// opened.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn value(&mut self, typed: &Typed<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        let root = self.state.root;
+        self.state
+            .argument(&self.run, root, typed.term, typed.made.environment)
+    }
+
+    /// The term of a part as it stands under the binders open now, for
+    /// the node of the rule that takes it. O(1).
+    pub(crate) fn here(&mut self, typed: &Typed<R::Unknown>) -> Term {
+        let (term, made) = self.run.writing().raise(typed.term, typed.made.depth);
+        if let Some(unknown) = made {
+            self.run.made(unknown, typed.type_);
+        }
+        term
+    }
+
+    /// Walks a part before the rule that takes it says where it stands:
+    /// its events are placed where it is taken (`Check::apart`).
+    pub fn walked_apart<E>(
+        &mut self,
+        walk: impl FnOnce(&mut Self) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let (walked, apart) = self.apart(walk);
+        let mut typed = walked?;
+        typed.made.apart = Some(apart);
+        Ok(typed)
+    }
+
+    /// The rule of a type that stands as the type expected: a term typed
+    /// whose type is a sort is a type a rule may ask a part at.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, and the unknown its type waits on.
+    pub fn as_expected(
+        &mut self,
+        type_: &Typed<R::Unknown>,
+    ) -> Result<Expected<R::Unknown>, Refusal<R::Unknown>> {
+        self.is_sort(type_.type_())?;
+        Ok(Expected(self.value(type_)?))
+    }
+
+    /// The rule of a term found where a type is asked: the two fit, and
+    /// a type belongs to a marked sort by its class. The answer is the
+    /// term at the type asked.
+    ///
+    /// # Errors
+    ///
+    /// `Mismatch`, and the unknown the comparison waits on.
+    pub fn checked(
+        &mut self,
+        found: Typed<R::Unknown>,
+        expected: Expected<R::Unknown>,
+    ) -> Result<Typed<R::Unknown>, Refusal<R::Unknown>> {
+        if found.type_ != expected.0 {
+            self.has_type(found.type_, expected.0, |check| {
+                check.value(&found).map_err(Refusal::from)
+            })?;
+        }
+        Ok(Typed {
+            term: found.term,
+            type_: expected.0,
+            made: found.made,
+        })
+    }
+
+    /// A second typed term of a part that stood where nothing is
+    /// counted: it has no events, so it may stand twice.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was walked where its uses count.
+    pub fn again(&self, typed: &Typed<R::Unknown>) -> Result<Typed<R::Unknown>, Wrong> {
+        if typed.made.apart.is_some() || typed.made.position != Position::Erased {
+            return Err(Wrong::Misplaced);
+        }
+        Ok(Typed {
+            term: typed.term,
+            type_: typed.type_,
+            made: typed.made,
+        })
+    }
+
+    /// A part a rule took, handed back to a part of the rule that makes
+    /// the use the rule made of it: the scrutinee, to the default branch
+    /// of a `match`. Its term is the one the rule wrote, under the binders
+    /// open now.
+    pub(crate) fn given_back(
+        &mut self,
+        term: Term,
+        type_: Value<R::Unknown>,
+        environment: Environment,
+    ) -> Typed<R::Unknown> {
+        let depth = self.run.writing().depth();
+        Typed {
+            term,
+            type_,
+            made: Made {
+                environment,
+                depth,
+                position: self.position(),
+                apart: None,
+            },
+        }
+    }
+}

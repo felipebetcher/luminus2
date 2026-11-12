@@ -1,0 +1,383 @@
+//! The writer of a block in work: the builder, where only the rules write
+//! a term, and the environment of the scope the next node stands in. A
+//! run that reads a finished block has `Reads` in its place (`typed.rs`).
+
+use std::sync::Arc;
+
+use luminus_terms::{
+    Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Measure,
+    Member, Name, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable, Written,
+};
+
+use crate::rules::typed::{Typed, Writing, sealed};
+use crate::rules::value::Environment;
+
+/// The builder of the block in work, where only the rules write a term,
+/// and the environment of the scope the next node stands in. Whoever
+/// runs the rules holds it and reaches through it what writes no term:
+/// names, imports, what a block states, and the frozen block.
+pub struct Writer {
+    pub(crate) builder: TermBuilder,
+    environment: Environment,
+}
+
+impl sealed::Sealed for Writer {}
+
+/// The node of a rule run by a writer: one to write, where it stands now
+/// (`Fresh::NEW`), or one the kernel's driver read again.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fresh(Option<(Term, Environment)>);
+
+impl Fresh {
+    /// A node to write, in the environment the writer stands in.
+    pub const NEW: Self = Self(None);
+}
+
+impl Writing for Writer {
+    type Unknown = Unknown;
+    type Node = Fresh;
+    const WRITES: bool = true;
+
+    fn fresh() -> Option<Fresh> {
+        Some(Fresh::NEW)
+    }
+
+    fn existing(node: Fresh) -> Option<(Term, Environment)> {
+        node.0
+    }
+
+    fn site(&mut self) -> Option<Site> {
+        Some(self.builder.site())
+    }
+
+    fn read(term: Term, environment: Environment) -> Fresh {
+        Fresh(Some((term, environment)))
+    }
+
+    fn write(&mut self, node: Fresh, make: impl FnOnce(&mut TermBuilder) -> Term) -> Term {
+        match node.0 {
+            Some((term, _)) => term,
+            None => make(&mut self.builder),
+        }
+    }
+
+    fn environment(&self, node: Fresh) -> Environment {
+        node.0
+            .map_or(self.environment, |(_, environment)| environment)
+    }
+
+    fn depth(&self) -> u32 {
+        self.builder.depth()
+    }
+
+    fn kind(kind: luminus_terms::Kinded<Unknown>) -> luminus_terms::Kinded<Unknown> {
+        kind
+    }
+
+    fn write_branch(
+        &mut self,
+        names: &[(Variable, Option<Name>)],
+        hypotheses: &[Term],
+        body: Term,
+    ) -> luminus_terms::Branch {
+        self.builder.branch_with(names, hypotheses, body)
+    }
+
+    fn bind(&mut self, node: Fresh) -> Option<Variable> {
+        node.0.is_none().then(|| self.builder.bind())
+    }
+
+    fn stand_in(&mut self, node: Fresh, environment: Environment) {
+        if node.0.is_none() {
+            self.environment = environment;
+        }
+    }
+
+    fn raise(&mut self, term: Term, depth: u32) -> (Term, Option<Unknown>) {
+        if self.builder.depth() == depth || self.builder.free_range(term) == 0 {
+            return (term, None);
+        }
+        // An unknown of that depth solved to the term: freezing raises it
+        // by the binders opened between (`luminus_terms`, `block.rs`).
+        let detached = self.builder.detach(depth);
+        let (unknown, _) = self.builder.unknown();
+        self.builder.attach(detached);
+        self.builder.solve(unknown, term);
+        (self.builder.unknown_mention(unknown), Some(unknown))
+    }
+}
+
+impl Default for Writer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Writer {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            builder: TermBuilder::new(),
+            environment: Environment::EMPTY,
+        }
+    }
+
+    /// The writer of a block written by hand, as the kernel's tests
+    /// write one.
+    #[must_use]
+    pub fn over(builder: TermBuilder) -> Self {
+        Self {
+            builder,
+            environment: Environment::EMPTY,
+        }
+    }
+
+    /// Solves an unknown to a term under the binders it was made under,
+    /// in a block written by hand.
+    pub fn solve(&mut self, unknown: Unknown, solution: Term) {
+        self.builder.solve(unknown, solution);
+    }
+
+    /// Takes the solution of an unknown back.
+    pub fn unsolve(&mut self, unknown: Unknown) {
+        self.builder.unsolve(unknown);
+    }
+
+    /// A new unknown that stands for the kind of a function type not
+    /// found yet: no term, a number the kind is found for.
+    pub fn kind_unknown(&mut self) -> Unknown {
+        self.builder.kind_unknown()
+    }
+
+    /// The kind an unknown stands for, found.
+    pub fn find_kind(&mut self, unknown: Unknown, kind: Option<luminus_terms::Kind>) {
+        self.builder.find_kind(unknown, kind);
+    }
+
+    /// Sets the binders open aside, and stands under `depth` binders no
+    /// variable names: a walk taken up stands where it stood. O(1).
+    pub fn detach(&mut self, depth: u32) -> luminus_terms::Detached {
+        self.builder.detach(depth)
+    }
+
+    /// Brings back the binders `detach` set aside. O(1).
+    pub fn attach(&mut self, detached: luminus_terms::Detached) {
+        self.builder.attach(detached);
+    }
+
+    /// Closes, with no term, every binder opened past `depth`: what was
+    /// being written under them is given up.
+    pub fn abandon(&mut self, depth: u32) {
+        self.builder.abandon(depth);
+    }
+
+    /// The environment of the scope the next node stands in.
+    #[must_use]
+    pub fn environment_now(&self) -> Environment {
+        self.environment
+    }
+
+    pub fn name(&mut self, text: &str) -> Name {
+        self.builder.name(text)
+    }
+
+    pub fn reserve(&mut self) -> Member {
+        self.builder.reserve()
+    }
+
+    pub fn import(&mut self, block: &Arc<Block>, member: Member) -> Target {
+        self.builder.import(block, member)
+    }
+
+    #[must_use]
+    pub fn imported(&self, import: Import) -> (&Arc<Block>, Member) {
+        self.builder.imported(import)
+    }
+
+    pub fn members(&self) -> impl Iterator<Item = Member> + use<> {
+        self.builder.members()
+    }
+
+    pub fn state_gives_proof(&mut self, member: Member, gives_proof: bool) {
+        self.builder.state_gives_proof(member, gives_proof);
+    }
+
+    pub fn state_known(&mut self, member: Member, known: Option<Known>) {
+        self.builder.state_known(member, known);
+    }
+
+    pub fn close_cycle(&mut self, cycle: &[(Member, &[Measure])]) {
+        self.builder.close_cycle(cycle);
+    }
+
+    /// Declares a member ahead of its body, of a type a rule typed.
+    pub fn declare(&mut self, member: Member, type_: &Typed<Unknown>) {
+        self.builder.declare_ahead(member, type_.term);
+    }
+
+    /// The body of a member declared ahead, a term a rule typed.
+    ///
+    /// # Panics
+    ///
+    /// Where the member is not declared ahead.
+    pub fn define(&mut self, member: Member, body: &Typed<Unknown>) {
+        let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) else {
+            panic!("a member is declared ahead before its body is given");
+        };
+        self.builder.define(member, type_, body.term);
+    }
+
+    /// A member declared with no body, of a type a rule typed, held as a
+    /// mark says.
+    pub fn external(&mut self, member: Member, type_: &Typed<Unknown>, mark: Option<Class>) {
+        self.builder.external_held(member, type_.term, mark);
+    }
+
+    /// A member declared ahead whose body failed: it keeps its type, and
+    /// is assumed. Nothing is written but the declaration.
+    pub fn keep_declared(&mut self, member: Member) {
+        if let Some(Declaration::Declared { type_ }) = self.builder.declaration(member) {
+            self.builder.external(member, type_);
+        }
+    }
+
+    /// A member that a statement which failed reserved and nothing
+    /// mentions: declared of the tuple type of no field, which is closed.
+    /// It is the recovery after an error, and the block is not shown to
+    /// the kernel.
+    pub fn failed(&mut self, member: Member) {
+        let nothing = self.builder.tuple_type(&[]);
+        self.builder.external(member, nothing);
+    }
+
+    /// A former, of a type a rule typed, with `parameters` parameters.
+    pub fn former(&mut self, member: Member, type_: &Typed<Unknown>, parameters: u32) {
+        self.builder.former(member, type_.term, parameters);
+    }
+
+    /// A constructor of a former, of a type a rule typed.
+    pub fn constructor(&mut self, member: Member, former: Member, type_: &Typed<Unknown>) {
+        self.builder.constructor(member, former, type_.term);
+    }
+
+    /// A member of a cycle no list ends, assumed at its type.
+    pub fn assume(&mut self, member: Member) {
+        self.builder.assume(member);
+    }
+
+    /// States that the block reads a member it need not mention, the
+    /// lemma of a rule of computation or the member that reads a number:
+    /// a mention of it, at a site of its own where its block has levels.
+    /// The answer is the mention and its site, which the kernel reads
+    /// where the block states it.
+    pub fn state_read(&mut self, target: Target, has_levels: bool) -> (Term, Option<Site>) {
+        let site = has_levels.then(|| self.builder.site());
+        let mention = self.builder.mention(target, site);
+        self.builder.state_rule(mention);
+        (mention, site)
+    }
+
+    #[must_use]
+    pub fn clock(&self) -> u32 {
+        self.builder.clock()
+    }
+
+    pub fn set_acts(&mut self, member: Member, acts: Acts) {
+        self.builder.set_acts(member, acts);
+    }
+
+    /// How many binders are open.
+    #[must_use]
+    pub fn depth(&self) -> u32 {
+        self.builder.depth()
+    }
+
+    /// How many binders were open when an unknown was made.
+    #[must_use]
+    pub fn unknown_depth(&self, unknown: Unknown) -> u32 {
+        self.builder.unknown_depth(unknown)
+    }
+
+    #[must_use]
+    pub fn solution(&self, unknown: Unknown) -> Option<Term> {
+        self.builder.solution(unknown)
+    }
+
+    #[must_use]
+    pub fn kind_found(&self, unknown: Unknown) -> Option<luminus_terms::Kind> {
+        self.builder.kind_found(unknown)
+    }
+
+    /// The block written, frozen.
+    ///
+    /// # Errors
+    ///
+    /// `TooLarge` where a node was made past what a node holds.
+    pub fn freeze_with_sites(self) -> Result<(Block, Vec<Option<Site>>), FreezeError> {
+        self.builder.freeze_with_sites()
+    }
+}
+
+impl Read for Writer {
+    type Unknown = Unknown;
+
+    fn form(&self, term: Term) -> Form<'_, Unknown> {
+        self.builder.form(term)
+    }
+
+    fn branch_form(&self, branch: Branch) -> BranchForm<'_> {
+        self.builder.branch_form(branch)
+    }
+
+    fn text(&self, name: Name) -> &str {
+        self.builder.text(name)
+    }
+
+    fn free_range(&self, term: Term) -> u32 {
+        self.builder.free_range(term)
+    }
+
+    fn declaration(&self, member: Member) -> Option<Declaration> {
+        self.builder.declaration(member)
+    }
+
+    fn constructors(&self, former: Member) -> &[Member] {
+        self.builder.constructors(former)
+    }
+
+    fn height(&self, member: Member) -> u32 {
+        self.builder.height(member)
+    }
+
+    fn acts(&self, member: Member) -> Acts {
+        self.builder.acts(member)
+    }
+
+    fn termination(&self, member: Member) -> Option<&Termination> {
+        self.builder.termination(member)
+    }
+
+    fn written(&self, member: Member) -> Option<Written> {
+        self.builder.written(member)
+    }
+
+    fn gives_proof(&self, member: Member) -> bool {
+        self.builder.gives_proof(member)
+    }
+
+    fn known(&self, member: Member) -> Option<Known> {
+        self.builder.known(member)
+    }
+
+    fn path(&self, site: Site) -> Option<(Site, Site)> {
+        self.builder.path(site)
+    }
+
+    fn mentioned_at(&self, site: Site) -> Option<Import> {
+        self.builder.mentioned_at(site)
+    }
+
+    fn defined(&self, site: Site) -> Option<&[luminus_terms::Atom]> {
+        self.builder.defined(site)
+    }
+}

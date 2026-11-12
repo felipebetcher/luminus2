@@ -1,0 +1,2323 @@
+//! Evaluation: from a term and an environment to a value.
+//!
+//! Normalization by evaluation with no substitution, glued (Kovács,
+//! smalltt, `README.md` and `src/Evaluation.hs`): a mention of a definition
+//! is not opened. It is a neutral value whose head is the definition, small
+//! and the same wherever it is mentioned, and the value with the head
+//! opened is computed when first asked and kept in the neutral's cell. An
+//! elimination of such a neutral is a neutral again, so a comparison can
+//! try the two as written before it opens either.
+//!
+//! An argument that is a call or a `match` is suspended and computed at
+//! most once; a proof handed to a function that never looks at it is never
+//! run. Any other argument is cheap and evaluated at once.
+//!
+//! One evaluator reads the terms of the block in work, a builder or a
+//! frozen block, and those of every block it reaches: a closure names its
+//! instance, and the instance its block.
+//!
+//! A sequence is evaluated in a loop: one frame holds the names of all its
+//! statements, each statement is evaluated in order into its slots, with
+//! the names before it visible, and the result goes on in the same loop.
+//! The environment of the statement after `i` names is that frame with `i`
+//! of its values visible, so no environment is copied and a name of the
+//! sequence is found in one step. O(the statements) in time and in space,
+//! and no nesting for their number. The value of a statement is computed
+//! when the statement is reached, with no definition opened, so reading a
+//! name later never computes through the names before it. The same layout
+//! serves the rule of a sequence (`typing.rs`), which gives each slot a
+//! binding: a local that has the value.
+//!
+//! **The machine.** Evaluation is one loop over a stack of its own, in
+//! the heap (`Pending`): what waits for a value is pushed, the term that
+//! gives the value is entered, and the value is given to what waited.
+//! The function of a call, the scrutinee of a `match`, the value of a
+//! statement, a suspension that is forced, the solution of an unknown,
+//! a definition or a binding that is opened and the neutral it is
+//! opened under each wait there, so nothing of evaluation nests on the
+//! stack of the thread: a chain of a million definitions, each waiting
+//! on the one before, and a function that calls itself a million times
+//! are a million entries of at most 40 bytes. Rocq's lazy machine has
+//! the same shape (`kernel/cClosure.ml`: `knh` and `knr` loop over a
+//! list of `Zapp`, `ZcaseT`, `Zproj` and `Zupdate`), and the update
+//! frames are those of the STG machine (Peyton Jones, "Implementing
+//! lazy functional languages on stock hardware", 1992).
+//!
+//! A level that waits for a value which itself waits becomes the
+//! elimination of a neutral, and opening the neutral pushes it back. So
+//! an evaluation that stops is kept as the spine of a neutral, each link
+//! with the cell that holds it opened, and is taken up from there and
+//! never run again. Evaluation calls no comparison and is never rolled
+//! back inside, so the stack is empty between two runs of the machine;
+//! a refusal leaves it as it was.
+//!
+//! **What a cell keeps.** The cell of a neutral holds the neutral with
+//! its head opened one step, which is what lets a comparison try two
+//! calls as written. Once an opening ends at a value that is no neutral,
+//! with nothing read that a refinement gave, the cell of the neutral it
+//! began at holds that value (`Pending::Opening`), and the steps
+//! between are held by nothing: a collection drops them (`collect.rs`).
+//! A comparison that wants the step makes it again (`stepped`). A
+//! definition mentioned under one reading is one neutral, so its body
+//! is opened once and its value held once (`mention`; Rocq keeps one
+//! value for each constant of a conversion, `kernel/cClosure.ml`,
+//! `Table`).
+//!
+//! Time: O(1) for each step, and for a variable one step for each frame
+//! between it and its binder; a collection costs what it keeps, and
+//! runs once the run made four times what the last one kept. Space:
+//! what is reachable from the stack of the machine and from the values
+//! older than the run, and one entry of the stack for each value that
+//! is waited for at one time. The bounds are the steps of the check
+//! (`Limits::steps`) and its bytes (`Limits::space`), and no depth. A tuple written inside a tuple is the one thing evaluated by a
+//! nested run of the machine, one level of the growing stack for each
+//! level of the term (`argument`).
+
+use std::fmt::Debug;
+use std::hash::Hash;
+
+use luminus_terms::{
+    Binder, Block, BranchForm, Computed, Declaration, Form, Kind, Kinded, Known, Read,
+    SequenceStatement, Site, Target, Term,
+};
+
+use std::sync::Arc;
+
+use luminus_structures::{GrowingStack, deeper};
+
+use crate::rules::collect::Visitor;
+use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
+use crate::rules::value::{
+    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
+    Global, Head, Instance, InstanceNode, LiteralNode, Neutral, Region, RigidNode, Source,
+    Suspended, SuspensionNode, Value,
+};
+
+struct SourceNode<'s> {
+    /// None for the block in work.
+    block: Option<&'s Arc<Block>>,
+    /// For each slot of the block's imports read so far, what it names.
+    resolved: Vec<Option<Global>>,
+}
+
+/// The state of one check, apart from who runs it.
+pub(crate) struct State<'s, U> {
+    pub(crate) region: Region<U>,
+    sources: Vec<SourceNode<'s>>,
+    /// The reading of the block in work.
+    pub(crate) root: Instance,
+    steps: u64,
+    /// The stack the walks of the check nest on (`nested`).
+    pub(crate) stack: GrowingStack,
+    /// The stack of the machine of evaluation: empty between two runs
+    /// of it.
+    pending: Vec<Pending<U>>,
+    /// The bytes the region and the stack of the machine may hold after
+    /// a collection, and when a collection runs.
+    pub(crate) space: usize,
+    /// Whether a function the rules compute is read as one: computed in
+    /// binary, and a head of the arithmetic of conversion. The check of
+    /// the equations that define such a function turns it off, so that
+    /// the definition alone answers (`known.rs`, `stated_computed`).
+    pub(crate) computing: bool,
+    /// The shortcuts the rules take.
+    pub(crate) shortcuts: Shortcuts,
+    collection: Collection,
+    /// How many young nodes the last collection of the run in work
+    /// left.
+    alive: usize,
+    /// How many nodes the collections of the run in work dropped: with
+    /// those it still holds, what the run made.
+    dropped: usize,
+    /// Whether a run of the machine is in work: a run that begins then
+    /// is inside a turn of it, whatever its stack holds.
+    running: bool,
+    /// Whether two calls of one definition that wait are compared by their
+    /// arguments (`Check::convert_at_last`).
+    pub(crate) at_last: bool,
+    /// Whether a comparison that meets an unknown asks whoever runs the
+    /// rules to solve it. The unification of indices solves none
+    /// (`unify.rs`).
+    pub(crate) solving: bool,
+    /// The source of each block of types the rules write themselves, once
+    /// it is read, by the address of the block.
+    own_blocks: Vec<(*const Block, Source)>,
+    /// How many comparisons that set levels aside are in work
+    /// (`Check::levels_aside`).
+    pub(crate) levels_aside: u32,
+    /// What `Run::solved` answered when it was last asked
+    /// (`towards_weak_head`).
+    solved_seen: u64,
+    /// The pairs of equalities whose rows a comparison is inside of, the
+    /// outermost first (`convert.rs`, `compare_equalities`).
+    pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
+}
+
+/// What is known of the kind of a function type.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kinding<U> {
+    Is(Kind),
+    /// The least kind so far, of a function type that reads a `type` of
+    /// the block that lacks constructors, and the unknown that stands
+    /// for the kind.
+    Least(Kind, U),
+    /// The unknown the kind waits on.
+    Waits(U),
+}
+
+/// An arm of a `match`: its motive, the branch a constructor takes, the
+/// default branch, or the proof a `match` on a quotient holds that its
+/// branch gives one value for related values.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Arm {
+    Motive,
+    Constructor(u32),
+    Default,
+    Respects,
+}
+
+/// What the machine does next.
+#[derive(Clone, Copy)]
+enum Control<U> {
+    /// Evaluates a term in an environment.
+    Enter(ClosureNode),
+    /// Gives a value to what waits for it, which may need it forced.
+    Return(Value<U>),
+    /// Gives a value that is forced already to what waits for it.
+    Deliver(Value<U>),
+    /// Opens the head of a neutral one step.
+    Unfold(Neutral<U>),
+    /// The answer of `Unfold` for a neutral whose head does not open.
+    Kept(Neutral<U>),
+}
+
+/// What waits for a value: one level of the machine's stack. A level
+/// that waits for a value which then waits itself becomes the
+/// elimination of a neutral, and `Unfold` puts it back: the stack of an
+/// evaluation that stopped is the spine of a neutral.
+#[derive(Clone, Copy)]
+enum Pending<U> {
+    /// Eliminates the value: a call, a field, a `match` or a sequence
+    /// that stopped.
+    Eliminate(Elimination),
+    /// The `match` of a closure, whose scrutinee the value is. Apart
+    /// from `Eliminate` so that a `match` that reduces makes no closure
+    /// in the region.
+    Match(ClosureNode),
+    /// A sequence, `given` of whose names have their values, at the
+    /// statement of a cursor, whose value this is. `reads` says the
+    /// statement takes the value apart.
+    Statement {
+        closure: ClosureNode,
+        names: Frame,
+        given: u32,
+        cursor: u32,
+        /// How many names the sequence has: its frame holds as many
+        /// slots, which a collection keeps while they are filled.
+        slots: u32,
+        reads: bool,
+    },
+    /// Keeps the value in the cell of a suspension.
+    Forced(Suspended<U>),
+    /// Keeps the value in the cell of an unknown, as its solution there.
+    Solved(Flexible<U>),
+    /// The value is what the neutral eliminates, with its head opened:
+    /// the neutral's own elimination is run on it.
+    Opened(Neutral<U>),
+    /// The value is the weak head of what the neutral eliminates: the
+    /// neutral's own elimination is run on it, unless nothing opened.
+    /// `seen` is `Region::dependent` when the opening began.
+    Weak { neutral: Neutral<U>, seen: u32 },
+    /// Keeps the value as the answer of `Weak` for the neutral: in its
+    /// cell where it is a value that is no neutral and nothing read
+    /// since `seen` rests on a refinement, and as an answer otherwise.
+    Through { neutral: Neutral<U>, seen: u32 },
+    /// Keeps the value in the cell of a neutral, as the neutral opened.
+    Unfolded(Neutral<U>),
+    /// Opens the value until its head is none. `first` is the first
+    /// neutral opened, and `seen` is `Region::dependent` when the
+    /// opening began: where it ends at a value that is no neutral, with
+    /// nothing read that rests on a refinement, that value is the cell
+    /// of the first neutral, and the steps between are kept nowhere.
+    Opening {
+        first: Option<Neutral<U>>,
+        seen: u32,
+    },
+    /// The value is an argument of the call a neutral is, at a parameter
+    /// its list names, opened: the call does not unfold where it is a
+    /// piece that waits, and the measures from `measure` on are asked
+    /// otherwise.
+    Piece { neutral: Neutral<U>, measure: u32 },
+    /// The value is an operand of the call a neutral is, of a function
+    /// the rules compute on closed numbers (`numbers.rs`), opened: it
+    /// is kept in its slot of `opened`, and once the operands the
+    /// function reads are there the call is computed, or opened by its
+    /// definition where its equations say nothing of them. `seen` is
+    /// `Region::dependent` when the first operand began to open.
+    Operand {
+        neutral: Neutral<U>,
+        opened: Arguments,
+        position: u32,
+        seen: u32,
+    },
+    /// Gives the value forced.
+    Forcing,
+}
+
+const _: () = assert!(size_of::<Pending<luminus_terms::Unknown>>() <= 40);
+
+/// Whether a value is the weak head of whatever opens to it under every
+/// refinement: no neutral, no variable and no unknown, which may go on
+/// once a variable is defined or an unknown solved.
+fn is_whole<U>(value: Value<U>) -> bool {
+    !matches!(
+        value,
+        Value::Neutral(_) | Value::Local(_) | Value::Unknown(_) | Value::Suspended(_)
+    )
+}
+
+impl<U> Control<U> {
+    /// Shows each value the control holds.
+    fn each(&mut self, visitor: &mut dyn Visitor<U>) {
+        match self {
+            Self::Enter(closure) => closure.each(visitor),
+            Self::Return(value) | Self::Deliver(value) => visitor.value(value),
+            Self::Unfold(neutral) | Self::Kept(neutral) => visitor.neutral(neutral),
+        }
+    }
+}
+
+impl<U> Pending<U> {
+    /// Shows each value the level holds.
+    fn each(&mut self, visitor: &mut dyn Visitor<U>) {
+        match self {
+            Self::Eliminate(elimination) => elimination.each(visitor),
+            Self::Match(closure) => closure.each(visitor),
+            Self::Statement {
+                closure,
+                names,
+                slots,
+                ..
+            } => {
+                closure.each(visitor);
+                visitor.names(names, *slots);
+            }
+            Self::Forced(suspended) => visitor.suspended(suspended),
+            Self::Solved(flexible) => visitor.flexible(flexible),
+            Self::Opened(neutral)
+            | Self::Unfolded(neutral)
+            | Self::Weak { neutral, .. }
+            | Self::Through { neutral, .. }
+            | Self::Piece { neutral, .. } => visitor.neutral(neutral),
+            Self::Opening { first, .. } => {
+                if let Some(first) = first {
+                    visitor.neutral(first);
+                }
+            }
+            Self::Operand {
+                neutral, opened, ..
+            } => {
+                visitor.neutral(neutral);
+                visitor.arguments(opened);
+            }
+            Self::Forcing => {}
+        }
+    }
+
+    /// Whether it reads the value it waits for, which is then forced.
+    fn reads(&self) -> bool {
+        match self {
+            Self::Eliminate(_) | Self::Match(_) | Self::Opening { .. } | Self::Forcing => true,
+            Self::Statement { reads, .. } => *reads,
+            Self::Forced(_)
+            | Self::Solved(_)
+            | Self::Opened(_)
+            | Self::Weak { .. }
+            | Self::Through { .. }
+            | Self::Unfolded(_)
+            | Self::Piece { .. }
+            | Self::Operand { .. } => false,
+        }
+    }
+}
+
+impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
+    pub(crate) fn new(mut region: Region<U>, limits: Limits) -> Self {
+        region.clear();
+        let root = Instance(region.instances.push(InstanceNode {
+            source: Source(0),
+            under: None,
+        }));
+        Self {
+            region,
+            sources: vec![SourceNode {
+                block: None,
+                resolved: Vec::new(),
+            }],
+            root,
+            steps: limits.steps,
+            stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
+            pending: Vec::new(),
+            space: limits.space,
+            computing: true,
+            shortcuts: limits.tuning.shortcuts,
+            collection: limits.tuning.collection,
+            alive: 0,
+            dropped: 0,
+            running: false,
+            at_last: false,
+            solving: true,
+            own_blocks: Vec::new(),
+            rows_in_work: Vec::new(),
+            levels_aside: 0,
+            solved_seen: 0,
+        }
+    }
+
+    pub(crate) fn step(&mut self) -> Result<(), Wrong> {
+        self.steps = self.steps.checked_sub(1).ok_or(Wrong::Bound)?;
+        Ok(())
+    }
+
+    /// One level of a walk that nests, on a stack that grows: refused
+    /// where the stack may grow no more.
+    pub(crate) fn nested<T, E: From<Wrong>>(
+        &mut self,
+        inside: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        deeper(self, |state| &mut state.stack, inside).unwrap_or_else(|| Err(Wrong::Bound.into()))
+    }
+
+    pub(crate) fn block(&self, instance: Instance) -> Option<&'s Block> {
+        self.sources[self.region.instances[instance.0].source.0 as usize]
+            .block
+            .map(|block| &**block)
+    }
+
+    /// The value of a binding, for a rule that reads it: where the
+    /// binding is provisional, what is typed leans on it from here on.
+    /// None for a variable.
+    pub(crate) fn opened_local(
+        &mut self,
+        local: crate::rules::value::Local<U>,
+    ) -> Option<Value<U>> {
+        let node = &mut self.region.locals[local.0];
+        if node.provisional.is_some() {
+            node.relied = true;
+        }
+        if node.refined {
+            self.region.dependent = self.region.dependent.wrapping_add(1);
+        }
+        self.region.locals[local.0].value
+    }
+
+    /// Whether a definition is stated or known to be an action: one that
+    /// is not decided yet is read as none.
+    pub(crate) fn is_action<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => run.acts(global.member) == Some(true),
+            Some(block) => {
+                run.read(block, global.member, Part::Acts);
+                block.acts(global.member).is_action()
+            }
+        }
+    }
+
+    /// Whether a member is stated to give a proof at any arguments. O(1).
+    pub(crate) fn gives_proof<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> bool {
+        match self.sources[global.source.0 as usize].block {
+            None => run.root().gives_proof(global.member),
+            Some(block) => block.gives_proof(global.member),
+        }
+    }
+
+    /// A reading of a block that no block of the program imports: the
+    /// types the rules write themselves (`equality.rs`). The block is one
+    /// source of the check, however often it is asked. O(those blocks),
+    /// which are a handful.
+    pub(crate) fn reading_of(&mut self, block: &'s Arc<Block>) -> Result<Instance, Wrong> {
+        let address = Arc::as_ptr(block);
+        let known = self.own_blocks.iter().find(|own| own.0 == address);
+        let source = match known {
+            Some(&(_, source)) => source,
+            None => {
+                let source = Source(self.sources.len() as u32);
+                self.sources.push(SourceNode {
+                    block: Some(block),
+                    resolved: Vec::new(),
+                });
+                self.own_blocks.push((address, source));
+                source
+            }
+        };
+        let root = self.root;
+        self.instance_under(root, None, source)
+    }
+
+    /// The block of a source; none for the block in work.
+    pub(crate) fn block_at(&self, source: Source) -> Option<&'s Arc<Block>> {
+        self.sources[source.0 as usize].block
+    }
+
+    /// The block of a member; none for the block in work.
+    pub(crate) fn block_of(&self, global: Global) -> Option<&'s Arc<Block>> {
+        self.sources[global.source.0 as usize].block
+    }
+
+    /// The mention an instance is read under; none for the block in work.
+    pub(crate) fn under(&self, instance: Instance) -> Option<(Instance, Option<Site>)> {
+        self.region.instances[instance.0].under
+    }
+
+    pub(crate) fn form<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        instance: Instance,
+        term: Term,
+    ) -> Form<'a, U>
+    where
+        's: 'a,
+    {
+        match self.block(instance) {
+            None => run.root().form(term),
+            Some(block) => block.form(term).with_unknown(|never| match never {}),
+        }
+    }
+
+    /// The branch a `match` takes for the constructor of a number: its
+    /// own, or the default one.
+    fn branch<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        closure: ClosureNode,
+        arm: Arm,
+    ) -> Result<BranchForm<'a>, Wrong>
+    where
+        's: 'a,
+    {
+        let Form::Match {
+            motive,
+            branches,
+            default,
+            respects,
+            ..
+        } = self.form(run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let branch = match arm {
+            Arm::Motive => Some(motive),
+            Arm::Constructor(number) => branches.get(number).or(default),
+            Arm::Default => default,
+            Arm::Respects => respects,
+        };
+        Ok(self.branch_form(run, closure.instance, branch.ok_or(Wrong::Malformed)?))
+    }
+
+    /// The kind of a function or of a function type, how many binders it
+    /// has, and its body or its result. A tuple type has its fields for
+    /// binders and nothing under them.
+    pub(crate) fn shape<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<(Kinded<U>, usize, Option<Term>), Wrong> {
+        match self.form(run, closure.instance, closure.term) {
+            Form::TupleType { binders } => Ok((Kinded::Is(Kind::Runs), binders.len(), None)),
+            Form::FunctionType {
+                kind,
+                binders,
+                result: inside,
+            }
+            | Form::Function {
+                kind,
+                binders,
+                body: inside,
+            } => Ok((kind, binders.len(), Some(inside))),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The kind of a function or of a function type, as far as it is
+    /// found. This is the one read of a kind: every rule that needs one
+    /// comes through it (`count.rs`, `kind_read` and `kind_of_class`).
+    pub(crate) fn kind<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Kinding<U>, Wrong> {
+        Ok(match self.shape(run, closure)?.0 {
+            Kinded::Is(kind) => Kinding::Is(kind),
+            Kinded::Waits(unknown) => match run.kind_found(unknown) {
+                Some((kind, true)) => Kinding::Is(kind),
+                Some((kind, false)) => Kinding::Least(kind, unknown),
+                None => Kinding::Waits(unknown),
+            },
+        })
+    }
+
+    pub(crate) fn binder<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+        position: usize,
+    ) -> Result<Binder, Wrong> {
+        match self.form(run, closure.instance, closure.term) {
+            Form::FunctionType { binders, .. }
+            | Form::Function { binders, .. }
+            | Form::TupleType { binders }
+                if position < binders.len() =>
+            {
+                Ok(binders.get(position))
+            }
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The text of a name of the block a closure reads.
+    pub(crate) fn text<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        closure: ClosureNode,
+        name: luminus_terms::Name,
+    ) -> &'a str
+    where
+        's: 'a,
+    {
+        match self.block(closure.instance) {
+            None => run.root().text(name),
+            Some(block) => block.text(name),
+        }
+    }
+
+    /// The branches of the `match` of a closure: the number of the
+    /// constructor of each and how many fields it binds, its hypotheses
+    /// aside, in the order of the numbers, and whether there is a default
+    /// one. The proof a `match` on a quotient holds is no branch of
+    /// these: no value reads it.
+    pub(crate) fn match_branches<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<(Vec<(u32, usize)>, bool), Wrong> {
+        let Form::Match {
+            branches, default, ..
+        } = self.form(run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let written = branches
+            .iter()
+            .map(|(number, branch)| {
+                let form = self.branch_form(run, closure.instance, branch);
+                (number, form.names.len() - form.hypotheses.len())
+            })
+            .collect();
+        Ok((written, default.is_some()))
+    }
+
+    /// The body of an arm of the `match` of a closure at values for the
+    /// names it binds.
+    pub(crate) fn enter_branch<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        arm: Arm,
+        values: &[Value<U>],
+    ) -> Result<Value<U>, Wrong> {
+        let body = self.branch_body(run, closure, arm, values)?;
+        self.evaluate(run, body.instance, body.term, body.environment)
+    }
+
+    /// The body of an arm of the `match` of a closure, with the
+    /// environment of values for the fields it binds and of new
+    /// variables for its hypotheses, not evaluated.
+    pub(crate) fn branch_body<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        arm: Arm,
+        values: &[Value<U>],
+    ) -> Result<ClosureNode, Wrong> {
+        let form = self.branch(run, closure, arm)?;
+        if form.names.len() - form.hypotheses.len() != values.len() {
+            return Err(Wrong::Malformed);
+        }
+        let given = self.region.reserve(values.len());
+        for (position, value) in values.iter().enumerate() {
+            self.region.give(given.start + position as u32, *value);
+        }
+        let environment = self.under_names(
+            run,
+            closure.instance,
+            closure.environment,
+            given.start,
+            form,
+        )?;
+        Ok(ClosureNode {
+            instance: closure.instance,
+            term: form.body,
+            environment,
+        })
+    }
+
+    /// The environment of the body of a branch: its fields, which are in
+    /// the region from `fields` on, then its hypotheses. A branch with no
+    /// hypothesis has its frame over the fields where they are. One with
+    /// some has a frame of its own: the fields copied, then for each
+    /// hypothesis a new variable of the type the branch states, which is
+    /// evaluated only where a rule asks it. A hypothesis is a proof, so
+    /// which variable stands for it changes no comparison.
+    ///
+    /// Time and space: O(1) with no hypothesis, else O(the names).
+    pub(crate) fn under_names<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        outside: Environment,
+        fields: u32,
+        form: luminus_terms::BranchForm<'_>,
+    ) -> Result<Environment, Wrong> {
+        let names = form.names.len() as u32;
+        let count = names - form.hypotheses.len() as u32;
+        if form.hypotheses.is_empty() {
+            let frame = self.region.frame_over(outside, fields);
+            return Ok(Environment::of(outside, frame, count));
+        }
+        let frame = self.region.frame(outside, names as usize);
+        let start = self.region.frames[frame.0].start;
+        for field in 0..count {
+            let value = self.region.value(fields + field).ok_or(Wrong::Malformed)?;
+            self.region.give(start + field, value);
+        }
+        self.hypotheses(run, instance, outside, frame, count, form.hypotheses)?;
+        Ok(Environment::of(outside, frame, names))
+    }
+
+    /// Gives the values of a frame after its first `before` a new
+    /// variable for each hypothesis, of the type stated for it under the
+    /// values before it.
+    pub(crate) fn hypotheses<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        outside: Environment,
+        frame: crate::rules::value::Frame,
+        before: u32,
+        types: luminus_terms::Terms<'_>,
+    ) -> Result<(), Wrong> {
+        let start = self.region.frames[frame.0].start;
+        for (position, type_) in types.iter().enumerate() {
+            let at = before + position as u32;
+            let inside = Environment::of(outside, frame, at);
+            let type_ = self.argument(run, instance, type_, inside)?;
+            let variable = self.region.local(type_);
+            self.region.give(start + at, variable);
+        }
+        Ok(())
+    }
+
+    /// The value of a branch of the block in work at values for its
+    /// fields, with new variables for its hypotheses.
+    pub(crate) fn branch_at<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        branch: luminus_terms::Branch,
+        environment: Environment,
+        fields: &[Value<U>],
+    ) -> Result<Value<U>, Wrong> {
+        let instance = self.root;
+        let form = self.branch_form(run, instance, branch);
+        if form.fields() != fields.len() {
+            return Err(Wrong::Malformed);
+        }
+        let given = self.region.reserve(fields.len());
+        for (position, value) in fields.iter().enumerate() {
+            self.region.give(given.start + position as u32, *value);
+        }
+        let inside = self.under_names(run, instance, environment, given.start, form)?;
+        self.evaluate(run, instance, form.body, inside)
+    }
+
+    /// The free range of the term of a closure.
+    pub(crate) fn free_range<R: Run<'s, Unknown = U>>(&self, run: &R, closure: ClosureNode) -> u32 {
+        match self.block(closure.instance) {
+            None => run.root().free_range(closure.term),
+            Some(block) => block.free_range(closure.term),
+        }
+    }
+
+    /// Whether two closures read one term of one block.
+    pub(crate) fn same_term(&self, left: ClosureNode, right: ClosureNode) -> bool {
+        let source = |closure: ClosureNode| self.region.instances[closure.instance.0].source;
+        left.term == right.term && self.same_block(source(left), source(right))
+    }
+
+    pub(crate) fn same_block(&self, left: Source, right: Source) -> bool {
+        match (
+            self.sources[left.0 as usize].block,
+            self.sources[right.0 as usize].block,
+        ) {
+            (None, None) => true,
+            (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+            _ => false,
+        }
+    }
+
+    /// Whether a member is of the block in work.
+    pub(crate) fn own(&self, global: Global) -> bool {
+        self.sources[global.source.0 as usize].block.is_none()
+    }
+
+    pub(crate) fn same_global(&self, left: Global, right: Global) -> bool {
+        left.member == right.member && self.same_block(left.source, right.source)
+    }
+
+    /// The member a mention names. O(1); the first reading of a slot of a
+    /// block's imports adds the block it names to those of the check.
+    pub(crate) fn resolve<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        target: Target,
+    ) -> Global {
+        let source = self.region.instances[instance.0].source;
+        let import = match target {
+            Target::Own(member) => return Global { source, member },
+            Target::Imported(import) => import,
+        };
+        let node = &self.sources[source.0 as usize];
+        if let Some(Some(global)) = node.resolved.get(import.index()) {
+            return *global;
+        }
+        let (block, member) = match node.block {
+            None => run.imported(import),
+            Some(block) => {
+                let block: &'s Block = block;
+                block.imported(import)
+            }
+        };
+        let global = Global {
+            source: Source(self.sources.len() as u32),
+            member,
+        };
+        self.sources.push(SourceNode {
+            block: Some(block),
+            resolved: Vec::new(),
+        });
+        let resolved = &mut self.sources[source.0 as usize].resolved;
+        if resolved.len() <= import.index() {
+            resolved.resize(import.index() + 1, None);
+        }
+        resolved[import.index()] = Some(global);
+        global
+    }
+
+    /// What a member is, read for one part of it. Every read of a member
+    /// of another block goes through here and `constructors`, and is told
+    /// to whoever runs the rules.
+    pub(crate) fn declaration<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        global: Global,
+        part: Part,
+    ) -> Option<Declaration> {
+        match self.sources[global.source.0 as usize].block {
+            None => run.declared(global.member),
+            Some(block) => {
+                run.read(block, global.member, part);
+                block.declaration(global.member)
+            }
+        }
+    }
+
+    pub(crate) fn constructors<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        former: Global,
+    ) -> Vec<luminus_terms::Member> {
+        match self.sources[former.source.0 as usize].block {
+            None => run.root().constructors(former.member).to_vec(),
+            Some(block) => {
+                run.read(block, former.member, Part::Constructors);
+                block.constructors(former.member).to_vec()
+            }
+        }
+    }
+
+    pub(crate) fn height<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> u32 {
+        match self.sources[global.source.0 as usize].block {
+            None => run.root().height(global.member),
+            Some(block) => block.height(global.member),
+        }
+    }
+
+    /// The declared type of a member mentioned at a site of an instance.
+    pub(crate) fn declared_type<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        global: Global,
+        at: Instance,
+        site: Option<Site>,
+    ) -> Result<Value<U>, Wrong> {
+        let declaration = self
+            .declaration(run, global, Part::Type)
+            .ok_or(Wrong::Undeclared)?;
+        let instance = self.instance_of(run, global, at, site)?;
+        self.evaluate(run, instance, declaration.type_(), Environment::EMPTY)
+    }
+
+    pub(crate) fn lookup(
+        &self,
+        mut environment: Environment,
+        mut index: u32,
+    ) -> Result<Value<U>, Wrong> {
+        loop {
+            let frame = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0];
+            if index < environment.visible {
+                let position = frame.start + environment.visible - 1 - index;
+                return self.region.value(position).ok_or(Wrong::Malformed);
+            }
+            index -= environment.visible;
+            environment = frame.parent;
+        }
+    }
+
+    /// An environment without its `under` innermost values. O(1) for each
+    /// frame it leaves. Where it takes every visible value of a frame the
+    /// answer is the environment outside that frame, which is the same
+    /// scope (`Environment::of`).
+    pub(crate) fn outside(
+        &self,
+        mut environment: Environment,
+        mut under: u32,
+    ) -> Result<Environment, Wrong> {
+        while under >= environment.visible && under > 0 {
+            under -= environment.visible;
+            environment = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].parent;
+        }
+        environment.visible -= under;
+        Ok(environment)
+    }
+
+    pub(crate) fn evaluate<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        term: Term,
+        environment: Environment,
+    ) -> Result<Value<U>, Wrong> {
+        let closure = ClosureNode {
+            instance,
+            term,
+            environment,
+        };
+        self.machine(run, None, Control::Enter(closure))
+    }
+
+    /// Runs the machine from one control until what it pushed is gone,
+    /// `first` being pushed before anything. What it refuses leaves the
+    /// stack as it found it.
+    fn machine<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        first: Option<Pending<U>>,
+        control: Control<U>,
+    ) -> Result<Value<U>, Wrong> {
+        let base = self.pending.len();
+        let outermost = !self.running;
+        if outermost {
+            self.running = true;
+            self.region.run_begins();
+            self.alive = 0;
+            self.dropped = 0;
+        }
+        self.pending.extend(first);
+        let mut result = self.turns(run, base, outermost, control);
+        if result.is_err() {
+            self.pending.truncate(base);
+        }
+        if outermost {
+            self.running = false;
+            // What the run made decides, and not what it still holds:
+            // what is left for the checks after it is then the same
+            // however often it collected on the way.
+            if let Ok(value) = &mut result
+                && self.region.young_nodes() + self.dropped > self.collection.after
+            {
+                let mut control = Control::Deliver(*value);
+                self.collect(&mut control);
+                if let Control::Deliver(moved) = control {
+                    *value = moved;
+                }
+            }
+            self.region.run_ends();
+        }
+        result
+    }
+
+    /// Drops what the run in work made and nothing reaches
+    /// (`collect.rs`). The control and the stack of the machine are all
+    /// a run holds between two turns.
+    fn collect(&mut self, control: &mut Control<U>) {
+        let mut pending = std::mem::take(&mut self.pending);
+        let made = self.region.young_nodes();
+        self.region.collect(&mut |visitor| {
+            control.each(visitor);
+            for waiting in &mut pending {
+                waiting.each(visitor);
+            }
+        });
+        self.pending = pending;
+        self.alive = self.region.young_nodes();
+        self.dropped += made - self.alive;
+    }
+
+    /// The bytes the check holds in its region and on the stack of the
+    /// machine.
+    fn held(&self) -> usize {
+        self.region.bytes() + self.pending.len() * size_of::<Pending<U>>()
+    }
+
+    /// At the head of a turn of the outermost run: collects where the
+    /// young part grew past what the last collection left, and refuses
+    /// where the check holds more than its bound after a collection.
+    /// The bound is asked at turns that do not depend on when a
+    /// collection runs, and always after one, so what is refused does
+    /// not depend on it either.
+    fn collect_at(&mut self, turn: u32, control: &mut Control<U>) -> Result<(), Wrong> {
+        const EVERY: u32 = 256;
+        let over = turn.is_multiple_of(EVERY) && self.held() > self.space;
+        let due = self.collection.during == 0
+            || (turn.is_multiple_of(EVERY)
+                && self.region.young_nodes() >= self.collection.during.max(4 * self.alive));
+        if over || due {
+            self.collect(control);
+        }
+        if over && self.held() > self.space {
+            return Err(Wrong::Bound);
+        }
+        Ok(())
+    }
+
+    /// The loop of the machine. A neutral whose head does not open is
+    /// its own answer.
+    fn turns<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        base: usize,
+        outermost: bool,
+        mut control: Control<U>,
+    ) -> Result<Value<U>, Wrong> {
+        let mut turn = 0u32;
+        loop {
+            // A value moves only here, where no turn is in work, and
+            // only in the outermost run: a nested one is inside a turn.
+            if outermost {
+                turn = turn.wrapping_add(1);
+                self.collect_at(turn, &mut control)?;
+            }
+            control = match control {
+                Control::Enter(closure) => self.enter(run, closure)?,
+                Control::Unfold(neutral) => self.unfold(run, neutral, 0, true)?,
+                Control::Return(value) => match self.pending.last() {
+                    Some(top) if self.pending.len() > base && top.reads() => {
+                        self.forced(run, value)?
+                    }
+                    _ => Control::Deliver(value),
+                },
+                Control::Deliver(value) => {
+                    if self.pending.len() == base {
+                        return Ok(value);
+                    }
+                    let top = self.pending.pop().ok_or(Wrong::Malformed)?;
+                    self.resume(run, top, value)?
+                }
+                Control::Kept(neutral) => {
+                    if self.pending.len() == base {
+                        return Ok(Value::Neutral(neutral));
+                    }
+                    match self.pending.pop().ok_or(Wrong::Malformed)? {
+                        Pending::Opened(outer) => Control::Kept(outer),
+                        Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
+                        top => self.resume(run, top, Value::Neutral(neutral))?,
+                    }
+                }
+            };
+        }
+    }
+
+    /// One step of a term: its value, or what it waits for pushed and
+    /// the term to go on with.
+    fn enter<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+    ) -> Result<Control<U>, Wrong> {
+        self.step()?;
+        let ClosureNode {
+            instance,
+            term,
+            environment,
+        } = closure;
+        let inside = |term| ClosureNode {
+            instance,
+            term,
+            environment,
+        };
+        let value = match self.form(run, instance, term) {
+            Form::Variable(index) => self.lookup(environment, index)?,
+            Form::Mention(target, site) => self.mention(run, instance, target, site)?,
+            Form::Sort(class, site) => Value::Sort(class, self.sort_level(run, instance, site)?),
+            Form::FunctionType { .. } => Value::FunctionType(self.region.closure(closure)),
+            Form::Function { .. } => Value::Function(self.region.closure(closure)),
+            Form::TupleType { .. } => Value::TupleType(self.region.closure(closure)),
+            Form::Tuple { fields } => {
+                let given = self.region.reserve(fields.len());
+                for (position, field) in fields.iter().enumerate() {
+                    let value = self.argument(run, instance, field, environment)?;
+                    self.region.give(given.start + position as u32, value);
+                }
+                self.region.tuple(given)
+            }
+            Form::Projection { value, field } => {
+                self.pending
+                    .push(Pending::Eliminate(Elimination::Project(field)));
+                return Ok(Control::Enter(inside(value)));
+            }
+            Form::Sequence { statements, .. } => {
+                let frame = self.region.frame(environment, statements.slots() as usize);
+                return self.sequence_from(run, closure, frame, 0, None, None);
+            }
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => {
+                let magnitude = self.region.magnitude(magnitude);
+                // A number whose type is the `Natural` itself is of it;
+                // any other is an integer of a fixed type, which its
+                // rule checked.
+                let natural = match self.form(run, instance, type_) {
+                    Form::Mention(target, site) => {
+                        let global = self.resolve(run, instance, target);
+                        (self.known(run, global) == Some(Known::Natural)).then_some((global, site))
+                    }
+                    _ => None,
+                };
+                match natural {
+                    Some((global, site)) => {
+                        let Value::Rigid(of) = self.region.rigid(RigidNode {
+                            global,
+                            at: instance,
+                            site,
+                            arguments: None,
+                        }) else {
+                            return Err(Wrong::Malformed);
+                        };
+                        self.region.literal(LiteralNode::Natural { of, magnitude })
+                    }
+                    None => {
+                        let of = self.argument(run, instance, type_, environment)?;
+                        self.region.literal(LiteralNode::Word {
+                            of,
+                            negative,
+                            magnitude,
+                        })
+                    }
+                }
+            }
+            Form::Offset { type_, by, rest } => {
+                let Form::Mention(target, site) = self.form(run, instance, type_) else {
+                    return Err(Wrong::Malformed);
+                };
+                let global = self.resolve(run, instance, target);
+                if self.known(run, global) != Some(Known::Natural) {
+                    return Err(Wrong::Malformed);
+                }
+                let Value::Rigid(of) = self.region.rigid(RigidNode {
+                    global,
+                    at: instance,
+                    site,
+                    arguments: None,
+                }) else {
+                    return Err(Wrong::Malformed);
+                };
+                let by = self.region.magnitude(by);
+                let rest = self.argument(run, instance, rest, environment)?;
+                self.region.literal(LiteralNode::Offset { of, by, rest })
+            }
+            Form::List { type_, items } => {
+                // The type of a list is its `type` at the type of its
+                // values, written out.
+                let Form::Application {
+                    function,
+                    arguments,
+                } = self.form(run, instance, type_)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let Form::Mention(target, site) = self.form(run, instance, function) else {
+                    return Err(Wrong::Malformed);
+                };
+                let global = self.resolve(run, instance, target);
+                if self.known(run, global) != Some(Known::List) {
+                    return Err(Wrong::Malformed);
+                }
+                let parameters = self.region.reserve(arguments.len());
+                for (position, argument) in arguments.iter().enumerate() {
+                    let value = self.argument(run, instance, argument, environment)?;
+                    self.region.give(parameters.start + position as u32, value);
+                }
+                let Value::Rigid(of) = self.region.rigid(RigidNode {
+                    global,
+                    at: instance,
+                    site,
+                    arguments: Some(parameters),
+                }) else {
+                    return Err(Wrong::Malformed);
+                };
+                let given = self.region.reserve(items.len());
+                for (position, item) in items.iter().enumerate() {
+                    let value = self.argument(run, instance, item, environment)?;
+                    self.region.give(given.start + position as u32, value);
+                }
+                self.region.literal(LiteralNode::List { of, items: given })
+            }
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                let node = crate::rules::value::CastNode {
+                    from: self.argument(run, instance, from, environment)?,
+                    to: self.argument(run, instance, to, environment)?,
+                    value: self.argument(run, instance, value, environment)?,
+                    proof: Some(self.argument(run, instance, proof, environment)?),
+                };
+                self.region.cast(node)
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                let node = crate::rules::value::ApNode {
+                    family: self.argument(run, instance, family, environment)?,
+                    left: self.argument(run, instance, left, environment)?,
+                    right: self.argument(run, instance, right, environment)?,
+                    proof: self.argument(run, instance, proof, environment)?,
+                };
+                self.region.ap(node)
+            }
+            Form::Unknown { unknown, under } => {
+                let environment = self.outside(environment, under)?;
+                match run.solution(unknown) {
+                    Some(solution) => {
+                        return Ok(Control::Enter(ClosureNode {
+                            instance,
+                            term: solution,
+                            environment,
+                        }));
+                    }
+                    None => {
+                        let flexible = self.region.flexibles.push(FlexibleNode {
+                            unknown,
+                            environment,
+                            solved: None,
+                        });
+                        Value::Unknown(Flexible(flexible))
+                    }
+                }
+            }
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                let given = self.region.reserve(arguments.len());
+                for (position, argument) in arguments.iter().enumerate() {
+                    let value = self.argument(run, instance, argument, environment)?;
+                    self.region.give(given.start + position as u32, value);
+                }
+                self.pending
+                    .push(Pending::Eliminate(Elimination::Apply(given)));
+                return Ok(Control::Enter(inside(function)));
+            }
+            Form::Match { scrutinee, .. } => {
+                self.pending.push(Pending::Match(closure));
+                return Ok(Control::Enter(inside(scrutinee)));
+            }
+        };
+        Ok(Control::Return(value))
+    }
+
+    /// One step of forcing a value that what waits on top reads: the
+    /// value where nothing of it is suspended, or what computes it.
+    fn forced<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+    ) -> Result<Control<U>, Wrong> {
+        Ok(match value {
+            Value::Suspended(suspended) => {
+                let node = self.region.suspensions[suspended.0];
+                match node.forced {
+                    Some(forced) => Control::Return(forced),
+                    None => {
+                        self.pending.push(Pending::Forced(suspended));
+                        Control::Enter(node.closure)
+                    }
+                }
+            }
+            Value::Unknown(flexible) => match self.solving(run, flexible) {
+                Some(control) => control,
+                None => Control::Deliver(value),
+            },
+            Value::Neutral(neutral)
+                if matches!(self.region.neutrals[neutral.0].head, Head::Unknown(_)) =>
+            {
+                Control::Unfold(neutral)
+            }
+            _ => Control::Deliver(value),
+        })
+    }
+
+    /// The value of the solution of an unknown in its environment, kept
+    /// once computed; none while it is not solved.
+    fn solving<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        flexible: Flexible<U>,
+    ) -> Option<Control<U>> {
+        let node = self.region.flexibles[flexible.0];
+        if let Some(solved) = node.solved {
+            return Some(Control::Return(solved));
+        }
+        let solution = run.solution(node.unknown)?;
+        self.pending.push(Pending::Solved(flexible));
+        Some(Control::Enter(ClosureNode {
+            instance: self.root,
+            term: solution,
+            environment: node.environment,
+        }))
+    }
+
+    /// Gives a value to what waited for it.
+    fn resume<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        waiting: Pending<U>,
+        value: Value<U>,
+    ) -> Result<Control<U>, Wrong> {
+        Ok(match waiting {
+            Pending::Eliminate(Elimination::Apply(arguments)) => {
+                self.apply(run, value, arguments)?
+            }
+            Pending::Eliminate(Elimination::Project(field)) => {
+                Control::Return(self.field(run, value, field)?)
+            }
+            Pending::Eliminate(Elimination::Match(made)) => {
+                let closure = self.region.closures[made.0];
+                self.scrutinize(run, value, closure, Some(made))?
+            }
+            Pending::Eliminate(Elimination::Take(stopped, cursor)) => {
+                let stopped = self.region.closures[stopped.0];
+                self.sequence_taken_up(run, stopped, cursor, value)?
+            }
+            Pending::Match(closure) => self.scrutinize(run, value, closure, None)?,
+            Pending::Statement {
+                closure,
+                names,
+                given,
+                cursor,
+                ..
+            } => self.sequence_from(run, closure, names, given, Some(cursor), Some(value))?,
+            Pending::Forced(suspended) => {
+                self.region.force(suspended, value);
+                Control::Return(value)
+            }
+            Pending::Solved(flexible) => {
+                self.region.solve(flexible, value);
+                Control::Return(value)
+            }
+            Pending::Opened(neutral) => self.opened(neutral, value),
+            Pending::Weak { neutral, seen } => {
+                let node = self.region.neutrals[neutral.0];
+                match node.elimination {
+                    Some(elimination) if node.of.map(Value::Neutral) != Some(value) => {
+                        self.pending.push(Pending::Through { neutral, seen });
+                        self.pending.push(Pending::Eliminate(elimination));
+                        Control::Deliver(value)
+                    }
+                    // Nothing of what it eliminates opened: it waits,
+                    // until what a value may wait on changes.
+                    _ => {
+                        let now = self.region.settled;
+                        if self.region.stuck.get(neutral).map(|kept| kept >> 1) != Some(now) {
+                            let floor = self.region.stuck.len();
+                            self.region.stuck.insert_since(neutral, now << 1, floor);
+                        }
+                        Control::Kept(neutral)
+                    }
+                }
+            }
+            Pending::Through { neutral, seen } => {
+                if is_whole(value) && self.region.dependent == seen {
+                    self.region.unfold_whole(neutral, value);
+                } else {
+                    self.region.through.insert(neutral, value);
+                }
+                Control::Return(value)
+            }
+            Pending::Unfolded(neutral) => {
+                self.region.unfold(neutral, value);
+                Control::Return(value)
+            }
+            Pending::Opening { first, seen } => match value {
+                Value::Neutral(neutral) => {
+                    self.step()?;
+                    let first = first.or(Some(neutral));
+                    self.pending.push(Pending::Opening { first, seen });
+                    self.towards_weak_head(run, neutral)
+                }
+                Value::Local(local) => match self.opened_local(local) {
+                    Some(opened) => {
+                        self.step()?;
+                        self.pending.push(Pending::Opening { first, seen });
+                        Control::Return(opened)
+                    }
+                    None => Control::Deliver(value),
+                },
+                _ => {
+                    if let Some(first) = first
+                        && is_whole(value)
+                        && self.region.dependent == seen
+                        && self.region.neutrals[first.0].unfolded != Some(value)
+                    {
+                        self.region.unfold_whole(first, value);
+                    }
+                    Control::Deliver(value)
+                }
+            },
+            Pending::Piece { neutral, measure } => {
+                let waits = match value {
+                    Value::Neutral(piece) => {
+                        let node = self.region.neutrals[piece.0];
+                        matches!(node.head, Head::Local(_))
+                            && matches!(
+                                node.elimination,
+                                Some(Elimination::Project(_) | Elimination::Apply(_))
+                            )
+                    }
+                    _ => false,
+                };
+                match waits {
+                    true => Control::Kept(neutral),
+                    false => self.unfold(run, neutral, measure, false)?,
+                }
+            }
+            Pending::Operand {
+                neutral,
+                opened,
+                position,
+                seen,
+            } => {
+                let call = self.computed_call(run, neutral).ok_or(Wrong::Malformed)?;
+                // A number more than a value is opened through the
+                // value too, so an operand is one closed part over what
+                // is no number, however it was written.
+                if let Some(under) = self.operand_opened(run, opened.start + position, value) {
+                    self.pending.push(Pending::Operand {
+                        neutral,
+                        opened,
+                        position,
+                        seen,
+                    });
+                    self.pending.push(self.opening());
+                    return Ok(Control::Return(under));
+                }
+                if position + 1 < Self::operands_read(&call) {
+                    self.pending.push(Pending::Operand {
+                        neutral,
+                        opened,
+                        position: position + 1,
+                        seen,
+                    });
+                    self.pending.push(self.opening());
+                    Control::Return(self.operand(&call, position + 1)?)
+                } else {
+                    match self.operate(run, &call, opened)? {
+                        Some(computed) => {
+                            self.step()?;
+                            // What the operands read of a refinement
+                            // the answer rests on: it is then no cell.
+                            if self.region.dependent == seen {
+                                self.region.unfold(neutral, computed);
+                            }
+                            Control::Return(computed)
+                        }
+                        None => self.unfold(run, neutral, 0, false)?,
+                    }
+                }
+            }
+            Pending::Forcing => Control::Deliver(value),
+        })
+    }
+
+    /// A sequence from one of its statements on, the first where no
+    /// cursor is given: each statement is evaluated into its names, and
+    /// the result goes on. `closure` is the sequence in the environment
+    /// around it, `frame` holds its names, of which `given` have their
+    /// values, and `taken` is the value of the statement at `cursor`
+    /// where it is known already, forced where the statement takes it
+    /// apart. A statement whose value is not known waits for it on the
+    /// machine's stack. A statement that takes apart a value which waits
+    /// stops the sequence there, as a neutral.
+    fn sequence_from<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        closure: ClosureNode,
+        frame: Frame,
+        mut given: u32,
+        cursor: Option<u32>,
+        mut taken: Option<Value<U>>,
+    ) -> Result<Control<U>, Wrong> {
+        let ClosureNode {
+            instance,
+            term,
+            environment,
+        } = closure;
+        let Form::Sequence { statements, result } = self.form(run, instance, term) else {
+            return Err(Wrong::Malformed);
+        };
+        let slots = statements.slots();
+        let start = self.region.frames[frame.0].start;
+        let mut cursor = cursor.map_or(statements.start(), |word| statements.at(word));
+        while let Some((statement, next)) = statements.read(cursor) {
+            let inside = Environment::of(environment, frame, given);
+            let written = match statement {
+                SequenceStatement::Bind { value, .. }
+                | SequenceStatement::Open { value, .. }
+                | SequenceStatement::Take { value, .. } => value,
+            };
+            let Some(value) = taken.take() else {
+                self.step()?;
+                self.pending.push(Pending::Statement {
+                    closure,
+                    names: frame,
+                    given,
+                    cursor: cursor.word(),
+                    slots,
+                    reads: !matches!(statement, SequenceStatement::Bind { .. }),
+                });
+                return Ok(Control::Enter(ClosureNode {
+                    instance,
+                    term: written,
+                    environment: inside,
+                }));
+            };
+            match statement {
+                SequenceStatement::Bind { .. } => {
+                    self.region.give(start + given, value);
+                    given += 1;
+                }
+                SequenceStatement::Open { names, .. } => {
+                    let fields = names.len() as u32;
+                    for field in 0..fields {
+                        let projected = self.field(run, value, field)?;
+                        self.region.give(start + given + field, projected);
+                    }
+                    given += fields;
+                }
+                SequenceStatement::Take {
+                    constructor,
+                    names,
+                    hypotheses,
+                    others,
+                    default,
+                    ..
+                } => {
+                    let fields = (names.len() - hypotheses.len()) as u32;
+                    let rigid = match self.constructor_form(run, value)? {
+                        Value::Rigid(rigid) => self.region.rigids[rigid.0],
+                        stuck => {
+                            let stopped = self.region.closure(ClosureNode {
+                                instance,
+                                term,
+                                environment: inside,
+                            });
+                            let taken = Elimination::Take(stopped, cursor.word());
+                            return Ok(Control::Return(self.eliminated(stuck, taken)?));
+                        }
+                    };
+                    let Some(Declaration::Constructor { number, .. }) =
+                        self.declaration(run, rigid.global, Part::Kind)
+                    else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let arguments = rigid.arguments.unwrap_or(Arguments::NONE);
+                    if number != constructor {
+                        let branch = others.get(number).or(default).ok_or(Wrong::Malformed)?;
+                        let form = self.branch_form(run, instance, branch);
+                        return Ok(Control::Enter(
+                            self.under_fields(run, instance, form, inside, arguments)?,
+                        ));
+                    }
+                    // The fields are the last arguments: the parameters
+                    // of the type come before them.
+                    let parameters = arguments
+                        .count
+                        .checked_sub(fields)
+                        .ok_or(Wrong::Malformed)?;
+                    for field in 0..fields {
+                        let value = self.region.value(arguments.start + parameters + field);
+                        self.region
+                            .give(start + given + field, value.ok_or(Wrong::Malformed)?);
+                    }
+                    given += fields;
+                    self.hypotheses(run, instance, environment, frame, given, hypotheses)?;
+                    given += hypotheses.len() as u32;
+                }
+            }
+            cursor = next;
+        }
+        if given != slots {
+            return Err(Wrong::Malformed);
+        }
+        Ok(Control::Enter(ClosureNode {
+            instance,
+            term: result,
+            environment: Environment::of(environment, frame, slots),
+        }))
+    }
+
+    /// A sequence that stopped at a statement, taken up now that the
+    /// value the statement takes apart is known: the names bound before
+    /// the statement are copied into a frame of its own, since the frame
+    /// they stand in may be taken up again at another value. O(those
+    /// names) beside the statements that follow.
+    fn sequence_taken_up<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        stopped: ClosureNode,
+        cursor: u32,
+        value: Value<U>,
+    ) -> Result<Control<U>, Wrong> {
+        let Form::Sequence { statements, .. } = self.form(run, stopped.instance, stopped.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let given = self.names_before(run, stopped, cursor)?;
+        // The environment of the names bound before is the frame of the
+        // sequence with those names visible, or, with none, the
+        // environment around the sequence.
+        let (outside, before) = if given == 0 {
+            (stopped.environment, 0)
+        } else {
+            let frame = stopped.environment.frame.ok_or(Wrong::Malformed)?;
+            let node = self.region.frames[frame.0];
+            (node.parent, node.start)
+        };
+        let frame = self.region.frame(outside, statements.slots() as usize);
+        let start = self.region.frames[frame.0].start;
+        for name in 0..given {
+            let bound = self.region.value(before + name).ok_or(Wrong::Malformed)?;
+            self.region.give(start + name, bound);
+        }
+        let closure = ClosureNode {
+            environment: outside,
+            ..stopped
+        };
+        self.sequence_from(run, closure, frame, given, Some(cursor), Some(value))
+    }
+
+    /// How many names the statements of a sequence bind before the
+    /// statement at a cursor. O(those statements).
+    pub(crate) fn names_before<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        sequence: ClosureNode,
+        cursor: u32,
+    ) -> Result<u32, Wrong> {
+        let Form::Sequence { statements, .. } = self.form(run, sequence.instance, sequence.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let cursor = statements.at(cursor);
+        let mut names = 0;
+        let mut at = statements.start();
+        while at != cursor {
+            let (statement, next) = statements.read(at).ok_or(Wrong::Malformed)?;
+            names += statement.slots();
+            at = next;
+        }
+        Ok(names)
+    }
+
+    /// A branch of a block read at an instance.
+    pub(crate) fn branch_form<'a, R: Run<'s, Unknown = U>>(
+        &self,
+        run: &'a R,
+        instance: Instance,
+        branch: luminus_terms::Branch,
+    ) -> BranchForm<'a>
+    where
+        's: 'a,
+    {
+        match self.block(instance) {
+            None => run.root().branch_form(branch),
+            Some(block) => block.branch_form(branch),
+        }
+    }
+
+    /// The body of a branch on a value written with a constructor: its
+    /// fields are the last arguments, the parameters of the type coming
+    /// before them.
+    fn under_fields<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        form: luminus_terms::BranchForm<'_>,
+        environment: Environment,
+        arguments: Arguments,
+    ) -> Result<ClosureNode, Wrong> {
+        let fields = (form.names.len() - form.hypotheses.len()) as u32;
+        let parameters = arguments
+            .count
+            .checked_sub(fields)
+            .ok_or(Wrong::Malformed)?;
+        Ok(ClosureNode {
+            instance,
+            term: form.body,
+            environment: self.under_names(
+                run,
+                instance,
+                environment,
+                arguments.start + parameters,
+                form,
+            )?,
+        })
+    }
+
+    /// The value of a term that stands as an argument.
+    pub(crate) fn argument<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        instance: Instance,
+        term: Term,
+        environment: Environment,
+    ) -> Result<Value<U>, Wrong> {
+        match self.form(run, instance, term) {
+            Form::Application { .. }
+            | Form::Match { .. }
+            | Form::Projection { .. }
+            | Form::Cast { .. }
+            | Form::Ap { .. }
+            | Form::Sequence { .. } => {
+                let suspension = self.region.suspensions.push(SuspensionNode {
+                    closure: ClosureNode {
+                        instance,
+                        term,
+                        environment,
+                    },
+                    forced: None,
+                });
+                Ok(Value::Suspended(Suspended(suspension)))
+            }
+            // A tuple and a list hold their parts as arguments, a number
+            // more than a value its rest, and an unknown its solution: each
+            // comes back here for what it holds, so one written inside
+            // another nests, as the term does. Every argument evaluated
+            // goes through the guard, which costs a comparison where the
+            // stack has room.
+            _ => self.nested(|state| state.evaluate(run, instance, term, environment)),
+        }
+    }
+
+    fn mention<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        at: Instance,
+        target: Target,
+        site: Option<Site>,
+    ) -> Result<Value<U>, Wrong> {
+        let global = self.resolve(run, at, target);
+        match self
+            .declaration(run, global, Part::Kind)
+            .ok_or(Wrong::Undeclared)?
+        {
+            Declaration::Definition { .. } | Declaration::Declared { .. } => {
+                let key = (
+                    at,
+                    site.map_or(0, |site| site.index() as u32 + 1),
+                    global.source.0,
+                    global.member,
+                );
+                if let Some(neutral) = self.region.mentions.get(key) {
+                    return Ok(Value::Neutral(neutral));
+                }
+                let head = Head::Definition { global, at, site };
+                let value = self.region.neutral(head, None, None);
+                if let Value::Neutral(neutral) = value {
+                    self.region.mentions.insert(key, neutral);
+                }
+                Ok(value)
+            }
+            _ => Ok(self.region.rigid(RigidNode {
+                global,
+                at,
+                site,
+                arguments: None,
+            })),
+        }
+    }
+
+    /// The neutral that eliminates a value whose head does not reduce.
+    fn eliminated(&mut self, value: Value<U>, elimination: Elimination) -> Result<Value<U>, Wrong> {
+        let (head, of) = match value {
+            Value::Local(local) => (Head::Local(local), None),
+            Value::Unknown(flexible) => (Head::Unknown(flexible), None),
+            Value::Neutral(neutral) => (self.region.neutrals[neutral.0].head, Some(neutral)),
+            // What a member with no body gives: the caller saw that it
+            // is no constructor and no former.
+            Value::Rigid(rigid) => (Head::Member(rigid), None),
+            _ => return Err(Wrong::Malformed),
+        };
+        Ok(self.region.neutral(head, of, Some(elimination)))
+    }
+
+    /// A function, forced, at its arguments.
+    fn apply<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        function: Value<U>,
+        arguments: Arguments,
+    ) -> Result<Control<U>, Wrong> {
+        match function {
+            Value::Function(closure) => {
+                let closure = self.region.closures[closure.0];
+                let (_, count, Some(body)) = self.shape(run, closure)? else {
+                    return Err(Wrong::Malformed);
+                };
+                if count != arguments.count as usize {
+                    return Err(Wrong::Malformed);
+                }
+                let frame = self.region.frame_over(closure.environment, arguments.start);
+                Ok(Control::Enter(ClosureNode {
+                    instance: closure.instance,
+                    term: body,
+                    environment: Environment::of(closure.environment, frame, arguments.count),
+                }))
+            }
+            Value::Rigid(rigid) => {
+                let node = self.region.rigids[rigid.0];
+                if node.arguments.is_some() {
+                    // What a declared function gave is called.
+                    if !self.has_no_body(run, node.global) {
+                        return Err(Wrong::Malformed);
+                    }
+                    let called = Elimination::Apply(arguments);
+                    return Ok(Control::Return(self.eliminated(function, called)?));
+                }
+                // The number of an integer of a fixed type computes on
+                // a literal, so its call is a neutral that may open.
+                if matches!(
+                    self.known(run, node.global),
+                    Some(Known::Computed(
+                        Computed::NaturalOf { .. } | Computed::IntegerOf { .. }
+                    ))
+                ) {
+                    let called = Elimination::Apply(arguments);
+                    return Ok(Control::Return(self.eliminated(function, called)?));
+                }
+                Ok(Control::Return(self.region.rigid(RigidNode {
+                    arguments: Some(arguments),
+                    ..node
+                })))
+            }
+            stuck => Ok(Control::Return(
+                self.eliminated(stuck, Elimination::Apply(arguments))?,
+            )),
+        }
+    }
+
+    /// What a function comes to at its arguments.
+    pub(crate) fn applied<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        function: Value<U>,
+        arguments: Arguments,
+    ) -> Result<Value<U>, Wrong> {
+        self.eliminate_value(run, function, Elimination::Apply(arguments))
+    }
+
+    /// How many parameters a former has, as it states. O(1).
+    pub(crate) fn parameters<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        former: Global,
+    ) -> Result<u32, Wrong> {
+        match self.declaration(run, former, Part::Kind) {
+            Some(Declaration::Former { parameters, .. }) => Ok(parameters),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The field of that number of a value: the field itself where the
+    /// value is a tuple or a constructor with its arguments, in O(1), and
+    /// otherwise the neutral that waits on the value.
+    pub(crate) fn project<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        field: u32,
+    ) -> Result<Value<U>, Wrong> {
+        let value = self.force(run, value)?;
+        self.field(run, value, field)
+    }
+
+    /// The field of that number of a value that is forced.
+    fn field<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        field: u32,
+    ) -> Result<Value<U>, Wrong> {
+        let (fields, skipped) = match value {
+            Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
+            Value::Rigid(handle) => {
+                let rigid = self.region.rigids[handle.0];
+                let Some(Declaration::Constructor { former, .. }) =
+                    self.declaration(run, rigid.global, Part::Kind)
+                else {
+                    // A field of what a declared function gives waits.
+                    if !self.has_no_body(run, rigid.global) {
+                        return Err(Wrong::Malformed);
+                    }
+                    return self.eliminated(value, Elimination::Project(field));
+                };
+                let former = Global {
+                    source: rigid.global.source,
+                    member: former,
+                };
+                let parameters = self.parameters(run, former)?;
+                (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
+            }
+            stuck => return self.eliminated(stuck, Elimination::Project(field)),
+        };
+        let position = skipped.checked_add(field).ok_or(Wrong::Malformed)?;
+        if position >= fields.count {
+            return Err(Wrong::Malformed);
+        }
+        self.region
+            .value(fields.start + position)
+            .ok_or(Wrong::Malformed)
+    }
+
+    /// Whether a member is declared with no body: a declared function or
+    /// value, which nothing opens, and no constructor and no former.
+    pub(crate) fn has_no_body<R: Run<'s, Unknown = U>>(&mut self, run: &R, global: Global) -> bool {
+        matches!(
+            self.declaration(run, global, Part::Kind),
+            Some(Declaration::External { .. } | Declaration::Declared { .. })
+        )
+    }
+
+    /// The `match` of a closure on the value of its scrutinee, forced.
+    /// `made` is the closure in the region, where it is there already.
+    fn scrutinize<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        scrutinee: Value<U>,
+        closure: ClosureNode,
+        made: Option<Closure>,
+    ) -> Result<Control<U>, Wrong> {
+        if let Value::Rigid(handle) = scrutinee {
+            let rigid = self.region.rigids[handle.0];
+            if let Some(Declaration::Constructor { number, .. }) =
+                self.declaration(run, rigid.global, Part::Kind)
+            {
+                let branch = self.branch(run, closure, Arm::Constructor(number))?;
+                let given = rigid.arguments.unwrap_or(Arguments::NONE);
+                // The default branch binds no field.
+                return Ok(Control::Enter(self.under_fields(
+                    run,
+                    closure.instance,
+                    branch,
+                    closure.environment,
+                    given,
+                )?));
+            }
+            // A `match` on what a declared function gives waits.
+            if !self.has_no_body(run, rigid.global) {
+                return Err(Wrong::Malformed);
+            }
+        }
+        // A number and a list are the constructor they stand for.
+        if let Some((number, fields)) = self.constructor_parts(scrutinee) {
+            let branch = self.branch(run, closure, Arm::Constructor(number))?;
+            return Ok(Control::Enter(self.under_fields(
+                run,
+                closure.instance,
+                branch,
+                closure.environment,
+                fields,
+            )?));
+        }
+        let made = made.unwrap_or_else(|| self.region.closure(closure));
+        Ok(Control::Return(
+            self.eliminated(scrutinee, Elimination::Match(made))?,
+        ))
+    }
+
+    /// The value with what is suspended computed and a solved unknown at
+    /// its head replaced. No definition is opened. O(1) where each cell
+    /// on the way is filled.
+    pub(crate) fn force<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        mut value: Value<U>,
+    ) -> Result<Value<U>, Wrong> {
+        loop {
+            let kept = match value {
+                Value::Suspended(suspended) => self.region.suspensions[suspended.0].forced,
+                Value::Unknown(flexible) => {
+                    let node = self.region.flexibles[flexible.0];
+                    if node.solved.is_none() && run.solution(node.unknown).is_none() {
+                        return Ok(value);
+                    }
+                    node.solved
+                }
+                Value::Neutral(neutral)
+                    if matches!(self.region.neutrals[neutral.0].head, Head::Unknown(_)) =>
+                {
+                    self.region.neutrals[neutral.0].unfolded
+                }
+                _ => return Ok(value),
+            };
+            match kept {
+                Some(kept) => value = kept,
+                None => {
+                    return self.machine(run, Some(Pending::Forcing), Control::Return(value));
+                }
+            }
+        }
+    }
+
+    /// A neutral with its head opened one step: the body of the definition
+    /// or the solution of the unknown, under the neutral's eliminations.
+    /// None where the head is a variable, an unsolved unknown or a
+    /// definition whose body is not written yet. Computed once for each
+    /// neutral.
+    pub(crate) fn unfolded<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> Result<Option<Value<U>>, Wrong> {
+        let kept = self.region.neutrals[neutral.0].unfolded;
+        if kept.is_some() {
+            return Ok(kept);
+        }
+        let opened = self.machine(run, None, Control::Unfold(neutral))?;
+        Ok((opened != Value::Neutral(neutral)).then_some(opened))
+    }
+
+    /// A neutral with its head opened one step, for a comparison that
+    /// tries each step as written (`convert.rs`, `opened`). Where the
+    /// cell holds the weak head, the step is made again: two calls that
+    /// meet at one call are then one as written there, and neither is
+    /// computed to its end a second time (Lean keeps the weak head of a
+    /// term and makes each step of `lazy_delta_reduction` again). What
+    /// the step gives has the same weak head, kept in its cell, so each
+    /// step after it costs a step too.
+    ///
+    /// Time: one step of the head, each time it is asked.
+    pub(crate) fn stepped<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> Result<Option<Value<U>>, Wrong> {
+        let node = self.region.neutrals[neutral.0];
+        let (true, Some(weak)) = (node.whole, node.unfolded) else {
+            return self.unfolded(run, neutral);
+        };
+        // The cell is emptied for the step and given back: the weak
+        // head is older than the run, so no collection moves it.
+        self.region.neutrals[neutral.0].unfolded = None;
+        let step = self.machine(run, None, Control::Unfold(neutral));
+        self.region.unfold_whole(neutral, weak);
+        let step = step?;
+        if let Value::Neutral(next) = step
+            && next != neutral
+            && self.region.neutrals[next.0].unfolded.is_none()
+        {
+            self.region.unfold_whole(next, weak);
+        }
+        Ok(Some(if step == Value::Neutral(neutral) {
+            weak
+        } else {
+            step
+        }))
+    }
+
+    /// One step of opening a neutral, the measures before `measure` of
+    /// the call it is being asked already: the neutral it eliminates is
+    /// opened first, in the loop of the machine, so a long spine nests
+    /// nothing.
+    fn unfold<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+        measure: u32,
+        computed: bool,
+    ) -> Result<Control<U>, Wrong> {
+        let node = self.region.neutrals[neutral.0];
+        if let Some(unfolded) = node.unfolded {
+            // A cell that a rule which compares filled, or that read a
+            // variable a refinement defined, rests on the refinements
+            // in force.
+            let rests = node.compared
+                || match node.head {
+                    Head::Local(local) => self.region.locals[local.0].refined,
+                    Head::Cast(_) | Head::Ap(_) | Head::Member(_) => true,
+                    Head::Definition { .. } | Head::Unknown(_) => false,
+                };
+            if rests {
+                self.region.dependent = self.region.dependent.wrapping_add(1);
+            }
+            return Ok(Control::Return(unfolded));
+        }
+        // A call of a function the rules compute: its operands are
+        // opened first, each on the stack of the machine.
+        // A function computed with no definition has no other way.
+        if computed
+            && let Some(call) = self.computed_call(run, neutral)
+            && (self.shortcuts.computing || !call.is_definition())
+        {
+            let opened = self.region.reserve(call.operands as usize);
+            self.pending.push(Pending::Operand {
+                neutral,
+                opened,
+                position: 0,
+                seen: self.region.dependent,
+            });
+            self.pending.push(self.opening());
+            return Ok(Control::Return(self.operand(&call, 0)?));
+        }
+        if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
+            && let crate::rules::value::NeutralNode {
+                head: Head::Definition { global, .. },
+                of: None,
+                elimination: None,
+                ..
+            } = self.region.neutrals[of.0]
+            && let Some((argument, next)) = self.measured(run, global, arguments, measure)
+        {
+            self.pending.push(Pending::Piece {
+                neutral,
+                measure: next,
+            });
+            self.pending.push(self.opening());
+            return Ok(Control::Return(argument));
+        }
+        Ok(match (node.of, node.head) {
+            (Some(of), _) => {
+                self.pending.push(Pending::Opened(neutral));
+                Control::Unfold(of)
+            }
+            (None, Head::Local(local)) => match self.opened_local(local) {
+                Some(opened) => self.opened(neutral, opened),
+                None => Control::Kept(neutral),
+            },
+            (None, Head::Unknown(flexible)) => {
+                self.pending.push(Pending::Opened(neutral));
+                match self.solving(run, flexible) {
+                    Some(control) => control,
+                    None => {
+                        self.pending.pop();
+                        Control::Kept(neutral)
+                    }
+                }
+            }
+            // A cast computes by rules that compare (`cast.rs`), which
+            // keep what they find in this cell.
+            (None, Head::Cast(_) | Head::Ap(_) | Head::Member(_)) => Control::Kept(neutral),
+            // A call of an action never reduces.
+            (None, Head::Definition { global, .. }) if self.is_action(run, global) => {
+                Control::Kept(neutral)
+            }
+            // Nor does a lemma: what uses it depends on its type alone.
+            (None, Head::Definition { global, .. }) if self.gives_proof(run, global) => {
+                Control::Kept(neutral)
+            }
+            // Nor does a definition of the block in work whose cycle of
+            // calls is not whole: it is not known to end yet.
+            (None, Head::Definition { global, .. })
+                if self.block_of(global).is_none() && !run.whole(global.member) =>
+            {
+                Control::Kept(neutral)
+            }
+            (None, Head::Definition { global, at, site }) => {
+                match self.declaration(run, global, Part::Body) {
+                    Some(Declaration::Definition { body, .. }) => {
+                        let instance = self.instance_of(run, global, at, site)?;
+                        self.pending.push(Pending::Opened(neutral));
+                        Control::Enter(ClosureNode {
+                            instance,
+                            term: body,
+                            environment: Environment::EMPTY,
+                        })
+                    }
+                    Some(Declaration::Declared { .. }) => Control::Kept(neutral),
+                    _ => return Err(Wrong::Malformed),
+                }
+            }
+        })
+    }
+
+    /// The count of the times what a value may wait on changed, with the
+    /// unknowns solved since it was last asked counted in.
+    pub(crate) fn settled<R: Run<'s, Unknown = U>>(&mut self, run: &R) -> u64 {
+        let solved = run.solved();
+        if solved != self.solved_seen {
+            self.solved_seen = solved;
+            self.region.settled += 1;
+        }
+        self.region.settled
+    }
+
+    /// A neutral opened towards its weak head, for `Opening`. A neutral
+    /// that eliminates an elimination waits on the stack while what it
+    /// eliminates is opened to its weak head, and its own elimination
+    /// then runs once. One step at a time would run every level of a
+    /// spine again at each step of the head under them: the square of
+    /// the steps, for a function that calls itself and reads the
+    /// answer. Any other neutral is opened one step.
+    ///
+    /// The cell of the neutral is left alone. It holds one step, which
+    /// reads no variable, and what a rule of computation reads on the
+    /// way is found through it (`computation.rs`). What is found here
+    /// may read a variable a branch defined, so it is kept as an answer
+    /// (`Region::through`).
+    fn towards_weak_head<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        neutral: Neutral<U>,
+    ) -> Control<U> {
+        let node = self.region.neutrals[neutral.0];
+        let spine = node
+            .of
+            .filter(|of| node.unfolded.is_none() && self.region.neutrals[of.0].of.is_some());
+        let Some(of) = spine else {
+            return Control::Unfold(neutral);
+        };
+        if self.shortcuts.kept
+            && let Some(kept) = self.region.through.get(neutral)
+        {
+            // An answer may have read what a refinement gave.
+            self.region.dependent = self.region.dependent.wrapping_add(1);
+            return Control::Return(kept);
+        }
+        // A spine found to wait is told so again while no variable was
+        // defined and no unknown solved since: without it, each level of
+        // a spine that waits is walked to its head each time it is
+        // asked, and a comparison asks at each level.
+        let now = self.settled(run);
+        if self.shortcuts.stuck && self.region.stuck.get(neutral).map(|kept| kept >> 1) == Some(now)
+        {
+            return Control::Kept(neutral);
+        }
+        let seen = self.region.dependent;
+        self.pending.push(Pending::Weak { neutral, seen });
+        self.pending.push(self.opening());
+        Control::Return(Value::Neutral(of))
+    }
+
+    /// What a neutral eliminates is opened to a value: the neutral's own
+    /// elimination runs on it, and what that gives is kept as the
+    /// neutral opened.
+    fn opened(&mut self, neutral: Neutral<U>, value: Value<U>) -> Control<U> {
+        match self.region.neutrals[neutral.0].elimination {
+            None => self.region.unfold(neutral, value),
+            Some(elimination) => {
+                self.pending.push(Pending::Unfolded(neutral));
+                self.pending.push(Pending::Eliminate(elimination));
+            }
+        }
+        Control::Return(value)
+    }
+
+    /// The next argument of a call of a definition, from a measure on,
+    /// that stands at a parameter its list names, with the measure after
+    /// it. A call does not unfold where such an argument is a projection
+    /// or an application of a variable that waits (`language/syntax.md`,
+    /// Termination): the call goes down by it without taking a
+    /// constructor apart, so opening it would open the next call, and
+    /// the one after, with no end. O(the measures passed over).
+    fn measured<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        global: Global,
+        arguments: Arguments,
+        measure: u32,
+    ) -> Option<(Value<U>, u32)> {
+        let termination = match self.block_of(global) {
+            None => run.root().termination(global.member),
+            Some(block) => block.termination(global.member),
+        }?;
+        let from = measure as usize;
+        for (index, measure) in termination.order.iter().enumerate().skip(from) {
+            if let luminus_terms::Measure::Parameter(position) = *measure
+                && position < arguments.count
+                && let Some(argument) = self.region.value(arguments.start + position)
+            {
+                return Some((argument, index as u32 + 1));
+            }
+        }
+        None
+    }
+
+    /// What an elimination comes to on a value.
+    pub(crate) fn eliminate_value<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+        elimination: Elimination,
+    ) -> Result<Value<U>, Wrong> {
+        let waiting = Pending::Eliminate(elimination);
+        self.machine(run, Some(waiting), Control::Return(value))
+    }
+
+    /// The value with definitions and bindings opened until its head is
+    /// none.
+    pub(crate) fn weak_head<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+    ) -> Result<Value<U>, Wrong> {
+        let opening = self.opening();
+        self.machine(run, Some(opening), Control::Return(value))
+    }
+
+    /// An opening that begins here.
+    fn opening(&self) -> Pending<U> {
+        Pending::Opening {
+            first: None,
+            seen: self.region.dependent,
+        }
+    }
+
+    /// The unknown at the head of a forced value, if one is.
+    pub(crate) fn flexible(&self, value: Value<U>) -> Option<U> {
+        match value {
+            Value::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
+            Value::Neutral(neutral) => match self.region.neutrals[neutral.0].head {
+                Head::Unknown(flexible) => Some(self.region.flexibles[flexible.0].unknown),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}

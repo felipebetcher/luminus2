@@ -1,0 +1,597 @@
+//! Who runs the rules, and what a rule answers.
+
+use luminus_structures::Stacks;
+use std::fmt::Debug;
+use std::hash::Hash;
+
+use std::sync::Arc;
+
+use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Term};
+
+use crate::rules::check::Check;
+use crate::rules::count::FaultKind;
+use crate::rules::level::Level;
+use crate::rules::rules_in_force::{Rule, Rules, Symbol};
+use crate::rules::typed::Writing;
+use crate::rules::value::{Instance, Value};
+
+/// Who runs the rules: the kernel over a frozen block, or an elaborator
+/// over the block it is writing, with its unknowns.
+///
+/// `'s` is how long the blocks a check reads are held.
+pub trait Run<'s>: Sized {
+    /// What an unknown is. The kernel's has no value.
+    type Unknown: Copy + Eq + Ord + Hash + Debug;
+
+    /// Where a use stands, for whoever writes an error: the kernel's has
+    /// one value.
+    type Place: Copy + Debug + Default;
+
+    /// Where the terms of the block in work are read.
+    type Root: Read<Unknown = Self::Unknown>;
+
+    fn root(&self) -> &Self::Root;
+
+    /// Who writes the node of each rule: the builder of the block in
+    /// work, or `Reads` for a run over a finished block (`typed.rs`).
+    type Writing: Writing<Unknown = Self::Unknown>;
+
+    fn writing(&mut self) -> &mut Self::Writing;
+
+    /// The level of the binder of a local in scope, for a run that
+    /// writes the block in work: in the scope now, or in that of an
+    /// unknown. None where it is not in scope there, and for a run that
+    /// reads, whose terms say their variables. O(1).
+    fn level_of(
+        &self,
+        _local: crate::rules::value::Local<Self::Unknown>,
+        _seen_from: Option<Self::Unknown>,
+    ) -> Option<u32> {
+        None
+    }
+
+    /// A value written back as a term of the scope now, for a node a rule
+    /// writes that states it (`Check::stated`). A run that reads writes
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    /// `naming` holds locals the rule bound whose binders whoever runs
+    /// the rules has not brought into its scope yet, each with the level
+    /// of its binder.
+    fn written_back(
+        _check: &mut Check<'s, Self>,
+        _value: Value<Self::Unknown>,
+        _type_: Value<Self::Unknown>,
+        _naming: &[(crate::rules::value::Local<Self::Unknown>, u32)],
+    ) -> Result<Term, Refusal<Self::Unknown>> {
+        Err(Wrong::Malformed.into())
+    }
+
+    /// The type of an unknown, for the kernel's driver run over a term of
+    /// the block in work: none for a run that has no unknown.
+    fn unknown_type(&self, _unknown: Self::Unknown) -> Option<Value<Self::Unknown>> {
+        None
+    }
+
+    /// Told of a site the writer made for a sort or a mention, where it
+    /// stands in the source.
+    fn site_made(&mut self, _site: Site) {}
+
+    /// Told of an unknown the writer made to stand for a term written
+    /// under fewer binders, solved to it already (`Writing::raise`).
+    fn made(&mut self, _unknown: Self::Unknown, _type_: Value<Self::Unknown>) {}
+
+    /// The block and the member a slot of the imports of the block in work
+    /// names.
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member);
+
+    /// What a member of the block in work is, where a mention may read it.
+    fn declared(&self, member: Member) -> Option<Declaration> {
+        self.root().declaration(member)
+    }
+
+    /// The term an unknown was solved to, of the block in work, under the
+    /// binders the unknown was made under.
+    fn solution(&self, unknown: Self::Unknown) -> Option<Term>;
+
+    /// How many unknowns were solved or taken back so far: a number that
+    /// changes whenever a value that waited on an unknown may go on. The
+    /// kernel's has no unknown.
+    fn solved(&self) -> u64 {
+        0
+    }
+
+    /// Whether a definition of the block in work is an action; none
+    /// where whoever writes the block has not decided yet. A rule then
+    /// goes on as if it were none, and says where it leaned on that
+    /// (`leans`, `Check::relied`).
+    fn acts(&self, member: Member) -> Option<bool> {
+        Some(self.root().acts(member).is_action())
+    }
+
+    /// Whether the cycle of calls of a definition of the block in work
+    /// is whole where the rules stand: its body and the bodies of all it
+    /// mentions are written and seen to end (`termination.rs`). Only
+    /// then does it unfold inside its block.
+    fn whole(&self, member: Member) -> bool;
+
+    /// Whether a `type` of the block in work has every constructor it
+    /// will have. A run that writes the block answers no while the type
+    /// is declared ahead or its constructors are being written: its
+    /// class is then not final.
+    fn former_whole(&self, _member: Member) -> bool {
+        true
+    }
+
+    /// The kind proposed for the function type written at a place, where
+    /// the block is written again because a rule leaned on a kind that
+    /// rose (`count.rs`, `kind_of`).
+    fn kind_proposed(&self, _place: Self::Place) -> Option<luminus_terms::Kind> {
+        None
+    }
+
+    /// A new unknown to stand for the kind of a function type that is
+    /// not found yet; none for who has no unknown, to whom every class
+    /// is known where a function type is written.
+    fn kind_unknown(&mut self) -> Option<Self::Unknown> {
+        None
+    }
+
+    /// The kind an unknown stands for, with whether it is final: one
+    /// that is not is the least kind so far of a function type that
+    /// reads a `type` of the block that lacks constructors. None while
+    /// the classes it rests on wait on an unknown.
+    fn kind_found(&self, _unknown: Self::Unknown) -> Option<(luminus_terms::Kind, bool)> {
+        None
+    }
+
+    /// Told the kind an unknown stands for, and whether it is final.
+    fn kind_stands(&mut self, _unknown: Self::Unknown, _kind: luminus_terms::Kind, _last: bool) {}
+
+    /// Told that the kind an unknown stands for waits on `on`: the
+    /// question is asked again (`Check::kind_asked`) once that one is
+    /// solved.
+    fn kind_waits(
+        &mut self,
+        _question: KindQuestion<Self::Unknown, Self::Place>,
+        _on: Self::Unknown,
+    ) {
+    }
+
+    /// Told that what stands at a place is refused where a member not
+    /// decided yet is an action: a call of it where nothing runs. Only
+    /// who answers `acts` with none is told.
+    fn leans(&mut self, _member: Member, _place: Self::Place) {}
+
+    /// Told each time a rule reads a part of a member of another block.
+    /// Every such read goes through here, so whoever keeps what a block
+    /// read of the others keeps it from this.
+    fn read(&self, _block: &'s Arc<Block>, _member: Member, _part: Part) {}
+
+    /// The rules of computation in force for the block in work that
+    /// hold those on a head; none where no rule is in force on it. The
+    /// rules on a head are all stated in the file of the head
+    /// (`language/theory.md`, Rules of computation), so whoever runs the
+    /// rules for a file finds them by the head and merges nothing.
+    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
+        None
+    }
+
+    /// Whether any rule of computation may be in force: where none is,
+    /// no stuck call is looked at.
+    fn any_rules(&self) -> bool {
+        false
+    }
+
+    /// The address every check names the block in work by, once it is
+    /// frozen and shared; zero for a block still being written, which no
+    /// rule names.
+    fn address(&self) -> usize {
+        0
+    }
+
+    /// Told that a rule is about to read a call, and asked for the
+    /// mention of its lemma in the block in work: the two sides of the
+    /// rule are read under that mention. None where the block states no
+    /// such mention, and the rule is then not read.
+    fn rule_read(&mut self, _rule: &'s Arc<Rule>) -> Option<Term> {
+        None
+    }
+
+    /// Asked for the mention, in the block in work, of the member that
+    /// reads the number of an integer of a fixed type: the one stated
+    /// `NaturalOf` of that former, or `IntegerOf` where `signed`. The
+    /// equality of two such integers is the equality of what it gives
+    /// of each (`equality.rs`). None where the block states no such
+    /// mention, and that equality then stays as it is written.
+    fn number_read(
+        &mut self,
+        _fixed: &'s Arc<Block>,
+        _former: Member,
+        _signed: bool,
+    ) -> Option<Term> {
+        None
+    }
+
+    /// Asked whether `lower + steps <= upper` holds between two levels,
+    /// none being the lowest level (`level.rs`). The kernel looks the fact
+    /// up in what the block states; whoever records the levels of a block
+    /// keeps it, and answers no where it closes a cycle. Whoever keeps no
+    /// level answers yes.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of a level refuses.
+    fn fact(
+        _check: &mut Check<'s, Self>,
+        _lower: Option<Level>,
+        _steps: u32,
+        _upper: Option<Level>,
+    ) -> Result<bool, Wrong> {
+        Ok(true)
+    }
+
+    /// Asked whether two mentions of `member`, which read two instances,
+    /// are one mention: their levels are then equal, or the left ones at
+    /// most the right ones, by the variance of each.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of an instance refuses.
+    fn one(
+        _check: &mut Check<'s, Self>,
+        _left: Instance,
+        _right: Instance,
+        _kind: OneKind,
+        _member: Member,
+    ) -> Result<bool, Wrong> {
+        Ok(true)
+    }
+
+    /// Told that the sort of a `type` stands at this level, which its
+    /// block defines as the `max` of the levels of its fields.
+    fn definable(_check: &mut Check<'s, Self>, _level: Level) {}
+
+    /// Asked to keep `lower + steps` as a part of the `max` that the
+    /// sort of a `type`, at the level `sort`, is defined as: the level of
+    /// a field. Yes where the sort is being defined and the part is kept;
+    /// the rule asks `fact` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// What reading the path of a level refuses.
+    fn field(
+        _check: &mut Check<'s, Self>,
+        _lower: Option<Level>,
+        _steps: u32,
+        _sort: Level,
+    ) -> Result<bool, Wrong> {
+        Ok(false)
+    }
+
+    /// A mark of the facts kept so far, for a comparison that is tried.
+    fn facts_mark(&mut self) -> usize {
+        0
+    }
+
+    /// Forgets the facts kept since a mark: the comparison that asked
+    /// them was given up.
+    fn facts_undo(&mut self, _mark: usize) {}
+
+    /// Compares two values where the head of `flexible` is the unsolved
+    /// `unknown`. Whoever has unknowns solves here, or answers that the
+    /// comparison waits on one.
+    ///
+    /// # Errors
+    ///
+    /// What the comparisons it makes refuse.
+    fn flexible(
+        check: &mut Check<'s, Self>,
+        unknown: Self::Unknown,
+        flexible: Value<Self::Unknown>,
+        other: Value<Self::Unknown>,
+    ) -> Result<Conversion<Self::Unknown>, Wrong>;
+}
+
+/// What a rule reads of a member of another block.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Part {
+    /// Which kind of member it is, and for a constructor its number.
+    Kind,
+    /// Its declared type.
+    Type,
+    /// The body of a definition: it was unfolded.
+    Body,
+    /// The constructors of a former.
+    Constructors,
+    /// Whether a definition is an action.
+    Acts,
+    /// The rules of computation on it: a call of it was stuck.
+    Rules,
+}
+
+/// What comparing two values answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Conversion<U> {
+    Equal,
+    Different,
+    /// Not known until this unknown is solved.
+    Stuck(U),
+}
+
+impl<U> Conversion<U> {
+    /// The answer for two comparisons that must both hold: one difference
+    /// decides, and otherwise the first that waits.
+    pub(crate) fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Different, _) | (_, Self::Different) => Self::Different,
+            (Self::Equal, other) => other,
+            (stuck, _) => stuck,
+        }
+    }
+}
+
+/// The question of the kind of a function type that states none
+/// (`count.rs`, `kind_of`), kept while the classes it reads wait: the
+/// unknown that stands for the kind, the mark and the type of each
+/// binder, the result, and where the type stands.
+#[derive(Clone, Debug)]
+pub struct KindQuestion<U, P> {
+    pub(crate) unknown: U,
+    pub(crate) binders: Vec<(Option<luminus_terms::Class>, Value<U>)>,
+    pub(crate) result: Value<U>,
+    pub(crate) place: P,
+}
+
+impl<U: Copy, P> KindQuestion<U, P> {
+    /// The unknown that stands for the kind asked.
+    pub fn unknown(&self) -> U {
+        self.unknown
+    }
+}
+
+/// Why a rule refuses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wrong {
+    /// The check reached its bound of steps or of stack. Nothing is
+    /// accepted at the bound.
+    Bound,
+    /// A term that no typed term reduces to: a variable with no binder, a
+    /// call of what is no function, a `match` on what is no constructor.
+    Malformed,
+    /// A mention of a member that is not declared where it is read.
+    Undeclared,
+    /// A typed part given to a rule in another position of the count
+    /// of uses than the one the rule entered for it, or kept twice
+    /// where it was counted (`typed.rs`). A fault of whoever drives the
+    /// rule: no term is wrong.
+    Misplaced,
+    /// A block mentions a block the kernel did not admit.
+    NotAdmitted,
+    /// A call inside a cycle of calls is not smaller by the lists the
+    /// block states, or a member of the cycle is mentioned and not
+    /// called (`termination.rs`).
+    Recursion,
+    /// What a block states of where its members were written does not
+    /// hold together: a body written after its cycle was closed.
+    Position,
+    /// The type found is not the type expected.
+    Mismatch,
+    NotAType,
+    NotAFunction,
+    /// A call gives more or fewer arguments than the function has binders.
+    ArgumentCount,
+    /// A function stands where no function type is expected.
+    FunctionUnexpected,
+    /// A function binds more or fewer names than its type.
+    BinderCount,
+    /// A function is not of the kind of its type.
+    Kind,
+    /// A binder of a function does not have the mark its type gives it.
+    Mark,
+    /// The scrutinee of a `match` is not of a `type`.
+    NotAnInductive,
+    /// The branches of a `match` are not in the order of the
+    /// constructors of the type, or name none of them.
+    BranchCount,
+    /// A constructor that fits the type of the scrutinee has no branch.
+    MissingBranch,
+    /// The type a branch states for a hypothesis is not the `Equal` of
+    /// the equation its unification left.
+    HypothesisType,
+    /// The constructor of a statement that takes a value apart does not
+    /// fit the type of the value.
+    NeverFits,
+    /// A sequence that takes a value apart stands where no type is
+    /// expected of it.
+    SequenceUnexpected,
+    /// A type of the block stands where it may not in a field of a
+    /// constructor: not strictly positive, or in an index.
+    Positivity,
+    /// A branch binds more or fewer names than the constructor has fields.
+    FieldCount,
+    /// A tuple stands where no tuple type is expected.
+    TupleUnexpected,
+    /// A value is taken apart by its fields, and its type is neither a
+    /// tuple type nor a `type` of one constructor.
+    NotARecord,
+    /// A `match` on a value whose type has eta: it is taken apart by its
+    /// fields.
+    RecordMatched,
+    /// The type of a former does not end in a sort.
+    FormerType,
+    /// The type of a constructor does not end in its former at the
+    /// constructor's own leading binders.
+    ConstructorResult,
+    /// A member is stated to give a proof, and the result of its type is
+    /// not known to be a proposition.
+    ProofNotShown,
+    /// A member stated to be a name the rules know has not the shape
+    /// the rule reads (`known.rs`).
+    KnownShape,
+    /// A number stands at a type that is neither the `Natural` nor an
+    /// integer type of a closed sign and width.
+    NoNumber,
+    /// A number is not a value of its integer type.
+    DoesNotFit,
+    /// A list stands where no `List` is expected.
+    ListUnexpected,
+    /// A lemma a block states it reads a rule of computation from
+    /// states none, or is no member of another block (`computation.rs`).
+    NoRule,
+    /// A definition that is stated to be no action has a reason to be
+    /// one (`action.rs`).
+    ActionNotStated,
+    /// A definition is stated to be an action, and nothing it mentions
+    /// where it runs shows it at its rank.
+    ActionNotWitnessed,
+    /// A part a rule looks at, or gives to a binder, holds a call that is
+    /// no term: what such a call gives has a name, bound by a statement.
+    NewValueInsideExpression,
+    /// A fact about universe levels that does not hold: it closes a
+    /// cycle, or the block does not state it (`level.rs`).
+    Level,
+    /// The classes or the count of uses refuse (`count.rs`).
+    Fault(FaultKind),
+}
+
+/// Why a rule gives no answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal<U> {
+    /// It waits on this unknown.
+    Stuck(U),
+    Wrong(Wrong),
+}
+
+impl<U> From<Wrong> for Refusal<U> {
+    fn from(wrong: Wrong) -> Self {
+        Self::Wrong(wrong)
+    }
+}
+
+/// The bounds of one check, and how it runs within them. A bound only
+/// refuses: no answer depends on one, and none depends on the tuning.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The steps of evaluation and of conversion.
+    pub steps: u64,
+    /// The bytes of stack the walks of the check may grow to, beyond the
+    /// stack of the thread it began on
+    /// (`luminus_structures::GrowingStack`). A walk that nests once for
+    /// each level of a term or of a value is refused past it.
+    pub stack: usize,
+    /// The bytes of values the region of the check and the stack of the
+    /// machine may hold once what nothing reaches is dropped
+    /// (`collect.rs`). It is asked while the machine runs.
+    pub space: usize,
+    /// How the check runs. It is no bound: no answer depends on it.
+    pub tuning: Tuning,
+}
+
+/// What changes the work of a check and none of its answers. The tests
+/// run each program with every field at its extremes, and compare.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tuning {
+    /// When a collection runs.
+    pub collection: Collection,
+    /// Which shortcuts the rules take.
+    pub shortcuts: Shortcuts,
+    /// The sizes the stacks of a walk start from.
+    pub stacks: Stacks,
+}
+
+/// The shortcuts of the rules, each of which saves work and changes no
+/// answer: with one off, the rule takes the plain path it stands for.
+/// Each is read at the one place it is taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcuts {
+    /// An answer kept is read again: the pairs found equal, the type
+    /// found for a term or a neutral, the elimination on a weak head, the
+    /// class of a type, whether a type holds a code address, what a term
+    /// reads, whether a member is an action by its type, whether a
+    /// `type` needs a tag, the binders a function type calls through,
+    /// and the positions of a member skipped by conversion. Off, each is
+    /// found again where it is asked. What is shared rather than
+    /// answered (the neutral of a mention, the instance of a path, the
+    /// level of a site) is not a shortcut.
+    pub kept: bool,
+    /// A call of a function the rules compute and the block defines is
+    /// computed in binary on closed numbers (`numbers.rs`). Off, the
+    /// definition answers. A function computed with no definition is
+    /// computed either way, and each is still read as a head of the
+    /// arithmetic of conversion: those are rules, and no shortcut.
+    pub computing: bool,
+    /// Two values known to be of a proposition or a token type are equal
+    /// before either is opened (`convert.rs`, `single`). Off, they are
+    /// compared by their parts, and by their type where the parts differ.
+    pub single: bool,
+    /// A neutral found to open no further is not opened again while
+    /// nothing it could wait on changed (`Region::stuck`).
+    pub stuck: bool,
+}
+
+impl Shortcuts {
+    /// Every shortcut taken.
+    pub const ALL: Self = Self {
+        kept: true,
+        computing: true,
+        single: true,
+        stuck: true,
+    };
+    /// None taken.
+    pub const NONE: Self = Self {
+        kept: false,
+        computing: false,
+        single: false,
+        stuck: false,
+    };
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+/// When what a run of the machine made and nothing reaches is dropped
+/// (`collect.rs`). With both numbers at zero a collection runs at every
+/// turn of the machine, which is how the tests show that no rule holds
+/// a value a collection moves. `during` changes no answer, the bound of
+/// space included: that bound is asked at fixed turns and after a
+/// collection. `after` says how much a run may leave that nothing
+/// reaches, which the check then holds to its end, so the bound of
+/// space is said for one `after`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Collection {
+    /// During a run: once the run made this many nodes, and four times
+    /// what the collection before left, so the passes of a run that
+    /// frees little cost a part of what it made.
+    pub during: usize,
+    /// At the end of a run: where the run made more nodes than this.
+    pub after: usize,
+}
+
+impl Default for Collection {
+    fn default() -> Self {
+        Self {
+            during: 1 << 16,
+            after: 1 << 8,
+        }
+    }
+}
+
+impl Default for Limits {
+    /// Two gigabytes of stack: what a term nested a hundred thousand
+    /// levels takes at the largest level measured, 21 kilobytes in a
+    /// build that is not optimized (a `match` inside a branch of a
+    /// `match`, where an elaborator drives the rules).
+    fn default() -> Self {
+        Self {
+            steps: 1 << 28,
+            stack: 2 << 30,
+            space: 16 << 30,
+            tuning: Tuning::default(),
+        }
+    }
+}

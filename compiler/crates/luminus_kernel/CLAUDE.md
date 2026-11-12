@@ -32,6 +32,16 @@ could stand here.
 
 ## How it is laid out
 
+The crate is three modules, and what each reaches is held by its type.
+`rules/` is the rules every run runs; `oracle/` is `Kernel::admit` and the
+facts its run keeps; `writer/` is what only a run that writes a block with
+unknowns reaches: the `Writer`, the rules that need a `Writes` run, quote,
+and what a proposer searches for, the ranks of levels (`ranks.rs`) and
+whether a lemma states a rule (`rule_stands.rs`). The run of
+`Kernel::admit` is no `Writes`, and its `Writing` is `Reads`, so it cannot
+reach the writer, and no file of `rules/` or `oracle/` names it
+(`luminus_cli/tests/structure.rs`).
+
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).
@@ -59,11 +69,10 @@ could stand here.
   the node of a finished term. `Check::checked` is the rule of a part
   found where a type is asked; `checked_waiting` is the same for a run
   whose comparisons may wait.
-- `writes.rs` and `quote.rs` are the rules that only a run that writes
-  a block with unknowns reaches (`Writes`): an unknown, a value written
-  back as a term, the statements a sequence binds in front of the one in
-  work, and the solution of an unknown. `Kernel::admit` runs with no
-  unknown and does not reach them.
+- `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
+  that writes a block with unknowns reaches (`Writes`): an unknown, a
+  value written back as a term, the statements a sequence binds in front
+  of the one in work, and the solution of an unknown.
 - A call is shown every argument. Its rule hands the driver each binder
   as a `Parameter`, with its default as a value under the arguments
   before it, so a driver that reads a source which leaves a binder out
@@ -289,7 +298,7 @@ could stand here.
 - What a member with no body gives, at its arguments, is a head nothing
   opens (`Head::Member`): a field of it, a `match` on it and a call of
   it wait.
-- `rules.rs` is the rules of computation in force somewhere: `Rule`,
+- `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`
   gives those in force on a head for the block in work: whoever runs the

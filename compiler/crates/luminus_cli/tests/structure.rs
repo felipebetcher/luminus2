@@ -41,7 +41,7 @@ const RECURSIONS: &[(&str, &str)] = &[
         "two levels: a value of a message is a list of texts at most",
     ),
     (
-        "luminus_kernel/src/count.rs judge",
+        "luminus_kernel/src/rules/count.rs judge",
         "one level: a field defaulted is judged as one binder defaulted",
     ),
     (
@@ -66,12 +66,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          either way finds the same binder",
     ),
     (
-        "luminus_kernel/src/reads.rs",
+        "luminus_kernel/src/rules/reads.rs",
         &["WHOLE"],
         "a mark: a variable read whole, not a field of it",
     ),
     (
-        "luminus_kernel/src/evaluate.rs",
+        "luminus_kernel/src/rules/evaluate.rs",
         &["EVERY"],
         "tuning: how often the bound of space is asked, which refuses the same at \
          any spacing since it is asked again after each collection",
@@ -241,6 +241,27 @@ fn the_elaborator_writes_through_the_rules_alone() {
         }
     }
     assert!(found.is_empty(), "the elaborator names: {found:?}");
+}
+
+/// The kernel's oracle and the rules every run runs name nothing of the
+/// writer: what only a run that writes a block reaches is no code that
+/// `Kernel::admit` can reach.
+#[test]
+fn the_oracle_and_the_rules_name_nothing_of_the_writer() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !(name.starts_with("luminus_kernel/src/rules/")
+            || name.starts_with("luminus_kernel/src/oracle/"))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        if text.contains("crate::writer") {
+            found.push(name);
+        }
+    }
+    assert!(found.is_empty(), "these name the writer: {found:?}");
 }
 
 /// The `.rs` files under the `src` of every crate, in order.

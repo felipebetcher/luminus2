@@ -1,0 +1,2471 @@
+//! The count of uses (`language/theory.md`, Classes; `language/syntax.md`,
+//! `match`, Usage): a value of a type used once is used exactly once on
+//! every path, and an erased value is used nowhere a value must exist.
+//!
+//! **A state that a use changes.** Each local held `linear` or `tracked`
+//! has one slot: not used, or used at a place; a record used by its
+//! fields has a slot for each field a path names. A use fills the slot,
+//! and a second use is refused where it stands, with the place of the
+//! first. Nothing is summed and no set of uses is kept for a term, so a
+//! use costs O(1) whatever the number of locals in scope. This is the
+//! input and output context of linear logic programming (Cervesato, Hodas
+//! and Pfenning, "Efficient resource management for linear logic proof
+//! search", 2000) and the move paths of rustc's borrow checker, not the
+//! list of uses that Idris 2 counts at each binder (`Core/LinearCheck.idr`,
+//! `count`: a scan of the list for each binder).
+//!
+//! **A log, then one replay.** The rules of typing do not count. Each
+//! writes what it knows as an event: the position it gives a part before
+//! it asks its driver for the part, a local it binds, a use, the start and
+//! the end of a branch. `Check::settle` replays the log of a member when
+//! the member is whole. The class of a type may wait on an unknown while
+//! an elaborator walks (`id(_, x)` walks `x` before its binder has a
+//! type), so no count is right before then; the kernel's run and an
+//! elaborator's write the same log and replay it by the same code. A
+//! position known to be erased when it is written logs nothing inside it:
+//! an erased term is typed and never counted.
+//!
+//! **Positions.** A use counts by where it stands: nowhere where it is
+//! erased, once where it runs or is tracked, and as a copy where it flows
+//! into a binder held `free`. The result of a function is a use that
+//! counts once, and so is each field of a tuple written there. An
+//! argument for a binder held `ghost` and the value of a name written
+//! `ghost` are erased. A name, or a result, held `ghost` by the class of
+//! its type alone is not: nothing is counted of the value that flows into
+//! it, and a call there runs and counts its own arguments. The rules keep
+//! the positions entered, so that a driver can ask where a `_` it reads
+//! stands (`Check::standing`). A part a
+//! rule looks at, the function of a call, the scrutinee of a `match`, a
+//! value opened by a pattern or read by a field, is a subject: its driver
+//! asks for a `Subject` before it walks the part, and the rule says what
+//! the subject is once it knows.
+//!
+//! **Records.** A field read of a local is a use of that field alone,
+//! and the slot of the local splits. A pattern that opens a local uses
+//! nothing of it: each name it binds is that field of the local's slot,
+//! and a field it leaves out stays in the local, so the scope of the
+//! local answers for every field. A `match` on a value of several
+//! constructors is one use of the value, and its fields are new slots.
+//! Two branches that use one record, one whole and one field by field,
+//! do not agree: nothing here reads the two as one use.
+//!
+//! **Where paths meet.** A branch runs on a trail of the slots it filled.
+//! At its end each is stamped with the number of its `match` and counted,
+//! and emptied again; a slot that not every branch filled is the error
+//! "used by one branch and not another", and the others are filled once
+//! more for what follows. The cost is the uses the branches write,
+//! whatever the number of branches and of locals in scope; a bit set for
+//! each branch, as rustc's dataflow keeps, costs the locals times the
+//! branches. A `match` with no branch never returns: what the path leaves
+//! unused there is excused, and nothing else is.
+//!
+//! **A part walked later.** An elaborator may walk a part after what
+//! follows it, where the part waited on an unknown. The log then holds an
+//! event where the part stands, and the events of its walk further on
+//! under a head that says how many they are: the replay goes to them
+//! from the first and passes over them at the second, so the log is still
+//! replayed once, in the order of the source.
+//!
+//! **What runs.** The log also holds what rule 6 of Rules reads of where
+//! a part stands (`action.rs`): each reason a mention or a call gives the
+//! member in work to be an action, kept by the replay where code runs,
+//! and each call that is no term, refused by the replay where nothing
+//! does. How many such calls were typed and are not bound yet is a count
+//! the rules compare with a mark (`Raised`): a statement that binds its
+//! value, a function that holds its body and a driver that binds a part in
+//! front of its statement each read what was raised since their mark.
+//!
+//! Time: O(1) for each event, beside the class of a type (`class.rs`) and,
+//! for a record used by its fields, its fields once where its scope ends.
+//! Space: one event for each part written in a counted position, one slot
+//! for each local bound there, and one for each field a path names.
+
+use std::collections::HashMap;
+
+use luminus_structures::WordBuildHasher;
+use luminus_terms::{Class, Kind, Kinded, Member};
+
+use crate::rules::action::{FunctionMark, Ran, Reason, Verdict};
+use crate::rules::check::Check;
+use crate::rules::class::{Answered, Held};
+use crate::rules::evaluate::Kinding;
+use crate::rules::run::{KindQuestion, Refusal, Run, Wrong};
+use crate::rules::typing::Telescope;
+use crate::rules::value::ClosureNode;
+use crate::rules::value::{Holding, Local, Origin, Value};
+
+/// Why the classes or the count refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FaultKind {
+    /// A value used once is used again; `other` is the first use.
+    UsedTwice,
+    /// A value used once is not used on the path that ends at `other`.
+    NeverUsed,
+    /// A value used once is used by a branch and not by the one that ends
+    /// at `other`.
+    BranchesDisagree,
+    /// A value used once flows into a binder held `free`.
+    Copied,
+    /// A field is read of a value that has no name, whose other fields
+    /// are used once and are left with it.
+    PartLeft,
+    /// An erased value is used where a value must exist.
+    ErasedUsed,
+    /// A token is given where a value must exist in the program.
+    TokenWhereValueRuns,
+    /// A lambda that runs mentions a variable of the program around it.
+    Captured,
+    /// An erased function is mentioned where it would run.
+    ErasedFunctionRuns,
+    /// A `match` that runs looks at a value that is not in the program,
+    /// whose type has several constructors.
+    MatchOnErased,
+    /// A call that is no term stands where nothing runs: in an erased
+    /// position, at the top level, or, for an action that runs, in a
+    /// tracked function.
+    NoTermWhereNothingRuns,
+    /// A binder its function's type calls through is given a function
+    /// value that is not known, or one that runs an action.
+    CalledThroughNotKnown,
+    /// A mark the type cannot have.
+    MarkDoesNotFit,
+    /// A field of a constructor of a proposition is no proposition, is
+    /// not fixed by the indices, and is of no type known to be objective
+    /// (`proposition.rs`).
+    FieldNotObjective,
+    /// Data is taken out of a proof: a `match` whose type is no
+    /// proposition on a proof that more than its indices tell apart, or a
+    /// field of a proof read that is no proposition.
+    DataOutOfProof,
+    /// A `match` whose type is no proposition reads the value of a class
+    /// of a quotient.
+    QuotientRead,
+    /// `tracked` on a type known to be `free`, which means `ghost`.
+    TrackedOnFree,
+    /// A binder of a `ghost function` of a type known to be used once
+    /// that writes no mark: the call does not take it.
+    CountedInGhostFunction,
+    /// A type does not belong to the marked sort asked of it.
+    ClassDoesNotBelong,
+    /// A declared type writes bare `Type`.
+    BareType,
+    /// A value at the top level of a class used once.
+    DeclaredValueNothingGives,
+    /// A default on a binder that runs, or a default given for a token.
+    DefaultWhereItRuns,
+    /// A class waits on an unknown.
+    Waits,
+}
+
+impl FaultKind {
+    /// Whether the fault is told and the program stands.
+    #[must_use]
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::TrackedOnFree | Self::CountedInGhostFunction)
+    }
+}
+
+/// One refusal of the classes or of the count.
+#[derive(Clone, Debug)]
+pub struct Fault<U, P> {
+    pub kind: FaultKind,
+    /// The local it is about, where it is about one.
+    pub local: Option<Local<U>>,
+    /// The fields from the local to the part it is about.
+    pub path: Vec<u32>,
+    pub place: P,
+    /// The first use, or where the path ends.
+    pub other: Option<P>,
+}
+
+/// A part a rule is given after its driver walked it. The driver asks for
+/// one before it walks the part.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Subject(Option<u32>, Raised);
+
+/// How many calls that are no term were typed and are not bound yet, and
+/// how many members not decided yet the calls typed lean on: a mark to
+/// compare with later.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Raised {
+    new: u32,
+    undecided: u32,
+}
+
+/// Where a part is walked: where nothing is counted, or in the counted
+/// position of that serial. A rule takes a part only in the position it
+/// entered for it (`typed.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Position {
+    Erased,
+    Counted(u32),
+}
+
+/// A part a driver walks later than where it stands: where its events
+/// go in the log, and where it stood. A driver that reads a source asks
+/// for one where a part waits on an unknown, and walks the part inside
+/// `Check::resume` once it can.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct Later<U, P> {
+    /// The event that stands for the part; none where it is erased.
+    splice: Option<u32>,
+    erased: u32,
+    /// The serial of the position it stood in, so that a part kept with
+    /// it is taken where it was walked.
+    serial: u32,
+    standing: Standing<U>,
+    place: P,
+}
+
+/// What a subject is, once its rule knows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SubjectKind<U> {
+    /// The function of a call.
+    Callee,
+    /// A value a field is read of: its type, and the number, the type
+    /// and the mark of the field.
+    Project {
+        whole: Value<U>,
+        field: u32,
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+    /// A value taken apart by a `match`, of a type of so many
+    /// constructors that fit. Where a default branch stood for
+    /// constructors that were not asked whether they fit, `others` is
+    /// the environment of the `match`: they are asked at the replay,
+    /// where rule 5 asks how many fit.
+    Taken {
+        type_: Value<U>,
+        constructors: u32,
+        others: Option<crate::rules::value::Environment>,
+    },
+    /// A record a pattern opens.
+    Opened { type_: Value<U> },
+    /// A value given to a binder of a type found from the value.
+    Held {
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+}
+
+/// What a rule owes of a class, asked again at the replay where it waits.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Obligation<U> {
+    Fits {
+        mark: Class,
+        type_: Value<U>,
+    },
+    Belongs {
+        type_: Value<U>,
+        sort: Class,
+    },
+    /// A binder written `linear` holds a value that is in the program.
+    InProgram {
+        type_: Value<U>,
+    },
+    /// A binder of a `ghost function` that writes no mark is of no type
+    /// known to be used once.
+    NotCounted {
+        type_: Value<U>,
+    },
+    /// A binder that writes a default does not run, and where it gives
+    /// one is no token.
+    Defaulted {
+        mark: Option<Class>,
+        type_: Value<U>,
+        given: bool,
+    },
+    /// The same of a field of a constructor that writes a default, where
+    /// the type the constructor gives is not `ghost`: the constructor of
+    /// a `ghost` type is an erased callee, any binder of which may write
+    /// one.
+    DefaultedField {
+        result: Value<U>,
+        mark: Option<Class>,
+        type_: Value<U>,
+        given: bool,
+    },
+}
+
+/// What a part is given to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Given {
+    /// A binder of a function, of a constructor or of a former: where the
+    /// binder is held `ghost` the argument is erased.
+    Binder,
+    /// A binder of a constructor or of a former: building a value runs
+    /// nothing, and the name of a definition given there is held, not
+    /// mentioned where it runs.
+    Built,
+    /// A field of a tuple, which counts once where the tuple is a result.
+    Field,
+    /// A name of a sequence, or of a definition. The value of a name
+    /// written `ghost` is erased. Where the name is held `ghost` by the
+    /// class of its type alone, nothing is counted of the value that
+    /// flows into it, and a call there still runs
+    /// (`language/theory.md`, Counting).
+    Name,
+}
+
+/// Where a `_` stands, for whoever makes an unknown of it.
+#[derive(Clone, Copy, Debug)]
+pub enum Standing<U> {
+    /// Where nothing is counted.
+    Erased,
+    /// Given to a binder, a field or a name of this type and mark.
+    Held {
+        type_: Value<U>,
+        mark: Option<Class>,
+    },
+    /// The result of a function, of this type.
+    Result { type_: Value<U> },
+    /// Given to a name whose type is found from the value, so that
+    /// nothing says yet how it is held.
+    Untyped,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Event<U, P> {
+    /// A subject no rule took.
+    Nothing,
+    /// The position of a part given to a binder of this type and mark.
+    EnterHeld {
+        type_: Value<U>,
+        mark: Option<Class>,
+        to: Given,
+    },
+    /// The position of the body of a function, of this result type.
+    EnterResult {
+        type_: Value<U>,
+    },
+    EnterSubject {
+        kind: SubjectKind<U>,
+        /// How a value taken apart is held, once the replay knows.
+        held: Option<Held>,
+        /// The slot of a record that is opened, where it is a local or a
+        /// field of one: its fields stay in it.
+        opened: Option<u32>,
+        place: P,
+    },
+    Leave,
+    Bind {
+        local: Local<U>,
+        mark: Option<Class>,
+        /// The subject the local is a field of, and the number of the
+        /// field.
+        inside: Option<u32>,
+        field: u32,
+        place: P,
+    },
+    Use {
+        local: Local<U>,
+        place: P,
+    },
+    /// A mention of an erased function.
+    ErasedMention {
+        place: P,
+    },
+    Call {
+        erased: bool,
+        /// Whether the call is no term.
+        no_term: bool,
+        /// Whether what is called is an action that runs.
+        runs_action: bool,
+        place: P,
+    },
+    /// A reason the member in work is an action, where this runs.
+    Reason(Reason),
+    /// The start and the end of a function that is a member of its own:
+    /// what its body runs is a reason of that member.
+    Member(Member),
+    EndMember,
+    /// A call that is a term only where none of those members, kept at
+    /// that range, is an action.
+    Leans {
+        start: u32,
+        end: u32,
+        place: P,
+    },
+    Function {
+        kind: Kinded<U>,
+    },
+    EndFunction {
+        place: P,
+    },
+    Branches,
+    Branch,
+    /// The branch in work is of a constructor that does not fit: it is
+    /// walked where code runs, and never returns, since no value reaches
+    /// it. What it leaves owes nothing and joins no other branch.
+    Unreached,
+    /// The branch in work is the default branch of the `match` on the
+    /// subject of that event: it does not take the value apart, so the
+    /// use the `match` made of it is the branch's to make
+    /// (`language/syntax.md`, Usage).
+    GivenBack {
+        subject: u32,
+    },
+    /// A variable a branch learns the value of: it is defined from here
+    /// to the end of the branch (`value.rs`, Refinements).
+    Refine {
+        local: Local<U>,
+        value: Value<U>,
+    },
+    EndBranch {
+        place: P,
+    },
+    EndBranches,
+    Oblige(Obligation<U>, P),
+    /// A part walked later: its events are those from `start` to `end`,
+    /// replayed here. Both are zero until it is walked.
+    Splice {
+        start: u32,
+        end: u32,
+    },
+    /// The head of the events of a part walked later, `count` of them:
+    /// they are replayed where their part stands, and passed over here.
+    Spliced {
+        count: u32,
+    },
+}
+
+/// The events of a part that was walked before its place was known
+/// (`Check::apart`, `Check::stands`).
+#[derive(Clone, Copy, Debug)]
+pub struct Apart {
+    start: u32,
+    end: u32,
+}
+
+/// The log of the count of one member, as the rules write it.
+pub(crate) struct Count<U, P> {
+    events: Vec<Event<U, P>>,
+    /// How many positions known to be erased stand around what is typed
+    /// now. Nothing is logged inside one.
+    pub(crate) erased: u32,
+    /// The place the rules blame.
+    pub(crate) place: P,
+    faults: Vec<Fault<U, P>>,
+    /// The positions entered that are not known to be erased, innermost
+    /// last: where a `_` written now would stand, and the serial of each,
+    /// which the stamp of a typed term reads (`Position`).
+    flows: Vec<(Standing<U>, u32)>,
+    /// How many positions were entered: the serial of the next.
+    serials: u32,
+    /// How many calls that are no term were typed and are not bound.
+    pub(crate) new_values: u32,
+    /// The members not decided yet that the calls typed and not bound
+    /// lean on.
+    pub(crate) undecided: Vec<Member>,
+    /// The members not decided yet that a call or a mention leaned on,
+    /// for the events and the functions that name a range of them.
+    pub(crate) leans: Vec<Member>,
+    /// How many reasons that hold whatever is decided were logged.
+    pub(crate) acted: u32,
+    /// How many tracked functions stand around what is typed now.
+    pub(crate) tracked: u32,
+    /// Where the log stood when a part given to a constructor or to a
+    /// tuple started.
+    built_at: Option<usize>,
+    /// For each member written inside the part in work (`member_begins`),
+    /// whether the part was whole where it began.
+    whole_around: Vec<bool>,
+    /// The reasons the replay found where code runs, each with the
+    /// member it is a reason of where that is not the member in work.
+    reasons: Vec<(Option<Member>, Reason)>,
+    /// Whether declarations are in work that are not whole: the class of
+    /// a `type` is not known before its last constructor, so what is owed
+    /// of a class is asked at the replay.
+    declaring: bool,
+    /// The function types whose kind was found while a `type` they read
+    /// lacked constructors, each with the kind it was written with. They
+    /// outlive the statement: the block asks them again when it ends.
+    owed_kinds: Vec<OwedKind<U, P>>,
+    /// The kinds a rule branched on that were the least so far.
+    kinds_leaned: Vec<U>,
+    /// What a rule owes of a class that read a `type` that lacked
+    /// constructors, asked again when the block ends.
+    owed: Vec<(Obligation<U>, P)>,
+}
+
+/// A function type that states no kind, read while a `type` of the block
+/// was not whole: the mark and the type of each binder, the result, the
+/// kind it was written with and where it stands.
+#[derive(Clone, Debug)]
+pub(crate) struct OwedKind<U, P> {
+    question: KindQuestion<U, P>,
+    /// The kind the rules read while the block was written.
+    written: Kind,
+    /// The kind found so far, once the block is whole.
+    now: Kind,
+}
+
+impl<U, P: Default> Count<U, P> {
+    pub(crate) fn new() -> Self {
+        Self {
+            events: Vec::new(),
+            erased: 0,
+            place: P::default(),
+            faults: Vec::new(),
+            flows: Vec::new(),
+            serials: 0,
+            new_values: 0,
+            undecided: Vec::new(),
+            leans: Vec::new(),
+            acted: 0,
+            tracked: 0,
+            built_at: None,
+            whole_around: Vec::new(),
+            reasons: Vec::new(),
+            declaring: false,
+            owed_kinds: Vec::new(),
+            kinds_leaned: Vec::new(),
+            owed: Vec::new(),
+        }
+    }
+
+    pub(crate) fn written(&self) -> usize {
+        self.events.len()
+    }
+
+    pub(crate) fn truncate(&mut self, written: usize) {
+        self.events.truncate(written);
+    }
+}
+
+/// Where a use stands, at the replay.
+#[derive(Clone, Copy, Debug)]
+enum At<U> {
+    Erased,
+    /// It runs, or is tracked: a token stands only where it is tracked.
+    Once {
+        tracked: bool,
+    },
+    /// It flows into a binder held `free`.
+    Copied,
+    /// It is the result of a function.
+    Result,
+    /// It flows into a name, or is a result, of a type that is neither in
+    /// the program nor used once: nothing is counted of what flows there,
+    /// and a call there still runs and counts its own arguments.
+    Unheld,
+    Callee,
+    Project {
+        whole: Value<U>,
+        field: u32,
+        type_: Value<U>,
+        mark: Option<Class>,
+        /// Whether what the field is read of is a local, or a field of
+        /// one.
+        named: bool,
+    },
+    /// The subject of that event is taken apart.
+    Taken {
+        event: u32,
+    },
+    /// The subject of that event is opened by a pattern.
+    Opened {
+        event: u32,
+    },
+}
+
+/// What a `match` counted at a slot: its number, how many of its branches
+/// used the slot, and where one did.
+type Counted<P> = (u32, u32, Option<P>);
+
+/// The slot of a local, or of a field of one.
+struct Node<P> {
+    used: Option<P>,
+    field: u32,
+    parent: Option<u32>,
+    first_child: Option<u32>,
+    next: Option<u32>,
+    /// The slot of the local it is a part of.
+    slot: u32,
+    /// The `match` whose branches were last counted here, how many of
+    /// them used it, and where one did.
+    stamp: u32,
+    agree: u32,
+    joined: Option<P>,
+}
+
+struct Slot<U, P> {
+    local: Local<U>,
+    held: Held,
+    /// How many functions stood around its binder.
+    depth: u32,
+    node: u32,
+    place: P,
+}
+
+struct FunctionFrame {
+    tracked: bool,
+    bound: usize,
+    never_returns: bool,
+}
+
+struct Join<U, P> {
+    number: u32,
+    trail: usize,
+    /// The slots made before it: a slot made inside is of one branch.
+    slots: usize,
+    bound: usize,
+    /// The branches that return, so far.
+    returning: u32,
+    /// The slots its branches filled, each with what the `match` around
+    /// it had counted there, which stands again where this one ends.
+    touched: Vec<(u32, Counted<P>)>,
+    never_returns: bool,
+    /// Where the first branch that returns ends.
+    first_end: Option<P>,
+    /// The slot of the scrutinee that the default branch in work was
+    /// given back, with where the `match` had used it.
+    given_back: Option<(u32, P)>,
+    /// The refinement in force where the branch in work began.
+    refined: Option<crate::rules::value::Refinement<U>>,
+}
+
+struct Replay<U, P> {
+    slots: Vec<Slot<U, P>>,
+    of_local: HashMap<Local<U>, u32, WordBuildHasher>,
+    nodes: Vec<Node<P>>,
+    positions: Vec<At<U>>,
+    functions: Vec<FunctionFrame>,
+    joins: Vec<Join<U, P>>,
+    join_number: u32,
+    /// The slots filled since the innermost `match` started.
+    trail: Vec<u32>,
+    /// The slots of the locals in scope that are checked where their
+    /// scope ends.
+    bound: Vec<u32>,
+    /// Whether control never gets past this point of the path.
+    never_returns: bool,
+    /// The members whose functions stand around this point.
+    members: Vec<Member>,
+    /// The slot each subject that was taken apart filled, by its event.
+    taken: HashMap<u32, u32, WordBuildHasher>,
+}
+
+impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
+    fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            of_local: HashMap::default(),
+            nodes: Vec::new(),
+            positions: Vec::new(),
+            functions: Vec::new(),
+            joins: Vec::new(),
+            join_number: 0,
+            trail: Vec::new(),
+            bound: Vec::new(),
+            never_returns: false,
+            members: Vec::new(),
+            taken: HashMap::default(),
+        }
+    }
+
+    /// The position a value flows to: the innermost that is no reading of
+    /// a field.
+    fn flow(&self) -> At<U> {
+        self.positions
+            .iter()
+            .rev()
+            .find(|at| !matches!(at, At::Project { .. }))
+            .copied()
+            .unwrap_or(At::Once { tracked: false })
+    }
+
+    fn erased(&self) -> bool {
+        matches!(self.flow(), At::Erased)
+    }
+
+    /// Whether nothing is counted of a value that flows here.
+    fn counts_nothing(&self) -> bool {
+        matches!(self.flow(), At::Erased | At::Unheld)
+    }
+
+    fn tracked(&self) -> bool {
+        self.functions.last().is_some_and(|frame| frame.tracked)
+    }
+
+    fn node(&mut self, slot: u32, parent: Option<u32>, field: u32) -> u32 {
+        self.nodes.push(Node {
+            used: None,
+            field,
+            parent,
+            first_child: None,
+            next: None,
+            slot,
+            stamp: 0,
+            agree: 0,
+            joined: None,
+        });
+        self.nodes.len() as u32 - 1
+    }
+
+    fn child(&self, node: u32, field: u32) -> Option<u32> {
+        let mut at = self.nodes[node as usize].first_child;
+        while let Some(child) = at {
+            if self.nodes[child as usize].field == field {
+                return Some(child);
+            }
+            at = self.nodes[child as usize].next;
+        }
+        None
+    }
+
+    /// The first use found in the parts of a node, in the order of the
+    /// parts and each before its own: a walk with a stack of its own, so
+    /// a path of many fields nests nothing. O(the nodes under it).
+    fn used_below(&self, node: u32) -> Option<P> {
+        let mut pending = vec![self.nodes[node as usize].first_child];
+        while let Some(at) = pending.pop() {
+            let Some(child) = at else {
+                continue;
+            };
+            let found = self.nodes[child as usize].used;
+            if found.is_some() {
+                return found;
+            }
+            pending.push(self.nodes[child as usize].next);
+            pending.push(self.nodes[child as usize].first_child);
+        }
+        None
+    }
+
+    /// The slot of a field of a slot, made where no path named it yet.
+    fn part(&mut self, node: u32, field: u32) -> u32 {
+        if let Some(child) = self.child(node, field) {
+            return child;
+        }
+        let slot = self.nodes[node as usize].slot;
+        let child = self.node(slot, Some(node), field);
+        self.nodes[child as usize].next = self.nodes[node as usize].first_child;
+        self.nodes[node as usize].first_child = Some(child);
+        child
+    }
+
+    /// The slot a path reaches from the slot of a local.
+    fn locate(&mut self, slot: u32, path: &[u32]) -> u32 {
+        let mut node = self.slots[slot as usize].node;
+        for &field in path {
+            node = self.part(node, field);
+        }
+        node
+    }
+
+    /// Fills the slot of a local at a path. The answer is the earlier use
+    /// that forbids it: of the slot, or of a whole it is a part of.
+    fn consume(&mut self, slot: u32, path: &[u32], place: P) -> Option<P> {
+        let node = self.locate(slot, path);
+        let mut whole = Some(node);
+        while let Some(at) = whole {
+            if let Some(first) = self.nodes[at as usize].used {
+                return Some(first);
+            }
+            whole = self.nodes[at as usize].parent;
+        }
+        // A whole used after a part of it is refused, and is used all the
+        // same: no path is then said to lack the parts left.
+        let part = self.used_below(node);
+        self.nodes[node as usize].used = Some(place);
+        if !self.joins.is_empty() {
+            self.trail.push(node);
+        }
+        part
+    }
+
+    /// The fields from a local to a node.
+    fn path_of(&self, mut node: u32) -> Vec<u32> {
+        let mut path = Vec::new();
+        while let Some(parent) = self.nodes[node as usize].parent {
+            path.push(self.nodes[node as usize].field);
+            node = parent;
+        }
+        path.reverse();
+        path
+    }
+}
+
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// What a replay refuses, for whoever runs the rules.
+pub type Faults<'s, R> = Vec<Fault<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>>;
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Says where what the driver walks next stands in the source: the
+    /// place a use, a binder or the end of a path is blamed at.
+    pub fn at(&mut self, place: R::Place) {
+        self.count.place = place;
+    }
+
+    /// Announces a part that a rule will be given once it is walked: the
+    /// function of a call, the scrutinee of a `match`, a value a pattern
+    /// opens or a field is read of. A subject no rule takes is nothing.
+    pub fn subject(&mut self) -> Subject {
+        let raised = self.raised();
+        if self.count.erased > 0 {
+            return Subject(None, raised);
+        }
+        self.count.events.push(Event::Nothing);
+        Subject(Some(self.count.events.len() as u32 - 1), raised)
+    }
+
+    /// How many calls that are no term are typed and not bound: a mark
+    /// for `verdict_since` and `bound_since`. O(1).
+    #[must_use]
+    pub fn raised(&self) -> Raised {
+        Raised {
+            new: self.count.new_values,
+            undecided: self.count.undecided.len() as u32,
+        }
+    }
+
+    /// Whether what was typed since a mark holds a call that is no term
+    /// and is not bound: it gives a new value, it does where a member not
+    /// decided yet is an action, or it is a term. O(1).
+    #[must_use]
+    pub fn verdict_since(&self, mark: Raised) -> Verdict {
+        if self.count.new_values > mark.new {
+            Verdict::NoTerm
+        } else if self.count.undecided.len() as u32 > mark.undecided {
+            Verdict::Undecided
+        } else {
+            Verdict::Term
+        }
+    }
+
+    /// The members not decided yet that the calls typed since a mark
+    /// lean on.
+    #[must_use]
+    pub fn undecided_since(&self, mark: Raised) -> &[Member] {
+        &self.count.undecided[mark.undecided as usize..]
+    }
+
+    /// Says that the calls typed since a mark are bound: a statement in
+    /// front of the one in work names what they give, or a function
+    /// holds them in its body. O(1).
+    pub fn bound_since(&mut self, mark: Raised) {
+        self.count.new_values = mark.new;
+        self.count.undecided.truncate(mark.undecided as usize);
+    }
+
+    /// Refuses a subject that gives a new value: a value a rule looks at
+    /// has a name (`language/syntax.md`, Blocks).
+    pub(crate) fn names_its_value(&self, subject: &Subject) -> Result<(), Wrong> {
+        match self.verdict_since(subject.1) {
+            Verdict::NoTerm => Err(Wrong::NewValueInsideExpression),
+            Verdict::Term | Verdict::Undecided => Ok(()),
+        }
+    }
+
+    fn log(&mut self, event: Event<R::Unknown, R::Place>) {
+        if self.count.erased == 0 {
+            self.count.events.push(event);
+        }
+    }
+
+    fn fault(
+        &mut self,
+        kind: FaultKind,
+        local: Option<Local<R::Unknown>>,
+        other: Option<R::Place>,
+    ) {
+        let place = self.count.place;
+        self.count.faults.push(Fault {
+            kind,
+            local,
+            path: Vec::new(),
+            place,
+            other,
+        });
+    }
+
+    /// What the subject was, said by the rule that was given it.
+    pub(crate) fn take_subject(
+        &mut self,
+        subject: &Subject,
+        kind: SubjectKind<R::Unknown>,
+    ) -> Option<u32> {
+        let event = subject.0?;
+        if self.count.erased > 0 {
+            return None;
+        }
+        self.count.events[event as usize] = Event::EnterSubject {
+            kind,
+            held: None,
+            opened: None,
+            place: self.count.place,
+        };
+        self.count.events.push(Event::Leave);
+        Some(event)
+    }
+
+    /// The rule of the value of a definition: it stands where a name of
+    /// its type holds it, so the value of a `ghost` type is erased.
+    ///
+    /// # Errors
+    ///
+    /// What `class_of` and `value` refuse.
+    pub fn definition<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        type_: Value<R::Unknown>,
+        value: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.enter_held(type_, None, Given::Name)
+            .map_err(|wrong| E::from(Refusal::Wrong(wrong)))?;
+        let mark = self.raised();
+        let value = value(self);
+        self.leave();
+        self.nothing_runs_since(mark);
+        value
+    }
+
+    /// Nothing runs at the top level: a call that is no term in the value
+    /// of a definition is refused (`language/syntax.md`, Definitions).
+    fn nothing_runs_since(&mut self, mark: Raised) {
+        match self.verdict_since(mark) {
+            Verdict::NoTerm => self.fault(FaultKind::NoTermWhereNothingRuns, None, None),
+            Verdict::Undecided => {
+                let place = self.count.place;
+                for member in self.undecided_since(mark).to_vec() {
+                    self.run.leans(member, place);
+                }
+            }
+            Verdict::Term => {}
+        }
+        self.bound_since(mark);
+    }
+
+    /// The same rule where the type was found from the value: the driver
+    /// walked the value as `subject`.
+    pub fn defined(&mut self, subject: &Subject, type_: Value<R::Unknown>) {
+        self.take_subject(subject, SubjectKind::Held { type_, mark: None });
+        self.nothing_runs_since(subject.1);
+    }
+
+    /// Enters a position where nothing is counted.
+    pub(crate) fn enter_erased(&mut self) {
+        self.count.erased += 1;
+    }
+
+    /// Enters the position of a part given to a binder.
+    pub(crate) fn enter_held(
+        &mut self,
+        type_: Value<R::Unknown>,
+        mark: Option<Class>,
+        to: Given,
+    ) -> Result<(), Wrong> {
+        if self.count.erased == 0 {
+            let erases = to != Given::Name || mark == Some(Class::Ghost);
+            match self.held(mark, type_, Held::Linear) {
+                Ok(Held::Ghost) if erases => {}
+                Ok(_) | Err(Refusal::Stuck(_)) => {
+                    self.count.events.push(Event::EnterHeld { type_, mark, to });
+                    self.flow(Standing::Held { type_, mark });
+                    return Ok(());
+                }
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            }
+        }
+        self.count.erased += 1;
+        Ok(())
+    }
+
+    /// Enters the position of the body of a function.
+    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
+        if self.count.erased == 0 {
+            self.count.events.push(Event::EnterResult { type_ });
+            self.flow(Standing::Result { type_ });
+        } else {
+            self.count.erased += 1;
+        }
+    }
+
+    /// Where a `_` written now would stand.
+    #[must_use]
+    pub fn standing(&self) -> Standing<R::Unknown> {
+        if self.count.erased > 0 {
+            return Standing::Erased;
+        }
+        self.count
+            .flows
+            .last()
+            .map_or(Standing::Untyped, |(standing, _)| *standing)
+    }
+
+    /// Enters a position that is not known to be erased.
+    fn flow(&mut self, standing: Standing<R::Unknown>) {
+        self.count.serials += 1;
+        let serial = self.count.serials;
+        self.count.flows.push((standing, serial));
+    }
+
+    /// The position what is walked now stands in, for the stamp of a
+    /// typed term. O(1).
+    pub(crate) fn position(&self) -> Position {
+        if self.count.erased > 0 {
+            return Position::Erased;
+        }
+        Position::Counted(self.count.flows.last().map_or(0, |(_, serial)| *serial))
+    }
+
+    /// Enters the value of a name whose type is found from the value,
+    /// and leaves it: the answer of the first is given to the second.
+    pub(crate) fn enter_untyped(&mut self) -> bool {
+        let counted = self.count.erased == 0;
+        if counted {
+            self.flow(Standing::Untyped);
+        }
+        counted
+    }
+
+    pub(crate) fn leave_untyped(&mut self, counted: bool) {
+        if counted {
+            self.count.flows.pop();
+        }
+    }
+
+    /// Marks where a part stands that is walked later. O(1).
+    pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
+        let splice = (self.count.erased == 0).then(|| {
+            self.count.events.push(Event::Splice { start: 0, end: 0 });
+            self.count.events.len() as u32 - 1
+        });
+        Later {
+            splice,
+            erased: self.count.erased,
+            serial: self.count.flows.last().map_or(0, |(_, serial)| *serial),
+            standing: self.standing(),
+            place: self.count.place,
+        }
+    }
+
+    /// Walks a part where `later` marked it: the events of the walk are
+    /// replayed there, and the walk stands as the part stood. The answer
+    /// is that of the walk, and whether a call that is no term was typed
+    /// in it, which is not told the statement around this call. O(1)
+    /// beside the walk.
+    pub fn resume<T>(
+        &mut self,
+        later: &Later<R::Unknown, R::Place>,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Verdict) {
+        let erased = std::mem::replace(&mut self.count.erased, later.erased);
+        let flows = std::mem::replace(&mut self.count.flows, vec![(later.standing, later.serial)]);
+        let place = std::mem::replace(&mut self.count.place, later.place);
+        let around = self.raised();
+        let head = self.count.events.len();
+        if later.splice.is_some() {
+            self.count.events.push(Event::Spliced { count: 0 });
+        }
+        let answer = walk(self);
+        if let Some(splice) = later.splice {
+            let end = self.count.events.len();
+            self.count.events[head] = Event::Spliced {
+                count: (end - head - 1) as u32,
+            };
+            self.count.events[splice as usize] = Event::Splice {
+                start: head as u32 + 1,
+                end: end as u32,
+            };
+        }
+        self.count.erased = erased;
+        self.count.flows = flows;
+        self.count.place = place;
+        let raised = self.verdict_since(around);
+        self.bound_since(around);
+        (answer, raised)
+    }
+
+    /// Walks a part before the rule that says where it stands: the
+    /// events of the walk are passed over where they are, and replayed
+    /// where `stands` is told the answer. A tuple that makes its own type
+    /// walks its fields to find their types, and each stands in its
+    /// field once the type is made. O(1) beside the walk.
+    pub fn apart<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> (T, Apart) {
+        let head = self.count.events.len();
+        self.count.events.push(Event::Spliced { count: 0 });
+        let answer = walk(self);
+        let end = self.count.events.len();
+        self.count.events[head] = Event::Spliced {
+            count: (end - head - 1) as u32,
+        };
+        let apart = Apart {
+            start: head as u32 + 1,
+            end: end as u32,
+        };
+        (answer, apart)
+    }
+
+    /// Says that a part walked apart stands here.
+    pub fn stands(&mut self, apart: Apart) {
+        if self.count.erased == 0 && apart.start != apart.end {
+            self.count.events.push(Event::Splice {
+                start: apart.start,
+                end: apart.end,
+            });
+        }
+    }
+
+    /// Says that what was just written holds a call that is no term:
+    /// the value of the statement in work, where a part walked later
+    /// found one, and a sequence a part was bound in front in.
+    pub fn gives_new_value(&mut self) {
+        self.count.new_values += 1;
+    }
+
+    /// Leaves the position entered last.
+    pub(crate) fn leave(&mut self) {
+        if self.count.erased > 0 {
+            self.count.erased -= 1;
+        } else {
+            self.count.events.push(Event::Leave);
+            self.count.flows.pop();
+        }
+    }
+
+    /// A local a rule bound, with the mark of its binder; `inside` is the
+    /// subject it is a field of, and `field` the number of the field.
+    pub(crate) fn bound(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        inside: Option<u32>,
+        field: u32,
+    ) {
+        self.bound_from(local, mark, inside, field, None);
+    }
+
+    /// A field a `match` or a statement bound out of a value, with the
+    /// mark of its binder; `inside` is the subject it is a field of and
+    /// the number of the field.
+    pub(crate) fn bound_out_of(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        (inside, field): (Option<u32>, u32),
+        from: Value<R::Unknown>,
+    ) {
+        self.bound_from(local, mark, inside, field, Some(from));
+    }
+
+    fn bound_from(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        inside: Option<u32>,
+        field: u32,
+        from: Option<Value<R::Unknown>>,
+    ) {
+        if let Value::Local(local) = local {
+            let place = self.count.place;
+            let holding = if self.count.erased > 0 {
+                Holding::Erased
+            } else {
+                Holding::Held {
+                    mark,
+                    tracked: self.count.tracked > 0,
+                }
+            };
+            self.state.region.locals[local.0].origin = match from {
+                Some(from) => Origin::Field { holding, from },
+                None => Origin::Bound(holding),
+            };
+            self.log(Event::Bind {
+                local,
+                mark,
+                inside,
+                field,
+                place,
+            });
+        }
+    }
+
+    /// The rule of a variable: it has the type of its binder, and it is
+    /// used where it stands.
+    pub(crate) fn mention_local(&mut self, local: Local<R::Unknown>) -> Value<R::Unknown> {
+        let place = self.count.place;
+        self.log(Event::Use { local, place });
+        self.state.region.locals[local.0].type_
+    }
+
+    pub(crate) fn erased_mention(&mut self) {
+        let place = self.count.place;
+        self.log(Event::ErasedMention { place });
+    }
+
+    /// A call of a function, erased or not, with the verdict of the
+    /// rule: a call that is no term gives a new value, and stands only
+    /// where code runs. `members` are those not decided yet that the
+    /// verdict leans on; `runs_action` says the callee is an action that
+    /// runs.
+    pub(crate) fn called(
+        &mut self,
+        erased: bool,
+        verdict: Verdict,
+        members: &[Member],
+        runs_action: bool,
+    ) {
+        let place = self.count.place;
+        match verdict {
+            Verdict::NoTerm if self.count.erased > 0 => {
+                self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+            }
+            Verdict::NoTerm => self.count.new_values += 1,
+            Verdict::Undecided if self.count.erased > 0 => {
+                for &member in members {
+                    self.run.leans(member, place);
+                }
+            }
+            Verdict::Undecided => {
+                self.count.undecided.extend_from_slice(members);
+                let start = self.count.leans.len() as u32;
+                self.count.leans.extend_from_slice(members);
+                let end = self.count.leans.len() as u32;
+                self.log(Event::Leans { start, end, place });
+            }
+            Verdict::Term => {}
+        }
+        let no_term = verdict == Verdict::NoTerm;
+        if erased || no_term {
+            self.log(Event::Call {
+                erased,
+                no_term,
+                runs_action,
+                place,
+            });
+        }
+    }
+
+    /// A reason the member in work is an action, where what is typed now
+    /// runs: the replay says whether it does.
+    pub(crate) fn reason(&mut self, reason: Reason, decided: Option<bool>) {
+        if self.count.erased > 0 || self.count.tracked > 0 {
+            return;
+        }
+        match (reason, decided) {
+            (_, Some(false)) => {}
+            (_, Some(true)) => self.count.acted += 1,
+            (Reason::Member(member), None) => self.count.leans.push(member),
+            (Reason::Own, None) => self.count.acted += 1,
+        }
+        self.count.events.push(Event::Reason(reason));
+    }
+
+    /// Says that the part walked next is given whole to a binder of a
+    /// constructor, of a former or of a tuple, or that no such part
+    /// starts here.
+    pub(crate) fn given_starts(&mut self, built: bool) {
+        self.count.built_at = (built && self.count.erased == 0).then_some(self.count.events.len());
+    }
+
+    /// Whether what is typed now is the whole of a part given to a
+    /// constructor or to a tuple: the name of a definition there is held,
+    /// and runs nothing. It is, where nothing was logged since the part
+    /// started.
+    #[must_use]
+    pub fn given_whole(&self) -> bool {
+        self.count.built_at == Some(self.count.events.len())
+    }
+
+    /// Tells whoever runs the rules that what stands here is refused
+    /// where a member not decided yet is an action.
+    pub(crate) fn lean_here(&mut self, member: Member) {
+        let place = self.count.place;
+        self.run.leans(member, place);
+    }
+
+    pub(crate) fn called_through_not_known(&mut self) {
+        self.fault(FaultKind::CalledThroughNotKnown, None, None);
+    }
+
+    pub(crate) fn function_begins(&mut self, kind: Kinded<R::Unknown>) -> FunctionMark {
+        self.log(Event::Function { kind });
+        if kind == Kinded::Is(Kind::Tracked) {
+            self.count.tracked += 1;
+        }
+        FunctionMark {
+            surely: self.count.acted,
+            leans: self.count.leans.len() as u32,
+            raised: self.raised(),
+        }
+    }
+
+    /// The end of a function: what its body ran, for a call through it.
+    /// The calls of its body are those of the function, not of what
+    /// holds it.
+    pub(crate) fn function_ends(&mut self, kind: Kinded<R::Unknown>, begun: FunctionMark) -> Ran {
+        let place = self.count.place;
+        self.log(Event::EndFunction { place });
+        if kind == Kinded::Is(Kind::Tracked) {
+            self.count.tracked -= 1;
+        }
+        self.bound_since(begun.raised);
+        if self.count.acted > begun.surely {
+            Ran::Action
+        } else if self.count.leans.len() as u32 > begun.leans {
+            Ran::Leans {
+                start: begun.leans,
+                end: self.count.leans.len() as u32,
+            }
+        } else {
+            Ran::Nothing
+        }
+    }
+
+    /// The members not decided yet of a range of those leaned on.
+    pub(crate) fn leaned(&self, start: u32, end: u32) -> &[Member] {
+        &self.count.leans[start as usize..end as usize]
+    }
+
+    pub(crate) fn branches_begin(&mut self) {
+        self.log(Event::Branches);
+    }
+
+    pub(crate) fn branch_begins(&mut self) {
+        self.log(Event::Branch);
+    }
+
+    /// A branch no value reaches: of a constructor that does not fit, or
+    /// a default that stands for none.
+    pub(crate) fn unreached_branch_begins(&mut self) {
+        self.log(Event::Branch);
+        self.log(Event::Unreached);
+    }
+
+    /// A variable the branch in work learns the value of, which the
+    /// rule has defined: the replay defines it again where the branch
+    /// stands, since a class may be asked there.
+    pub(crate) fn refined(&mut self, local: Local<R::Unknown>, value: Value<R::Unknown>) {
+        self.log(Event::Refine { local, value });
+    }
+
+    /// How many constructors fit the type of a subject taken apart, once
+    /// its rule knows.
+    pub(crate) fn subject_fits(&mut self, subject: Option<u32>, fitting: u32) {
+        if let Some(event) = subject
+            && let Some(Event::EnterSubject {
+                kind: SubjectKind::Taken { constructors, .. },
+                ..
+            }) = self.count.events.get_mut(event as usize)
+        {
+            *constructors = fitting;
+        }
+    }
+
+    /// Says that the constructors with no branch of their own of the
+    /// subject taken apart were not asked whether they fit, and that the
+    /// branch in work is the one that stands for them.
+    pub(crate) fn default_begins(
+        &mut self,
+        subject: Option<u32>,
+        environment: crate::rules::value::Environment,
+    ) {
+        let Some(event) = subject else {
+            return;
+        };
+        if let Some(Event::EnterSubject {
+            kind: SubjectKind::Taken { others, .. },
+            ..
+        }) = self.count.events.get_mut(event as usize)
+        {
+            *others = Some(environment);
+        }
+        self.log(Event::GivenBack { subject: event });
+    }
+
+    pub(crate) fn branch_ends(&mut self) {
+        let place = self.count.place;
+        self.log(Event::EndBranch { place });
+    }
+
+    pub(crate) fn branches_end(&mut self) {
+        self.log(Event::EndBranches);
+    }
+
+    /// Asks what a rule owes of a class: now where the class is known, at
+    /// the replay where it waits on an unknown, and when the block ends
+    /// where it reads a `type` that lacks constructors.
+    pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
+        let place = self.count.place;
+        if self.count.declaring {
+            self.count.events.push(Event::Oblige(obligation, place));
+            return Ok(());
+        }
+        match self.judge_whole(obligation) {
+            Ok(Some(None)) => Ok(()),
+            Ok(Some(Some(kind))) => {
+                self.fault(kind, None, None);
+                Ok(())
+            }
+            Ok(None) => {
+                self.count.owed.push((obligation, place));
+                Ok(())
+            }
+            Err(Refusal::Stuck(_)) => {
+                self.count.events.push(Event::Oblige(obligation, place));
+                Ok(())
+            }
+            Err(Refusal::Wrong(wrong)) => Err(wrong),
+        }
+    }
+
+    /// What an obligation refuses; none where the answer read a `type`
+    /// that lacks constructors, and so is not final.
+    fn judge_whole(
+        &mut self,
+        obligation: Obligation<R::Unknown>,
+    ) -> Rule<'s, Option<Option<FaultKind>>, R> {
+        match self.answered(|check| check.judge(obligation)) {
+            Answered::Final(judged) => Ok(Some(judged?)),
+            Answered::NotFinal(_) => Ok(None),
+        }
+    }
+
+    fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
+        Ok(match obligation {
+            Obligation::Fits { mark, type_ } => self.class_of(type_)?.refuses(mark),
+            Obligation::Belongs { type_, sort } => {
+                (!self.class_of(type_)?.belongs(sort)).then_some(FaultKind::ClassDoesNotBelong)
+            }
+            Obligation::NotCounted { type_ } => self
+                .class_of(type_)?
+                .known_used_once()
+                .then_some(FaultKind::CountedInGhostFunction),
+            Obligation::Defaulted { mark, type_, given } => {
+                match self.held(mark, type_, Held::Linear)? {
+                    Held::Free | Held::Linear => Some(FaultKind::DefaultWhereItRuns),
+                    Held::Tracked if given => Some(FaultKind::DefaultWhereItRuns),
+                    Held::Tracked | Held::Ghost => None,
+                }
+            }
+            Obligation::DefaultedField {
+                result,
+                mark,
+                type_,
+                given,
+            } => {
+                let class = self.class_of(result)?;
+                if class.in_program == crate::rules::class::Answer::No
+                    && class.used_once == crate::rules::class::Answer::No
+                {
+                    None
+                } else {
+                    self.judge(Obligation::Defaulted { mark, type_, given })?
+                }
+            }
+            Obligation::InProgram { type_ } => (self.class_of(type_)?.in_program
+                == crate::rules::class::Answer::No)
+                .then_some(FaultKind::ClassDoesNotBelong),
+        })
+    }
+
+    /// Says that declarations are in work that are not whole, or that
+    /// they are whole: while they are not, what a rule owes of a class is
+    /// asked at the replay, since a `type` has its class once its last
+    /// constructor is declared.
+    pub fn declaring(&mut self, declaring: bool) {
+        self.count.declaring = declaring;
+    }
+
+    /// The kind of a function type that states none, of these binders
+    /// and this result (`class.rs`, `kind_found`), or the unknown that
+    /// stands for it where it is not found yet.
+    ///
+    /// It is not found yet in two cases, and whoever runs the rules
+    /// then makes an unknown for it (`Run::kind_unknown`); the term
+    /// holds the unknown, so the kind has one place.
+    ///
+    /// - A class it reads waits on an unknown: the question is kept on
+    ///   that unknown and asked again when it is solved (`kind_asked`).
+    ///   A rule that reads the kind meanwhile waits (`kind_read`), but
+    ///   the rule of a function, which logs it for the replay.
+    /// - It reads a `type` of the block that lacks constructors: the
+    ///   class of such a type is the least its fields allow, and a
+    ///   function type in a field may give the type its class and take
+    ///   its kind from it. The kind stands at the least one, erased
+    ///   unless one is proposed, until the block ends, when all such
+    ///   kinds are found together (`kinds_owed`). A rule that branches
+    ///   on it meanwhile leans on the least one, and says so.
+    pub(crate) fn kind_of(
+        &mut self,
+        binders: Vec<(Option<Class>, Value<R::Unknown>)>,
+        result: Value<R::Unknown>,
+    ) -> Rule<'s, Kinded<R::Unknown>, R> {
+        let (found, unwhole) = self.kind_judged(&binders, result);
+        if let (Ok(kind), false) = (&found, unwhole) {
+            return Ok(Kinded::Is(*kind));
+        }
+        let Some(unknown) = self.run.kind_unknown() else {
+            return found.map(Kinded::Is);
+        };
+        let question = KindQuestion {
+            unknown,
+            binders,
+            result,
+            place: self.count.place,
+        };
+        self.kind_kept(question, found, unwhole)?;
+        Ok(Kinded::Waits(unknown))
+    }
+
+    /// The kind found for binders and a result, each `type` that lacks
+    /// constructors at the least class, and whether one was read.
+    fn kind_judged(
+        &mut self,
+        binders: &[(Option<Class>, Value<R::Unknown>)],
+        result: Value<R::Unknown>,
+    ) -> (Rule<'s, Kind, R>, bool) {
+        let least = std::mem::replace(&mut self.class_least, true);
+        let found = self.answered(|check| check.kind_found(binders, result));
+        self.class_least = least;
+        let unwhole = !found.is_final();
+        (found.value(), unwhole)
+    }
+
+    fn kind_kept(
+        &mut self,
+        question: KindQuestion<R::Unknown, R::Place>,
+        found: Rule<'s, Kind, R>,
+        unwhole: bool,
+    ) -> Rule<'s, (), R> {
+        match found {
+            Err(Refusal::Stuck(on)) => self.run.kind_waits(question, on),
+            Err(wrong) => return Err(wrong),
+            Ok(kind) if unwhole => {
+                let written = self.run.kind_proposed(question.place).unwrap_or(kind);
+                self.run.kind_stands(question.unknown, written, false);
+                self.count.owed_kinds.push(OwedKind {
+                    question,
+                    written,
+                    now: written,
+                });
+            }
+            Ok(kind) => self.run.kind_stands(question.unknown, kind, true),
+        }
+        Ok(())
+    }
+
+    /// Asks a kind again, now that the unknown it waited on is solved.
+    ///
+    /// # Errors
+    ///
+    /// What `kind_found` refuses.
+    pub fn kind_asked(&mut self, question: KindQuestion<R::Unknown, R::Place>) -> Rule<'s, (), R> {
+        let (found, unwhole) = self.kind_judged(&question.binders, question.result);
+        self.kind_kept(question, found, unwhole)
+    }
+
+    /// The kind of a function or of a function type for a rule that
+    /// branches on it: the rule waits where the kind does, and leans
+    /// where the kind is the least so far.
+    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+        match self.state.kind(&self.run, closure)? {
+            Kinding::Is(kind) => Ok(kind),
+            Kinding::Least(kind, unknown) => {
+                self.kind_leaned(unknown);
+                Ok(kind)
+            }
+            Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The kind of a function type for its class: a class read from a
+    /// kind that is the least so far is not final.
+    pub(crate) fn kind_of_class(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+        match self.state.kind(&self.run, closure)? {
+            Kinding::Is(kind) => Ok(kind),
+            Kinding::Least(kind, _) => {
+                self.class_unwhole = true;
+                Ok(kind)
+            }
+            Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The kind a term holds, for a rule that branches on it.
+    pub(crate) fn kind_value(&mut self, kind: Kinded<R::Unknown>) -> Rule<'s, Kind, R> {
+        let unknown = match kind {
+            Kinded::Is(kind) => return Ok(kind),
+            Kinded::Waits(unknown) => unknown,
+        };
+        match self.run.kind_found(unknown) {
+            Some((kind, true)) => Ok(kind),
+            Some((kind, false)) => {
+                self.kind_leaned(unknown);
+                Ok(kind)
+            }
+            None => Err(Refusal::Stuck(unknown)),
+        }
+    }
+
+    /// The unknown the kind of a function type waits on, if it does: a
+    /// driver asks before a rule that branches on the kind, and keeps
+    /// its step where it waits.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check.
+    pub fn kind_waits(&mut self, type_: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let closure = self.state.region.closures[closure.0];
+        Ok(match self.state.kind(&self.run, closure)? {
+            Kinding::Waits(unknown) => Some(unknown),
+            Kinding::Is(_) | Kinding::Least(..) => None,
+        })
+    }
+
+    /// The kind of a telescope as a term holds it: stated, or the
+    /// unknown that stands for it.
+    ///
+    /// # Errors
+    ///
+    /// For a telescope of no function and no function type.
+    pub fn kind_written(&self, telescope: &Telescope) -> Result<Kinded<R::Unknown>, Wrong> {
+        match telescope.kind() {
+            Some(kind) => Ok(Kinded::Is(kind)),
+            None => {
+                let closure = self.state.region.closures[telescope.closure().0];
+                Ok(self.state.shape(&self.run, closure)?.0)
+            }
+        }
+    }
+
+    /// The kind of the function type of a telescope, for a rule that
+    /// branches on it.
+    ///
+    /// # Errors
+    ///
+    /// The unknown the kind waits on.
+    pub fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<'s, Kind, R> {
+        match telescope.kind() {
+            Some(kind) => Ok(kind),
+            None => {
+                let closure = self.state.region.closures[telescope.closure().0];
+                self.kind_read(closure)
+            }
+        }
+    }
+
+    /// Notes that a rule branched on a kind that is the least so far:
+    /// the block is written again if the kind rises.
+    pub(crate) fn kind_leaned(&mut self, unknown: R::Unknown) {
+        self.count.kinds_leaned.push(unknown);
+    }
+
+    /// Finds, now that every `type` of the block has its constructors,
+    /// the kinds that read one that lacked them: all together, since
+    /// one may read another, from the kind each stood at and up until
+    /// none rises, which is the least kinds that agree with the
+    /// classes. Answers those a rule leaned on that rose, each with
+    /// where it stands and its kind: the block is written again under
+    /// them. O(the kinds squared) at worst, each a read of its binders.
+    ///
+    /// # Errors
+    ///
+    /// What `kind_found` refuses.
+    pub fn kinds_owed(&mut self) -> Rule<'s, Vec<(R::Place, Kind)>, R> {
+        let mut owed = std::mem::take(&mut self.count.owed_kinds);
+        // What the turns read of classes tells nothing to what is read
+        // around them.
+        let turns = self.answered(|check| -> Rule<'s, (), R> {
+            // A kind only rises, so each turn but the last raises one.
+            for _ in 0..=owed.len() {
+                let mut rose = false;
+                for kind in &mut owed {
+                    let found = check.kind_found(&kind.question.binders, kind.question.result)?;
+                    if found != kind.now {
+                        kind.now = found;
+                        check.run.kind_stands(kind.question.unknown, found, false);
+                        rose = true;
+                    }
+                }
+                if !rose {
+                    break;
+                }
+            }
+            Ok(())
+        });
+        turns.value()?;
+        let leaned = std::mem::take(&mut self.count.kinds_leaned);
+        let mut changed = Vec::new();
+        for kind in owed {
+            let unknown = kind.question.unknown;
+            self.run.kind_stands(unknown, kind.now, true);
+            if kind.now != kind.written && leaned.contains(&unknown) {
+                changed.push((kind.question.place, kind.now));
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Asks, now that the block is whole, what the rules owed of a class
+    /// that read a `type` that lacked constructors, and answers what is
+    /// refused.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a type no typed term has.
+    pub fn settle_owed(&mut self) -> Result<Faults<'s, R>, Wrong> {
+        let place = self.count.place;
+        for (obligation, at) in std::mem::take(&mut self.count.owed) {
+            self.count.place = at;
+            match self.judge(obligation) {
+                Ok(None) => {}
+                Ok(Some(kind)) => self.fault(kind, None, None),
+                Err(Refusal::Stuck(_)) => self.fault(FaultKind::Waits, None, None),
+                Err(Refusal::Wrong(wrong)) => return Err(wrong),
+            }
+        }
+        self.count.place = place;
+        Ok(std::mem::take(&mut self.count.faults))
+    }
+
+    /// Forgets the log of a member that is given up.
+    pub fn discard_count(&mut self) {
+        self.count.declaring = false;
+        self.count.events.clear();
+        self.count.faults.clear();
+        self.count.flows.clear();
+        self.count.whole_around.clear();
+        self.count.erased = 0;
+        self.count.new_values = 0;
+        self.count.undecided.clear();
+        self.count.tracked = 0;
+    }
+
+    /// The reasons the replays since the last call found for a member to
+    /// be an action, in the order of the log: for the member in work, or
+    /// for the member named, whose function stood around the reason
+    /// (`member_begins`).
+    pub fn take_reasons(&mut self) -> Vec<(Option<Member>, Reason)> {
+        std::mem::take(&mut self.count.reasons)
+    }
+
+    /// A reason of the member in work that no part of its body gives:
+    /// its type.
+    pub(crate) fn own_reason(&mut self) {
+        self.count.reasons.push((None, Reason::Own));
+    }
+
+    /// Says that what is walked until `member_ends` is the function of
+    /// another member of the block, written inside the member in work: a
+    /// driver that writes a function given as a field of a record at the
+    /// top level as a member of its own says so, and what the function
+    /// runs is then a reason of that member alone.
+    pub fn member_begins(&mut self, member: Member) {
+        let whole = self.given_whole();
+        self.count.whole_around.push(whole);
+        self.log(Event::Member(member));
+    }
+
+    /// The end of the member `member_begins` began: what it logged is no
+    /// part of the part around it, which is as whole as it was.
+    pub fn member_ends(&mut self) {
+        self.log(Event::EndMember);
+        if self.count.whole_around.pop() == Some(true) {
+            self.count.built_at = Some(self.count.events.len());
+        }
+    }
+
+    /// Replays the log of the member in work: what the classes and the
+    /// count of uses refuse of it, in the order of the log. The log is
+    /// empty after.
+    ///
+    /// # Errors
+    ///
+    /// The bound of the check, and a type no typed term has.
+    pub fn settle(&mut self) -> Result<Faults<'s, R>, Wrong> {
+        let mut events = std::mem::take(&mut self.count.events);
+        self.count.flows.clear();
+        self.count.erased = 0;
+        self.count.new_values = 0;
+        self.count.undecided.clear();
+        self.count.tracked = 0;
+        let mut replay = Replay::new();
+        let mut outcome = Ok(());
+        let refined = self.state.region.refined();
+        // The events of a part walked later are replayed where the part
+        // stands: `returns` holds where to go on after each, and where
+        // the events around it end.
+        let (mut index, mut end) = (0, events.len());
+        let mut returns: Vec<(usize, usize)> = Vec::new();
+        loop {
+            if index == end {
+                match returns.pop() {
+                    Some(back) => (index, end) = back,
+                    None => break,
+                }
+                continue;
+            }
+            match events[index] {
+                Event::Splice { start, end: last } => {
+                    returns.push((index + 1, end));
+                    (index, end) = (start as usize, last as usize);
+                    continue;
+                }
+                Event::Spliced { count } => {
+                    index += 1 + count as usize;
+                    continue;
+                }
+                _ => {}
+            }
+            match self.replay(&mut replay, &mut events, index) {
+                Ok(()) => {}
+                Err(Refusal::Stuck(_)) => {
+                    self.fault(FaultKind::Waits, None, None);
+                    break;
+                }
+                Err(Refusal::Wrong(wrong)) => {
+                    outcome = Err(wrong);
+                    break;
+                }
+            }
+            index += 1;
+        }
+        self.state.region.restore(refined);
+        events.clear();
+        self.count.events = events;
+        let faults = std::mem::take(&mut self.count.faults);
+        outcome.map(|()| faults)
+    }
+
+    fn replay(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        index: usize,
+    ) -> Rule<'s, (), R> {
+        match events[index] {
+            Event::Nothing => {}
+            Event::EnterHeld { type_, mark, to } => {
+                let at = self.held_position(replay, type_, mark, to)?;
+                replay.positions.push(at);
+            }
+            Event::EnterResult { type_ } => {
+                let at = if replay.erased() {
+                    At::Erased
+                } else if self.held(None, type_, Held::Linear)? == Held::Ghost {
+                    At::Unheld
+                } else {
+                    At::Result
+                };
+                replay.positions.push(at);
+            }
+            Event::EnterSubject { kind, place, .. } => {
+                self.count.place = place;
+                let at = match kind {
+                    // Nothing is counted of a subject in an erased
+                    // position.
+                    _ if replay.erased() => At::Erased,
+                    SubjectKind::Held { type_, mark } => {
+                        self.held_position(replay, type_, mark, Given::Name)?
+                    }
+                    SubjectKind::Callee => At::Callee,
+                    SubjectKind::Project {
+                        whole,
+                        field,
+                        type_,
+                        mark,
+                    } => At::Project {
+                        whole,
+                        field,
+                        type_,
+                        mark,
+                        named: false,
+                    },
+                    SubjectKind::Taken { .. } => At::Taken {
+                        event: index as u32,
+                    },
+                    SubjectKind::Opened { .. } => At::Opened {
+                        event: index as u32,
+                    },
+                };
+                replay.positions.push(at);
+            }
+            Event::Leave => match replay.positions.pop() {
+                Some(At::Taken { event } | At::Opened { event }) => {
+                    self.taken(replay, events, event)?;
+                }
+                Some(At::Project {
+                    whole,
+                    field,
+                    named: false,
+                    ..
+                }) if !replay.erased() && self.leaves_a_part(whole, field)? => {
+                    // A field read of a value with no name leaves the
+                    // other fields with nothing to reach them.
+                    self.fault(FaultKind::PartLeft, None, None);
+                }
+                _ => {}
+            },
+            Event::Bind {
+                local,
+                mark,
+                inside,
+                field,
+                place,
+            } => {
+                let (mut inside, opened) = match inside.map(|event| events[event as usize]) {
+                    Some(Event::EnterSubject {
+                        held: Some(held),
+                        opened,
+                        ..
+                    }) => (held, opened),
+                    _ => (Held::Linear, None),
+                };
+                if replay.tracked() && inside != Held::Ghost {
+                    inside = Held::Tracked;
+                }
+                let held = if replay.erased() {
+                    Held::Ghost
+                } else {
+                    let type_ = self.state.region.locals[local.0].type_;
+                    self.held(mark, type_, inside)?
+                };
+                let slot = replay.slots.len() as u32;
+                // A field of a record that has a slot is that part of the
+                // slot: the record keeps the fields no name takes, and
+                // its scope answers for them all.
+                let node = match opened {
+                    Some(whole) => replay.part(whole, field),
+                    None => {
+                        replay.bound.push(slot);
+                        replay.node(slot, None, 0)
+                    }
+                };
+                replay.slots.push(Slot {
+                    local,
+                    held,
+                    depth: replay.functions.len() as u32,
+                    node,
+                    place,
+                });
+                replay.of_local.insert(local, slot);
+            }
+            Event::Use { local, place } => {
+                self.count.place = place;
+                self.used(replay, events, local, place)?;
+            }
+            Event::ErasedMention { place } => {
+                self.count.place = place;
+                if let Some(At::Once { .. } | At::Copied | At::Result) = replay.positions.last() {
+                    self.fault(FaultKind::ErasedFunctionRuns, None, None);
+                }
+            }
+            Event::Call {
+                erased,
+                no_term,
+                runs_action,
+                place,
+            } => {
+                self.count.place = place;
+                match replay.flow() {
+                    At::Erased if no_term => {
+                        self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                    }
+                    _ if replay.tracked() && runs_action => {
+                        self.fault(FaultKind::NoTermWhereNothingRuns, None, None);
+                    }
+                    At::Once { .. } | At::Copied | At::Result if erased => {
+                        self.fault(FaultKind::ErasedFunctionRuns, None, None);
+                    }
+                    _ => {}
+                }
+            }
+            Event::Reason(reason) => {
+                if !replay.erased() && !replay.tracked() {
+                    let member = replay.members.last().copied();
+                    self.count.reasons.push((member, reason));
+                }
+            }
+            Event::Member(member) => replay.members.push(member),
+            Event::EndMember => {
+                replay.members.pop();
+            }
+            Event::Leans { start, end, place } => {
+                if replay.erased() {
+                    for at in start..end {
+                        let member = self.count.leans[at as usize];
+                        self.run.leans(member, place);
+                    }
+                }
+            }
+            Event::Function { kind } => {
+                let kind = self.kind_value(kind)?;
+                let erased = kind == Kind::Erased || replay.erased();
+                replay.functions.push(FunctionFrame {
+                    tracked: kind == Kind::Tracked,
+                    bound: replay.bound.len(),
+                    never_returns: replay.never_returns,
+                });
+                replay.never_returns = false;
+                replay
+                    .positions
+                    .push(if erased { At::Erased } else { At::Result });
+            }
+            Event::EndFunction { place } => {
+                let frame = replay.functions.pop().ok_or(Wrong::Malformed)?;
+                self.close(replay, frame.bound, place)?;
+                replay.never_returns = frame.never_returns;
+                replay.positions.pop();
+            }
+            Event::Branches => {
+                replay.join_number += 1;
+                replay.joins.push(Join {
+                    number: replay.join_number,
+                    trail: replay.trail.len(),
+                    slots: replay.slots.len(),
+                    bound: replay.bound.len(),
+                    returning: 0,
+                    touched: Vec::new(),
+                    never_returns: replay.never_returns,
+                    first_end: None,
+                    given_back: None,
+                    refined: None,
+                });
+            }
+            Event::Branch => {
+                let refined = self.state.region.refined();
+                let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+                replay.never_returns = join.never_returns;
+                join.refined = refined;
+            }
+            Event::Unreached => replay.never_returns = true,
+            Event::Refine { local, value } => {
+                self.state.region.refine(local, value);
+            }
+            Event::GivenBack { subject } => {
+                if let Some(&node) = replay.taken.get(&subject)
+                    && let Some(used) = replay.nodes[node as usize].used.take()
+                {
+                    let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+                    join.given_back = Some((node, used));
+                }
+            }
+            Event::EndBranch { place } => {
+                self.given_back_ends(replay, place)?;
+                let refined = replay.joins.last().ok_or(Wrong::Malformed)?.refined;
+                let ended = self.branch_ended(replay, place);
+                self.state.region.restore(refined);
+                ended?;
+            }
+            Event::EndBranches => {
+                let join = replay.joins.pop().ok_or(Wrong::Malformed)?;
+                if join.returning == 0 {
+                    replay.never_returns = true;
+                } else {
+                    replay.never_returns = join.never_returns;
+                    for (node, around) in join.touched {
+                        let entry = &mut replay.nodes[node as usize];
+                        entry.used = entry.joined;
+                        (entry.stamp, entry.agree, entry.joined) = around;
+                        if !replay.joins.is_empty() {
+                            replay.trail.push(node);
+                        }
+                    }
+                }
+            }
+            Event::Oblige(obligation, place) => {
+                self.count.place = place;
+                match self.judge_whole(obligation)? {
+                    Some(None) => {}
+                    Some(Some(kind)) => self.fault(kind, None, None),
+                    None => self.count.owed.push((obligation, place)),
+                }
+            }
+            // Read by the loop of the replay.
+            Event::Splice { .. } | Event::Spliced { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// Where a part given to a binder of a type and a mark stands.
+    fn held_position(
+        &mut self,
+        replay: &Replay<R::Unknown, R::Place>,
+        type_: Value<R::Unknown>,
+        mark: Option<Class>,
+        to: Given,
+    ) -> Rule<'s, At<R::Unknown>, R> {
+        let flow = replay.flow();
+        if let At::Erased = flow {
+            return Ok(At::Erased);
+        }
+        Ok(match self.held(mark, type_, Held::Linear)? {
+            Held::Ghost if to == Given::Name && mark != Some(Class::Ghost) => At::Unheld,
+            Held::Ghost => At::Erased,
+            Held::Free if to == Given::Field && matches!(flow, At::Result) => {
+                At::Once { tracked: false }
+            }
+            Held::Free => At::Copied,
+            Held::Linear => At::Once { tracked: false },
+            Held::Tracked => At::Once { tracked: true },
+        })
+    }
+
+    /// A use of a local where the replay stands.
+    fn used(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        local: Local<R::Unknown>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        // The fields read of it, the first read first.
+        let mut parts = Vec::new();
+        let mut below = replay.positions.len();
+        while let Some(At::Project {
+            field,
+            type_,
+            mark,
+            named,
+            ..
+        }) = below
+            .checked_sub(1)
+            .and_then(|top| replay.positions.get_mut(top))
+        {
+            *named = true;
+            parts.push((*field, *type_, *mark));
+            below -= 1;
+        }
+        let base = match below.checked_sub(1) {
+            Some(top) => replay.positions[top],
+            None => At::Once { tracked: false },
+        };
+        if let At::Erased | At::Unheld = base {
+            return Ok(());
+        }
+        let Some(&slot) = replay.of_local.get(&local) else {
+            return Ok(());
+        };
+        let (whole, depth) = {
+            let slot = &replay.slots[slot as usize];
+            (slot.held, slot.depth)
+        };
+        let mut held = whole;
+        for &(_, type_, mark) in &parts {
+            held = self.held(mark, type_, held)?;
+        }
+        let path: Vec<u32> = parts.iter().map(|part| part.0).collect();
+        let fault = |check: &mut Self, kind, other| {
+            check.count.faults.push(Fault {
+                kind,
+                local: Some(local),
+                path: path.clone(),
+                place,
+                other,
+            });
+        };
+        if depth < replay.functions.len() as u32 && whole != Held::Ghost {
+            fault(self, FaultKind::Captured, None);
+            return Ok(());
+        }
+        let refused = match (base, held) {
+            (At::Opened { event }, _) => {
+                // Opening a record uses nothing of it: each field is used
+                // through the name the pattern gives it, or by its path.
+                let node = replay.locate(slot, &path);
+                if let Event::EnterSubject {
+                    held: taken,
+                    opened,
+                    ..
+                } = &mut events[event as usize]
+                {
+                    *taken = Some(held);
+                    *opened = Some(node);
+                }
+                return Ok(());
+            }
+            (At::Taken { event }, _) => {
+                if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
+                    *taken = Some(held);
+                }
+                if held.once() {
+                    let node = replay.locate(slot, &path);
+                    replay.taken.insert(event, node);
+                }
+                None
+            }
+            (At::Callee, _) | (_, Held::Free) => None,
+            (_, Held::Ghost) => Some(FaultKind::ErasedUsed),
+            (At::Copied, Held::Linear) => Some(FaultKind::Copied),
+            (At::Copied | At::Once { tracked: false }, Held::Tracked) => {
+                Some(FaultKind::TokenWhereValueRuns)
+            }
+            _ => None,
+        };
+        if let Some(kind) = refused {
+            fault(self, kind, None);
+            // The use is refused once: it still fills the slot, so that
+            // no path is then said to lack it.
+            if held.once() {
+                replay.consume(slot, &path, place);
+            }
+        } else if held.once()
+            && let Some(first) = replay.consume(slot, &path, place)
+        {
+            fault(self, FaultKind::UsedTwice, Some(first));
+        }
+        Ok(())
+    }
+
+    /// Whether a record has a field used once other than one field.
+    fn leaves_a_part(&mut self, whole: Value<R::Unknown>, read: u32) -> Rule<'s, bool, R> {
+        let Some(mut record) = self.record(whole)? else {
+            return Ok(false);
+        };
+        for field in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                break;
+            };
+            let mark = self.next_binder(telescope)?.mark;
+            let type_ = self.parameter(telescope)?;
+            let variable = self.state.region.local(type_);
+            self.give(telescope, variable)?;
+            if field != read && self.held(mark, type_, Held::Linear)?.once() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The end of a subject taken apart: how it is held, for its fields,
+    /// and whether a `match` that runs may look at it.
+    fn taken(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        events: &mut [Event<R::Unknown, R::Place>],
+        event: u32,
+    ) -> Rule<'s, (), R> {
+        let Event::EnterSubject {
+            kind, held, place, ..
+        } = events[event as usize]
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let (type_, mut constructors, others) = match kind {
+            SubjectKind::Taken {
+                type_,
+                constructors,
+                others,
+            } => (type_, constructors, others),
+            SubjectKind::Opened { type_ } => (type_, 1, None),
+            _ => return Err(Wrong::Malformed.into()),
+        };
+        let erased = replay.counts_nothing();
+        let held = match held {
+            _ if erased => Held::Ghost,
+            Some(held) => held,
+            None => self.held(None, type_, Held::Linear)?,
+        };
+        if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
+            *taken = Some(held);
+        }
+        let in_program = matches!(held, Held::Free | Held::Linear);
+        let asked = !in_program && !erased && !replay.tracked();
+        if let (true, true, Some(environment)) = (asked, constructors > 1, others) {
+            // The constructors the default branch stood for counted as
+            // fitting: here, where the answer matters, each is asked.
+            constructors = self.fitting(type_, environment)?;
+        }
+        if constructors > 1 && asked {
+            self.count.place = place;
+            self.fault(FaultKind::MatchOnErased, None, None);
+        }
+        Ok(())
+    }
+
+    /// The end of a default branch that was given the scrutinee back:
+    /// the branch used it, as the other branches did by taking it apart,
+    /// or it is a path that ends without using it. Either way the slot
+    /// is filled after, as the `match` left it, and is no slot the
+    /// branch filled on its own.
+    fn given_back_ends(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+        let Some((node, first)) = join.given_back.take() else {
+            return Ok(());
+        };
+        let trail = join.trail;
+        let entry = &mut replay.nodes[node as usize];
+        if entry.used.is_some() {
+            if let Some(at) = replay.trail[trail..]
+                .iter()
+                .rposition(|filled| *filled == node)
+            {
+                replay.trail.remove(trail + at);
+            }
+            return Ok(());
+        }
+        entry.used = Some(first);
+        if !replay.never_returns && replay.used_below(node).is_none() {
+            let slot = &replay.slots[replay.nodes[node as usize].slot as usize];
+            self.count.faults.push(Fault {
+                kind: FaultKind::NeverUsed,
+                local: Some(slot.local),
+                path: replay.path_of(node),
+                place: slot.place,
+                other: Some(place),
+            });
+        }
+        Ok(())
+    }
+
+    /// The end of a branch: the locals it bound are checked, and the
+    /// slots it filled are counted for its `match` and emptied.
+    fn branch_ended(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        place: R::Place,
+    ) -> Rule<'s, (), R> {
+        let (bound, trail, slots, number) = {
+            let join = replay.joins.last().ok_or(Wrong::Malformed)?;
+            (join.bound, join.trail, join.slots, join.number)
+        };
+        self.close(replay, bound, place)?;
+        let filled = replay.trail.split_off(trail);
+        let returns = !replay.never_returns;
+        let join = replay.joins.last_mut().ok_or(Wrong::Malformed)?;
+        if returns {
+            join.returning += 1;
+        }
+        let returning = join.returning;
+        let mut agreed = 0;
+        let mut lacking = Vec::new();
+        for node in filled {
+            let entry = &mut replay.nodes[node as usize];
+            if entry.slot as usize >= slots {
+                continue;
+            }
+            let used = entry.used.take();
+            if !returns {
+                continue;
+            }
+            if entry.stamp == number {
+                entry.agree += 1;
+                agreed += 1;
+            } else {
+                join.touched
+                    .push((node, (entry.stamp, entry.agree, entry.joined)));
+                entry.stamp = number;
+                entry.agree = returning;
+                entry.joined = used;
+                agreed += 1;
+                if returning > 1 {
+                    lacking.push((node, join.first_end));
+                }
+            }
+        }
+        if returns {
+            if agreed != join.touched.len() {
+                for &(node, _) in &join.touched {
+                    let entry = &mut replay.nodes[node as usize];
+                    if entry.agree != returning {
+                        entry.agree = returning;
+                        lacking.push((node, Some(place)));
+                    }
+                }
+            }
+            join.first_end.get_or_insert(place);
+        }
+        for (node, other) in lacking {
+            let entry = &replay.nodes[node as usize];
+            let Some(used) = entry.joined else { continue };
+            self.count.faults.push(Fault {
+                kind: FaultKind::BranchesDisagree,
+                local: Some(replay.slots[entry.slot as usize].local),
+                path: replay.path_of(node),
+                place: used,
+                other,
+            });
+        }
+        Ok(())
+    }
+
+    /// The end of a scope: each local bound since `bound` that is used
+    /// once was used, unless control never reaches the end.
+    fn close(
+        &mut self,
+        replay: &mut Replay<R::Unknown, R::Place>,
+        bound: usize,
+        end: R::Place,
+    ) -> Rule<'s, (), R> {
+        for slot in replay.bound.split_off(bound) {
+            let (local, held, node, place) = {
+                let slot = &replay.slots[slot as usize];
+                (slot.local, slot.held, slot.node, slot.place)
+            };
+            if replay.never_returns || !held.once() {
+                continue;
+            }
+            let type_ = self.state.region.locals[local.0].type_;
+            if let Some(path) = self.unused(replay, node, type_, Value::Local(local), held)? {
+                self.count.faults.push(Fault {
+                    kind: FaultKind::NeverUsed,
+                    local: Some(local),
+                    path,
+                    place,
+                    other: Some(end),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The first part of a value held once that no use filled; none where
+    /// it is used whole or by every field that is used once. O(1) for a
+    /// value used whole, and the fields of a record used by its fields.
+    fn unused(
+        &mut self,
+        replay: &Replay<R::Unknown, R::Place>,
+        node: u32,
+        type_: Value<R::Unknown>,
+        value: Value<R::Unknown>,
+        held: Held,
+    ) -> Rule<'s, Option<Vec<u32>>, R> {
+        let entry = &replay.nodes[node as usize];
+        if entry.used.is_some() {
+            return Ok(None);
+        }
+        if entry.first_child.is_none() {
+            return Ok(Some(Vec::new()));
+        }
+        let Some(mut record) = self.record(type_)? else {
+            return Ok(Some(Vec::new()));
+        };
+        for field in 0..record.fields() {
+            let Some(telescope) = &mut record.telescope else {
+                break;
+            };
+            let mark = self.next_binder(telescope)?.mark;
+            let field_type = self.parameter(telescope)?;
+            let projected = self.state.project(&self.run, value, field)?;
+            self.give(telescope, projected)?;
+            let field_held = self.held(mark, field_type, held)?;
+            if !field_held.once() {
+                continue;
+            }
+            let part = match replay.child(node, field) {
+                None => Some(Vec::new()),
+                Some(child) => self.nested(|check| {
+                    check.unused(replay, child, field_type, projected, field_held)
+                })?,
+            };
+            if let Some(mut path) = part {
+                path.insert(0, field);
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+}

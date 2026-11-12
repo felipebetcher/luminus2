@@ -1,0 +1,921 @@
+//! The admission of a finished block.
+//!
+//! The kernel is shown a frozen block and answers whether it stands. It
+//! checks the declared type of each member in their order, each reading
+//! only the members before it, then each body against its type. A block
+//! it admits comes back as an `Admitted`, which nothing else makes: what
+//! reads only checked definitions takes an `Admitted`.
+//!
+//! Time: the typing of the terms of the block, and O(1) for each import to
+//! see that its block was admitted. Nothing costs in how many blocks were
+//! admitted before. Space: the region of the check, which the next
+//! admission uses again, and one entry for each block admitted.
+//!
+//! After each member the log of its classes and of its count of uses is
+//! replayed (`count.rs`), and the member stands only where nothing is
+//! refused: the kernel counts by the rule an elaborator counted by, and
+//! takes no count on trust.
+//!
+//! Whether each definition is an action is stated in the block, and is
+//! checked against the reasons the typing of its body found
+//! (`action.rs`): O(the reasons) for each member.
+//!
+//! Each fact about levels the typing asks is kept as it is asked
+//! (`facts.rs`), and is what the block states once it is typed. Whoever
+//! proposes the block hands in who finds the ranks that show the facts
+//! stand together, and the ranks are checked against them when the walk
+//! ends (`level.rs`, `check_table`): O(depth) lookups for each fact.
+//!
+//! The rules of computation the check reads are stated in the block,
+//! each as a mention of its lemma (`computation.rs`): the kernel reads
+//! those and no other, so what it answers depends on the block and on
+//! the blocks it mentions alone.
+//!
+//! How each definition ends is stated in the block, with where each
+//! member was written on the clock of the block (`termination.rs`). A
+//! type is checked at the position it was written at and a body at its
+//! own: a mention reads only a member declared by then, and a definition
+//! of the block unfolds only where its cycle of calls was whole before.
+//! Each mention a body makes of a definition whose cycle was not whole
+//! is then checked against the lists: O(the shorter list) for each.
+//! Positivity reads every body, at the end of the clock. No answer is
+//! kept from one position to another: the kernel takes the types, then
+//! the bodies, so its positions go back, and an answer may hold a value
+//! opened where more unfolds.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use luminus_structures::WordBuildHasher;
+use luminus_terms::{
+    Block, Class, Computed, Declaration, Form, Import, Known, Member, Never, OneKind, Read, Site,
+    Target, Term,
+};
+
+use crate::oracle::facts::{Facts, Ranks};
+use crate::rules::action::Reason;
+use crate::rules::check::Check;
+use crate::rules::class::{Answer, Held};
+use crate::rules::count::FaultKind;
+use crate::rules::level::{Level, check_table};
+use crate::rules::rules_in_force::{Rule, Rules, Symbol};
+use crate::rules::run::{Conversion, Limits, Refusal, Run, Wrong};
+use crate::rules::typed::{Expected, Reads};
+use crate::rules::value::{Environment, Global, Instance, Region, Value};
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Checks the declared type of a member of the block in work: it is a
+    /// type; that of a former ends in a sort; that of a constructor ends
+    /// in its former at the constructor's own leading binders, whose types
+    /// are those of the former's.
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse, and the unknown a rule waits on.
+    pub fn declare(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
+        let declaration = self
+            .run
+            .root()
+            .declaration(member)
+            .ok_or(Wrong::Undeclared)?;
+        let type_ = declaration.type_();
+        self.enter_erased();
+        // The kind of the type of a constructor says nothing: building a
+        // value is no call, and the class of its type is not known until
+        // every constructor is declared.
+        let typed = match (declaration, self.run.root().form(type_)) {
+            (Declaration::Constructor { .. }, Form::FunctionType { .. }) => self
+                .infer_function_type_levels(type_, Environment::EMPTY, true)
+                .and_then(|(typed, levels)| self.is_sort(typed.type_()).map(|_| levels)),
+            _ => {
+                self.leave();
+                self.declared_type(|check| {
+                    let sort = check.infer(type_, Environment::EMPTY)?.type_();
+                    Ok::<_, Refusal<R::Unknown>>(((), sort))
+                })?;
+                self.enter_erased();
+                Ok(Vec::new())
+            }
+        };
+        self.leave();
+        let levels = typed?;
+        if self.run.root().gives_proof(member) {
+            let type_ = self.evaluate(type_, Environment::EMPTY)?;
+            if !self.class_of(type_)?.proposition {
+                return Err(Wrong::ProofNotShown.into());
+            }
+        }
+        match declaration {
+            Declaration::Former { type_, parameters } => self.former(type_, parameters),
+            Declaration::Constructor { type_, former, .. } => {
+                self.constructor(type_, former, &levels)
+            }
+            Declaration::External { type_, mark } => {
+                let type_ = self.evaluate(type_, Environment::EMPTY)?;
+                self.declared_class(type_, true, mark)
+            }
+            Declaration::Definition { type_, .. } => {
+                let type_ = self.evaluate(type_, Environment::EMPTY)?;
+                self.declared_class(type_, false, None)
+            }
+            Declaration::Declared { .. } => Ok(()),
+        }
+    }
+
+    /// The rule of a type a declaration writes: it stands where nothing
+    /// is counted, and it is a type. `type_` walks it and answers what
+    /// its driver keeps of it, and its type.
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, the unknown its type waits on, and what `type_`
+    /// refuses.
+    pub fn declared_type<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        type_: impl FnOnce(&mut Self) -> Result<(T, Value<R::Unknown>), E>,
+    ) -> Result<T, E> {
+        self.enter_erased();
+        let walked = type_(self);
+        self.leave();
+        let (kept, sort) = walked?;
+        self.is_sort(sort)?;
+        Ok(kept)
+    }
+
+    /// What the class of its type asks of a declared member or of a
+    /// definition (`language/syntax.md`, Definitions): a declared type
+    /// writes its class, and no value used once stands at the top level,
+    /// where nothing could use it once, nor a declared value of `Empty`.
+    /// `mark` is the mark a declaration writes before its type: it fits
+    /// the type as on a binder, and the class is the one the name then
+    /// holds the value at.
+    ///
+    /// # Errors
+    ///
+    /// `BareType`, `DeclaredValueNothingGives`, and what `class_of`
+    /// refuses.
+    pub fn declared_class(
+        &mut self,
+        type_: Value<R::Unknown>,
+        external: bool,
+        mark: Option<Class>,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        if let Some(mark) = mark {
+            self.oblige(crate::rules::count::Obligation::Fits { mark, type_ })?;
+        }
+        let mut result = self.weak_head(type_)?;
+        let function = matches!(result, Value::FunctionType(_));
+        if function {
+            let mut telescope = self.telescope(result)?;
+            while telescope.given() < telescope.count() {
+                self.bind(&mut telescope)?;
+            }
+            let under = self.result(&telescope)?;
+            result = self.weak_head(under)?;
+        }
+        if let Value::Sort(class, _) = result {
+            return match class {
+                None if external => Err(Wrong::Fault(FaultKind::BareType).into()),
+                _ => Ok(()),
+            };
+        }
+        if function {
+            return Ok(());
+        }
+        let nothing_gives = match mark {
+            Some(mark) => self.held(Some(mark), type_, Held::Linear)?.once(),
+            None => self.class_of(type_)?.used_once != Answer::No,
+        };
+        // A declared value of `Empty` proves anything.
+        let empty = external
+            && match result {
+                Value::Rigid(rigid) => {
+                    let node = self.state.region.rigids[rigid.0];
+                    self.known_name(node.global) == Some(luminus_terms::Known::Empty)
+                }
+                _ => false,
+            };
+        if nothing_gives || empty {
+            return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
+        }
+        Ok(())
+    }
+
+    /// Checks that a `type` that states a class may have it: one written
+    /// `free` has no field used once
+    /// (`language/syntax.md`, Inductive types). It is asked once every
+    /// constructor of the type is declared.
+    ///
+    /// # Errors
+    ///
+    /// `MarkDoesNotFit`, and what `class_of` refuses.
+    pub fn stated_class_fits(&mut self, former: Member) -> Result<(), Refusal<R::Unknown>> {
+        let Some(Declaration::Former { type_, .. }) = self.run.root().declaration(former) else {
+            return Ok(());
+        };
+        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let mut telescope = None;
+        let mut result = self.weak_head(type_)?;
+        if let Value::FunctionType(_) = result {
+            let mut binders = self.telescope(result)?;
+            while binders.given() < binders.count() {
+                self.bind(&mut binders)?;
+            }
+            let under = self.result(&binders)?;
+            result = self.weak_head(under)?;
+            telescope = Some(binders);
+        }
+        if !matches!(result, Value::Sort(Some(Class::Free), _)) {
+            return Ok(());
+        }
+        let root = self.state.root;
+        let global = self.state.resolve(&self.run, root, Target::Own(former));
+        if self.fields_used_once(global, telescope.as_ref())? {
+            return Err(Wrong::Fault(FaultKind::MarkDoesNotFit).into());
+        }
+        Ok(())
+    }
+
+    /// Checks the body of a member of the block in work against its
+    /// declared type, where it has a body.
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse, and the unknown a rule waits on.
+    pub fn define(&mut self, member: Member) -> Result<(), Refusal<R::Unknown>> {
+        let declaration = self
+            .run
+            .root()
+            .declaration(member)
+            .ok_or(Wrong::Undeclared)?;
+        let Declaration::Definition { body, .. } = declaration else {
+            return Ok(());
+        };
+        let function = matches!(self.run.root().form(body), Form::Function { .. });
+        self.caller_begins(member, function);
+        let checked = self.body_of(member, |check, expected| {
+            if check.acts_by_type(expected.type_())? {
+                check.own_reason();
+            }
+            check.check(body, Environment::EMPTY, expected.type_())
+        });
+        self.caller_ends();
+        checked.map(|_| ())
+    }
+
+    /// The rule of the body of a definition: it is walked at the type the
+    /// member declares, where nothing runs. `body` walks it.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared`, and what `body` refuses.
+    pub fn body_of<T, E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        member: Member,
+        body: impl FnOnce(&mut Self, Expected<R::Unknown>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let type_ = match self.run.root().declaration(member) {
+            Some(Declaration::Declared { type_ } | Declaration::Definition { type_, .. }) => type_,
+            _ => return Err(E::from(Refusal::Wrong(Wrong::Undeclared))),
+        };
+        let expected = self
+            .evaluate(type_, Environment::EMPTY)
+            .map_err(|error| E::from(Refusal::from(error)))?;
+        self.definition(expected, |check| body(check, Expected::of(expected)))
+    }
+
+    /// Whether a definition of a type is an action by that type alone: it
+    /// is a function type that takes or gives a value used once (rule 6
+    /// of Rules). O(the binders).
+    ///
+    /// # Errors
+    ///
+    /// What the classes of the binders refuse.
+    pub fn acts_by_type(&mut self, type_: Value<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        match self.weak_head(type_)? {
+            Value::FunctionType(_) => self.takes_or_gives_used_once(type_),
+            _ => Ok(false),
+        }
+    }
+
+    /// The rule of a former: its type ends in a sort, under binders of
+    /// which the first `parameters` are its parameters.
+    fn former(&mut self, type_: Term, parameters: u32) -> Result<(), Refusal<R::Unknown>> {
+        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let result = match self.weak_head(type_)? {
+            Value::FunctionType(_) => {
+                let mut telescope = self.telescope(type_)?;
+                if telescope.count() < parameters {
+                    return Err(Wrong::FormerType.into());
+                }
+                while telescope.given() < telescope.count() {
+                    self.bind(&mut telescope)?;
+                }
+                self.result(&telescope)?
+            }
+            other if parameters == 0 => other,
+            _ => return Err(Wrong::FormerType.into()),
+        };
+        match self.weak_head(result)? {
+            Value::Sort(_, level) => {
+                if let Some(level) = self.one_level(level) {
+                    R::definable(self, level);
+                }
+                Ok(())
+            }
+            other => Err(self.refuse(other, Wrong::FormerType)),
+        }
+    }
+
+    /// The rule of a constructor: its first binders are the parameters
+    /// of its former, of the same types; the rest are its fields; and
+    /// its result is the former at those parameters, as variables, and
+    /// at an index for each binder the former has beyond them. `levels`
+    /// holds the level of the sort of each of its binders: the `type` is
+    /// at least at the level of every field, its parameters not counting.
+    fn constructor(
+        &mut self,
+        type_: Term,
+        former: Member,
+        levels: &[crate::rules::level::Found],
+    ) -> Result<(), Refusal<R::Unknown>> {
+        let root = self.state.root;
+        let former = self.state.resolve(&self.run, root, Target::Own(former));
+        let stated = self.state.parameters(&self.run, former)?;
+        let former_type = self.state.declared_type(&self.run, former, root, None)?;
+        let type_ = self.evaluate(type_, Environment::EMPTY)?;
+        let mut parameters = Vec::new();
+        let mut of_former = match self.weak_head(former_type)? {
+            Value::FunctionType(_) => Some(self.telescope(former_type)?),
+            _ => None,
+        };
+        let result = match self.weak_head(type_)? {
+            Value::FunctionType(_) => {
+                let mut own = self.telescope(type_)?;
+                if own.count() < stated {
+                    return Err(Wrong::ConstructorResult.into());
+                }
+                for _ in 0..stated {
+                    let of_former = of_former.as_mut().ok_or(Wrong::ConstructorResult)?;
+                    let expected = self.parameter(of_former)?;
+                    let found = self.parameter(&own)?;
+                    self.fits(found, expected)?;
+                    let variable = self.bind(&mut own)?;
+                    self.give(of_former, variable)?;
+                    parameters.push(variable);
+                }
+                while own.given() < own.count() {
+                    self.bind(&mut own)?;
+                }
+                self.result(&own)?
+            }
+            other if stated == 0 => other,
+            _ => return Err(Wrong::ConstructorResult.into()),
+        };
+        let binders = of_former.as_ref().map_or(0, |of_former| of_former.count());
+        if !self.is_former_at(result, former, &parameters, binders)? {
+            return Err(Wrong::ConstructorResult.into());
+        }
+        let sort = match &mut of_former {
+            Some(of_former) => {
+                while of_former.given() < of_former.count() {
+                    self.bind(of_former)?;
+                }
+                self.result(of_former)?
+            }
+            None => former_type,
+        };
+        let Value::Sort(_, sort) = self.weak_head(sort)? else {
+            return Err(Wrong::FormerType.into());
+        };
+        let fields = levels.get(parameters.len()..).unwrap_or(&[]);
+        self.fields_at_most(fields, sort)
+    }
+
+    /// Whether a type is a former at exactly these variables for its
+    /// parameters, and at `binders` arguments in all.
+    fn is_former_at(
+        &mut self,
+        type_: Value<R::Unknown>,
+        former: Global,
+        parameters: &[Value<R::Unknown>],
+        binders: u32,
+    ) -> Result<bool, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        let (start, count) = rigid
+            .arguments
+            .map_or((0, 0), |given| (given.start, given.count));
+        if !self.state.same_global(rigid.global, former) || count != binders {
+            return Ok(false);
+        }
+        for (position, parameter) in parameters.iter().enumerate() {
+            let argument = self.state.region.value(start + position as u32);
+            let argument = argument.ok_or(Wrong::Malformed)?;
+            if self.state.force(&self.run, argument)? != *parameter {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// The kernel's run of the rules: over a frozen block, with no unknown.
+pub(crate) struct Admission<'s> {
+    block: &'s Block,
+    /// How many members have their declared type checked. A mention reads
+    /// only those.
+    declared: usize,
+    /// The position, on the clock of the block, of the type or of the
+    /// body in work.
+    position: u32,
+    /// The facts about levels the walk asked and that can stand.
+    levels: Facts<'s>,
+    /// Who finds the ranks, handed in by whoever proposes the block.
+    ranks: Box<dyn Ranks>,
+    /// The rules of computation the block states it reads.
+    stated: Option<&'s Stated>,
+    /// It writes nothing.
+    reads: Reads,
+}
+
+/// What a block states it reads beside what its terms mention: the
+/// rules of computation, with the mention of the lemma of each, by the
+/// lemma; and the members that read the number of an integer of a fixed
+/// type, by the former of that type and by whether the number has a
+/// sign.
+pub(crate) struct Stated {
+    rules: Rules,
+    mentions: HashMap<Symbol, Term>,
+    numbers: HashMap<(Symbol, bool), Term>,
+}
+
+impl Stated {
+    /// Reads the rules a block states. Each is the mention of a member
+    /// of another block, which the kernel admitted before this one, so
+    /// no rule is read inside the block of its own lemma and no proof
+    /// rests on the rule it proves. O(the left sides of the rules).
+    ///
+    /// # Errors
+    ///
+    /// `NoRule` where a mention stated is of a member of the block, or
+    /// of one that states no rule and is stated to read no number.
+    pub(crate) fn of(block: &Block) -> Result<Self, Wrong> {
+        let mut stated = Self {
+            rules: Rules::new(),
+            mentions: HashMap::new(),
+            numbers: HashMap::new(),
+        };
+        for &mention in block.rules() {
+            let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
+                return Err(Wrong::NoRule);
+            };
+            let (lemma, member) = block.imported(import);
+            if let Some(Known::Computed(
+                computed @ (Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. }),
+            )) = lemma.known(member)
+            {
+                let (of, former) = crate::rules::rules_in_force::named(lemma, fixed);
+                let signed = matches!(computed, Computed::IntegerOf { .. });
+                stated
+                    .numbers
+                    .insert((Symbol::of(of, former), signed), mention);
+                continue;
+            }
+            let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
+            stated.rules = stated.rules.with(Arc::new(rule));
+            stated.mentions.insert(Symbol::of(lemma, member), mention);
+        }
+        Ok(stated)
+    }
+}
+
+impl<'s> Admission<'s> {
+    fn new(block: &'s Block, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
+        Self {
+            block,
+            declared: 0,
+            position: 0,
+            levels,
+            ranks,
+            stated: None,
+            reads: Reads,
+        }
+    }
+
+    /// The same run, reading the rules the block states.
+    pub(crate) fn reading(mut self, stated: &'s Stated) -> Self {
+        self.stated = Some(stated);
+        self
+    }
+}
+
+impl<'s> Run<'s> for Admission<'s> {
+    type Unknown = Never;
+    type Place = ();
+    type Root = Block;
+    type Writing = Reads;
+
+    fn root(&self) -> &Block {
+        self.block
+    }
+
+    fn writing(&mut self) -> &mut Reads {
+        &mut self.reads
+    }
+
+    fn imported(&self, import: Import) -> (&'s Arc<Block>, Member) {
+        self.block.imported(import)
+    }
+
+    fn declared(&self, member: Member) -> Option<Declaration> {
+        let written = self.block.written(member)?;
+        if member.index() < self.declared && written.declared <= self.position {
+            self.block.declaration(member)
+        } else {
+            None
+        }
+    }
+
+    fn whole(&self, member: Member) -> bool {
+        self.block
+            .termination(member)
+            .is_some_and(|termination| termination.closed < self.position)
+    }
+
+    fn solution(&self, unknown: Never) -> Option<Term> {
+        match unknown {}
+    }
+
+    fn any_rules(&self) -> bool {
+        self.stated.is_some_and(|stated| !stated.rules.is_empty())
+    }
+
+    fn rules(&self, _head: Symbol) -> Option<&'s Rules> {
+        self.stated
+            .map(|stated| &stated.rules)
+            .filter(|rules| !rules.is_empty())
+    }
+
+    fn address(&self) -> usize {
+        std::ptr::from_ref(self.block) as usize
+    }
+
+    fn rule_read(&mut self, rule: &'s Arc<Rule>) -> Option<Term> {
+        let (lemma, member) = rule.lemma();
+        let stated = self.stated?;
+        stated.mentions.get(&Symbol::of(lemma, member)).copied()
+    }
+
+    fn number_read(&mut self, fixed: &'s Arc<Block>, former: Member, signed: bool) -> Option<Term> {
+        let stated = self.stated?;
+        let key = (Symbol::of(fixed, former), signed);
+        stated.numbers.get(&key).copied()
+    }
+
+    fn fact(
+        check: &mut Check<'s, Self>,
+        lower: Option<Level>,
+        steps: u32,
+        upper: Option<Level>,
+    ) -> Result<bool, Wrong> {
+        // A level under a mention that writes no site has no name.
+        let sites = |level: Option<Level>| match level {
+            None => Some(None),
+            Some(level) => check.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(upper)) = (sites(lower), sites(upper)) else {
+            return Ok(false);
+        };
+        let run = check.run_mut();
+        run.levels
+            .fact(&mut *run.ranks, lower.as_deref(), steps, upper.as_deref())
+    }
+
+    fn one(
+        check: &mut Check<'s, Self>,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+        member: Member,
+    ) -> Result<bool, Wrong> {
+        let (Some(left), Some(right)) = (check.instance_sites(left), check.instance_sites(right))
+        else {
+            return Ok(false);
+        };
+        let run = check.run_mut();
+        run.levels.one(&mut *run.ranks, &left, &right, kind, member)
+    }
+
+    fn field(
+        check: &mut Check<'s, Self>,
+        lower: Option<Level>,
+        steps: u32,
+        sort: Level,
+    ) -> Result<bool, Wrong> {
+        let lower = match lower {
+            None => Some(None),
+            Some(level) => check.level_sites(level).map(Some),
+        };
+        let (Some(lower), Some(sort)) = (lower, check.level_sites(sort)) else {
+            return Ok(false);
+        };
+        Ok(check.run_mut().levels.field(lower.as_deref(), steps, &sort))
+    }
+
+    fn definable(check: &mut Check<'s, Self>, level: Level) {
+        if let Some(sites) = check.level_sites(level) {
+            check.run_mut().levels.definable(&sites);
+        }
+    }
+
+    fn facts_mark(&mut self) -> usize {
+        self.levels.mark()
+    }
+
+    fn facts_undo(&mut self, mark: usize) {
+        self.levels.undo(&mut *self.ranks, mark);
+    }
+
+    fn flexible(
+        _check: &mut Check<'s, Self>,
+        unknown: Never,
+        _flexible: Value<Never>,
+        _other: Value<Never>,
+    ) -> Result<Conversion<Never>, Wrong> {
+        match unknown {}
+    }
+}
+
+/// A block the kernel admitted. Only `Kernel::admit` makes one.
+#[derive(Clone, Debug)]
+pub struct Admitted {
+    block: Arc<Block>,
+}
+
+impl Admitted {
+    #[must_use]
+    pub fn block(&self) -> &Arc<Block> {
+        &self.block
+    }
+}
+
+/// Why the kernel does not admit a block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Refused {
+    /// The member that does not stand; none where the block itself does
+    /// not.
+    pub member: Option<Member>,
+    pub reason: Wrong,
+}
+
+/// What the kernel answers of a block it is shown.
+pub struct Shown {
+    /// The block, shared from here on. It states what the walk kept of
+    /// its levels: all of it where it is admitted, and what was kept
+    /// until the refusal otherwise, so that whoever goes on to the
+    /// blocks after it reads it as far as it stands.
+    pub block: Arc<Block>,
+    pub admitted: Result<Admitted, Refused>,
+    /// Where the reason is `Level`: the site of the block that the fact
+    /// which cannot stand names.
+    pub blamed: Option<Site>,
+}
+
+pub struct Kernel {
+    /// The blocks admitted, by their address, which each entry keeps
+    /// alive and so its own. Every kernel of a run shares them.
+    admitted: Arc<Mutex<HashMap<usize, Arc<Block>, WordBuildHasher>>>,
+    region: Region<Never>,
+    limits: Limits,
+}
+
+impl Kernel {
+    #[must_use]
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            admitted: Arc::default(),
+            region: Region::new(),
+            limits,
+        }
+    }
+
+    /// A kernel for another thread of the run: it admits into the same
+    /// set of blocks, with a region of its own.
+    #[must_use]
+    pub fn beside(&self) -> Self {
+        self.beside_within(self.limits)
+    }
+
+    /// A kernel that admits into the same set of blocks, within other
+    /// bounds or with another tuning.
+    #[must_use]
+    pub fn beside_within(&self, limits: Limits) -> Self {
+        Self {
+            admitted: Arc::clone(&self.admitted),
+            region: Region::new(),
+            limits,
+        }
+    }
+
+    /// The bounds each check of this kernel runs within.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Every block admitted by this kernel and those beside it, in no
+    /// order. O(the blocks).
+    #[must_use]
+    pub fn admitted(&self) -> Vec<Arc<Block>> {
+        let admitted = self.admitted.lock().expect("no admission panics");
+        admitted.values().cloned().collect()
+    }
+
+    /// Checks a block and admits it, in one walk of its terms. The
+    /// block is shown before it is shared, with who finds the ranks of
+    /// its levels (`facts.rs`): the walk keeps each fact about levels
+    /// its rules ask, the block states them, and the ranks given are
+    /// checked against them. Nothing stands between the walk and the
+    /// check: a block is admitted here or not at all.
+    ///
+    /// Time: the typing of the terms, what the ranks cost, and O(depth)
+    /// lookups for each fact kept.
+    pub fn admit(&mut self, mut block: Block, ranks: impl Ranks + 'static) -> Shown {
+        let refused = |reason| Refused {
+            member: None,
+            reason,
+        };
+        let known = |block: &Arc<Block>| Arc::as_ptr(block) as usize;
+        let admitted = self.admitted.lock().expect("no admission panics");
+        let all = block
+            .imports()
+            .all(|import| admitted.contains_key(&known(import)));
+        drop(admitted);
+        if !all {
+            return Shown {
+                block: Arc::new(block),
+                admitted: Err(refused(Wrong::NotAdmitted)),
+                blamed: None,
+            };
+        }
+        let (walked, recorded, blamed) = {
+            let stated = match Stated::of(&block) {
+                Ok(stated) => stated,
+                Err(reason) => {
+                    return Shown {
+                        block: Arc::new(block),
+                        admitted: Err(refused(reason)),
+                        blamed: None,
+                    };
+                }
+            };
+            let facts = Facts::new(&block, self.limits);
+            let run = Admission::new(&block, facts, Box::new(ranks)).reading(&stated);
+            let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
+            let walked = Self::check_members(&mut check, &block);
+            let (mut run, region) = check.finish();
+            self.region = region;
+            let blamed = run.levels.blamed;
+            (walked, run.levels.finish(&mut *run.ranks), blamed)
+        };
+        let (stated, blamed) = match recorded {
+            Ok(recorded) => {
+                recorded.state(&mut block);
+                (Ok(()), blamed)
+            }
+            Err((reason, site)) => (Err(refused(reason)), site.or(blamed)),
+        };
+        // The ranks are evidence, and the only part of what the block
+        // states that the walk did not derive.
+        let checked = walked
+            .and(stated)
+            .and_then(|()| check_table(&block).map_err(refused));
+        let block = Arc::new(block);
+        let admitted = checked.map(|()| {
+            let mut admitted = self.admitted.lock().expect("no admission panics");
+            admitted.insert(known(&block), Arc::clone(&block));
+            Admitted {
+                block: Arc::clone(&block),
+            }
+        });
+        let blamed = match &admitted {
+            Err(refused) if refused.reason == Wrong::Level => blamed,
+            _ => None,
+        };
+        Shown {
+            block,
+            admitted,
+            blamed,
+        }
+    }
+
+    /// Types every member of a block, by the rules of a declaration.
+    pub(crate) fn check_members<'s>(
+        check: &mut Check<'s, Admission<'s>>,
+        block: &Block,
+    ) -> Result<(), Refused> {
+        let refused = |member| {
+            move |refusal| {
+                let Refusal::Wrong(reason) = refusal;
+                Refused {
+                    member: Some(member),
+                    reason,
+                }
+            }
+        };
+        let settle = |check: &mut Check<'s, Admission<'s>>, member| {
+            let faults = check.settle().map_err(|reason| Refused {
+                member: Some(member),
+                reason,
+            })?;
+            match faults.iter().find(|fault| !fault.kind.is_warning()) {
+                Some(fault) => Err(Refused {
+                    member: Some(member),
+                    reason: Wrong::Fault(fault.kind),
+                }),
+                None => Ok(()),
+            }
+        };
+        // What a declaration owes of a class is asked once every member
+        // is declared: a `type` has its class with its last constructor.
+        let position = |member| {
+            block.written(member).ok_or(Refused {
+                member: Some(member),
+                reason: Wrong::Position,
+            })
+        };
+        check.declaring(true);
+        for member in block.members() {
+            check.run_mut().position = position(member)?.declared;
+            check.position_moved();
+            check.declare(member).map_err(refused(member))?;
+            check.run_mut().declared += 1;
+        }
+        check.declaring(false);
+        if let Some(last) = block.members().last() {
+            settle(check, last)?;
+        }
+        // Positivity is asked of the types of the block together, once
+        // each is declared with its constructors.
+        let formers: Vec<Member> = block
+            .members()
+            .filter(|member| matches!(block.declaration(*member), Some(Declaration::Former { .. })))
+            .collect();
+        check.run_mut().position = u32::MAX;
+        check.position_moved();
+        if let Some(last) = formers.last() {
+            let broken = check.positive(&formers).map_err(refused(*last))?;
+            if let Some((constructor, _)) = broken {
+                return Err(Refused {
+                    member: Some(constructor),
+                    reason: Wrong::Positivity,
+                });
+            }
+        }
+        // The class a `type` states is read off all its constructors,
+        // and so is the shape of a name the rules know.
+        for member in block.members() {
+            check.stated_class_fits(member).map_err(refused(member))?;
+            check.proposition_holds(member).map_err(refused(member))?;
+            check.stated_known(member).map_err(refused(member))?;
+        }
+        // A declared type runs nothing.
+        check.take_reasons();
+        for member in block.members() {
+            check.run_mut().position = position(member)?.defined;
+            check.position_moved();
+            check.define(member).map_err(refused(member))?;
+            settle(check, member)?;
+            // Each call inside a cycle is smaller by the lists stated.
+            let mentions = check.take_mentions();
+            check
+                .stated_termination(member, &mentions)
+                .map_err(|reason| Refused {
+                    member: Some(member),
+                    reason,
+                })?;
+            // What is stated of the member is what its body shows.
+            let reasons: Vec<Reason> = check
+                .take_reasons()
+                .into_iter()
+                .map(|(_, reason)| reason)
+                .collect();
+            check
+                .stated_action(member, &reasons)
+                .map_err(|reason| Refused {
+                    member: Some(member),
+                    reason,
+                })?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for Kernel {
+    fn default() -> Self {
+        Self::new(Limits::default())
+    }
+}

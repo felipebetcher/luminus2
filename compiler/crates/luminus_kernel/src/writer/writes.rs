@@ -1,0 +1,343 @@
+//! The rules only a run that writes its block runs: a value written back
+//! where a node states it, a hole, and a part bound in front of the
+//! statement in work. `Kernel::admit`'s run does not write, so it reaches
+//! none of these, by type (`Writes`).
+//!
+//! Time: each is O(1) beside the quote of the value it writes back.
+
+use std::sync::Arc;
+
+use luminus_terms::{Block, Bound, Member, Target as Import, Term, Unknown};
+
+use crate::rules::action::Verdict;
+use crate::rules::check::Check;
+use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::typed::{Expected, Made, Typed};
+use crate::rules::typing::Sequence;
+use crate::rules::value::{Environment, Value};
+use crate::writer::quote::{Escape, Target, quote_naming};
+use crate::writer::writer::Writer;
+
+/// A run that writes the block in work: an elaborator's. What a value
+/// written back as a term reads of the scope (`quote.rs`), and what it is
+/// told of what the writer made. `Kernel::admit`'s run is none, so it has
+/// no quote and no unknown, by type.
+pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
+    /// The environment an unknown's scope reads.
+    fn home(&self, unknown: Unknown) -> Environment;
+
+    /// Whether the scope of `inner` is that of `outer` or goes on from it.
+    fn within(&self, outer: Unknown, inner: Unknown) -> bool;
+
+    /// Whether the scope of an unknown is the scope now, or one it goes
+    /// on from.
+    fn open(&self, unknown: Unknown) -> bool;
+
+    /// Told of an unknown the writer made in the scope of another, of a
+    /// type.
+    fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>);
+
+    /// Told that an unknown was solved in the writer: what waits on it
+    /// wakes.
+    fn now_solved(&mut self, unknown: Unknown);
+
+    /// Told of an unknown the writer made in the scope now, of a type,
+    /// which the end of its statement must see filled.
+    fn made_here(&mut self, unknown: Unknown, type_: Value<Unknown>);
+
+    /// Told that an unknown, whose value is `written`, stands for a value
+    /// that cannot be written yet: the two are to be one.
+    ///
+    /// # Errors
+    ///
+    /// What comparing the two refuses.
+    fn stands_for(
+        check: &mut Check<'s, Self>,
+        written: Value<Unknown>,
+        value: Value<Unknown>,
+    ) -> Result<(), Refusal<Unknown>>;
+
+    /// The slot of the imports that names a member of another block.
+    fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Import;
+}
+
+impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A term a rule of the writer wrote at the scope now, at the type
+    /// the rule gives it: an unknown, a value written back.
+    pub(crate) fn written_here(&mut self, term: Term, type_: Value<Unknown>) -> Typed<Unknown> {
+        let environment = self.run.writing().environment_now();
+        let depth = self.run.writing().depth();
+        Typed {
+            term,
+            type_,
+            made: Made {
+                environment,
+                depth,
+                position: self.position(),
+                apart: None,
+            },
+        }
+    }
+
+    /// The rule of a term found where a type is asked, for a run whose
+    /// comparisons may wait: where the comparison waits on an unknown,
+    /// whoever runs the rules keeps it and asks it again once the unknown
+    /// is solved (`Writes::stands_for`). The answer is the term at the
+    /// type asked, or the term given back where the two types differ, for
+    /// whoever may cast between them.
+    ///
+    /// # Errors
+    ///
+    /// What the comparison refuses other than a mismatch.
+    pub fn checked_waiting(
+        &mut self,
+        found: Typed<Unknown>,
+        expected: Expected<Unknown>,
+    ) -> Result<Result<Typed<Unknown>, Typed<Unknown>>, Refusal<Unknown>> {
+        if found.type_ != expected.0 {
+            let compared = self.has_type(found.type_, expected.0, |check| {
+                check.value(&found).map_err(Refusal::from)
+            });
+            match compared {
+                Ok(()) => {}
+                Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(found)),
+                Err(Refusal::Stuck(_)) => R::stands_for(self, found.type_, expected.0)?,
+                Err(refusal) => return Err(refusal),
+            }
+        }
+        Ok(Ok(Typed {
+            term: found.term,
+            type_: expected.0,
+            made: found.made,
+        }))
+    }
+
+    /// A new unknown of the scope of another, of a type. O(1).
+    pub(crate) fn unknown_beside(&mut self, other: Unknown, type_: Value<Unknown>) -> Unknown {
+        let builder = &mut self.run.writing().builder;
+        let depth = builder.unknown_depth(other);
+        let detached = builder.detach(depth);
+        let (unknown, _) = builder.unknown();
+        builder.attach(detached);
+        self.run.made_beside(unknown, other, type_);
+        unknown
+    }
+
+    /// Solves an unknown to a term of its scope, and wakes what waits on
+    /// it.
+    #[doc(hidden)]
+    pub fn solve_unknown(&mut self, unknown: Unknown, solution: Term) {
+        self.run.writing().builder.solve(unknown, solution);
+        self.run.now_solved(unknown);
+    }
+}
+
+impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A new unknown of a type in the scope now, as a term and its value;
+    /// whoever runs the rules says what fills it.
+    pub(crate) fn unknown_here(&mut self, type_: Value<Unknown>) -> Result<(Unknown, Term), Wrong> {
+        let (unknown, term) = self.run.writing().builder.unknown();
+        self.run.made_here(unknown, type_);
+        Ok((unknown, term))
+    }
+
+    /// A value a node states, written back in the scope now: the type of
+    /// a statement, a motive, the type of a hypothesis. Where the value
+    /// holds an unknown that is not written yet, an unknown stands for
+    /// it, and is solved to the value once it can be written.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    #[doc(hidden)]
+    pub fn stated_value(
+        &mut self,
+        value: Value<Unknown>,
+        type_: Value<Unknown>,
+        naming: &[(crate::rules::value::Local<Unknown>, u32)],
+    ) -> Result<Term, Refusal<Unknown>> {
+        match quote_naming(self, value, Target::Here, naming, &mut Vec::new()) {
+            Ok(term) => Ok(term),
+            Err(Escape::Waits(_)) => {
+                let (_, term) = self.unknown_here(type_)?;
+                let environment = self.run.writing().environment_now();
+                let written = self.evaluate(term, environment)?;
+                R::stands_for(self, written, value)?;
+                Ok(term)
+            }
+            Err(Escape::Wrong(wrong)) => Err(wrong.into()),
+            Err(Escape::OutOfScope | Escape::Occurs) => Err(Wrong::Malformed.into()),
+        }
+    }
+
+    /// The rule of a hole: a new unknown of the scope now, a term of the
+    /// type a rule asked of it, whose solution unification or the end of
+    /// its statement gives. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn hole(
+        &mut self,
+        expected: Expected<Unknown>,
+    ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+        let (unknown, term) = self.unknown_here(expected.type_())?;
+        Ok((unknown, self.written_here(term, expected.type_())))
+    }
+
+    /// The rule of a hole where a type is asked: a new unknown that is
+    /// some type. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn type_hole(&mut self) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+        let any = self.expected(Value::sort(None));
+        self.hole(any)
+    }
+
+    /// Fills an unknown that stood for a part whose walk waited: the
+    /// part, walked in the unknown's scope, is its solution. The type of
+    /// the part is the driver's to compare with the unknown's.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced` where the part was not written in the unknown's scope.
+    pub fn fill_unknown(
+        &mut self,
+        unknown: Unknown,
+        part: Typed<Unknown>,
+    ) -> Result<(), Refusal<Unknown>> {
+        if part.depth() != self.run.writing().builder.unknown_depth(unknown) {
+            return Err(Wrong::Misplaced.into());
+        }
+        self.solve_unknown(unknown, part.term());
+        Ok(())
+    }
+
+    /// A function or a tuple that solves an unknown, as the name of a
+    /// sequence that binds it with the type of the unknown, written in
+    /// the unknown's scope: an unknown stands wherever a term does, and a
+    /// function and a tuple have no type of their own. The type is
+    /// written by quote in that scope; where it cannot be, the term is
+    /// as it was. O(the type) for a function or a tuple, and nothing
+    /// otherwise.
+    #[doc(hidden)]
+    pub fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
+        let builder = &mut self.run.writing().builder;
+        let depth = builder.unknown_depth(unknown);
+        let detached = builder.detach(depth);
+        let variable = builder.bind();
+        let name = builder.at(depth);
+        let statement = Bound::Bind {
+            type_: type_term,
+            mark: None,
+            value: term,
+        };
+        let bound = builder.sequence(&[statement], &[(variable, None)], name);
+        builder.attach(detached);
+        bound
+    }
+
+    /// A value that is a type, written back and typed by the rules over
+    /// the term written, where nothing is counted: what a node needs
+    /// where a value is all a driver has, as the type of a binder a
+    /// result names by its parameter. The
+    /// term is the value written, by quote; its type is what the rules
+    /// find of that term, so no type is told. O(the term written).
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses, and what the rules refuse of
+    /// the term written.
+    pub fn written_typed(
+        &mut self,
+        value: Value<Unknown>,
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let term = self.stated_value(value, Value::sort(None), &[])?;
+        let environment = self.run.writing().environment_now();
+        // A type stands where nothing is counted.
+        self.enter_erased();
+        let typed = self.infer(term, environment);
+        self.leave();
+        typed
+    }
+
+    /// The type of a sequence, which the other branches of a statement
+    /// that takes a value apart give: the type expected of it, or, where
+    /// none is, an unknown type it then has. The rule of a hole, for the
+    /// type of a sequence.
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn sequence_type(
+        &mut self,
+        sequence: &mut Sequence<Unknown>,
+    ) -> Result<Expected<Unknown>, Refusal<Unknown>> {
+        if let Some(expected) = sequence.expected() {
+            return Ok(expected);
+        }
+        let (_, term) = self.unknown_here(Value::sort(None))?;
+        let environment = self.run.writing().environment_now();
+        let type_ = self.evaluate(term, environment)?;
+        let expected = self.expected(type_);
+        sequence.set_expected(expected);
+        Ok(expected)
+    }
+
+    /// A value written back as the part a rule asked for at a type: a
+    /// parameter a constructor takes from the type expected, a side of a
+    /// cast. The term is the value written, by quote; that the value has
+    /// the type is what the kernel's walk of the block checks. This is
+    /// the one door of the typed terms.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    pub fn written_back(
+        &mut self,
+        value: Value<Unknown>,
+        expected: Expected<Unknown>,
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
+        let term = self.stated_value(value, expected.type_(), &[])?;
+        Ok(self.written_here(term, expected.type_()))
+    }
+
+    /// The rule of a part bound in front of the statement in work: a
+    /// statement of the sequence that binds a name, unnamed in the
+    /// source, to the part, of the type the rule found for it, which the
+    /// statement states. The answer is the binding; the name's binder is
+    /// open in the writer, and the scope stands inside it.
+    ///
+    /// # Errors
+    ///
+    /// `Misplaced`, `Malformed` where the sequence has no name left, and
+    /// what writing the type back refuses.
+    #[expect(clippy::too_many_arguments, reason = "the parts of the statement")]
+    pub fn bind_in_front(
+        &mut self,
+        sequence: &mut Sequence<Unknown>,
+        part: Typed<Unknown>,
+        verdict: Verdict,
+        members: &[Member],
+        name: Option<&str>,
+    ) -> Result<Value<Unknown>, Refusal<Unknown>> {
+        self.take(&part)?;
+        let type_ = part.type_();
+        let stated = self.stated_value(type_, Value::sort(None), &[])?;
+        let value = self.value(&part)?;
+        self.room(sequence, 1);
+        let binding =
+            self.name_value(sequence.names_mut(), None, type_, value, verdict, members)?;
+        let value = self.here(&part);
+        sequence.written_mut().statements.push(Bound::Bind {
+            type_: stated,
+            mark: None,
+            value,
+        });
+        let name = name.map(|name| self.run.writing().builder.name(name));
+        self.named_in(sequence, name);
+        Ok(binding)
+    }
+}
