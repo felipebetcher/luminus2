@@ -117,6 +117,12 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   used once after it, and the rest of the sequence is the label's body
   (`label`). One inside an expression is LUS5006. What each part writes
   is read once a statement by the walk of `blocks`.
+- `local`: a member a block binds by name, written over the locals it
+  mentions and those their types name, in the order of the scope: a
+  function with a key, at the top of the block, whose first binders
+  stand for those locals (a key a key, any other erased), its name a
+  callee alone, each call the member at those locals and then at the
+  entries written.
 - `marks`: what the prefixes at the head of a node say, read in one
   place (`marking`), which every reader of a mark goes through.
 - `walk`: a step of the walk that reads a type not known yet, kept on

@@ -1,0 +1,253 @@
+//! A member a block binds by name and writes over the locals it
+//! mentions (`language/values.md`, What is chosen at compile time;
+//! `language/syntax.md`, A `type` in a block).
+//!
+//! A local function that runs and has a key is compiled once for each
+//! value of its keys, so it is a definition of the block of its own,
+//! made where the block binds it: its first binders are the locals of
+//! the scope it names, and those their types name, in the order of the
+//! scope, a key staying a key and any other an erased binder. It is
+//! lambda lifting (Johnsson, "Lambda lifting: transforming programs to
+//! recursive equations", 1985; recalled, not read). Lean's auxiliary
+//! definitions do the same (`Lean.Meta.Closure`, read through an agent),
+//! and keep a local with a value as a `let` where checking the body
+//! needed the value; here such a local is a binder as any other, since a
+//! value the body needs can be written in the body at no cost, and a
+//! value of the program cannot be copied, which would run it again.
+//!
+//! Its name stands only as a callee (LUS2018), and a call of it is the
+//! member at the locals it closes over, then at the entries written.
+//!
+//! Time: the names the function mentions, and for the locals its types
+//! name, each mentioned local's type asked of each local in scope; the
+//! function once. Space: one entry for each local closed over.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::Writing as _;
+use luminus_kernel::{Fresh, Local, Subject, Typed, Value};
+use luminus_syntax::{BinderForm, Children, Expression, Node, Token};
+use luminus_terms::{Member, Unknown};
+
+use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::expression::{Operand, call_with, own};
+
+/// A local of the scope a member closes over, which is a binder of the
+/// member: its name, the local, its type there, whether it is a
+/// constant, and the level of the binder that stands for it once open.
+#[derive(Clone, Copy)]
+pub(crate) struct Closed<'s> {
+    pub(crate) name: &'s str,
+    pub(crate) local: Local<Unknown>,
+    pub(crate) type_: Value<Unknown>,
+    pub(crate) constant: bool,
+    pub(crate) level: Option<u32>,
+}
+
+/// A member a block bound by name: the depth of the scope where its name
+/// came in, the member, and the locals it closes over.
+pub(crate) struct LocalMember<'s> {
+    pub(crate) name: &'s str,
+    depth: usize,
+    member: Member,
+    closed: Vec<Local<Unknown>>,
+}
+
+/// Whether a function written in a body is a member of its own: it has a
+/// key.
+pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    let Expression::Function { binders, .. } = statement.expression(node) else {
+        return false;
+    };
+    binders
+        .into_iter()
+        .any(|binder| match statement.binder(binder) {
+            BinderForm::Binder { declared_type, .. } => {
+                crate::expression::marked_type(check, declared_type).1
+            }
+            _ => false,
+        })
+}
+
+/// The locals of the scope a part names, and those their types name, in
+/// the order of the scope.
+fn mentioned<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Vec<Closed<'s>>> {
+    let statement = check.run().statement;
+    let mut named: Vec<&'s str> = Vec::new();
+    crate::blocks::walk_from(
+        statement,
+        node,
+        &|name| crate::loops::local_of(check, name).is_some(),
+        &mut |name, _| {
+            let text = statement.token_text(name);
+            if !named.contains(&text) {
+                named.push(text);
+            }
+            false
+        },
+    );
+    let mut closed: Vec<(usize, Closed<'s>)> = Vec::new();
+    for name in named {
+        if let Some((Value::Local(local), depth)) = crate::loops::local_of(check, name) {
+            closed.push((depth, closed_local(check, name, local)));
+        }
+    }
+    // The locals the types of those name, until none is added.
+    let scope: Vec<(usize, Option<&'s str>, Value<Unknown>)> = check
+        .run()
+        .scope
+        .iter()
+        .enumerate()
+        .map(|(depth, entry)| (depth, entry.name, entry.local))
+        .collect();
+    let mut at = 0;
+    while at < closed.len() {
+        let type_ = closed[at].1.type_;
+        for &(depth, name, local) in &scope {
+            let (Value::Local(local), Some(name)) = (local, name) else {
+                continue;
+            };
+            if closed.iter().any(|(_, held)| held.local == local) {
+                continue;
+            }
+            if check.names_any(type_, &[local])? {
+                closed.push((depth, closed_local(check, name, local)));
+            }
+        }
+        at += 1;
+    }
+    closed.sort_by_key(|(depth, _)| *depth);
+    Ok(closed.into_iter().map(|(_, closed)| closed).collect())
+}
+
+fn closed_local<'s>(check: &mut Ck<'s>, name: &'s str, local: Local<Unknown>) -> Closed<'s> {
+    Closed {
+        name,
+        local,
+        type_: check.local_type(local),
+        constant: check.is_constant(local),
+        level: None,
+    }
+}
+
+/// A function a block binds by name, `name = function ...`, that is a
+/// member of its own (`has_key`): written at the top of the block, over
+/// the locals it closes over, and its name the member's from here on.
+pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> {
+    let closed = mentioned(check, node)?;
+    let locals: Vec<Local<Unknown>> = closed.iter().map(|closed| closed.local).collect();
+    let member = crate::definition::reserve(check, at_node(node));
+    let run = check.run_mut();
+    let first = run.closed.len();
+    run.closed.extend(closed);
+    let count = run.closed.len() - first;
+    // The member stands at the top of the block: no local of the body
+    // is in scope, nothing is bound in front, and no loop is in work.
+    let from = (run.here(), run.writer.environment_now(), run.writer.depth());
+    run.move_to(None);
+    let detached = run.writer.detach(0);
+    run.writer
+        .stand_in(Fresh::NEW, luminus_kernel::Environment::EMPTY);
+    let fronts = std::mem::take(&mut run.fronts);
+    let loops = std::mem::take(&mut run.loops);
+    let ends = std::mem::take(&mut run.ends);
+    let self_value = run.self_value.take();
+    check.member_begins(member);
+    check.caller_begins(member, true);
+    let prefix: Vec<crate::expression::Item> = (first..first + count)
+        .map(|index| crate::expression::Item::Closed(index as u32, node))
+        .collect();
+    // It is the whole value of a definition, where a function may have
+    // keys.
+    let written =
+        check.definition_walked(|check| crate::expression::function_over(check, node, prefix));
+    check.caller_ends();
+    check.member_ends();
+    let run = check.run_mut();
+    run.self_value = self_value;
+    run.ends = ends;
+    run.loops = loops;
+    run.fronts = fronts;
+    run.writer.attach(detached);
+    run.move_to(from.0);
+    run.writer.stand_in(Fresh::NEW, from.1);
+    debug_assert_eq!(run.writer.depth(), from.2);
+    run.closed.truncate(first);
+    match written {
+        Ok(written) => {
+            let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
+            let run = check.run_mut();
+            run.writer.declare(member, &signature);
+            run.lifted.push((member, written.typed));
+            crate::definition::decide_by_type(check, member, written.type_);
+            let run = check.run_mut();
+            let depth = run.scope.len();
+            let text = run.statement.token_text(name);
+            run.local_members.push(LocalMember {
+                name: text,
+                depth,
+                member,
+                closed: locals,
+            });
+            Ok(())
+        }
+        Err(stop) => {
+            check.run_mut().writer.failed(member);
+            Err(stop)
+        }
+    }
+}
+
+/// The member a name stands for, where a block bound it so and no local
+/// bound since hides it.
+pub(crate) fn find<'r, 's>(check: &'r Ck<'s>, name: &str) -> Option<&'r LocalMember<'s>> {
+    let run = check.run();
+    let found = run
+        .local_members
+        .iter()
+        .rev()
+        .find(|local| local.name == name && local.depth <= run.scope.len())?;
+    match run.find_depth(name) {
+        Some(depth) if depth >= found.depth => None,
+        _ => Some(found),
+    }
+}
+
+/// A call of a member a block bound: the member at the locals it closes
+/// over, then at the entries written.
+pub(crate) fn called<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    name: &str,
+    entries: Children<'s>,
+    subject: Subject,
+) -> Elab<Typed<Unknown>> {
+    let Some(local) = find(check, name) else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let (member, closed) = (local.member, local.closed.clone());
+    let statement = check.run().statement;
+    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    for local in closed {
+        let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
+        operands.push((None, Operand::Walked { node, part }));
+    }
+    for entry in entries {
+        let entry = statement.entry(entry);
+        let name = entry.name.map(|name| statement.token_text(name));
+        operands.push((name, Operand::Node(entry.value)));
+    }
+    let function = own(check, member)?;
+    call_with(check, node, function, subject, operands)
+}
+
+/// A member a block bound, named where it is no callee (LUS2018).
+pub(crate) fn not_called(check: &mut Ck<'_>, name: Token) -> Stop {
+    check.run_mut().error(
+        Code::MarkDoesNotFit,
+        at_token(name),
+        Message::new(
+            "a function with a key that a block binds stands only as a callee: it is compiled once for each value of its keys",
+        ),
+    )
+}

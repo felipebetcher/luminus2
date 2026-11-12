@@ -286,7 +286,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value names one of the variables, as written; one that
     /// waits on an unknown is not known to.
-    pub(crate) fn names_any(
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn names_any(
         &mut self,
         value: Value<R::Unknown>,
         locals: &[crate::rules::value::Local<R::Unknown>],

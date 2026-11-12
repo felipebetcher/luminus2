@@ -21,10 +21,18 @@ bound = function (flag: Flag) -> Flag {
 // A key given a call the checker cannot compute.
 stuck = function (x: Flag) -> Flag { choose(input(), x, x) }; //~ ERROR LUS2029
 
-// A key on a function that is not the whole value of a definition.
+// A function with a key a block binds stands only as a callee.
 lambda = function () -> Flag {
-    f = function (flag: constant Flag) -> Flag { flag }; //~ ERROR LUS2018
+    f = function (flag: constant Flag) -> Flag { flag };
+    g = f; //~ ERROR LUS2018
     .Yes
+};
+
+// A local it closes over that is no key is erased in it: the member
+// takes no hidden argument where it runs.
+erased = function (x: Flag) -> Flag {
+    f = function (flag: constant Flag) -> Flag { choose(flag, x, .Yes) }; //~ ERROR LUS4001
+    f(.Yes)
 };
 
 // The type of a key names a binder before it that runs.

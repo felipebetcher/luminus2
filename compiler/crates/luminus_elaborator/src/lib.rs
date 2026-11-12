@@ -10,6 +10,7 @@ mod expression;
 mod front;
 mod library;
 mod literals;
+mod local;
 mod loops;
 mod marks;
 mod names;

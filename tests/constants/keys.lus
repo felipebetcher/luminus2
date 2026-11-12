@@ -43,3 +43,12 @@ inside = function (x: Flag) -> Flag { choose(constant yes(), x, x) };
 // At the top level a value of class `free` is computed.
 top: Flag = choose(.Yes, .No, .Yes);
 same: Equal(top, .No) = .Reflexivity;
+
+// A function with a key a block binds by name is a member of its own,
+// whose first binders are the locals it names: a constant of the block
+// stays a key.
+local_key = function (x: Flag) -> Flag {
+    n: constant Flag = .Yes;
+    pick = function (flag: constant Flag, y: Flag) -> Flag { choose(n, flag, y) };
+    pick(.No, x)
+};

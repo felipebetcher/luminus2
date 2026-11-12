@@ -848,6 +848,9 @@ fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<Typed<Unknown>> {
     if let Some(join) = crate::loops::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
+    if crate::local::find(check, written).is_some() {
+        return Err(crate::local::not_called(check, name));
+    }
     let run = check.run_mut();
     let stands = match resolve(run, written, false) {
         Resolved::Local(local) => {
@@ -996,14 +999,29 @@ fn operand<'s>(
         }
         _ => None,
     };
-    let mut typed = match (operation, reached) {
-        (Some(typed), _) => {
+    // A member a block bound by name stands only as a callee.
+    let local = match statement.expression(primary) {
+        Expression::Name(name) => {
+            let written = statement.token_text(name);
+            crate::local::find(check, written).map(|_| (name, written))
+        }
+        _ => None,
+    };
+    let mut typed = match (operation, reached, local) {
+        (Some(typed), _, _) => {
             postfixes.next();
             subjects.pop();
             typed
         }
-        (None, Some((block, member))) => crate::resolve::member(check, block, member)?,
-        (None, None) => infer(check, primary)?,
+        (None, Some((block, member)), _) => crate::resolve::member(check, block, member)?,
+        (None, None, Some((name, written))) => match postfixes.next() {
+            Some(Postfix::Call(entries)) => {
+                let subject = subjects.pop().expect("one subject for each postfix");
+                crate::local::called(check, node, written, entries, subject)?
+            }
+            _ => return Err(crate::local::not_called(check, name)),
+        },
+        (None, None, None) => infer(check, primary)?,
     };
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
@@ -1666,12 +1684,16 @@ pub(crate) enum Item {
     /// follows: a binder with no name, found at each call
     /// (`language/syntax.md`, `_` in a signature).
     Hole(Node),
+    /// A local of the scope a member a block binds closes over, by its
+    /// place among `Elaboration::closed`, with the node of the member
+    /// (`local.rs`).
+    Closed(u32, Node),
 }
 
 impl Item {
     pub(crate) fn node(self) -> Node {
         match self {
-            Self::Binder(node) | Self::Hole(node) => node,
+            Self::Binder(node) | Self::Hole(node) | Self::Closed(_, node) => node,
         }
     }
 }
@@ -1759,6 +1781,7 @@ impl<'a> SourceBinders<'a> {
         let statement = check.run().statement;
         match self.binders[position] {
             Item::Hole(_) => None,
+            Item::Closed(index, _) => Some(check.run().closed[index as usize].name),
             Item::Binder(binder) => match statement.binder(binder) {
                 BinderForm::Binder { name, .. } | BinderForm::Given { name, .. } => {
                     Some(statement.token_text(name))
@@ -1783,6 +1806,25 @@ impl<'a> SourceBinders<'a> {
                     name,
                     mark: None,
                     constant: false,
+                    type_,
+                });
+            }
+            // A local the member closes over: its type written over the
+            // binders before it that stand for locals, a key a key and
+            // any other erased; a call fills it, so it has no name.
+            Item::Closed(index, _) => {
+                let run = check.run();
+                let closed = run.closed[index as usize];
+                let naming: Vec<(luminus_kernel::Local<Unknown>, u32)> = run.closed
+                    [..index as usize]
+                    .iter()
+                    .filter_map(|before| before.level.map(|level| (before.local, level)))
+                    .collect();
+                let type_ = check.written_typed_naming(closed.type_, &naming)?;
+                return Ok(BinderPart {
+                    name: None,
+                    mark: (!closed.constant).then_some(Class::Ghost),
+                    constant: closed.constant,
                     type_,
                 });
             }
@@ -1851,6 +1893,7 @@ impl<'a> SourceBinders<'a> {
                 stand_at(check, at_node(hole));
                 return Ok(DefaultPart::Found);
             }
+            Item::Closed(..) => return Ok(DefaultPart::Written),
         };
         let (BinderForm::Binder { default, .. } | BinderForm::Given { default, .. }) =
             statement.binder(binder)
@@ -1885,6 +1928,13 @@ impl<'a> SourceBinders<'a> {
                 _ => None,
             },
             Item::Hole(_) => None,
+            Item::Closed(index, _) => {
+                let run = check.run_mut();
+                let level = run.scope.len() as u32;
+                let closed = &mut run.closed[index as usize];
+                closed.level = Some(level);
+                (!closed.constant).then_some(Class::Ghost)
+            }
         };
         let run = check.run_mut();
         if let (Item::Hole(hole), Value::Local(local)) = (self.binders[position], local) {
@@ -2653,12 +2703,31 @@ fn unit(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
 }
 
 /// One statement of a block.
+/// Whether a value a block binds by name is a member of its own: a
+/// function with a key, where code runs (`local.rs`).
+fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
+    crate::local::has_key(check, value)
+        && !matches!(
+            check.standing(),
+            luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
+        )
+        && !check.run().fronts.is_empty()
+}
+
 fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
     let source = check.run().statement;
     if module_bound(check, item)? {
         return Ok(());
     }
     match source.statement(item) {
+        // A function with a key a block binds by name is a member of its
+        // own where code runs (`local.rs`).
+        StatementForm::Definition {
+            name,
+            declared_type: None,
+            value,
+            ..
+        } if member_of_its_own(check, value) => crate::local::function(check, name, value),
         StatementForm::Definition {
             name,
             declared_type,
@@ -2684,6 +2753,9 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                 .map(|branch| (branch.pattern, branch.body))
                 .collect();
             match source.pattern(pattern) {
+                Pattern::Name(name) if others.is_empty() && member_of_its_own(check, value) => {
+                    crate::local::function(check, name, value)
+                }
                 Pattern::Name(name) if others.is_empty() => {
                     bind(check, Some(name), None, value).map(|_| ())
                 }
@@ -2971,6 +3043,22 @@ pub(crate) fn function<'s>(
     kind: Option<Kind>,
     declare: Option<Declare<'_, 's>>,
 ) -> Elab<Written> {
+    function_with(check, node, kind, declare, Vec::new())
+}
+
+/// A function written in a body that is a member of its own, whose
+/// first binders stand for the locals it closes over (`local.rs`).
+pub(crate) fn function_over(check: &mut Ck<'_>, node: Node, closed: Vec<Item>) -> Elab<Written> {
+    function_with(check, node, None, None, closed)
+}
+
+fn function_with<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    kind: Option<Kind>,
+    declare: Option<Declare<'_, 's>>,
+    closed: Vec<Item>,
+) -> Elab<Written> {
     let statement = check.run().statement;
     let Expression::Function {
         name: label,
@@ -2984,7 +3072,9 @@ pub(crate) fn function<'s>(
     // A function with no `->` states that it runs.
     let stated = kind.or(result.is_none().then_some(Kind::Runs));
     let binders: Vec<Node> = binders.collect();
-    let binders = of_signature(check, &binders);
+    let mut binders_of = closed;
+    binders_of.extend(of_signature(check, &binders));
+    let binders = binders_of;
     let (signature, _) = binders_to(check, stated, false, &binders, |check| match result {
         Some(result) => {
             // A result that is no tuple has no field to add.
@@ -3040,6 +3130,7 @@ pub(crate) fn function<'s>(
                 _ => None,
             },
             Item::Hole(_) => None,
+            Item::Closed(index, _) => Some(check.run().closed[*index as usize].name),
         })
         .collect();
     // The function is of the kind of the type its signature writes.

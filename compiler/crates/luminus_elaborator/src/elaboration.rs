@@ -327,6 +327,11 @@ pub(crate) struct Elaboration<'s> {
     /// statement of one gave once its part was walked, for the sequence
     /// to hold when it ends (`front::settle`).
     pub(crate) sequences_ended: Vec<bool>,
+    /// The locals the member being written closes over, which its first
+    /// binders stand for, and the members the blocks bound by name
+    /// (`local.rs`).
+    pub(crate) closed: Vec<crate::local::Closed<'s>>,
+    pub(crate) local_members: Vec<crate::local::LocalMember<'s>>,
     pub(crate) held_late: Vec<(u32, luminus_kernel::Verdict, Vec<luminus_terms::Member>)>,
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
@@ -443,6 +448,8 @@ impl<'s> Elaboration<'s> {
             reads: RefCell::default(),
             fronts: Vec::new(),
             sequences_ended: Vec::new(),
+            closed: Vec::new(),
+            local_members: Vec::new(),
             held_late: Vec::new(),
             writes: None,
             ends: Vec::new(),
