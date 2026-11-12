@@ -1122,7 +1122,7 @@ What phase 14 leaves to those after it:
 
 13. Done. Literals, numbers in binary, fixed integers and operators.
     `values.md`: Literals, Operators.
-14. Constants and keys. `values.md`: Constants and keys.
+14. Done. Constants and keys. `values.md`: Constants and keys.
 15. Traits and instances. `tokens.md`: Traits and instances.
 16. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
