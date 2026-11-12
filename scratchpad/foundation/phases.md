@@ -1017,6 +1017,12 @@ What phase 16 leaves to those after it:
   mentions), LUS2034, and what may not end followed through a record;
   and the lines of `tests/meetings/waits.txt` that name it: a rule of
   computation proved through a loop is a mismatch inside its `break`.
+  First, the shape that recurred three times in part B's loop code: two
+  types written for the same thing compared with the kernel's rule,
+  which refuses on an unknown, where the elaborator's waits (the body
+  against its function's result, a part's value against the type
+  expected of it, the exit). Each was fixed by hand; make the wrong
+  comparison one that cannot be written there.
 - Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
   a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
   until then a loop with no list and no fuel is LUS5005 with its ways
@@ -1178,7 +1184,7 @@ What the round on one answer for each question leaves:
     `values.md`: Literals, Operators.
 14. Done. Constants and keys. `values.md`: Constants and keys.
 15. Done. Traits and instances. `tokens.md`: Traits and instances.
-16. Done in part (A); part B, the statement reserved in front and its users, is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
+16. Done in parts A and B; part C, the statement reserved in front and what the phase still owes ("Phase 16c" below), is next. `mutable` and `loop`. `values.md`: `loop`; `syntax.md`: Blocks.
 
 ### Block 4: proofs
 
