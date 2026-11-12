@@ -1,0 +1,51 @@
+// A value used once where it meets recursion, a number, a type with an
+// index, and a branch under a contradiction.
+
+external Token: tracked Type;
+external give: function (token: Token) -> Token;
+
+// A function that calls itself hands the token on.
+Steps = free type { Done, Next(rest: Self) };
+passed = function (steps: Steps, token: Token) -> Token {
+    match steps {
+        .Done { token }
+        .Next(rest) { self(rest, give(token)) }
+    }
+};
+
+// A token beside a number that an operator gives.
+counted = function (n: Natural, token: Token) -> (count: Natural, token: Token) {
+    (count = n + 1, token = token)
+};
+
+// A type with an index whose constructors hold a token.
+Held = linear type (count: Natural) {
+    One(token: Token): Self(.Zero),
+    More(n: Natural, token: Token): Self(.Successor(n)),
+};
+
+taken = function (n: Natural, held: Held(n)) -> Token {
+    match held {
+        .One(token) { token }
+        .More(_, token) { give(token) }
+    }
+};
+
+// A number as an index.
+held_once = function (token: Token) -> Held(0) { .One(token) };
+held_more = function (token: Token) -> Held(3) { .More(2, token) };
+
+// The constructor the index rules out has a branch that is no code: it
+// uses no token, and closes by the contradiction.
+never_one = function (n: Natural, held: Held(.Successor(n))) -> Token {
+    match held {
+        .One(token) { absurd() }
+        .More(_, token) { give(token) }
+    }
+};
+
+// The same by a pattern that binds: the index leaves one constructor.
+bound = function (n: Natural, held: Held(.Successor(n))) -> Token {
+    .More(_, token) = held;
+    token
+};

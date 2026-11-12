@@ -1,0 +1,59 @@
+// A branch under a contradiction where it meets recursion, a pattern
+// that binds, a function written in a body, and a cycle of two
+// definitions with an or-pattern.
+
+Row = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+// A function that calls itself, with a branch its index rules out.
+last = ghost function (T: ghost Type, n: Natural, row: Row(T, .Successor(n))) -> T {
+    match row {
+        .Nil { absurd() }
+        .Prepend(_, head, rest) {
+            match rest {
+                .Nil { head }
+                .Prepend(k, _, _) { self(T, k, rest) }
+            }
+        }
+    }
+};
+
+// A pattern that opens a tuple, before the `match`.
+first_of = ghost function (T: ghost Type, n: Natural, both: (row: Row(T, .Successor(n)), spare: T)) -> T {
+    (row, spare) = both;
+    match row {
+        .Nil { absurd() }
+        .Prepend(_, head, _) { head }
+    }
+};
+
+// A function written in a body.
+through = ghost function (T: ghost Type, n: Natural, row: Row(T, .Successor(n))) -> T {
+    first = ghost function (inner: Row(T, .Successor(n))) -> T {
+        match inner {
+            .Nil { absurd() }
+            .Prepend(_, head, _) { head }
+        }
+    };
+    first(row)
+};
+
+// Two definitions that call one another, one by an or-pattern.
+Three = free type { A, B, C };
+Steps = free type { Done, Next(rest: Self) };
+
+ping: function (three: Three, steps: Steps) -> Three;
+pong = function (three: Three, steps: Steps) -> Three {
+    match steps {
+        .Done { three }
+        .Next(rest) { ping(three, rest) }
+    }
+};
+ping = function (three, steps) {
+    match three {
+        .A | .B { pong(.C, steps) }
+        .C { pong(.A, steps) }
+    }
+};
