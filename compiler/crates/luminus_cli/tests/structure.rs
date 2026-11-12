@@ -8,6 +8,11 @@
 //!   on a cycle of calls that passes no guard, with what bounds its
 //!   depth. A recursion written without a guard fails here in the commit
 //!   that writes it.
+//! - One question is answered in one place (`CLAUDE.md`). `DECIDERS`
+//!   lists the patterns that decide a question and each function that
+//!   may match one, with why: the one that answers it, or another
+//!   question of the same shape. A function that decides it again by
+//!   hand fails here in the commit that writes it.
 //! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
@@ -48,6 +53,130 @@ const RECURSIONS: &[(&str, &str)] = &[
         "luminus_structures/src/persistent.rs inserted",
         "one level for each five bits of a hash of 64, and one split at each",
     ),
+];
+
+/// The patterns that decide a question, the crates they are looked for
+/// in, and each function that may match one, with why: the one that
+/// answers the question, or another question it asks of the same
+/// shape.
+type Decider = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+const DECIDERS: &[Decider] = &[
+    (
+        "Declaration::Constructor",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/evaluate.rs method taken",
+                "the one answer: which constructor a value a match, a statement or a reader of one takes apart is of",
+            ),
+            (
+                "luminus_kernel/src/rules/evaluate.rs method constructor_of",
+                "the one answer: whether a value is written with a constructor, for a cast and a row of Equal",
+            ),
+            (
+                "luminus_kernel/src/rules/evaluate.rs method field",
+                "a field of a record: the parameters of the constructor's former stand before its fields",
+            ),
+            (
+                "luminus_kernel/src/rules/unify.rs method unify_step",
+                "injectivity and conflict: the former of two constructors, whose parameters the equations skip",
+            ),
+            (
+                "luminus_kernel/src/rules/arithmetic.rs method integer_constructor",
+                "a value of the Integer the rules know, by its former",
+            ),
+            (
+                "luminus_kernel/src/rules/numbers.rs method natural_constructor",
+                "a value of the Natural the rules know, by its former",
+            ),
+            (
+                "luminus_kernel/src/rules/typing.rs method numeric",
+                "the Sign and the Width of a fixed type, by the number of their constructors",
+            ),
+            (
+                "luminus_kernel/src/rules/typing.rs method builds_a_value",
+                "what a name before a dot builds: a declaration, not a value",
+            ),
+            (
+                "luminus_kernel/src/rules/constant.rs method stuck_at",
+                "a normal form is a value form: a constructor at its head",
+            ),
+            (
+                "luminus_kernel/src/oracle/admit.rs method declare",
+                "the declaration of a constructor of the block in work",
+            ),
+            (
+                "luminus_kernel/src/rules/level.rs free places",
+                "the site walk: a constructor's type stands where its former's fields do",
+            ),
+            (
+                "luminus_kernel/src/rules/mentions.rs method mentions",
+                "what a member mentions, through its declaration",
+            ),
+            (
+                "luminus_kernel/src/rules/positive.rs method occurs",
+                "positivity reads the constructors of a former",
+            ),
+        ],
+    ),
+    (
+        ".plain",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/value.rs method neutral",
+                "where the bit is made",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs method piece_of",
+                "the one answer: a projection or an application of a variable",
+            ),
+            (
+                "luminus_kernel/src/rules/convert.rs method single",
+                "a call or a field of a proof is a proof",
+            ),
+            (
+                "luminus_kernel/src/rules/proposition.rs method match_step",
+                "a neutral that holds no match has no match to take by its indices",
+            ),
+            (
+                "luminus_kernel/src/writer/rule_stands.rs method pattern_at",
+                "a definition waits on a match on its parameter",
+            ),
+        ],
+    ),
+    (
+        "<< 2 |",
+        "luminus_terms/",
+        &[(
+            "luminus_terms/src/store.rs free head_word",
+            "the one encoder of a head word",
+        )],
+    ),
+    (
+        ">> 2",
+        "luminus_terms/",
+        &[(
+            "luminus_terms/src/store.rs free head_count",
+            "the one decoder of the count of a head word",
+        )],
+    ),
+    (
+        "& 3",
+        "luminus_terms/",
+        &[(
+            "luminus_terms/src/store.rs free head_kind",
+            "the one decoder of the kind of a head word",
+        )],
+    ),
+    // Which parts the kernel only checks is `Check::inferable`.
+    ("Form::Function", "luminus_elaborator/", &[]),
+    ("Form::Tuple", "luminus_elaborator/", &[]),
 ];
 
 /// The integer constants of the sources, by file, each group with
@@ -201,6 +330,60 @@ fn every_constant_is_said_a_bound_or_not() {
     assert!(
         new.is_empty() && gone.is_empty(),
         "integer constants not listed: {new:?}\nlisted and not found: {gone:?}"
+    );
+}
+
+/// Each place where a pattern that decides a question is matched, by its
+/// file and the innermost function around it, that is no place the
+/// table lists. And each listed place where it is not.
+fn decided(pattern: &str, within: &str, places: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !name.starts_with(within) {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let functions = functions(&text);
+        let mut from = 0;
+        while let Some(at) = text[from..].find(pattern) {
+            let at = from + at;
+            from = at + pattern.len();
+            let around = functions
+                .iter()
+                .filter(|(_, open, close)| *open < at && at < *close)
+                .min_by_key(|(_, open, close)| close - open)
+                .map_or("the module", |(function, _, _)| function.as_str());
+            found.insert(format!("{name} {around}"));
+        }
+    }
+    let listed: BTreeSet<String> = places
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    (
+        found.difference(&listed).cloned().collect(),
+        listed.difference(&found).cloned().collect(),
+    )
+}
+
+/// One question is answered in one place (`CLAUDE.md`, One
+/// implementation of each thing): each pattern below decides one, and
+/// is matched only in the places listed, each with why it may. A new
+/// function that decides the question by hand fails here until it asks
+/// the one that answers it, or says what other question it asks.
+#[test]
+fn each_question_is_decided_where_it_is_listed() {
+    let mut unlisted = Vec::new();
+    let mut gone = Vec::new();
+    for (pattern, within, places) in DECIDERS {
+        let (new, old) = decided(pattern, within, places);
+        unlisted.extend(new.into_iter().map(|place| format!("{pattern}: {place}")));
+        gone.extend(old.into_iter().map(|place| format!("{pattern}: {place}")));
+    }
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "a question decided where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
     );
 }
 

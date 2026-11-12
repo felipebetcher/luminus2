@@ -979,6 +979,28 @@ What phase 14 leaves to those after it:
 - Phases 31 and 32: the record of a computed constant is keyed by the
   structure of its closed term.
 
+What the round on one answer for each question leaves:
+
+- The elaborator's refusals that name a rule are not checked against the
+  kernel. A disagreement where the elaborator accepts what the kernel
+  refuses is LUS7001 and a test sees it; one where the elaborator
+  refuses what the kernel would accept is seen only by a program written
+  for it (LUS2030 for a name bound in front was one). The net that
+  closes it runs the kernel on each block the elaborator refuses with a
+  fault of a rule, and fails where the kernel accepts it. It waits
+  because the elaborator does not freeze a block that has an error:
+  freezing one, with each part that failed written as what the source
+  gave, is the larger change it needs.
+- Two sequences that wait at a statement that takes a value apart, of
+  two terms, do not convert where their statements are one: a type
+  written back over such a sequence is refused by the kernel (LUS7001,
+  Mismatch), and the same type written twice by hand by the elaborator
+  (LUS2001). `external e: Natural; Box = type (n: Natural) { Make };`
+  `f = function () -> Box({ .Successor(m) = e else { .Zero { .Zero } };`
+  `m }) { .Make }; g = function () -> Natural { b = f(); .Zero };`
+  shows it. It is the comparison of two `match`es that wait, for a
+  statement.
+
 ### Block 2: the whole theory
 
 5. Done. Bindings and sequences. A block of statements as one form of many

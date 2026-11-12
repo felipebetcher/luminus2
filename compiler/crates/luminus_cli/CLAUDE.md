@@ -34,8 +34,9 @@ are, what one is to a run, one check of it, and the tunings each is
 checked again under. `tests/oracle/` is the test of the kernel alone:
 every block admitted, written again with one change that makes it
 wrong, must be refused (`tests/CLAUDE.md`, The oracle).
-`tests/structure.rs` holds the recursions that pass no guard and the
-integer constants, each with its reason. `check_with` checks with a
+`tests/structure.rs` holds the recursions that pass no guard, the
+integer constants, and the places that decide a question
+(`DECIDERS`), each with its reason. `check_with` checks with a
 kernel the caller gives, which then reads what was admitted.
 `tests/modules.rs` holds what no program shows of a run of
 many modules: a chain of thousands, a module of thousands of names read
