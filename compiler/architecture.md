@@ -551,7 +551,9 @@ that closes a cycle is LUS2006 at the place its site was written.
 An unknown belongs to the scope it was made in and is applied to nothing.
 Its term says how many binders were opened since, its value holds the
 environment it is read in, and its solution is a term of its scope,
-written by quoting the other side of a comparison at that depth. Freezing
+written by quoting the other side of a comparison at that depth: the
+side as conversion found it, a call as the call, and its weak head only
+where the call does not stand in that scope. Freezing
 writes each solution in place of its unknown, so a block holds none.
 Read in another environment than that of its scope, an unknown is solved
 where each binder whose value differs holds a variable met once: the

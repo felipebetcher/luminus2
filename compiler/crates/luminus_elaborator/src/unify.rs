@@ -53,8 +53,29 @@ use crate::walk::take_up;
 use luminus_kernel::{Escape, Renaming};
 
 /// Compares two values where the head of `flexible` is the unsolved
-/// `unknown`.
+/// `unknown`. The unknown is solved with the other value as conversion
+/// found it, a call written as the call, and with its weak head only
+/// where that is not written in the unknown's scope: a call whose
+/// arguments name what its body drops.
 pub(crate) fn flexible(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    flexible: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Result<Conversion<Unknown>, Wrong> {
+    let found = solved_with(check, unknown, flexible, other)?;
+    if found != Conversion::Stuck(unknown) {
+        return Ok(found);
+    }
+    let opened = check.weak_head(other)?;
+    if opened == other {
+        return Ok(found);
+    }
+    solved_with(check, unknown, flexible, opened)
+}
+
+/// Solves `unknown` with `other`, or says why it waits.
+fn solved_with(
     check: &mut Ck<'_>,
     unknown: Unknown,
     flexible: Value<Unknown>,

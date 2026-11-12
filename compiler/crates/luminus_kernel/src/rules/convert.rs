@@ -316,7 +316,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if self.state.shortcuts.single && self.single(left)? && self.single(right)? {
                 break;
             }
-            if mode == Mode::Opened {
+            // An unknown is handed the other side as found, which it is
+            // solved with: a call stays the call (`R::flexible`).
+            if mode == Mode::Opened
+                && self.state.flexible(left).is_none()
+                && self.state.flexible(right).is_none()
+            {
                 left = self.weak_head(left)?;
                 right = self.weak_head(right)?;
                 if left == right {

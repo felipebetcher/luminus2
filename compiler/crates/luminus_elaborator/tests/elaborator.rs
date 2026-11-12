@@ -1204,6 +1204,46 @@ size: Natural = ",
     elaborated_within(&text, limits);
 }
 
+/// An unknown that unification meets against a call is solved with
+/// the call as found, not with what the call opens to: the binders
+/// `both_no` leaves out are `has(inner)` and `has(rest)`, and the body of
+/// `left_out` holds no `match` but its own.
+#[test]
+fn a_solution_is_the_call_unification_met() {
+    let mut text = String::from(COMPUTING);
+    text.push_str(
+        "Layout = type { Scalar, Field(layout: Self, rest: Self) };
+either = function (a: Bool, b: Bool) -> Bool { match a { .Yes { .Yes } .No { b } } };
+both_no = function (a: Bool = _, b: Bool = _, none: Equal(either(a, b), .No))
+    -> (left: Equal(a, .No), right: Equal(b, .No)) {
+    match a { .Yes { match none { } } .No { (.Reflexivity, none) } }
+};
+has = function (layout: Layout) -> Bool {
+    match layout { .Scalar { .No } .Field(layout, rest) { either(self(layout), self(rest)) } }
+};
+left_out = function (layout: Layout, none: Equal(has(layout), .No)) -> Natural {
+    match layout { .Scalar { .Zero } .Field(inner, rest) { self(inner, both_no(none).left) } }
+};
+",
+    );
+    let all = elaborated(&text);
+    let last = all.last().unwrap();
+    let block = last.block.as_ref().unwrap();
+    let member = last.exports[0].member().unwrap();
+    let Some(Declaration::Definition { body, .. }) = block.declaration(member) else {
+        panic!("`left_out` is a definition");
+    };
+    let (mut matches, mut work) = (0, vec![body]);
+    while let Some(term) = work.pop() {
+        let form = block.form(term);
+        if let Form::Match { .. } = form {
+            matches += 1;
+        }
+        form.parts(|branch| block.branch_form(branch), &mut |part, _| work.push(part));
+    }
+    assert_eq!(matches, 1);
+}
+
 /// What a check holds when it ends does not follow the steps it took:
 /// a chain of definitions that each compute on the one before leaves
 /// one neutral for each definition read, with its value for a cell, and
