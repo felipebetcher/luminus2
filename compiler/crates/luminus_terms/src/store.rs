@@ -35,7 +35,10 @@
 //! bits, the value, the number of the constructor, the default branch or
 //! zero, the count of its hypotheses, the count of the other branches,
 //! those branches as in a `match`, the names, then the type of each
-//! hypothesis. The last names of a branch, and of such a statement, are
+//! hypothesis. One that binds a join point is the count of the positions
+//! its order lists above the two bits, its type, its name, one if it is
+//! `unbounded` and zero otherwise, its function, then those
+//! positions. The last names of a branch, and of such a statement, are
 //! its hypotheses, and the type of each stands under the names before
 //! it. So a sequence of n statements is one node and O(n)
 //! words beside the other branches, and its statements are read in order,
@@ -123,7 +126,7 @@ impl Tag {
 
 /// The first word of a statement of a sequence and of a node that
 /// binds names: a count above two bits that say what it is, the kind of
-/// a statement (`BIND`, `OPEN`, `TAKE`) or of a function type. These are
+/// a statement (`BIND`, `OPEN`, `TAKE`, `JOIN`) or of a function type. These are
 /// the one encoder and the one decoder of that word.
 pub(crate) fn head_word(count: u32, kind: u32) -> u32 {
     debug_assert!(kind < 4, "two bits say what the node is");
@@ -142,6 +145,26 @@ pub(crate) fn head_kind(word: u32) -> u32 {
 pub(crate) const BIND: u32 = 0;
 pub(crate) const OPEN: u32 = 1;
 pub(crate) const TAKE: u32 = 2;
+pub(crate) const JOIN: u32 = 3;
+
+/// What a statement of a sequence is, from its first word: each walk of
+/// the statements matches every kind, with no arm for the others.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum StatementKind {
+    Bind,
+    Open,
+    Take,
+    Join,
+}
+
+pub(crate) fn statement_kind(word: u32) -> StatementKind {
+    match head_kind(word) {
+        BIND => StatementKind::Bind,
+        OPEN => StatementKind::Open,
+        TAKE => StatementKind::Take,
+        _ => StatementKind::Join,
+    }
+}
 
 /// The greatest value of the field of a node: a block has fewer
 /// members and imports than this, and no term of it stands under more

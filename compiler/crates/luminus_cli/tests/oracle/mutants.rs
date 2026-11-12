@@ -441,6 +441,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                     SequenceStatement::Bind { .. } => {
                         term(found, Operator::BindType, at, Edit::BindType { statement });
                     }
+                    SequenceStatement::Join { .. } => {}
                 }
             }
             if takes && !seen.in_type {

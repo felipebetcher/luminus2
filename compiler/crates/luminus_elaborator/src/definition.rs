@@ -155,7 +155,15 @@ fn elaborate_once<'s>(
             whole &= crate::usage::settle(&mut check);
             // What the body runs is known with its replay.
             let reasons = check.take_reasons();
-            let mentions = check.take_mentions();
+            let mentions = match check.take_mentions() {
+                Ok(mentions) => mentions,
+                Err(wrong) => {
+                    whole = false;
+                    let root = check.run().statement.root();
+                    blame(&mut check, wrong.into(), at_node(root));
+                    Vec::new()
+                }
+            };
             let run = check.run_mut();
             let defining = run.defining;
             for (of, reason) in reasons {
@@ -186,7 +194,8 @@ fn elaborate_once<'s>(
             check.run_mut().known_owed.clear();
             check.discard_count();
             check.take_reasons();
-            check.take_mentions();
+            // What the mentions said is dropped with the statement.
+            let _ = check.take_mentions();
             // What the statement lifted stays as members nothing
             // mentions, of a type that is closed.
             let run = check.run_mut();

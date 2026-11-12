@@ -302,7 +302,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if node.instance != self.state.root {
             return Verdict::Term;
         }
-        match self.state.region.ran.get(&node.term) {
+        self.ran_of(node.term, members)
+    }
+
+    /// What a call through a function of the block in work runs.
+    fn ran_of(&mut self, term: Term, members: &mut Vec<Member>) -> Verdict {
+        match self.state.region.ran.get(&term) {
             None | Some(Ran::Nothing) => Verdict::Term,
             Some(Ran::Action) => Verdict::NoTerm,
             Some(&Ran::Leans { start, end }) => {
@@ -334,6 +339,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Verdict::Term);
         }
         let holding = match node.origin {
+            // A join point runs what its function runs, and nothing
+            // through itself while its body is walked.
+            Origin::Join { function } => {
+                return Ok(function.map_or(Verdict::Term, |function| {
+                    self.ran_of(function, &mut Vec::new())
+                }));
+            }
             // A constant is known: each copy is given its value.
             Origin::Made | Origin::Constant => Holding::Erased,
             Origin::Bound(holding) | Origin::Field { holding, .. } => holding,

@@ -213,6 +213,7 @@ impl<U> NeutralNode<U> {
             Head::Cast(cast) => visitor.cast(cast),
             Head::Ap(ap) => visitor.ap(ap),
             Head::Member(rigid) => visitor.rigid(rigid),
+            Head::Join(closure, _) => visitor.closure(closure),
             Head::Definition { .. } => {}
         }
         if let Some(of) = &mut self.of {

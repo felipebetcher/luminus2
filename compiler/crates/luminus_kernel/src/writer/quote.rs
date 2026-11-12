@@ -543,6 +543,18 @@ impl Quote {
                     });
                     continue;
                 }
+                StatementShape::Join {
+                    name,
+                    type_,
+                    value,
+                    order,
+                    binding,
+                } => {
+                    let (written, variable) = self.join(check, type_, value, order, binding)?;
+                    statements.push(written);
+                    names.push((variable, name.map(|name| Self::builder(check).name(&name))));
+                    continue;
+                }
                 StatementShape::Fields => continue,
                 StatementShape::Other(body) => {
                     other = Some(body);
@@ -573,6 +585,33 @@ impl Quote {
             .writing()
             .builder
             .sequence(&statements, &names, result))
+    }
+
+    /// A statement that binds a join point: its type, then its name,
+    /// then its function under that name. The name stays bound.
+    fn join<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        type_: Value<Unknown>,
+        value: Value<Unknown>,
+        order: Option<Vec<u32>>,
+        binding: Value<Unknown>,
+    ) -> Result<(Bound, luminus_terms::Variable), Escape> {
+        let type_ = self.value(check, type_)?;
+        let builder = Self::builder(check);
+        let variable = builder.bind();
+        if let Value::Local(local) = binding {
+            self.bound.push((local, builder.depth() - 1));
+        }
+        let value = check.nested(|check| self.value(check, value))?;
+        Ok((
+            Bound::Join {
+                type_,
+                value,
+                order,
+            },
+            variable,
+        ))
     }
 
     fn arguments<'s, R: Writes<'s>>(
@@ -747,6 +786,26 @@ impl Quote {
                 } => self.unknown(check, unknown, environment)?,
                 HeadShape::Definition(mentioned) => self.mention(check, mentioned),
                 HeadShape::Member(member) => self.value(check, member)?,
+                HeadShape::Join { sequence, cursor } => {
+                    let mut reader = check.stopped_sequence(sequence, cursor)?;
+                    let Some(StatementShape::Join {
+                        name,
+                        type_,
+                        value,
+                        order,
+                        binding,
+                    }) = check.next_statement(&mut reader)?
+                    else {
+                        return Err(Wrong::Malformed.into());
+                    };
+                    let bound = self.bound.len();
+                    let (written, variable) = self.join(check, type_, value, order, binding)?;
+                    let builder = Self::builder(check);
+                    let name = name.map(|name| builder.name(&name));
+                    let result = builder.variable(variable);
+                    self.bound.truncate(bound);
+                    Self::builder(check).sequence(&[written], &[(variable, name)], result)
+                }
                 HeadShape::Cast {
                     from,
                     to,

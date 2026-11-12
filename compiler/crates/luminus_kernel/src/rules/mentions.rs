@@ -310,6 +310,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 other => other,
                             }
                         }
+                        Head::Join(closure, _) => {
+                            let node = check.state.region.closures[closure.0];
+                            check.mentions_term(walk, node)?
+                        }
                         Head::Ap(ap) => {
                             let ap = check.state.region.aps[ap.0];
                             let mut mentions = Mentions::No;

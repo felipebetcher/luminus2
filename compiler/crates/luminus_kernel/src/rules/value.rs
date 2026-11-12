@@ -383,6 +383,11 @@ pub(crate) enum Origin<U> {
     /// that value (`termination.rs`), held as its binder says and as the
     /// value is.
     Field { holding: Holding, from: Value<U> },
+    /// The name of a join point, while the sequence that binds it is
+    /// typed: a variable, whose calls are those of its function once
+    /// the function is written (`join.rs`), and of none while its own
+    /// body is walked.
+    Join { function: Option<Term> },
 }
 
 /// How a binder holds its local.
@@ -400,7 +405,7 @@ impl<U: Copy> Origin<U> {
     pub(crate) fn taken_from(self) -> Option<Value<U>> {
         match self {
             Self::Field { from, .. } => Some(from),
-            Self::Made | Self::Bound(_) | Self::Constant => None,
+            Self::Made | Self::Bound(_) | Self::Constant | Self::Join { .. } => None,
         }
     }
 }
@@ -424,6 +429,11 @@ pub(crate) enum Head<U> {
     /// function gives, which nothing opens. A field of it, a `match` on
     /// it and a call of it wait for ever.
     Member(Rigid),
+    /// A join point (`join.rs`): the sequence that binds it, in the
+    /// environment of the names bound before its statement, and the
+    /// cursor of the statement. Its function stands under one more name,
+    /// this head itself, so nothing holds a cycle.
+    Join(Closure, u32),
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the
@@ -527,7 +537,7 @@ impl<U: Copy> NeutralNode<U> {
             (None, Head::Local(local)) => Some(Value::Local(local)),
             (None, Head::Unknown(flexible)) => Some(Value::Unknown(flexible)),
             (None, Head::Member(rigid)) => Some(Value::Rigid(rigid)),
-            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_)) => None,
+            (None, Head::Definition { .. } | Head::Cast(_) | Head::Ap(_) | Head::Join(..)) => None,
         }
     }
 }
@@ -720,7 +730,7 @@ pub struct Checkpoint {
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
     /// How many mentions inside a cycle were logged (`termination.rs`).
-    pub(crate) mentions: usize,
+    pub(crate) mentions: (usize, usize),
 }
 
 impl<U: Copy + Eq + std::hash::Hash> Region<U> {
@@ -871,7 +881,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             lengths: self.lengths(),
             trail: self.trail.len(),
             count: 0,
-            mentions: 0,
+            mentions: (0, 0),
         }
     }
 
@@ -1229,7 +1239,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn rests(&self, head: Head<U>) -> bool {
         match head {
             Head::Local(local) => self.locals[local.0].refined,
-            Head::Unknown(_) | Head::Cast(_) | Head::Ap(_) | Head::Member(_) => true,
+            // A join point opens to its function in its scope, whose
+            // variables a refinement may define.
+            Head::Unknown(_) | Head::Cast(_) | Head::Ap(_) | Head::Member(_) | Head::Join(..) => {
+                true
+            }
             Head::Definition { .. } => false,
         }
     }

@@ -67,6 +67,15 @@ pub enum Bound {
         others: Vec<(u32, Branch)>,
         default: Option<Branch>,
     },
+    /// Binds one name to a join point: `value` is a function that stands
+    /// under that name too, and calls itself through it.
+    Join {
+        type_: Term,
+        value: Term,
+        /// The positions of the binders its calls go down by; none for
+        /// `unbounded`.
+        order: Option<Vec<u32>>,
+    },
 }
 
 pub struct TermBuilder {
@@ -760,6 +769,26 @@ impl TermBuilder {
                         pack_mark(mark, constant),
                         value.0.word(),
                     ]);
+                    before += 1;
+                }
+                Bound::Join {
+                    type_,
+                    value,
+                    ref order,
+                } => {
+                    range = range
+                        .max(self.under(type_, before))
+                        .max(self.under(value, before + 1));
+                    let name = names[before].1.map_or(0, Id::word);
+                    let positions = order.as_deref().unwrap_or(&[]);
+                    self.store.extra.extend([
+                        crate::store::head_word(count(positions.len()), crate::store::JOIN),
+                        type_.0.word(),
+                        name,
+                        u32::from(order.is_none()),
+                        value.0.word(),
+                    ]);
+                    self.store.extra.extend(positions);
                     before += 1;
                 }
                 Bound::Open {

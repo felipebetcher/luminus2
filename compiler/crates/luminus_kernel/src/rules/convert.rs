@@ -643,7 +643,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(self.state.gives_proof(&self.run, global))
             }
             Head::Ap(_) => Ok(true),
-            Head::Unknown(_) | Head::Cast(_) => Ok(false),
+            Head::Unknown(_) | Head::Cast(_) | Head::Join(..) => Ok(false),
         }
     }
 
@@ -1079,6 +1079,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Definition { global, .. } => Some((0, self.state.height(&self.run, global))),
             // A cast is tried before anything around it is opened.
             Head::Cast(_) => Some((2, 0)),
+            // A join point opens as a binding of its scope does.
+            Head::Join(..) => Some((1, 0)),
             Head::Unknown(_) | Head::Ap(_) | Head::Member(_) => None,
         }
     }
@@ -1105,6 +1107,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // What two declared members give is compared with the
             // members at their arguments.
             (Head::Member(_), Head::Member(_)) => true,
+            // Two join points of one statement of one term, compared by
+            // what the term reads of their scopes.
+            (Head::Join(left, at), Head::Join(right, there)) => {
+                at == there
+                    && self.state.same_term(
+                        self.state.region.closures[left.0],
+                        self.state.region.closures[right.0],
+                    )
+            }
             _ => false,
         };
         let (left_order, right_order) = (
@@ -1541,6 +1552,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         };
                         (gives, Value::Rigid(rigid))
                     }
+                    Head::Join(sequence, cursor) => {
+                        let node = self.state.region.closures[sequence.0];
+                        let (type_, _, _) = self.state.join_statement(&self.run, node, cursor)?;
+                        let type_ = self.state.evaluate(
+                            &self.run,
+                            node.instance,
+                            type_,
+                            node.environment,
+                        )?;
+                        (type_, Value::Neutral(neutral))
+                    }
                     Head::Unknown(_) | Head::Ap(_) => return Ok(None),
                 },
             };
@@ -1635,6 +1657,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 (None, None) => match (left.head, right.head) {
                     (Head::Member(one), Head::Member(other)) if one != other => {
                         self.compare(Value::Rigid(one), Value::Rigid(other), mode)?
+                    }
+                    (Head::Join(one, at), Head::Join(other, there)) if one != other => {
+                        let node = self.state.region.closures[one.0];
+                        if at != there
+                            || !self
+                                .state
+                                .same_term(node, self.state.region.closures[other.0])
+                        {
+                            Conversion::Different
+                        } else {
+                            let before = self.state.names_before(&self.run, node, at)?;
+                            self.compare_matches(one, other, before, None, mode)?
+                        }
                     }
                     (Head::Cast(one), Head::Cast(other)) if one != other => {
                         let mut answer = Conversion::Equal;

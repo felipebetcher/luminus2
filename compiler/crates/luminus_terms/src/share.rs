@@ -47,7 +47,7 @@ use std::collections::HashMap;
 use luminus_structures::{Id, Table, WordBuildHasher};
 
 use crate::form::{ABSOLUTE, Declaration, Term};
-use crate::store::{BIND, Node, OPEN, Store, Tag};
+use crate::store::{Node, StatementKind, Store, Tag};
 
 /// A child of a node: where its word is in the record of the node, the
 /// number of its offset, and whether the word packs it above a mark.
@@ -292,17 +292,22 @@ impl Sharer {
                 let mut at = 4;
                 for _ in 0..extra[2] {
                     let names = crate::store::head_count(extra[at]) as usize;
-                    match crate::store::head_kind(extra[at]) {
-                        BIND => {
+                    match crate::store::statement_kind(extra[at]) {
+                        StatementKind::Bind => {
                             child(at + 1, at - 2, false);
                             child(at + 4, at + 1, false);
                             at += 5;
                         }
-                        OPEN => {
+                        StatementKind::Open => {
                             child(at + 1, at - 2, false);
                             at += 2 + names;
                         }
-                        _ => {
+                        StatementKind::Join => {
+                            child(at + 1, at - 2, false);
+                            child(at + 4, at + 1, false);
+                            at += 5 + names;
+                        }
+                        StatementKind::Take => {
                             child(at + 1, at - 2, false);
                             child(at + 3, at, false);
                             let hypotheses = extra[at + 4] as usize;

@@ -163,6 +163,12 @@ pub enum FaultKind {
     /// A part the checker computes does not come to a value form
     /// (`language/values.md`, Computing); `stuck` says what stopped it.
     Stuck,
+    /// The function of a join point uses a value used once of the scope
+    /// around it, which goes in as an argument (`join.rs`).
+    JoinCaptured,
+    /// The name of a join point stands where code runs as no function
+    /// of a call: it is no value (`language/values.md`, `loop`).
+    JoinNotCalled,
 }
 
 impl FaultKind {
@@ -478,6 +484,8 @@ enum Event<U, P> {
     },
     Function {
         kind: Kinded<U>,
+        /// Whether it is the function of a join point.
+        join: bool,
     },
     EndFunction {
         place: P,
@@ -719,6 +727,9 @@ struct Slot<U, P> {
 
 struct FunctionFrame {
     tracked: bool,
+    /// Whether it is the function of a join point, which closes over
+    /// nothing: its body reads what is around it where it runs.
+    join: bool,
     /// The constant standing around the function: its body is code that
     /// runs, where a call is compiled again.
     constant: Option<Computing>,
@@ -783,6 +794,10 @@ struct Replay<U, P> {
     /// one is decided in each copy, whatever the class of its type.
     decided: std::collections::HashSet<u32, WordBuildHasher>,
     functions: Vec<FunctionFrame>,
+    /// The position among `functions` of each that is no join point,
+    /// innermost last: a value the program holds is not read inside
+    /// one.
+    closures: Vec<u32>,
     joins: Vec<Join<U, P>>,
     join_number: u32,
     /// The slots filled since the innermost `match` started.
@@ -812,6 +827,7 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
             new_values: 0,
             decided: std::collections::HashSet::default(),
             functions: Vec::new(),
+            closures: Vec::new(),
             joins: Vec::new(),
             join_number: 0,
             trail: Vec::new(),
@@ -1618,8 +1634,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.fault(FaultKind::CalledThroughNotKnown, None, None);
     }
 
-    pub(crate) fn function_begins(&mut self, kind: Kinded<R::Unknown>) -> FunctionMark {
-        self.log(Event::Function { kind });
+    /// `join` says the function is that of a join point: its body may
+    /// read what is around it, but no value used once (`join.rs`).
+    pub(crate) fn function_begins(&mut self, kind: Kinded<R::Unknown>, join: bool) -> FunctionMark {
+        self.log(Event::Function { kind, join });
         if kind == Kinded::Is(Kind::Tracked) {
             self.count.tracked += 1;
         }
@@ -2358,7 +2376,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         } => true,
                         // A name of a sequence bound to a value, or to a
                         // field of a value a statement opens.
-                        Origin::Bound(Holding::Held { .. }) => part_closed(value.or(inside_event)),
+                        Origin::Bound(Holding::Held { .. }) | Origin::Join { .. } => {
+                            part_closed(value.or(inside_event))
+                        }
                         Origin::Field {
                             holding: Holding::Held { .. },
                             ..
@@ -2439,11 +2459,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
             }
-            Event::Function { kind } => {
+            Event::Function { kind, join } => {
                 let kind = self.kind_value(kind)?;
                 let erased = kind == Kind::Erased || replay.erased();
+                if !join {
+                    replay.closures.push(replay.functions.len() as u32);
+                }
                 replay.functions.push(FunctionFrame {
                     tracked: kind == Kind::Tracked,
+                    join,
                     constant: replay.constant.take(),
                     bound: replay.bound.len(),
                     never_returns: replay.never_returns,
@@ -2453,6 +2477,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Event::EndFunction { place } => {
                 let frame = replay.functions.pop().ok_or(Wrong::Malformed)?;
+                if !frame.join {
+                    replay.closures.pop();
+                }
                 self.close(replay, frame.bound, place)?;
                 replay.never_returns = frame.never_returns;
                 replay.constant = frame.constant;
@@ -2675,8 +2702,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 stuck: None,
             });
         };
-        if depth < replay.functions.len() as u32 && whole != Held::Ghost {
+        // A function closes over what is erased alone; the function of
+        // a join point is code of the one around it, and reads the rest
+        // but a value used once, which it is given.
+        if replay
+            .closures
+            .last()
+            .is_some_and(|&closure| depth <= closure)
+            && whole != Held::Ghost
+        {
             fault(self, FaultKind::Captured, None);
+            return Ok(());
+        }
+        if depth < replay.functions.len() as u32 && matches!(whole, Held::Linear | Held::Tracked) {
+            fault(self, FaultKind::JoinCaptured, None);
+            return Ok(());
+        }
+        if matches!(
+            self.state.region.locals[local.0].origin,
+            Origin::Join { .. }
+        ) && !matches!(base, At::Callee)
+        {
+            fault(self, FaultKind::JoinNotCalled, None);
             return Ok(());
         }
         let refused = match (base, held) {

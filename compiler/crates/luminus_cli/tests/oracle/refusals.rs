@@ -127,6 +127,14 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                      whose values exist where code runs, made a constant",
                 ),
             ),
+            FaultKind::JoinCaptured => (
+                64,
+                Owed("the function of a join point that reads a value used once of its scope"),
+            ),
+            FaultKind::JoinNotCalled => (
+                65,
+                Owed("the name of a join point given as an argument where code runs"),
+            ),
             FaultKind::Stuck => (
                 63,
                 Owed(
@@ -210,6 +218,8 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::KeyOutOfPlace);
     reasons.push(Wrong::Fault(F::NotClosed));
     reasons.push(Wrong::Fault(F::Stuck));
+    reasons.push(Wrong::Fault(F::JoinCaptured));
+    reasons.push(Wrong::Fault(F::JoinNotCalled));
     reasons
 }
 

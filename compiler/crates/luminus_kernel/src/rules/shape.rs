@@ -116,6 +116,13 @@ pub enum HeadShape<'s, U> {
         right: Value<U>,
         proof: Value<U>,
     },
+    /// A join point: the sequence that binds it read from its statement
+    /// (`Check::stopped_sequence`), which is written back as that
+    /// statement over its name.
+    Join {
+        sequence: Closure,
+        cursor: u32,
+    },
 }
 
 /// A neutral, one elimination deep.
@@ -194,6 +201,15 @@ pub enum StatementShape<U> {
         others: Vec<(u32, usize)>,
         default: bool,
         arms: Arms,
+    },
+    /// A statement that binds a join point: its name is a variable,
+    /// which its function, read under that name, calls.
+    Join {
+        name: Option<String>,
+        type_: Value<U>,
+        value: Value<U>,
+        order: Option<Vec<u32>>,
+        binding: Value<U>,
     },
     /// A statement that opens a tuple written out, or takes apart a
     /// value written with its constructor: each name is that field
@@ -376,6 +392,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     }
                 }
                 Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),
+                Head::Join(sequence, cursor) => HeadShape::Join { sequence, cursor },
                 Head::Ap(ap) => {
                     let ap = self.state.region.aps[ap.0];
                     HeadShape::Ap {
@@ -955,6 +972,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     constant,
                     type_,
                     value,
+                    binding,
+                }))
+            }
+            SequenceStatement::Join {
+                type_,
+                name,
+                value,
+                ends,
+            } => {
+                let name = text(self, name);
+                let order = match ends {
+                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
+                    luminus_terms::Ends::Unbounded => None,
+                };
+                let type_ = self
+                    .state
+                    .evaluate(&self.run, closure.instance, type_, inside)?;
+                let binding = self.state.region.local(type_);
+                self.give_value(&mut reader.sequence, binding)?;
+                let value = self.state.evaluate(
+                    &self.run,
+                    closure.instance,
+                    value,
+                    reader.sequence.inside(),
+                )?;
+                Ok(Some(StatementShape::Join {
+                    name,
+                    type_,
+                    value,
+                    order,
                     binding,
                 }))
             }

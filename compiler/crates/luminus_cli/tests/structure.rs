@@ -319,7 +319,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/store.rs",
-        &["BIND", "OPEN", "TAKE", "WAITS"],
+        &["BIND", "OPEN", "TAKE", "JOIN", "WAITS"],
         "the kinds of a statement, and the kind that waits in the word of a binding",
     ),
     (

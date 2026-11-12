@@ -441,7 +441,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             // A cast, or a proof the checker wrote: a type of the block
             // stands nowhere in it.
-            Head::Cast(_) | Head::Ap(_) | Head::Member(_) => {
+            Head::Cast(_) | Head::Ap(_) | Head::Member(_) | Head::Join(..) => {
                 Ok(!self.occurs(reading, whole, false)?)
             }
             Head::Local(local) => {

@@ -1225,7 +1225,8 @@ pub fn places(block: &Block) -> Vec<Place> {
             Form::Sequence { statements, result } => {
                 for statement in statements.iter() {
                     match statement {
-                        SequenceStatement::Bind { type_, value, .. } => {
+                        SequenceStatement::Bind { type_, value, .. }
+                        | SequenceStatement::Join { type_, value, .. } => {
                             work.push((type_, inside, false));
                             work.push((value, inside, false));
                         }

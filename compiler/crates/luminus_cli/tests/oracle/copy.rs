@@ -859,6 +859,26 @@ impl<'b> Copy<'b> {
                                 value: value_written,
                             });
                         }
+                        SequenceStatement::Join {
+                            type_,
+                            name,
+                            value,
+                            ends,
+                        } => {
+                            // The function stands under the name too.
+                            let type_ = self.typed(|copy| copy.term(type_));
+                            let variable = self.bind();
+                            names.push((variable, self.name(name)));
+                            let value = self.term(value);
+                            bound.push(Bound::Join {
+                                type_,
+                                value,
+                                order: match ends {
+                                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
+                                    luminus_terms::Ends::Unbounded => None,
+                                },
+                            });
+                        }
                         SequenceStatement::Open {
                             value,
                             names: opened,

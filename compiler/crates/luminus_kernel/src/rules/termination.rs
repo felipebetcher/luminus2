@@ -70,23 +70,52 @@ pub struct CycleMention<P> {
     pub callee: Member,
     pub place: P,
     /// Where the mention is the function of a call: what each argument
-    /// is.
+    /// is, read when the mentions are taken.
     pub call: Option<Box<[Passed]>>,
 }
 
-/// A definition whose body is in work.
+/// What an argument of a call is: read where the call stands, or, for
+/// an unknown that the end of its statement fills, read then.
+#[derive(Clone, Copy, Debug)]
+enum Argument<U> {
+    Read(Passed),
+    Later(Value<U>),
+}
+
+/// A mention that is the function of a call: the mention, where the
+/// parameters it is read against are in `Recursion::parameters`, and the
+/// arguments.
+type MentionCall<U> = (usize, usize, Box<[Argument<U>]>);
+
+/// What a body in work is the body of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Body<U> {
+    /// A definition of the block in work.
+    Member(Member),
+    /// A join point of a sequence (`join.rs`): its name, which a call of
+    /// it is through.
+    Join(Local<U>),
+}
+
+/// A body in work.
 struct Caller<U> {
-    member: Member,
-    /// The binders of the function its body is.
-    parameters: Vec<Local<U>>,
+    body: Body<U>,
+    /// Where its parameters are, in `Recursion::parameters`.
+    parameters: usize,
     /// Whether the body is a function whose rule has not started.
     awaits_function: bool,
+    /// For a join point, the arguments of each call of it.
+    calls: Vec<Box<[Argument<U>]>>,
 }
 
 /// The calls of the bodies in work.
 pub(crate) struct Recursion<U, P> {
     callers: Vec<Caller<U>>,
+    /// The binders of each body begun since the mentions were last
+    /// taken, which what an argument is is read against.
+    parameters: Vec<Vec<Local<U>>>,
     mentions: Vec<CycleMention<P>>,
+    calls: Vec<MentionCall<U>>,
     /// The mention typed last, which the call typed next may be of.
     callee: Option<usize>,
 }
@@ -95,17 +124,20 @@ impl<U, P> Recursion<U, P> {
     pub(crate) fn new() -> Self {
         Self {
             callers: Vec::new(),
+            parameters: Vec::new(),
             mentions: Vec::new(),
+            calls: Vec::new(),
             callee: None,
         }
     }
 
-    pub(crate) fn written(&self) -> usize {
-        self.mentions.len()
+    pub(crate) fn written(&self) -> (usize, usize) {
+        (self.mentions.len(), self.calls.len())
     }
 
-    pub(crate) fn truncate(&mut self, written: usize) {
-        self.mentions.truncate(written);
+    pub(crate) fn truncate(&mut self, (mentions, calls): (usize, usize)) {
+        self.mentions.truncate(mentions);
+        self.calls.truncate(calls);
         self.callee = None;
     }
 }
@@ -116,15 +148,63 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// function: the binders of the next function typed are then the
     /// parameters its calls are compared with.
     pub fn caller_begins(&mut self, member: Member, function: bool) {
+        self.body_begins(Body::Member(member), function);
+    }
+
+    fn body_begins(&mut self, body: Body<R::Unknown>, function: bool) {
+        self.recursion.parameters.push(Vec::new());
         self.recursion.callers.push(Caller {
-            member,
-            parameters: Vec::new(),
+            body,
+            parameters: self.recursion.parameters.len() - 1,
             awaits_function: function,
+            calls: Vec::new(),
         });
     }
 
     pub fn caller_ends(&mut self) {
         self.recursion.callers.pop();
+    }
+
+    /// Says that what is walked until `join_body_ends` is the function
+    /// of the join point `local`.
+    pub(crate) fn join_body_begins(&mut self, local: Local<R::Unknown>) {
+        self.body_begins(Body::Join(local), true);
+    }
+
+    /// What each argument of each call of the join point in work in its
+    /// function is, of its binders; `ends` says its function is walked,
+    /// and it is in work no more.
+    pub(crate) fn join_body_calls(&mut self, ends: bool) -> Result<Vec<Box<[Passed]>>, Wrong> {
+        let caller = match self.recursion.callers.last() {
+            Some(caller) if matches!(caller.body, Body::Join(_)) => caller,
+            _ => return Err(Wrong::Malformed),
+        };
+        let (parameters, calls) = (
+            self.recursion.parameters[caller.parameters].clone(),
+            caller.calls.clone(),
+        );
+        if ends {
+            self.recursion.callers.pop();
+        }
+        calls
+            .iter()
+            .map(|arguments| self.read_later(arguments, &parameters))
+            .collect()
+    }
+
+    /// What each argument is, those left to be read read now.
+    fn read_later(
+        &mut self,
+        arguments: &[Argument<R::Unknown>],
+        parameters: &[Local<R::Unknown>],
+    ) -> Result<Box<[Passed]>, Wrong> {
+        arguments
+            .iter()
+            .map(|&argument| match argument {
+                Argument::Read(passed) => Ok(passed),
+                Argument::Later(value) => self.passed(value, parameters),
+            })
+            .collect()
     }
 
     /// Says that the rules stand at another position of the block than
@@ -137,27 +217,51 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The mentions logged since they were last taken, in the order
     /// typed. No body is in work after.
-    pub fn take_mentions(&mut self) -> Vec<CycleMention<R::Place>> {
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn take_mentions(&mut self) -> Result<Vec<CycleMention<R::Place>>, Wrong> {
         self.recursion.callers.clear();
         self.recursion.callee = None;
-        std::mem::take(&mut self.recursion.mentions)
+        // What an argument is of the parameters is read now, when what
+        // the statement left open is filled: an argument a call leaves
+        // out is an unknown where the call is typed.
+        for (mention, parameters, arguments) in std::mem::take(&mut self.recursion.calls) {
+            let parameters = self.recursion.parameters[parameters].clone();
+            let passed = self.read_later(&arguments, &parameters)?;
+            self.recursion.mentions[mention].call = Some(passed);
+        }
+        self.recursion.parameters.clear();
+        Ok(std::mem::take(&mut self.recursion.mentions))
     }
 
     /// Whether the function whose rule starts is the body of the
     /// definition in work.
-    pub(crate) fn function_of_caller(&mut self) -> bool {
-        match self.recursion.callers.last_mut() {
-            Some(caller) => std::mem::take(&mut caller.awaits_function),
-            None => false,
+    /// The answer says what that body is: of a definition, or of a
+    /// join point, whose function is counted as one (`count.rs`).
+    pub(crate) fn function_of_caller(&mut self) -> Option<bool> {
+        let caller = self.recursion.callers.last_mut()?;
+        std::mem::take(&mut caller.awaits_function).then_some(matches!(caller.body, Body::Join(_)))
+    }
+
+    /// A binder of the function that is the body in work.
+    pub(crate) fn parameter_of_caller(&mut self, local: Value<R::Unknown>) {
+        if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last(), local) {
+            self.recursion.parameters[caller.parameters].push(local);
         }
     }
 
-    /// A binder of the function that is the body of the definition in
-    /// work.
-    pub(crate) fn parameter_of_caller(&mut self, local: Value<R::Unknown>) {
-        if let (Some(caller), Value::Local(local)) = (self.recursion.callers.last_mut(), local) {
-            caller.parameters.push(local);
-        }
+    /// The innermost body in work of a definition.
+    fn member_in_work(&self) -> Option<(Member, usize)> {
+        self.recursion
+            .callers
+            .iter()
+            .rev()
+            .find_map(|caller| match caller.body {
+                Body::Member(member) => Some((member, caller.parameters)),
+                Body::Join(_) => None,
+            })
     }
 
     /// Says that a field was bound out of a value: it is a piece of
@@ -166,7 +270,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// mentioned in a body: where its cycle is not whole, the mention is
     /// logged.
     pub(crate) fn mention_in_cycle(&mut self, global: Global) {
-        let Some(caller) = self.recursion.callers.last() else {
+        let Some((caller, _)) = self.member_in_work() else {
             return;
         };
         if self.state.block_of(global).is_some() || self.run.whole(global.member) {
@@ -180,7 +284,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         self.recursion.callee = Some(self.recursion.mentions.len());
         self.recursion.mentions.push(CycleMention {
-            caller: caller.member,
+            caller,
             callee: global.member,
             place: self.count.place,
             call: None,
@@ -216,18 +320,67 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mention: usize,
         arguments: Arguments,
     ) -> Result<(), Wrong> {
-        let mut passed = Vec::with_capacity(arguments.count as usize);
-        for position in 0..arguments.count {
-            let value = self.state.region.value(arguments.start + position);
-            passed.push(self.passed(value.ok_or(Wrong::Malformed)?)?);
-        }
-        self.recursion.mentions[mention].call = Some(passed.into());
+        let (_, parameters) = self.member_in_work().ok_or(Wrong::Malformed)?;
+        let arguments = self.arguments_of(arguments, parameters)?;
+        self.recursion.calls.push((mention, parameters, arguments));
         Ok(())
     }
 
-    /// What a value is of the parameters of the definition in work.
-    /// O(the depth of the piece).
-    fn passed(&mut self, mut value: Value<R::Unknown>) -> Result<Passed, Wrong> {
+    /// A call whose function is a join point in work, kept with it.
+    pub(crate) fn join_called(
+        &mut self,
+        function: Value<R::Unknown>,
+        arguments: Arguments,
+    ) -> Result<(), Wrong> {
+        let Value::Local(local) = function else {
+            return Ok(());
+        };
+        let Some(at) = self
+            .recursion
+            .callers
+            .iter()
+            .rposition(|caller| caller.body == Body::Join(local))
+        else {
+            return Ok(());
+        };
+        let parameters = self.recursion.callers[at].parameters;
+        let arguments = self.arguments_of(arguments, parameters)?;
+        self.recursion.callers[at].calls.push(arguments);
+        Ok(())
+    }
+
+    /// What each argument of a call is of the parameters of a body in
+    /// work, where the call stands, under what the branches around it
+    /// learned; an unknown is read when its statement ends.
+    fn arguments_of(
+        &mut self,
+        arguments: Arguments,
+        parameters: usize,
+    ) -> Result<Box<[Argument<R::Unknown>]>, Wrong> {
+        let parameters = self.recursion.parameters[parameters].clone();
+        (0..arguments.count)
+            .map(|position| {
+                let value = self
+                    .state
+                    .region
+                    .value(arguments.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                let forced = self.state.force(&self.run, value)?;
+                Ok(if self.state.flexible(forced).is_some() {
+                    Argument::Later(value)
+                } else {
+                    Argument::Read(self.passed(value, &parameters)?)
+                })
+            })
+            .collect()
+    }
+
+    /// What a value is of `parameters`. O(the depth of the piece).
+    fn passed(
+        &mut self,
+        mut value: Value<R::Unknown>,
+        parameters: &[Local<R::Unknown>],
+    ) -> Result<Passed, Wrong> {
         // Whether the value is below what the walk stands at, and
         // whether it is so only if what the walk stands at is a piece:
         // it was reached by applying it.
@@ -237,10 +390,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             value = self.state.force(&self.run, value)?;
             match value {
                 Value::Local(local) => {
-                    let parameters = match self.recursion.callers.last() {
-                        Some(caller) => &caller.parameters,
-                        None => return Ok(Passed::Other),
-                    };
                     if let Some(position) = parameters.iter().position(|own| *own == local) {
                         let position = position as u32;
                         return Ok(match (applied, strict) {

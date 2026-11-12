@@ -77,7 +77,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 use luminus_terms::{
-    Binder, Block, BranchForm, Computed, Declaration, Form, Kind, Kinded, Known, Read,
+    Binder, Block, BranchForm, Computed, Declaration, Ends, Form, Kind, Kinded, Known, Read,
     SequenceStatement, Site, Target, Term,
 };
 
@@ -1523,6 +1523,21 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 SequenceStatement::Bind { value, .. }
                 | SequenceStatement::Open { value, .. }
                 | SequenceStatement::Take { value, .. } => value,
+                // A join point is its head: nothing of it runs here.
+                SequenceStatement::Join { .. } => {
+                    let sequence = self.region.closure(ClosureNode {
+                        instance,
+                        term,
+                        environment: inside,
+                    });
+                    let head = self
+                        .region
+                        .neutral(Head::Join(sequence, cursor.word()), None, None);
+                    self.region.give(start + given, head);
+                    given += 1;
+                    cursor = next;
+                    continue;
+                }
             };
             let Some(value) = taken.take() else {
                 self.step()?;
@@ -1545,6 +1560,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     self.region.give(start + given, value);
                     given += 1;
                 }
+                SequenceStatement::Join { .. } => return Err(Wrong::Malformed),
                 SequenceStatement::Open { names, .. } => {
                     let fields = names.len() as u32;
                     for field in 0..fields {
@@ -2148,12 +2164,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
             && let crate::rules::value::NeutralNode {
-                head: Head::Definition { global, .. },
+                head: head @ (Head::Definition { .. } | Head::Join(..)),
                 of: None,
                 elimination: None,
                 ..
             } = self.region.neutrals[of.0]
-            && let Some((argument, next)) = self.measured(run, global, arguments, measure)
+            && let Some((argument, next)) = self.measured(run, head, arguments, measure)?
         {
             self.pending.push(Pending::Piece {
                 neutral,
@@ -2184,6 +2200,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             // A cast computes by rules that compare (`cast.rs`), which
             // keep what they find in this cell.
             (None, Head::Cast(_) | Head::Ap(_) | Head::Member(_)) => Control::Kept(neutral),
+            // A join point is its function under its own name, which is
+            // this head: an `unbounded` one never opens.
+            (None, Head::Join(sequence, cursor)) => {
+                let node = self.region.closures[sequence.0];
+                match self.join_statement(run, node, cursor)? {
+                    (_, value, Ends::Order(_)) => {
+                        let frame = self.region.frame(node.environment, 1);
+                        let start = self.region.frames[frame.0].start;
+                        self.region.give(start, Value::Neutral(neutral));
+                        self.pending.push(Pending::Opened(neutral));
+                        Control::Enter(ClosureNode {
+                            instance: node.instance,
+                            term: value,
+                            environment: Environment::of(node.environment, frame, 1),
+                        })
+                    }
+                    (_, _, Ends::Unbounded) => Control::Kept(neutral),
+                }
+            }
             // A call of an action never reduces.
             (None, Head::Definition { global, .. }) if self.is_action(run, global) => {
                 Control::Kept(neutral)
@@ -2299,24 +2334,69 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     fn measured<R: Run<'s, Unknown = U>>(
         &self,
         run: &R,
-        global: Global,
+        head: Head<U>,
         arguments: Arguments,
         measure: u32,
-    ) -> Option<(Value<U>, u32)> {
-        let termination = match self.block_of(global) {
-            None => run.root().termination(global.member),
-            Some(block) => block.termination(global.member),
-        }?;
-        let from = measure as usize;
-        for (index, measure) in termination.order.iter().enumerate().skip(from) {
-            if let luminus_terms::Measure::Parameter(position) = *measure
-                && position < arguments.count
-                && let Some(argument) = self.region.value(arguments.start + position)
-            {
-                return Some((argument, index as u32 + 1));
+    ) -> Result<Option<(Value<U>, u32)>, Wrong> {
+        let next = |positions: &mut dyn Iterator<Item = Option<u32>>| {
+            for (index, position) in positions.enumerate().skip(measure as usize) {
+                if let Some(position) = position
+                    && position < arguments.count
+                    && let Some(argument) = self.region.value(arguments.start + position)
+                {
+                    return Some((argument, index as u32 + 1));
+                }
             }
+            None
+        };
+        Ok(match head {
+            Head::Definition { global, .. } => {
+                let termination = match self.block_of(global) {
+                    None => run.root().termination(global.member),
+                    Some(block) => block.termination(global.member),
+                };
+                termination.and_then(|termination| {
+                    next(&mut termination.order.iter().map(|measure| match *measure {
+                        luminus_terms::Measure::Parameter(position) => Some(position),
+                        luminus_terms::Measure::Rank(_) => None,
+                    }))
+                })
+            }
+            Head::Join(sequence, cursor) => {
+                let node = self.region.closures[sequence.0];
+                match self.join_statement(run, node, cursor)? {
+                    (_, _, Ends::Order(order)) => next(&mut order.iter().map(|&at| Some(at))),
+                    (_, _, Ends::Unbounded) => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// The type, the function and how it ends of the join point a
+    /// sequence binds at a cursor. O(1).
+    pub(crate) fn join_statement<'a, R: Run<'s, Unknown = U>>(
+        &'a self,
+        run: &'a R,
+        sequence: ClosureNode,
+        cursor: u32,
+    ) -> Result<(Term, Term, Ends<'a>), Wrong>
+    where
+        's: 'a,
+    {
+        let Form::Sequence { statements, .. } = self.form(run, sequence.instance, sequence.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        match statements.read(statements.at(cursor)) {
+            Some((
+                SequenceStatement::Join {
+                    type_, value, ends, ..
+                },
+                _,
+            )) => Ok((type_, value, ends)),
+            _ => Err(Wrong::Malformed),
         }
-        None
     }
 
     /// What an elimination comes to on a value.

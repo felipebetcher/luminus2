@@ -191,12 +191,12 @@ impl Names {
 pub struct Sequence<U> {
     /// The environment it stands in.
     outside: Environment,
-    names: Names,
+    pub(crate) names: Names,
     expected: Option<Expected<U>>,
     owes: bool,
     /// Whether its rules write its statements: its node is to write.
-    writes: bool,
-    written: Statements,
+    pub(crate) writes: bool,
+    pub(crate) written: Statements,
     pub(crate) taken: Vec<Taking<U>>,
 }
 
@@ -406,12 +406,17 @@ enum Statement {
         own: Vec<u32>,
         default: bool,
     },
+    Join {
+        type_: Term,
+        value: Term,
+        order: Option<Vec<u32>>,
+    },
 }
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// A refusal of a rule, as the error of whoever drives it.
-fn refusal<U, E: From<Refusal<U>>>(wrong: Wrong) -> E {
+pub(crate) fn refusal<U, E: From<Refusal<U>>>(wrong: Wrong) -> E {
     Refusal::Wrong(wrong).into()
 }
 
@@ -1175,6 +1180,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let arguments = self.given(&telescope);
             self.called_in_cycle(mention, arguments).map_err(refusal)?;
         }
+        let callee = self.state.force(&self.run, function).map_err(refusal)?;
+        let arguments = self.given(&telescope);
+        self.join_called(callee, arguments).map_err(refusal)?;
         Ok((self.result(&telescope).map_err(refusal)?, parts))
     }
 
@@ -2675,7 +2683,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let whole_value = self.at_value_of_definition();
         let called = self.called_through(telescope.closure).map_err(refusal)?;
         let of_caller = self.function_of_caller();
-        let begun = self.function_begins(kind);
+        let begun = self.function_begins(kind, of_caller == Some(true));
         if kind == Kinded::Is(Kind::Erased) {
             self.enter_erased();
         }
@@ -2714,7 +2722,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 } else {
                     self.bound(local, mark, None, 0);
                 }
-                if of_caller {
+                if of_caller.is_some() {
                     self.parameter_of_caller(local);
                 }
                 if let (true, Value::Local(local)) = (called.contains(&(position as u32)), local) {
@@ -3383,6 +3391,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 value,
                                 count: names.len(),
                             },
+                            SequenceStatement::Join {
+                                type_, value, ends, ..
+                            } => Statement::Join {
+                                type_,
+                                value,
+                                order: match ends {
+                                    luminus_terms::Ends::Order(order) => Some(order.to_vec()),
+                                    luminus_terms::Ends::Unbounded => None,
+                                },
+                            },
                             SequenceStatement::Take {
                                 value,
                                 constructor,
@@ -3425,6 +3443,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let inside = sequence.inside();
                     let value = self.check(value, inside, declared)?;
                     self.bind_value(&mut sequence, binding, value, None)?;
+                }
+                Statement::Join {
+                    type_,
+                    value,
+                    order,
+                } => {
+                    let inside = sequence.inside();
+                    let binding = self.join_begins(
+                        Self::read_node(term, inside),
+                        &mut sequence,
+                        None,
+                        |check, inside| check.infer(type_, inside),
+                    )?;
+                    let inside = sequence.inside();
+                    let value = self.check(value, inside, binding.type_())?;
+                    self.join_ends(&mut sequence, binding, value, order.as_deref())?;
                 }
                 Statement::Open { value, count } => {
                     let inside = sequence.inside();

@@ -2,7 +2,7 @@
 
 use luminus_structures::{Id, Name};
 
-use crate::store::Node;
+use crate::store::{Node, StatementKind};
 
 /// A term of one store: a builder or the block frozen from it. It is a
 /// structure and where its sites start among the sites of its store
@@ -659,6 +659,10 @@ impl<'t, U> Form<'t, U> {
                             part(value, before);
                         }
                         SequenceStatement::Open { value, .. } => part(value, before),
+                        SequenceStatement::Join { type_, value, .. } => {
+                            part(type_, before);
+                            part(value, before + 1);
+                        }
                         SequenceStatement::Take {
                             value,
                             others,
@@ -901,6 +905,26 @@ pub enum SequenceStatement<'t> {
         others: Branches<'t>,
         default: Option<Branch>,
     },
+    /// Binds one name to a join point: a function of the code around
+    /// it, typed in its scope, whose name is never a value
+    /// (`language/values.md`, `loop`). The function stands under one
+    /// more name than the statement, its own, so that it may call
+    /// itself; its type stands under the names before the statement.
+    Join {
+        type_: Term,
+        name: Option<Name>,
+        value: Term,
+        ends: Ends<'t>,
+    },
+}
+
+/// How a join point ends: the positions of its binders that every call
+/// of it inside its body goes down by, in lexicographic order, or not at
+/// all (`unbounded`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ends<'t> {
+    Order(&'t [u32]),
+    Unbounded,
 }
 
 impl<'t> SequenceStatement<'t> {
@@ -912,7 +936,7 @@ impl<'t> SequenceStatement<'t> {
             Self::Take {
                 names, hypotheses, ..
             } => (names.len(), hypotheses),
-            Self::Bind { .. } | Self::Open { .. } => (
+            Self::Bind { .. } | Self::Open { .. } | Self::Join { .. } => (
                 0,
                 Terms {
                     words: &[],
@@ -931,7 +955,7 @@ impl<'t> SequenceStatement<'t> {
     #[must_use]
     pub fn slots(&self) -> u32 {
         match self {
-            Self::Bind { .. } => 1,
+            Self::Bind { .. } | Self::Join { .. } => 1,
             Self::Open { names, .. } | Self::Take { names, .. } => names.len() as u32,
         }
     }
@@ -992,8 +1016,8 @@ impl<'t> Statements<'t> {
         let at = cursor.0 as usize;
         let head = *self.words.get(at)?;
         let term = |at: usize| self.offsets.term(self.words[at], at);
-        match crate::store::head_kind(head) {
-            crate::store::BIND => {
+        match crate::store::statement_kind(head) {
+            StatementKind::Bind => {
                 let words = &self.words[at..at + 5];
                 Some((
                     SequenceStatement::Bind {
@@ -1006,7 +1030,7 @@ impl<'t> Statements<'t> {
                     StatementCursor(cursor.0 + 5),
                 ))
             }
-            crate::store::OPEN => {
+            StatementKind::Open => {
                 let count = crate::store::head_count(head) as usize;
                 Some((
                     SequenceStatement::Open {
@@ -1018,7 +1042,25 @@ impl<'t> Statements<'t> {
                     StatementCursor(cursor.0 + 2 + count as u32),
                 ))
             }
-            _ => {
+            StatementKind::Join => {
+                let count = crate::store::head_count(head) as usize;
+                let unbounded = self.words[at + 3] != 0;
+                let order = &self.words[at + 5..at + 5 + count];
+                Some((
+                    SequenceStatement::Join {
+                        type_: term(at + 1),
+                        name: Id::from_word(self.words[at + 2]),
+                        value: term(at + 4),
+                        ends: if unbounded {
+                            Ends::Unbounded
+                        } else {
+                            Ends::Order(order)
+                        },
+                    },
+                    StatementCursor(cursor.0 + 5 + count as u32),
+                ))
+            }
+            StatementKind::Take => {
                 let count = crate::store::head_count(head) as usize;
                 let hypotheses = self.words[at + 4] as usize;
                 let others = 2 * self.words[at + 5] as usize;

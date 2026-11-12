@@ -891,7 +891,10 @@ impl Kernel {
             check.define(member).map_err(refused(member))?;
             settle(check, member)?;
             // Each call inside a cycle is smaller by the lists stated.
-            let mentions = check.take_mentions();
+            let mentions = check.take_mentions().map_err(|reason| Refused {
+                member: Some(member),
+                reason,
+            })?;
             check
                 .stated_termination(member, &mentions)
                 .map_err(|reason| Refused {

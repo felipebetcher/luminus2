@@ -27,7 +27,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         | FaultKind::PartLeft
         | FaultKind::ErasedUsed
         | FaultKind::TokenWhereValueRuns => Code::UsageDoesNotMatchClass,
-        FaultKind::Captured => Code::CaptureOfRuntimeVariable,
+        FaultKind::Captured | FaultKind::JoinCaptured => Code::CaptureOfRuntimeVariable,
+        FaultKind::JoinNotCalled => Code::LoopCallNotInTailPosition,
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
@@ -68,6 +69,12 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::Captured => {
             "`{name}` is a variable of the program around this function: take it as a binder"
+        }
+        FaultKind::JoinCaptured => {
+            "`{name}` is used once, and is used here from around a function that calls itself: take it as a binder"
+        }
+        FaultKind::JoinNotCalled => {
+            "the name of a loop is no value: it stands only as a call, `name()`, or as `name.break(...)`"
         }
         FaultKind::ErasedFunctionRuns => {
             "an erased function, or a declared value its name holds erased, is used here where code runs"

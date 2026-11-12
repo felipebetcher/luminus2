@@ -15,6 +15,7 @@ pub(crate) mod count;
 pub(crate) mod equality;
 pub(crate) mod equation;
 pub(crate) mod evaluate;
+pub(crate) mod join;
 pub(crate) mod known;
 pub(crate) mod level;
 pub(crate) mod matching;

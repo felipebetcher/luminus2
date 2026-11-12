@@ -138,7 +138,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let node = self.state.region.neutrals[neutral.0];
                     match (node.head, node.elimination) {
                         // The name of a function.
-                        (Head::Definition { .. }, None) => {}
+                        (Head::Definition { .. } | Head::Join(..), None) => {}
+                        // A call of a join point that does not open: it
+                        // is `unbounded`, or its list stops it at a
+                        // variable, which the arguments name.
+                        (Head::Join(..), Some(_)) => return Ok(Some(StuckAt::Unknown)),
                         // A proof, which nothing reads.
                         (Head::Ap(_), _) => {}
                         (Head::Local(local), _) => {

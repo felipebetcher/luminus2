@@ -14,6 +14,7 @@ pub use rules::count::{
     Apart, Began, Fault, FaultKind, Faults, Later, Raised, Standing, StuckAt, Subject,
 };
 pub use rules::evaluate::Arm;
+pub use rules::join::JoinBinding;
 pub use rules::level::{Found, Level};
 pub use rules::matching::{BranchPart, Hypothesis, Motive, Offer, Respects, RespectsPart, Taking};
 pub use rules::numbers::integer_spelling;

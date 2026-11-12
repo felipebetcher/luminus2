@@ -32,7 +32,7 @@ use crate::form::{
     Declaration, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
 };
 use crate::levels::Levels;
-use crate::store::{BIND, Entry, Node, OPEN, Store, Tag, WAITS, pack_kind};
+use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
 
 pub struct Block {
     pub(crate) store: Store,
@@ -582,17 +582,22 @@ impl Freezer<'_> {
                 let (mut at, mut before) = (4, 0);
                 for _ in 0..extra[2] {
                     let names = crate::store::head_count(extra[at]);
-                    match crate::store::head_kind(extra[at]) {
-                        BIND => {
+                    match crate::store::statement_kind(extra[at]) {
+                        StatementKind::Bind => {
                             word(extra[at + 1], before);
                             word(extra[at + 4], before);
                             (at, before) = (at + 5, before + 1);
                         }
-                        OPEN => {
+                        StatementKind::Open => {
                             word(extra[at + 1], before);
                             (at, before) = (at + 2 + names as usize, before + names);
                         }
-                        _ => {
+                        StatementKind::Join => {
+                            word(extra[at + 1], before);
+                            word(extra[at + 4], before + 1);
+                            (at, before) = (at + 5 + names as usize, before + 1);
+                        }
+                        StatementKind::Take => {
                             word(extra[at + 1], before);
                             word(extra[at + 3], before);
                             let hypotheses = extra[at + 4];
@@ -790,8 +795,8 @@ impl Freezer<'_> {
                         copy
                     };
                     let names = crate::store::head_count(extra[at]);
-                    let (first_name, hypotheses) = match crate::store::head_kind(extra[at]) {
-                        BIND => {
+                    let (first_name, hypotheses) = match crate::store::statement_kind(extra[at]) {
+                        StatementKind::Bind => {
                             let type_ = part(self, extra[at + 1]);
                             let value = part(self, extra[at + 4]);
                             let name = self.name(extra[at + 2]);
@@ -799,12 +804,26 @@ impl Freezer<'_> {
                             (at, before) = (at + 5, before + 1);
                             continue;
                         }
-                        OPEN => {
+                        StatementKind::Open => {
                             let value = part(self, extra[at + 1]);
                             self.to.extra.extend([extra[at], value]);
                             (at + 2, 0)
                         }
-                        _ => {
+                        StatementKind::Join => {
+                            let type_ = part(self, extra[at + 1]);
+                            let value = self.copied(piece, extra[at + 4], before + 1);
+                            height = height.max(self.height(value));
+                            range = range.max(self.range(value, before + 1));
+                            let name = self.name(extra[at + 2]);
+                            self.to
+                                .extra
+                                .extend([extra[at], type_, name, extra[at + 3], value]);
+                            let order = at + 5..at + 5 + names as usize;
+                            self.to.extra.extend_from_slice(&extra[order]);
+                            (at, before) = (at + 5 + names as usize, before + 1);
+                            continue;
+                        }
+                        StatementKind::Take => {
                             let value = part(self, extra[at + 1]);
                             let default = part(self, extra[at + 3]);
                             self.to.extra.extend([

@@ -1,0 +1,17 @@
+// A call of itself that leaves every argument out: unification finds
+// them from the type expected of the call, once its statement ends, and
+// the call goes down by what they are then.
+
+Same = type (a: Natural, b: Natural) { Shown };
+
+successors_same = function (a: Natural = _, b: Natural = _, same: Same(a, b)) -> Same(.Successor(a), .Successor(b)) {
+    .Shown
+};
+
+// Each `self()` is at the predecessors the type expected names.
+both_same = ghost function (a: Natural = _) -> Same(a, a) {
+    match a {
+        .Zero { .Shown }
+        .Successor(p) { successors_same(same = self()) }
+    }
+};
