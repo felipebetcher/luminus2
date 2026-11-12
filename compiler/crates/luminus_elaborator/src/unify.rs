@@ -43,7 +43,7 @@
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Conversion, Environment, Held, Refusal, Shape, Value, Wrong};
 use luminus_syntax::Expression;
-use luminus_terms::{Known, Unknown};
+use luminus_terms::{Bound, Form, Known, Read as _, Term, Unknown};
 
 use crate::elaboration::{
     Ck, Elab, Role, Stop, Waiting, Waits, attempt, blame, give_up, keep, stand_under,
@@ -88,6 +88,7 @@ pub(crate) fn flexible(
         return Ok(match quote_renamed(check, other, unknown, renaming) {
             Ok(term) => {
                 keep(check, trial);
+                let term = with_its_type(check, unknown, term);
                 check.run_mut().solve(unknown, term);
                 Conversion::Equal
             }
@@ -175,6 +176,41 @@ fn inverse(
     Ok(Some(renaming))
 }
 
+/// The solution of an unknown as a term whose type the kernel finds. An
+/// unknown stands wherever a term does, as what a call calls and as what
+/// a field is read of, and a function and a tuple are checked against a
+/// type and never have theirs found: one is the name of a sequence that
+/// binds it with the type of the unknown, written in the unknown's
+/// scope. O(the type) for a function or a tuple, and nothing otherwise.
+fn with_its_type(check: &mut Ck<'_>, unknown: Unknown, term: Term) -> Term {
+    if !matches!(
+        check.run().builder.form(term),
+        Form::Function { .. } | Form::Tuple { .. }
+    ) {
+        return term;
+    }
+    let type_ = check.run().unknowns[unknown.index()].type_;
+    let trial = attempt(check);
+    let Ok(type_term) = quote(check, type_, Target::ScopeOf(unknown)) else {
+        give_up(check, trial);
+        return term;
+    };
+    keep(check, trial);
+    let builder = &mut check.run_mut().builder;
+    let depth = builder.unknown_depth(unknown);
+    let detached = builder.detach(depth);
+    let variable = builder.bind();
+    let name = builder.at(depth);
+    let statement = Bound::Bind {
+        type_: type_term,
+        mark: None,
+        value: term,
+    };
+    let bound = builder.sequence(&[statement], &[(variable, None)], name);
+    builder.attach(detached);
+    bound
+}
+
 /// Solves an unknown to a value, where the value is written in its scope.
 /// What was done on the way is given up where it is not.
 fn solve(
@@ -186,6 +222,7 @@ fn solve(
     match quote(check, value, Target::ScopeOf(unknown)) {
         Ok(term) => {
             keep(check, trial);
+            let term = with_its_type(check, unknown, term);
             check.run_mut().solve(unknown, term);
             Ok(Ok(()))
         }
