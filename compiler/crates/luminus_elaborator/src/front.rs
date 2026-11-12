@@ -163,7 +163,7 @@ pub(crate) fn named(
     let bound = bind(
         check,
         &mut writing,
-        (node, began),
+        (node, began, None),
         typed,
         (verdict, false),
         &members,
@@ -199,7 +199,7 @@ pub(crate) fn bound_local(
     let bound = bind(
         check,
         &mut writing,
-        (node, began),
+        (node, began, None),
         typed,
         (verdict, false),
         &members,
@@ -228,7 +228,7 @@ pub(crate) fn bound(
     let bound = bind(
         check,
         &mut writing,
-        (node, began),
+        (node, began, None),
         typed,
         (Verdict::Term, false),
         &[],
@@ -255,7 +255,7 @@ pub(crate) fn constant(
     let bound = bind(
         check,
         &mut writing,
-        (node, began),
+        (node, began, None),
         typed,
         (Verdict::Term, true),
         &[],
@@ -267,11 +267,11 @@ pub(crate) fn constant(
 }
 
 /// Binds a part the checker computes in front of the statement in work,
-/// as a constant, and answers its name: none where no sequence stands to
-/// take the statement.
-pub(crate) fn bound_constant(
-    check: &mut Ck<'_>,
-    node: Node,
+/// as a constant entered under `name`, and answers its local: none where
+/// no sequence stands to take the statement.
+pub(crate) fn bound_constant<'s>(
+    check: &mut Ck<'s>,
+    (node, name): (Node, &'s str),
     began: &Began,
     typed: Typed<Unknown>,
 ) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
@@ -281,7 +281,7 @@ pub(crate) fn bound_constant(
     let bound = bind(
         check,
         &mut writing,
-        (node, began),
+        (node, began, Some(name)),
         typed,
         (Verdict::Term, true),
         &[],
@@ -295,7 +295,7 @@ pub(crate) fn bound_constant(
 fn bind<'s>(
     check: &mut Ck<'s>,
     writing: &mut Writing<'s>,
-    (node, began): (Node, &Began),
+    (node, began, name): (Node, &Began, Option<&'s str>),
     typed: Typed<Unknown>,
     (verdict, constant): (Verdict, bool),
     members: &[luminus_terms::Member],
@@ -313,7 +313,8 @@ fn bind<'s>(
             constant,
         )
     })?;
-    check.run_mut().enter(None, binding);
+    // Entered once, under the name it has from here on.
+    check.run_mut().enter(name, binding);
     let Value::Local(local) = binding else {
         return Err(Stop::from(luminus_kernel::Wrong::Malformed));
     };

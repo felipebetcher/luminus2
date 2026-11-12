@@ -1414,13 +1414,7 @@ pub(crate) fn writing_part<'s>(
         let part = check
             .computed(|check| check.variable(Fresh::NEW, local))?
             .part();
-        if let Some(constant) = front::bound_constant(check, node, &began, part)? {
-            // The statement entered its name with none: the written name
-            // is it from here on.
-            let run = check.run_mut();
-            run.leave(run.scope.len() - 1);
-            run.enter(Some(name), Value::Local(constant));
-        }
+        front::bound_constant(check, (node, name), &began, part)?;
     }
     crate::expression::checked(check, node, opened, value).map(Some)
 }

@@ -531,12 +531,29 @@ impl<'s> Elaboration<'s> {
     }
 
     /// Brings a binder of a function into scope, with the mark it writes.
+    ///
+    /// # Panics
+    ///
+    /// When the local is in scope already: a local has one record, read
+    /// by the unknowns made while it is open, and a statement in front
+    /// is entered once, under its name, where it is bound (`front.rs`,
+    /// `bind`). The rows of an or-pattern enter one local on paths that
+    /// leave the scope between them, so no token used up by entering
+    /// can stand for this.
     pub(crate) fn enter_marked(
         &mut self,
         name: Option<&'s str>,
         local: Value<Unknown>,
         mark: Option<Class>,
     ) {
+        if let Value::Local(local) = local {
+            assert!(
+                self.locals
+                    .get(&local)
+                    .is_none_or(|&binder| self.binders[binder as usize].closed.is_some()),
+                "a local is entered once while it is in scope"
+            );
+        }
         let opened = self.tick();
         let binder = self.binders.len() as u32;
         self.binders.push(BinderRecord {
