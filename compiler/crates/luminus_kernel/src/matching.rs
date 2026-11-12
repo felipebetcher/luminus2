@@ -98,6 +98,10 @@ pub struct Offer<'a, U> {
     /// Whether the constructor does not fit, so that the branch is no
     /// code.
     pub dead: bool,
+    /// The scrutinee, to the default branch: the branch does not take it
+    /// apart, so the use the `match` made of it is the branch's to make
+    /// (`default_begins`). None to the branch of a constructor.
+    pub given_back: Option<Typed<U>>,
 }
 
 /// What the rule of a `match` on a class of a quotient asks its driver,
@@ -384,6 +388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         hypotheses: &entered.hypotheses,
                         expected: self.expected(expected),
                         dead: entered.dead,
+                        given_back: None,
                     },
                     environment,
                     &mut branch,
@@ -400,8 +405,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 node,
                 environment,
                 expected,
-                constructors.len() - own.len(),
-                taken,
+                (constructors.len() - own.len(), taken),
+                (scrutinee_term, scrutinee_type),
                 &mut branch,
             )?;
             fitting += others;
@@ -627,28 +632,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         environment: Environment,
         expected: Value<R::Unknown>,
-        others: usize,
-        taken: Option<u32>,
+        (others, taken): (usize, Option<u32>),
+        (scrutinee, scrutinee_type): (Term, Value<R::Unknown>),
         branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
     ) -> Result<(usize, Option<Branch>), E> {
         let expected = self.expected(expected);
-        let offer = |dead| Offer {
+        let offer = |check: &mut Self, dead| Offer {
             arm: Arm::Default,
             inside: environment,
             fields: &[],
             hypotheses: &[],
             expected,
             dead,
+            given_back: Some(check.given_back(scrutinee, scrutinee_type, environment)),
         };
         let written = if others > 0 {
             self.branch_begins();
             self.default_begins(taken, environment);
-            let written = self.offered(node, offer(false), environment, branch)?;
+            let offer = offer(self, false);
+            let written = self.offered(node, offer, environment, branch)?;
             self.branch_ends();
             written
         } else {
             self.unreached_branch_begins();
-            let checked = self.offered(node, offer(true), environment, branch);
+            let offer = offer(self, true);
+            let checked = self.offered(node, offer, environment, branch);
             self.branch_ends();
             checked?
         };
@@ -1379,6 +1387,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 hypotheses: &entered.hypotheses,
                 expected: self.expected(expected),
                 dead: entered.dead,
+                given_back: None,
             };
             let checked = match node {
                 Some(node) => self.offered(node, offer, environment, &mut branch),
@@ -1395,12 +1404,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if default {
             let others = constructors.len() - own.len() - 1;
             let (count, written_branch) = match node {
-                Some(node) => {
-                    self.default_branch(node, environment, expected, others, taken, &mut branch)?
-                }
+                Some(node) => self.default_branch(
+                    node,
+                    environment,
+                    expected,
+                    (others, taken),
+                    (value_term, value_type),
+                    &mut branch,
+                )?,
                 None => {
                     let reads = Self::read_node(value_term, environment);
-                    self.default_branch(reads, environment, expected, others, taken, &mut branch)?
+                    self.default_branch(
+                        reads,
+                        environment,
+                        expected,
+                        (others, taken),
+                        (value_term, value_type),
+                        &mut branch,
+                    )?
                 }
             };
             fitting += count;

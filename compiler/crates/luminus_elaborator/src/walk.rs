@@ -39,7 +39,7 @@ use luminus_diagnostics::{Code, Message};
 use luminus_kernel::Writing as _;
 use luminus_kernel::{Environment, Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
-use luminus_terms::{Member, Term, Unknown};
+use luminus_terms::{Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Role, Waiting, Waits, blame};
 use crate::expression::{call, check_against, checked, match_on, project, tuple_of_its_fields};
@@ -73,7 +73,7 @@ pub(crate) enum Step<'s> {
         node: Node,
         scrutinee: Node,
         branches: Children<'s>,
-        value: (Term, Value<Unknown>, Value<Unknown>),
+        value: (Typed<Unknown>, Value<Unknown>),
         subject: Subject,
         expected: Expected<Unknown>,
     },

@@ -55,7 +55,7 @@ use luminus_kernel::{
     RespectsPart, Shape, Subject, Typed, Value, Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
-use luminus_terms::{Term, Unknown};
+use luminus_terms::Unknown;
 
 use crate::call::{Entries, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
@@ -76,8 +76,8 @@ struct Place {
 /// Where the term of a place is.
 #[derive(Clone, Copy)]
 enum Stands {
-    /// The scrutinee: its term, and how many binders stood around it.
-    Root(Term, u32),
+    /// The scrutinee.
+    Root,
     /// A name in scope, by the level of its binder.
     Level(u32),
 }
@@ -112,6 +112,9 @@ pub(crate) struct Rows {
     scrutinee: Node,
     /// The scrutinee as the subject its walk was, until a split takes it.
     subject: Option<Subject>,
+    /// The scrutinee, until a split or a name takes it; one that stood
+    /// where nothing is counted stands again.
+    root: Option<Typed<Unknown>>,
     /// The names an or-pattern of a binding binds, in the order of the
     /// fields of the tuple its sides give: that of the first side taken.
     order: Option<Vec<Token>>,
@@ -150,20 +153,20 @@ pub(crate) fn match_rows<'s>(
     node: Node,
     scrutinee: Node,
     branches: &[(Node, Node)],
-    (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
+    (root, value): (Typed<Unknown>, Value<Unknown>),
     subject: Subject,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let depth = check.run().writer.depth();
     let mut rows = Rows {
         places: vec![Place {
-            at: Stands::Root(term, depth),
-            type_,
+            at: Stands::Root,
+            type_: root.type_(),
             value,
         }],
         node,
         scrutinee,
         subject: Some(subject),
+        root: Some(root),
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
@@ -190,19 +193,19 @@ pub(crate) fn bind_rows<'s>(
     scrutinee: Node,
     pattern: Node,
     others: &[(Node, Node)],
-    (term, type_, value): (Term, Value<Unknown>, Value<Unknown>),
+    (root, value): (Typed<Unknown>, Value<Unknown>),
     subject: Subject,
 ) -> Elab<()> {
-    let depth = check.run().writer.depth();
     let mut rows = Rows {
         places: vec![Place {
-            at: Stands::Root(term, depth),
-            type_,
+            at: Stands::Root,
+            type_: root.type_(),
             value,
         }],
         node,
         scrutinee,
         subject: Some(subject),
+        root: Some(root),
         order: None,
         from: HashMap::new(),
         taken: HashMap::new(),
@@ -227,12 +230,11 @@ impl Rows {
     /// The term of a place where the walk stands, and the place as a
     /// subject: a name is mentioned there.
     fn mention(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<(Typed<Unknown>, Subject)> {
-        let Place { at, type_, value } = self.places[place];
+        let Place { at, value, .. } = self.places[place];
         match at {
-            Stands::Root(term, depth) => {
-                let term = check.run_mut().raised(term, depth);
+            Stands::Root => {
                 let subject = self.subject.take().unwrap_or_else(|| check.subject());
-                Ok((crate::expression::door(check, (term, type_)), subject))
+                Ok((self.root(check)?, subject))
             }
             Stands::Level(_) => {
                 let subject = check.subject();
@@ -282,25 +284,65 @@ impl Rows {
 
     /// The term of a place and the local it is, where it is one, for a
     /// statement that binds a name to it: the statement says the use.
-    fn placed(&self, check: &mut Ck<'_>, place: usize) -> Elab<Typed<Unknown>> {
-        let Place { at, type_, value } = self.places[place];
+    fn placed(&mut self, check: &mut Ck<'_>, place: usize) -> Elab<Typed<Unknown>> {
+        let Place { at, value, .. } = self.places[place];
         if let Value::Local(local) = value
             && check.run().locals.contains_key(&local)
         {
             return Ok(check.variable(Fresh::NEW, local)?);
         }
-        let Stands::Root(term, depth) = at else {
+        let Stands::Root = at else {
             return Err(Wrong::Malformed.into());
         };
-        let term = check.run_mut().raised(term, depth);
-        Ok(crate::expression::door(check, (term, type_)))
+        self.root(check)
+    }
+
+    /// A statement that binds a place to a name, or to none. The
+    /// scrutinee stands where it was walked, or where the default branch
+    /// was given it, so it is bound in front of what follows; a field is
+    /// a statement of its own.
+    fn bind_place<'s>(
+        &mut self,
+        check: &mut Ck<'s>,
+        writing: &mut Writing<'s>,
+        place: usize,
+        name: Option<Token>,
+    ) -> Elab<()> {
+        let Place { at, type_, value } = self.places[place];
+        let local = matches!(value, Value::Local(local) if check.run().locals.contains_key(&local));
+        if !matches!(at, Stands::Root) || local {
+            writing.bind_place(check, |check| self.placed(check, place), type_, name)?;
+            return Ok(());
+        }
+        let written = writing.written(check, name)?;
+        let root = self.root(check)?;
+        let verdict = luminus_kernel::Verdict::Term;
+        let binding = check.bind_in_front(&mut writing.sequence, root, verdict, &[], written)?;
+        writing.entered(check, written, binding);
+        Ok(())
+    }
+
+    /// The scrutinee where a split or a name takes it. A scrutinee that
+    /// is a variable is mentioned by its rule at each, and one that
+    /// stood where nothing is counted stands again; any other is taken
+    /// once.
+    fn root(&mut self, check: &mut Ck<'_>) -> Elab<Typed<Unknown>> {
+        if let Value::Local(local) = self.places[0].value
+            && check.run().locals.contains_key(&local)
+            && self.root.is_none()
+        {
+            return Ok(check.variable(Fresh::NEW, local)?);
+        }
+        let root = self.root.take().ok_or(Wrong::Misplaced)?;
+        self.root = check.again(&root).ok();
+        Ok(root)
     }
 
     /// Where a split of a place is blamed: the scrutinee as written, or
     /// the pattern that takes a field apart.
     fn blamed(&self, place: usize, pattern: Node) -> Node {
         match self.places[place].at {
-            Stands::Root(..) => self.scrutinee,
+            Stands::Root => self.scrutinee,
             Stands::Level(_) => pattern,
         }
     }
@@ -727,7 +769,7 @@ impl Rows {
                             let name = constructors[number as usize].name.clone();
                             self.taken.insert(place, Taken::Constructor(name));
                         }
-                        let branch = self.branch(check, &rows, &numbers, place, &offer);
+                        let branch = self.branch(check, &rows, &numbers, place, offer);
                         self.taken.remove(&place);
                         self.places.truncate(places);
                         check.run_mut().leave(depth);
@@ -838,7 +880,7 @@ impl Rows {
         rows: &[Row],
         numbers: &[Option<u32>],
         place: usize,
-        offer: &Offer<'_, Unknown>,
+        offer: Offer<'_, Unknown>,
     ) -> Elab<BranchPart<Unknown>> {
         let held = Self::held(rows, numbers, offer.arm);
         let (inner, names) = match offer.arm {
@@ -851,11 +893,20 @@ impl Rows {
         for hypothesis in offer.hypotheses {
             check.run_mut().enter(None, *hypothesis);
         }
+        // The default branch makes the use the `match` made of the
+        // scrutinee: a row there that names it takes it from the rule.
+        let root = match (self.places[place].at, offer.given_back) {
+            (Stands::Root, Some(given_back)) => Some(self.root.replace(given_back)),
+            _ => None,
+        };
         let expected = offer.expected;
         let body = front::body(check, expected, |check| {
             check.nested(|check| self.tree(check, inner, expected))
-        })?;
-        Ok(BranchPart { names, body })
+        });
+        if let Some(root) = root {
+            self.root = root;
+        }
+        Ok(BranchPart { names, body: body? })
     }
 
     /// The row taken: each name it bound that is not the name of its
@@ -872,12 +923,11 @@ impl Rows {
         if self.subject.is_some() && row.names.iter().all(|(_, place)| *place != 0) {
             // No row looks at the scrutinee: it is still a statement of
             // what is written, with no name.
-            let type_ = self.places[0].type_;
             self.subject = None;
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound = writing.bind_place(check, |check| self.placed(check, 0), type_, None);
+            let bound = self.bind_place(check, &mut writing, 0, None);
             front::put(check, writing);
             bound?;
         }
@@ -1045,13 +1095,11 @@ impl Rows {
             {
                 continue;
             }
-            let type_ = self.places[place].type_;
             stand_at(check, at_token(name));
             let Some(mut writing) = front::take(check) else {
                 return Err(Wrong::Malformed.into());
             };
-            let bound =
-                writing.bind_place(check, |check| self.placed(check, place), type_, Some(name));
+            let bound = self.bind_place(check, &mut writing, place, Some(name));
             front::put(check, writing);
             bound?;
         }
@@ -1088,14 +1136,8 @@ impl Rows {
                     {
                         continue;
                     }
-                    let type_ = self.places[place].type_;
                     stand_at(check, at_token(name));
-                    writing.bind_place(
-                        check,
-                        |check| self.placed(check, place),
-                        type_,
-                        Some(name),
-                    )?;
+                    self.bind_place(check, writing, place, Some(name))?;
                 }
                 return Ok(());
             };
@@ -1157,7 +1199,7 @@ impl Rows {
                         |check, hypothesis| stated(check, node, &hypothesis),
                         |check, offer| {
                             sync_refinement(check);
-                            let branch = self.branch(check, others, &numbers, place, &offer);
+                            let branch = self.branch(check, others, &numbers, place, offer);
                             self.places.truncate(places);
                             check.run_mut().leave(depth);
                             branch

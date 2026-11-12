@@ -618,6 +618,23 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
 }
 
 impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A term a rule of the writer wrote at the scope now, at the type
+    /// the rule gives it: an unknown, a value written back.
+    pub(crate) fn written_here(&mut self, term: Term, type_: Value<Unknown>) -> Typed<Unknown> {
+        let environment = self.run.writing().environment_now();
+        let depth = self.run.writing().depth();
+        Typed {
+            term,
+            type_,
+            made: Made {
+                environment,
+                depth,
+                position: self.position(),
+                apart: None,
+            },
+        }
+    }
+
     /// The rule of a term found where a type is asked, for a run whose
     /// comparisons may wait: where the comparison waits on an unknown,
     /// whoever runs the rules keeps it and asks it again once the unknown
@@ -915,11 +932,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Expected(type_)
     }
 
-    /// A term the elaborator wrote itself and a type it says the term
-    /// has: the door the forms not yet written by their rules go through.
-    /// It goes when the last of them does.
-    #[doc(hidden)]
-    pub fn assumed(
+    /// A part a rule took, handed back to a part of the rule that makes
+    /// the use the rule made of it: the scrutinee, to the default branch
+    /// of a `match`. Its term is the one the rule wrote, under the binders
+    /// open now.
+    pub(crate) fn given_back(
         &mut self,
         term: Term,
         type_: Value<R::Unknown>,

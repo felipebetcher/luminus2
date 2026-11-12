@@ -155,14 +155,6 @@ pub(crate) fn stand_at(check: &mut Ck<'_>, at: crate::names::At) {
     check.at(Some(place));
 }
 
-/// A term the walk wrote itself and the type it says the term has: the
-/// door the forms not yet written by their rules go through. It goes with
-/// the last of them.
-pub(crate) fn door(check: &mut Ck<'_>, (term, type_): (Term, Value<Unknown>)) -> Typed<Unknown> {
-    let environment = check.run().writer.environment_now();
-    check.assumed(term, type_, environment)
-}
-
 /// The term and the type of a typed term, for a form not yet written by
 /// its rule.
 pub(crate) fn parts(typed: &Typed<Unknown>) -> (Term, Value<Unknown>) {
@@ -2342,8 +2334,7 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     // A value a pattern opens has a name.
                     let typed = named(check, value, raised, typed)?;
                     let typed = with_its_type(check, typed)?;
-                    let (term, type_) = parts(&typed);
-                    let environment = check.run().writer.environment_now();
+                    let type_ = typed.type_();
                     let mut writing = writing(check)?;
                     writing.new_statement();
                     // The other branches give the value of the block, and
@@ -2358,7 +2349,7 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         return Err(stop);
                     }
                     let written = value;
-                    let value = check.argument(term, environment)?;
+                    let value = check.value(&typed)?;
                     let bound = crate::rows::bind_rows(
                         check,
                         &mut writing,
@@ -2366,7 +2357,7 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         written,
                         pattern,
                         &others,
-                        (term, type_, value),
+                        (typed, value),
                         subject,
                     );
                     front::put(check, writing);
@@ -2666,16 +2657,10 @@ fn lambda<'s>(
             Ok::<_, Stop>(Binds::Stated { name })
         },
         |check, position, local, mark| {
-            let run = check.run_mut();
             if let Some(pattern) = patterns[position]
                 && !matches!(statement.pattern(pattern), Pattern::Name(_) | Pattern::Hole)
             {
-                let level = run.scope.len() as u32;
-                let type_ = match local {
-                    Value::Local(local) => check.local_type(local),
-                    _ => Value::sort(None),
-                };
-                opened.borrow_mut().push((pattern, level, type_, local));
+                opened.borrow_mut().push((pattern, local));
             }
             check.run_mut().enter_marked(names[position], local, mark);
             stand_at(check, at_node(patterns[position].unwrap_or(node)));
@@ -2684,12 +2669,12 @@ fn lambda<'s>(
             front::body(check, result, |check| {
                 // Each pattern is a binding of its binder, in order, in
                 // front of the body.
-                for (pattern, level, type_, local) in opened.take() {
+                for (pattern, local) in opened.take() {
                     let subject = check.subject();
-                    if let Value::Local(local) = local {
-                        check.mention_local(local);
-                    }
-                    let term = check.run_mut().writer.raw().at(level);
+                    let Value::Local(binder) = local else {
+                        return Err(luminus_kernel::Wrong::Malformed.into());
+                    };
+                    let typed = check.variable(Fresh::NEW, binder)?;
                     let mut writing = writing(check)?;
                     writing.new_statement();
                     let bound = crate::rows::bind_rows(
@@ -2699,7 +2684,7 @@ fn lambda<'s>(
                         pattern,
                         pattern,
                         &[],
-                        (term, type_, local),
+                        (typed, local),
                         subject,
                     );
                     front::put(check, writing);
@@ -2754,8 +2739,8 @@ fn warn_defaults(check: &mut Ck<'_>, binders: &[Item], type_: Value<Unknown>) {
 }
 
 /// A binder of a lambda that a pattern takes apart: the pattern, and the
-/// level, the type and the variable of the binder.
-type OpenedBinder = (Node, u32, Value<Unknown>, Value<Unknown>);
+/// variable of the binder.
+type OpenedBinder = (Node, Value<Unknown>);
 
 /// A `match` on a proof of `Equal(a, b)` whose type expected is no
 /// proposition, whose one branch refines a variable `b` to `a`, and where
@@ -3154,10 +3139,16 @@ fn match_<'s>(
     // A scrutinee that gives a new value is bound first.
     let typed = named(check, scrutinee, raised, typed)?;
     let typed = with_its_type(check, typed)?;
-    let scrutinee_value = check.value(&typed)?;
-    let (scrutinee_term, scrutinee_type) = parts(&typed);
-    let value = (scrutinee_term, scrutinee_type, scrutinee_value);
-    match_on(check, node, scrutinee, branches, value, subject, expected)
+    let value = check.value(&typed)?;
+    match_on(
+        check,
+        node,
+        scrutinee,
+        branches,
+        (typed, value),
+        subject,
+        expected,
+    )
 }
 
 /// The rule of a `match` once its scrutinee is walked: its term, its type
@@ -3168,16 +3159,17 @@ pub(crate) fn match_on<'s>(
     node: Node,
     scrutinee: Node,
     branches: Children<'s>,
-    (scrutinee_term, scrutinee_type, scrutinee_value): (Term, Value<Unknown>, Value<Unknown>),
+    (typed, scrutinee_value): (Typed<Unknown>, Value<Unknown>),
     subject: Subject,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    let scrutinee_type = typed.type_();
     if let Some(on) = check.waits_on(scrutinee_type)? {
         let step = Step::Match {
             node,
             scrutinee,
             branches,
-            value: (scrutinee_term, scrutinee_type, scrutinee_value),
+            value: (typed, scrutinee_value),
             subject,
             expected,
         };
@@ -3188,10 +3180,10 @@ pub(crate) fn match_on<'s>(
         .filter_map(|branch| statement.branch(branch))
         .map(|branch| (branch.pattern, branch.body))
         .collect();
-    let value = (scrutinee_term, scrutinee_type, scrutinee_value);
     let sides = (scrutinee_type, scrutinee_value);
     if let Some(cast) = transport(check, node, &rows, sides, &subject, expected)? {
         return Ok(cast);
     }
+    let value = (typed, scrutinee_value);
     crate::rows::match_rows(check, node, scrutinee, &rows, value, subject, expected)
 }

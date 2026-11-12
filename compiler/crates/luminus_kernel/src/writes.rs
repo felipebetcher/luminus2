@@ -100,8 +100,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         expected: Expected<Unknown>,
     ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
         let (unknown, term) = self.unknown_here(expected.type_())?;
-        let environment = self.run.writing().environment_now();
-        Ok((unknown, self.assumed(term, expected.type_(), environment)))
+        Ok((unknown, self.written_here(term, expected.type_())))
     }
 
     /// The rule of a hole where a type is asked: a new unknown that is
@@ -220,8 +219,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         expected: Expected<Unknown>,
     ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, expected.type_(), &[])?;
-        let environment = self.run.writing().environment_now();
-        Ok(self.assumed(term, expected.type_(), environment))
+        Ok(self.written_here(term, expected.type_()))
     }
 
     /// The rule of a part bound in front of the statement in work: a
