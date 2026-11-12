@@ -1020,6 +1020,13 @@ What phase 16 leaves to those after it:
   (`luminus_elaborator`, `local.rs`); the four lines of `waits.txt`. A
   new member a block binds by name goes through `local::over_locals`.
 - Phase 16d, the fourth session of this phase, owes:
+  - First, two shapes part C fixed only where they appeared: a binder
+    entered in the scope twice (a constant rebound after a part entered
+    it, which the kernel answered as Mismatch), and an error path that
+    left binders open in the writer (seen as a panic). Each is a state a
+    function must remember: find every place that can write it, and make
+    the wrong state one that cannot be written, or say in the report why
+    no such change fits.
   - What may not end, followed through a record (`syntax.md`, May not
     end, In a record). Today a mention of what may not end anywhere makes
     the definition in work one (`typing.rs`, the rule of a mention;
