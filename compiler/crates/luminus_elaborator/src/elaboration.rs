@@ -447,11 +447,6 @@ impl<'s> Elaboration<'s> {
     }
 
     /// A site for a sort or a mention written where the walk stands.
-    pub(crate) fn site(&mut self) -> Site {
-        let site = self.writer.raw().site();
-        self.site_places.push((site, self.place(self.standing_at)));
-        site
-    }
 
     pub(crate) fn place(&self, at: At) -> Place {
         Place {
@@ -904,6 +899,18 @@ impl<'s> Run<'s> for Elaboration<'s> {
         seen.then_some(record.level)
     }
 
+    fn written_back(
+        check: &mut Ck<'s>,
+        value: Value<Unknown>,
+        type_: Value<Unknown>,
+    ) -> Result<Term, Refusal<Unknown>> {
+        check.stated_value(value, type_)
+    }
+
+    fn site_made(&mut self, site: Site) {
+        self.site_places.push((site, self.place(self.standing_at)));
+    }
+
     fn made(&mut self, unknown: Unknown, type_: Value<Unknown>) {
         let made = self.tick();
         self.unknowns.push(UnknownEntry {
@@ -1039,9 +1046,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
         // lemma's block has levels, and states the mention: the kernel
         // reads the rules stated and no other.
         let target = self.import(lemma, member);
-        let site = lemma.has_levels().then(|| self.site());
-        let mention = self.writer.raw().mention(target, site);
-        self.writer.raw().state_rule(mention);
+        let (mention, site) = self.writer.state_read(target, lemma.has_levels());
+        if let Some(site) = site {
+            self.site_made(site);
+        }
         self.rule_mentions.insert(key, mention);
         Some(mention)
     }
@@ -1091,9 +1099,10 @@ impl<'s> Run<'s> for Elaboration<'s> {
             return Some(*mention);
         }
         let target = self.import(block, *member);
-        let site = block.has_levels().then(|| self.site());
-        let mention = self.writer.raw().mention(target, site);
-        self.writer.raw().state_rule(mention);
+        let (mention, site) = self.writer.state_read(target, block.has_levels());
+        if let Some(site) = site {
+            self.site_made(site);
+        }
         self.rule_mentions.insert(key, mention);
         Some(mention)
     }
@@ -1124,8 +1133,6 @@ impl<'s> Run<'s> for Elaboration<'s> {
 }
 
 impl<'s> Writes<'s> for Elaboration<'s> {
-    type Stop = Stop;
-
     fn home(&self, unknown: Unknown) -> Environment {
         self.unknowns[unknown.index()].home
     }
@@ -1175,13 +1182,8 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         check: &mut Ck<'s>,
         written: Value<Unknown>,
         value: Value<Unknown>,
-    ) -> Result<(), Stop> {
-        let at = check.run().standing_at;
-        crate::unify::fits(check, written, value, at)
-    }
-
-    fn site(&mut self) -> Site {
-        Elaboration::site(self)
+    ) -> Result<(), Refusal<Unknown>> {
+        crate::unify::fits_or_waits(check, written, value)
     }
 
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {

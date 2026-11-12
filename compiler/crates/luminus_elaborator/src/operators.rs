@@ -352,7 +352,6 @@ fn arithmetic(
     let name =
         named(operator, domain).ok_or_else(|| Stop::from(luminus_kernel::Wrong::Malformed))?;
     let function = library(check, node, name, form(operator))?;
-    let function = door(check, function);
     let typed = call_written(
         check,
         node,
@@ -468,7 +467,6 @@ fn met(
                 ));
             }
             let function = library(check, node, reading, form(operator))?;
-            let function = door(check, function);
             let typed = call_written(check, node, function, vec![(Some("x"), operand)])?;
             Operand::Walked { node, typed }
         }
@@ -608,8 +606,8 @@ fn comparison(
             Domain::Natural => "Natural",
             _ => "Integer",
         };
-        let (of, _) = library(check, node, written, form(operator))?;
-        let of = check.evaluate(of, luminus_kernel::Environment::EMPTY)?;
+        let of = library(check, node, written, form(operator))?;
+        let of = check.value(&of)?;
         for position in 0..2 {
             operands[position] = match sums[position].take() {
                 Some(sum) => folded(check, sum, meet, of)?,
@@ -622,7 +620,6 @@ fn comparison(
     }
     let [left, right] = operands;
     let function = library(check, node, name, form(operator))?;
-    let function = door(check, function);
     // An operand that waits on the type the other fixes is taken up
     // once that one is read.
     let given = if name == "Equal" {
@@ -637,7 +634,6 @@ fn comparison(
     let typed = check.walked_apart(|check| call_written(check, node, function, given))?;
     // `a != b` is `Not(Equal(a, b))`.
     let function = library(check, node, "Not", form(operator))?;
-    let function = door(check, function);
     let equal = Operand::Walked { node, typed };
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
@@ -679,7 +675,6 @@ pub(crate) fn read_as_number(
     };
     let form = "an integer where a number is expected";
     let function = library(check, node, reading, form)?;
-    let function = door(check, function);
     let typed = door(check, (term, found));
     let word = Operand::Walked { node, typed };
     let typed = call_written(check, node, function, vec![(Some("x"), word)])?;

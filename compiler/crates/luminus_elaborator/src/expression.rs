@@ -237,25 +237,47 @@ pub(crate) fn type_form(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unk
 
 fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
-    if let Expression::Operand { primary, postfixes } = statement.expression(node) {
-        return operand(check, node, primary, postfixes);
+    match statement.expression(node) {
+        Expression::Operand { primary, postfixes } => operand(check, node, primary, postfixes),
+        Expression::Name(name) => mention(check, name),
+        Expression::Sort => sort(check, None),
+        Expression::Marked {
+            mark: Some(mark),
+            constant: false,
+            operand,
+        } if matches!(statement.expression(operand), Expression::Sort) => {
+            sort(check, Some(class_of(mark)))
+        }
+        Expression::SelfType if check.run().self_type.is_some() => {
+            let former = check
+                .run()
+                .self_type
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            own(check, former)
+        }
+        Expression::SelfValue if check.run().self_value.is_some() => {
+            let member = check
+                .run()
+                .self_value
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            own(check, member)
+        }
+        _ => {
+            let written = infer_written(check, node)?;
+            Ok(door(check, written))
+        }
     }
-    let written = infer_written(check, node)?;
-    Ok(door(check, written))
 }
 
 /// The forms of `infer_form` not yet written by their rules.
 fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknown>)> {
     let statement = check.run().statement;
     match statement.expression(node) {
-        Expression::Name(name) => mention(check, name),
-        Expression::Sort => sort(check, None),
         Expression::Marked {
             mark,
             constant: false,
             operand,
         } => match (mark, statement.expression(operand)) {
-            (Some(mark), Expression::Sort) => sort(check, Some(class_of(mark))),
             (mark, Expression::Function { .. }) => {
                 function(check, operand, mark, None).map(|written| (written.term, written.type_))
             }
@@ -269,22 +291,16 @@ fn infer_written<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Term, Value<Unknow
             _ => Err(not_read(check, node, "`constant` here")),
         },
         Expression::Hole => hole(check, node, None),
-        Expression::SelfType => match check.run().self_type {
-            Some(former) => own(check, former),
-            None => Err(not_read(
-                check,
-                node,
-                "`Self` outside the `type` of a definition",
-            )),
-        },
-        Expression::SelfValue => match check.run().self_value {
-            Some(member) => own(check, member),
-            None => Err(not_read(
-                check,
-                node,
-                "`self` outside the function of a definition",
-            )),
-        },
+        Expression::SelfType => Err(not_read(
+            check,
+            node,
+            "`Self` outside the `type` of a definition",
+        )),
+        Expression::SelfValue => Err(not_read(
+            check,
+            node,
+            "`self` outside the function of a definition",
+        )),
         Expression::Function { .. } => {
             function(check, node, None, None).map(|written| (written.term, written.type_))
         }
@@ -556,33 +572,27 @@ fn lifted_function(
 
 /// A sort written at a new site, with its type: the sort one level up,
 /// so that a type written back from it stands at the level it has.
-fn sort(check: &mut Ck<'_>, class: Option<Class>) -> Elab<(Term, Value<Unknown>)> {
-    let run = check.run_mut();
-    let site = run.site();
-    let term = run.writer.raw().sort(class, site);
-    Ok((term, check.type_of_sort(site)?))
+fn sort(check: &mut Ck<'_>, class: Option<Class>) -> Elab<Typed<Unknown>> {
+    Ok(check.sort(Fresh::NEW, class)?)
 }
 
 /// A mention of a member of the block in work.
-pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<(Term, Value<Unknown>)> {
-    let target = Target::Own(member);
-    let term = check.run_mut().writer.raw().mention(target, None);
-    Ok((term, check.mention_type(target, None)?))
+pub(crate) fn own(check: &mut Ck<'_>, member: Member) -> Elab<Typed<Unknown>> {
+    Ok(check.mention(Fresh::NEW, Target::Own(member))?)
 }
 
 /// A name that stands alone: a binder in scope, a name of the block in
 /// work, a name of the file that an earlier statement brought, or a
 /// `public` name of the prelude (`resolve.rs`).
-fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<(Term, Value<Unknown>)> {
+fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<Typed<Unknown>> {
     let run = check.run_mut();
     let written = run.statement.token_text(name);
     let stands = match resolve(run, written, false) {
-        Resolved::Local(local, level) => {
-            let term = run.writer.raw().at(level);
+        Resolved::Local(local, _) => {
             let Value::Local(local) = local else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
-            return Ok((term, check.mention_local(local)));
+            return Ok(check.variable(Fresh::NEW, local)?);
         }
         Resolved::Own(Some(member)) => return own(check, member),
         Resolved::Own(None) => return Err(untyped(run, written)),
@@ -628,7 +638,7 @@ fn mention<'s>(check: &mut Ck<'s>, name: Token) -> Elab<(Term, Value<Unknown>)> 
 pub(crate) fn known_name(
     check: &mut Ck<'_>,
     written: &'static str,
-) -> Elab<Option<(Term, Value<Unknown>)>> {
+) -> Elab<Option<Typed<Unknown>>> {
     let run = check.run_mut();
     let names = run.names;
     if names.header.knows {
@@ -712,10 +722,7 @@ fn operand<'s>(
     let mut postfixes = postfixes.into_iter().peekable();
     let raised = check.raised();
     let mut typed = match reached {
-        Some((block, member)) => {
-            let written = crate::resolve::member(check, block, member)?;
-            door(check, written)
-        }
+        Some((block, member)) => crate::resolve::member(check, block, member)?,
         None => infer(check, primary)?,
     };
     while let Some(postfix) = postfixes.next() {
@@ -1119,17 +1126,17 @@ fn construct<'s>(
     }
     let Constructing {
         head,
-        declared,
         count,
         parameters,
     } = constructing(check, node, expected, name)?;
+    let declared = head.type_();
     let weak = check.weak_head(declared)?;
     let callee = builds(check, expected)?;
     let entries = entries.into_iter().flatten();
     let (Shape::FunctionType, _) = check.shape(weak)? else {
         read_entries(check, node, entries, &[], callee, Entries::Values, true)?;
         fits(check, declared, expected, at_node(node))?;
-        return Ok(head);
+        return Ok(head.term());
     };
     let telescope = check.telescope(declared)?;
     let signs = check.signature(&telescope)?;
@@ -1144,14 +1151,13 @@ fn construct<'s>(
         true,
     )?;
     let subject = check.subject();
-    let head = door(check, (head, declared));
     let count_all = signs.len();
     let built = check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
         let position = parameter.position;
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check.argument_at(parameters, position)?;
-                check.written_back(value, parameter.expected)
+                Ok(check.written_back(value, parameter.expected)?)
             }
             None => argument(
                 check,
@@ -1179,14 +1185,12 @@ pub(crate) fn construct_numbered(
 ) -> Elab<Term> {
     let Constructing {
         head,
-        declared,
         count,
         parameters,
     } = constructing(check, node, expected, Which::Numbered(number))?;
-    let telescope = check.telescope(declared)?;
+    let telescope = check.telescope(head.type_())?;
     let signs = check.signature(&telescope)?;
     let subject = check.subject();
-    let head = door(check, (head, declared));
     let mut field = Some(field);
     let count_all = signs.len();
     let built = check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
@@ -1194,7 +1198,7 @@ pub(crate) fn construct_numbered(
         match parameters.filter(|_| position < count) {
             Some(parameters) => {
                 let value = check.argument_at(parameters, position)?;
-                check.written_back(value, parameter.expected)
+                Ok(check.written_back(value, parameter.expected)?)
             }
             None => match field.take() {
                 Some(field) => {
@@ -1228,9 +1232,7 @@ enum Which {
 /// The constructor a value is written with, found in the type expected.
 struct Constructing {
     /// The mention of the constructor.
-    head: Term,
-    /// Its declared type there.
-    declared: Value<Unknown>,
+    head: Typed<Unknown>,
     /// How many of its binders are parameters of the type.
     count: usize,
     /// The arguments of the type expected, which give those parameters.
@@ -1300,19 +1302,13 @@ fn constructing(
         .fields_at(expected, number as u32)?
         .map_or(0, |telescope| telescope.given() as usize);
 
-    let run = check.run_mut();
-    let (target, site) = match mentioned.block {
-        None => (Target::Own(constructor.member), None),
-        Some(block) => (
-            run.import(block, constructor.member),
-            block.has_levels().then(|| run.site()),
-        ),
+    let target = match mentioned.block {
+        None => Target::Own(constructor.member),
+        Some(block) => check.run_mut().import(block, constructor.member),
     };
-    let head = run.writer.raw().mention(target, site);
-    let declared = check.mention_type(target, site)?;
+    let head = check.mention(Fresh::NEW, target)?;
     Ok(Constructing {
         head,
-        declared,
         count,
         parameters,
     })
@@ -1984,8 +1980,8 @@ pub(crate) fn equal_in_file(
     sides: [Value<Unknown>; 3],
 ) -> Elab<Value<Unknown>> {
     let equal = match known_name(check, "Equal")? {
-        Some((former, _)) => {
-            let former = check.evaluate(former, luminus_kernel::Environment::EMPTY)?;
+        Some(former) => {
+            let former = check.value(&former)?;
             check.equal(former, sides)?
         }
         None => None,
@@ -2031,18 +2027,14 @@ fn reflexivity(
         let parameter = check.argument_at(arguments, position)?;
         given.push(write_back(check, parameter)?);
     }
-    let run = check.run_mut();
-    let (target, site) = match mentioned.block {
-        None => (Target::Own(constructor), None),
-        Some(block) => (
-            run.import(block, constructor),
-            block.has_levels().then(|| run.site()),
-        ),
+    let target = match mentioned.block {
+        None => Target::Own(constructor),
+        Some(block) => check.run_mut().import(block, constructor),
     };
-    let head = run.writer.raw().mention(target, site);
+    let head = check.mention(Fresh::NEW, target)?.term();
     let proof = match given.is_empty() {
         true => head,
-        false => run.writer.raw().application(head, &given),
+        false => check.run_mut().writer.raw().application(head, &given),
     };
     Ok((stated, proof))
 }
@@ -2373,7 +2365,7 @@ fn no_value(check: &mut Ck<'_>, node: Node) -> Stop {
 /// The prelude's `Unit` as a type, with its term: what a function with
 /// no `->` gives. LUS1004, naming the form, where the run has none.
 pub(crate) fn unit_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unknown>)> {
-    let Some((term, _)) = known_name(check, "Unit")? else {
+    let Some(unit) = known_name(check, "Unit")? else {
         return Err(check.run_mut().error(
             Code::UnknownName,
             at_node(node),
@@ -2382,8 +2374,8 @@ pub(crate) fn unit_type(check: &mut Ck<'_>, node: Node) -> Elab<(Term, Value<Unk
             ),
         ));
     };
-    let type_ = check.evaluate(term, luminus_kernel::Environment::EMPTY)?;
-    Ok((term, type_))
+    let type_ = check.value(&unit)?;
+    Ok((unit.term(), type_))
 }
 
 /// The value of `Unit` and its type: what a block with no value is where
@@ -3068,7 +3060,7 @@ fn cast_over<'s>(
     // A function has its type found nowhere: the family is bound with
     // the type it has, a function of the variable to a sort.
     let bound = run.writer.raw().bind();
-    let (any_sort, _) = sort(check, None)?;
+    let any_sort = sort(check, None)?.term();
     let run = check.run_mut();
     let family_type = run
         .writer

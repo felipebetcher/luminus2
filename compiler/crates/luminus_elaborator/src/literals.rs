@@ -26,15 +26,14 @@
 //! (`luminus_structures::natural`), and O(the values) for a list.
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Numeric, Standing, Value};
+use luminus_kernel::{Fresh, Numeric, Standing, Typed, Value};
 use luminus_structures::natural;
 use luminus_syntax::{Children, Node, Token};
 use luminus_terms::{Term, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{
-    Operand, call_written, check_against, construct_numbered, door, known_name, not_read, parts,
-    unknown, write_back,
+    Operand, call_written, check_against, construct_numbered, known_name, not_read, parts, unknown,
 };
 use crate::unify::fits;
 use crate::walk::{Step, postpone};
@@ -46,7 +45,7 @@ pub(crate) fn library(
     node: Node,
     name: &'static str,
     form: &'static str,
-) -> Elab<(Term, Value<Unknown>)> {
+) -> Elab<Typed<Unknown>> {
     match known_name(check, name)? {
         Some(found) => Ok(found),
         None => Err(check.run_mut().error(
@@ -68,8 +67,8 @@ fn library_type(
     name: &'static str,
     form: &'static str,
 ) -> Elab<Value<Unknown>> {
-    let (term, _) = library(check, node, name, form)?;
-    Ok(check.evaluate(term, luminus_kernel::Environment::EMPTY)?)
+    let typed = library(check, node, name, form)?;
+    Ok(check.value(&typed)?)
 }
 
 /// The sign and the words of a decimal number as written.
@@ -137,7 +136,7 @@ pub(crate) fn number(
         | Numeric::Fixed {
             signed: Some(_),
             bits: Some(_),
-        } => number_at(check, expected, negative, &words)?,
+        } => number_at(check, expected, negative, &words)?.term(),
         Numeric::Integer => {
             // `-n` is `.Negative(n - 1)`: every integer has one
             // spelling.
@@ -151,10 +150,7 @@ pub(crate) fn number(
                 node,
                 expected,
                 u32::from(negative),
-                |check, type_| {
-                    let term = number_at(check, type_, false, &field)?;
-                    Ok(door(check, (term, type_)))
-                },
+                |check, type_| number_at(check, type_, false, &field),
             )?
         }
         Numeric::Fixed { .. } => {
@@ -178,16 +174,9 @@ fn number_at(
     type_: Value<Unknown>,
     negative: bool,
     words: &[u32],
-) -> Elab<Term> {
-    check.number(type_, negative, words)?;
-    // The type of a `Natural` is written as the `type` itself, which
-    // is what evaluation reads of it.
-    let stated = match check.numeric(type_)? {
-        Numeric::Natural => check.weak_head(type_)?,
-        _ => type_,
-    };
-    let stated = write_back(check, stated)?;
-    Ok(check.run_mut().writer.raw().number(stated, negative, words))
+) -> Elab<Typed<Unknown>> {
+    let expected = check.expecting(type_);
+    Ok(check.number(Fresh::NEW, expected, negative, words)?)
 }
 
 /// A list against the type expected of it: one node, its values walked
@@ -198,21 +187,14 @@ pub(crate) fn list<'s>(
     expected: Value<Unknown>,
 ) -> Elab<Term> {
     let items: Vec<Node> = items.collect();
-    let weak = check.weak_head(expected)?;
-    let stated = write_back(check, weak)?;
-    let written = check.run().written_terms.len();
-    let depth = check.run().writer.depth();
-    check.list(expected, items.len(), |check, position, type_| {
+    let expected = check.expecting(expected);
+    let count = items.len();
+    let typed = check.list(Fresh::NEW, expected, count, |check, position, asked| {
         let raised = check.raised();
-        let typed = check_against(check, items[position], type_)?;
-        let typed = crate::front::named(check, items[position], raised, typed)?;
-        check.run_mut().push_term(typed.term());
-        Ok::<_, Stop>(())
+        let typed = check_against(check, items[position], asked.type_())?;
+        crate::front::named(check, items[position], raised, typed)
     })?;
-    let run = check.run_mut();
-    let terms = run.take_terms(written);
-    let stated = run.raised(stated, depth);
-    Ok(run.writer.raw().list(stated, &terms))
+    Ok(typed.term())
 }
 
 /// `[e; n]`: `replicate(n, e)` of the library.
@@ -223,7 +205,6 @@ pub(crate) fn repeated(
     count: Node,
 ) -> Elab<(Term, Value<Unknown>)> {
     let function = library(check, node, "replicate", "a value repeated, `[e; n]`,")?;
-    let function = door(check, function);
     let typed = call_written(
         check,
         node,

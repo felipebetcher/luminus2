@@ -6,7 +6,7 @@ use std::hash::Hash;
 
 use std::sync::Arc;
 
-use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Term};
+use luminus_terms::{Block, Declaration, Import, Member, OneKind, Read, Site, Term};
 
 use crate::check::Check;
 use crate::count::FaultKind;
@@ -49,6 +49,25 @@ pub trait Run<'s>: Sized {
     ) -> Option<u32> {
         None
     }
+
+    /// A value written back as a term of the scope now, for a node a rule
+    /// writes that states it (`Check::stated`). A run that reads writes
+    /// none.
+    ///
+    /// # Errors
+    ///
+    /// What writing the value back refuses.
+    fn written_back(
+        _check: &mut Check<'s, Self>,
+        _value: Value<Self::Unknown>,
+        _type_: Value<Self::Unknown>,
+    ) -> Result<Term, Refusal<Self::Unknown>> {
+        Err(Wrong::Malformed.into())
+    }
+
+    /// Told of a site the writer made for a sort or a mention, where it
+    /// stands in the source.
+    fn site_made(&mut self, _site: Site) {}
 
     /// Told of an unknown the writer made to stand for a term written
     /// under fewer binders, solved to it already (`Writing::raise`).

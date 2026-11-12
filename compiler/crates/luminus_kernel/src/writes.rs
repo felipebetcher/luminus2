@@ -10,7 +10,7 @@ use luminus_terms::{Bound, Member, Name, Term, Unknown, Variable};
 use crate::action::Verdict;
 use crate::check::Check;
 use crate::quote::{Escape, Target, quote};
-use crate::run::Wrong;
+use crate::run::{Refusal, Wrong};
 use crate::typed::{Expected, Typed, Writes};
 use crate::typing::Sequence;
 use crate::value::Value;
@@ -67,11 +67,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// # Errors
     ///
     /// What writing the value back refuses.
-    pub(crate) fn stated_value(
+    #[doc(hidden)]
+    pub fn stated_value(
         &mut self,
         value: Value<Unknown>,
         type_: Value<Unknown>,
-    ) -> Result<Term, R::Stop> {
+    ) -> Result<Term, Refusal<Unknown>> {
         match quote(self, value, Target::Here) {
             Ok(term) => Ok(term),
             Err(Escape::Waits(_)) => {
@@ -99,7 +100,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         &mut self,
         value: Value<Unknown>,
         expected: Expected<Unknown>,
-    ) -> Result<Typed<Unknown>, R::Stop> {
+    ) -> Result<Typed<Unknown>, Refusal<Unknown>> {
         let term = self.stated_value(value, expected.type_())?;
         let environment = self.run.writing().environment_now();
         Ok(self.assumed(term, expected.type_(), environment))
@@ -124,7 +125,7 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         verdict: Verdict,
         members: &[Member],
         name: &str,
-    ) -> Result<Value<Unknown>, R::Stop> {
+    ) -> Result<Value<Unknown>, Refusal<Unknown>> {
         self.take(&part)?;
         let type_ = part.type_();
         let stated = self.stated_value(type_, Value::sort(None))?;

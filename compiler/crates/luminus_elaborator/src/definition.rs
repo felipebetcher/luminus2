@@ -43,7 +43,7 @@ use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
 use crate::expression::{
-    as_written, binders_to, check_against, class_of, door, function, infer, not_read, own, parts,
+    as_written, binders_to, check_against, class_of, function, infer, not_read, own, parts,
     write_back,
 };
 use crate::names::{
@@ -1150,11 +1150,7 @@ fn type_definition(
     check.declaring(true);
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
     let declared: Vec<Node> = declared.collect();
-    let sort = |check: &mut Ck<'_>| {
-        let run = check.run_mut();
-        let site = run.site();
-        Ok((run.writer.raw().sort(class, site), Value::sort(None)))
-    };
+    let sort = |check: &mut Ck<'_>| Ok(parts(&check.sort(Fresh::NEW, class)?));
     let former_type = if all.is_empty() {
         sort(check)?.0
     } else {
@@ -1451,12 +1447,11 @@ fn at_parameters(
     depth: usize,
     count: usize,
 ) -> Elab<(Term, Value<Unknown>)> {
-    let (head, former_type) = own(check, former)?;
+    let head = own(check, former)?;
     if count == 0 {
-        return Ok((head, former_type));
+        return Ok(parts(&head));
     }
     let subject = check.subject();
-    let head = door(check, (head, former_type));
     let applied = check.call(Fresh::NEW, head, &subject, count, |check, parameter| {
         let Value::Local(local) = check.run().scope[depth + parameter.position].local else {
             return Err(Stop::from(luminus_kernel::Wrong::Malformed));

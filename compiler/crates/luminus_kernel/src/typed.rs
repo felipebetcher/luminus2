@@ -79,9 +79,15 @@ pub trait Writing: sealed::Sealed {
     #[doc(hidden)]
     fn environment(&self, node: Self::Node) -> Environment;
 
-    /// Whether a rule writes this node, or reads one that exists.
+    /// The term and the environment of a node that exists: the one the
+    /// kernel's driver read. None for a node to write.
     #[doc(hidden)]
-    fn writes(node: Self::Node) -> bool;
+    fn existing(node: Self::Node) -> Option<(Term, Environment)>;
+
+    /// A new site of the block in work, for a sort or a mention a rule
+    /// writes; none for a run that writes nothing.
+    #[doc(hidden)]
+    fn site(&mut self) -> Option<Site>;
 
     /// How many binders are open in the writer: zero for a run that
     /// reads.
@@ -105,8 +111,12 @@ impl Writing for Reads {
     type Unknown = Never;
     type Node = (Term, Environment);
 
-    fn writes(_node: Self::Node) -> bool {
-        false
+    fn existing(node: Self::Node) -> Option<(Term, Environment)> {
+        Some(node)
+    }
+
+    fn site(&mut self) -> Option<Site> {
+        None
     }
 
     fn read(term: Term, environment: Environment) -> Self::Node {
@@ -159,8 +169,12 @@ impl Writing for Writer {
     type Unknown = Unknown;
     type Node = Fresh;
 
-    fn writes(node: Fresh) -> bool {
-        node.0.is_none()
+    fn existing(node: Fresh) -> Option<(Term, Environment)> {
+        node.0
+    }
+
+    fn site(&mut self) -> Option<Site> {
+        Some(self.builder.site())
     }
 
     fn read(term: Term, environment: Environment) -> Fresh {
@@ -283,6 +297,18 @@ impl Writer {
         self.builder.close_cycle(cycle);
     }
 
+    /// States that the block reads a member it need not mention, the
+    /// lemma of a rule of computation or the member that reads a number:
+    /// a mention of it, at a site of its own where its block has levels.
+    /// The answer is the mention and its site, which the kernel reads
+    /// where the block states it.
+    pub fn state_read(&mut self, target: Target, has_levels: bool) -> (Term, Option<Site>) {
+        let site = has_levels.then(|| self.builder.site());
+        let mention = self.builder.mention(target, site);
+        self.builder.state_rule(mention);
+        (mention, site)
+    }
+
     #[must_use]
     pub fn clock(&self) -> u32 {
         self.builder.clock()
@@ -393,10 +419,6 @@ impl Read for Writer {
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
 /// no quote and no unknown, by type.
 pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
-    /// Why a rule that writes stopped: a refusal, or what whoever runs
-    /// the rules reported.
-    type Stop: From<Refusal<Unknown>> + From<Wrong>;
-
     /// The environment an unknown's scope reads.
     fn home(&self, unknown: Unknown) -> Environment;
 
@@ -432,10 +454,7 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
         check: &mut Check<'s, Self>,
         written: Value<Unknown>,
         value: Value<Unknown>,
-    ) -> Result<(), Self::Stop>;
-
-    /// A new site, for a sort written back.
-    fn site(&mut self) -> Site;
+    ) -> Result<(), Refusal<Unknown>>;
 
     /// The slot of the imports that names a member of another block.
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target;
@@ -516,6 +535,41 @@ impl<U: Copy> Expected<U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A new site of the block in work, of which whoever runs the rules
+    /// is told (`Run::site_made`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for a run that writes nothing.
+    pub(crate) fn new_site(&mut self) -> Result<Site, Wrong> {
+        let site = self.run.writing().site().ok_or(Wrong::Malformed)?;
+        self.run.site_made(site);
+        Ok(site)
+    }
+
+    /// A value a node states: the type of a number or of a list, of a
+    /// statement, of a hypothesis, a motive. Where the rule writes its
+    /// node it is written back (`Run::written_back`); where it reads one,
+    /// it is the term the node states there, which `slot` reads, and the
+    /// driver read the value from that term.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the node read states no such term, and what
+    /// writing the value back refuses.
+    pub(crate) fn stated(
+        &mut self,
+        node: Over<'s, R>,
+        value: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+        slot: impl FnOnce(Form<'_, R::Unknown>) -> Option<Term>,
+    ) -> Result<Term, Refusal<R::Unknown>> {
+        match <R::Writing as Writing>::existing(node) {
+            Some((term, _)) => Ok(slot(self.run.root().form(term)).ok_or(Wrong::Malformed)?),
+            None => R::written_back(self, value, type_),
+        }
+    }
+
     /// The node of a term the kernel's driver reads.
     pub(crate) fn read_node(term: Term, environment: Environment) -> Over<'s, R> {
         <R::Writing as Writing>::read(term, environment)

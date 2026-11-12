@@ -780,6 +780,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// The rule of a sort: a type of the class it states, one level
+    /// above its own (`level.rs`). A sort written has a site of its own.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the node read is no sort.
+    pub fn sort(
+        &mut self,
+        node: Over<'s, R>,
+        class: Option<Class>,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let site = match <R::Writing as Writing>::existing(node) {
+            Some((term, _)) => match self.run.root().form(term) {
+                Form::Sort(_, site) => site,
+                _ => return Err(Wrong::Malformed.into()),
+            },
+            None => self.new_site()?,
+        };
+        let type_ = self.type_of_sort(site)?;
+        Ok(self.typed(node, type_, |builder| builder.sort(class, site)))
+    }
+
+    /// The rule of a mention of a member: of the type it is declared at,
+    /// read at a site of its own where its block has levels, and none
+    /// where it is of the block in work or of a block with none.
+    ///
+    /// # Errors
+    ///
+    /// `Undeclared` where the member has no type yet.
+    pub fn mention(&mut self, node: Over<'s, R>, target: Target) -> Rule<'s, Typed<R::Unknown>, R> {
+        let site = match <R::Writing as Writing>::existing(node) {
+            Some((term, _)) => match self.run.root().form(term) {
+                Form::Mention(_, site) => site,
+                _ => return Err(Wrong::Malformed.into()),
+            },
+            None => match target {
+                Target::Own(_) => None,
+                Target::Imported(import) => {
+                    let (block, _) = self.run.imported(import);
+                    match block.has_levels() {
+                        true => Some(self.new_site()?),
+                        false => None,
+                    }
+                }
+            },
+        };
+        let type_ = self.mention_type(target, site)?;
+        Ok(self.typed(node, type_, |builder| builder.mention(target, site)))
+    }
+
     /// The type of a mention of a member at a site of the block in work.
     ///
     /// # Errors
@@ -1243,6 +1293,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// unknown the type waits on.
     pub fn number(
         &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        negative: bool,
+        magnitude: &[u32],
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let type_ = expected.type_();
+        self.number_fits(type_, negative, magnitude)?;
+        // The type of a `Natural` is written as the `type` itself, which
+        // is what evaluation reads of it.
+        let stated = match self.numeric(type_)? {
+            Numeric::Natural => self.weak_head(type_)?,
+            _ => type_,
+        };
+        let sort = Value::sort(None);
+        let stated = self.stated(node, stated, sort, |form| match form {
+            Form::Number { type_, .. } => Some(type_),
+            _ => None,
+        })?;
+        Ok(self.typed(node, type_, |builder| {
+            builder.number(stated, negative, magnitude)
+        }))
+    }
+
+    /// Whether a number fits a type: a `Natural` is no number below
+    /// zero, and an integer type holds it in its width.
+    fn number_fits(
+        &mut self,
         type_: Value<R::Unknown>,
         negative: bool,
         magnitude: &[u32],
@@ -1290,35 +1367,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// waits on, and what `item` refuses.
     pub fn list<E: From<Refusal<R::Unknown>>>(
         &mut self,
-        type_: Value<R::Unknown>,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
         count: usize,
-        mut item: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Result<(), E>,
-    ) -> Result<(), E> {
+        mut item: impl FnMut(&mut Self, usize, Expected<R::Unknown>) -> Result<Typed<R::Unknown>, E>,
+    ) -> Result<Typed<R::Unknown>, E> {
+        let type_ = expected.type_();
         let head = self.weak_head(type_).map_err(refusal)?;
         if let Some(unknown) = self.state.flexible(head) {
             return Err(Refusal::Stuck(unknown).into());
         }
-        let node = match head {
+        let rigid = match head {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
             other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
         };
-        let (Some(Known::List), Some(parameters)) = (self.known_name(node.global), node.arguments)
+        let (Some(Known::List), Some(parameters)) =
+            (self.known_name(rigid.global), rigid.arguments)
         else {
             return Err(self.refuse(head, Wrong::ListUnexpected).into());
         };
         let prepend = *self
             .state
-            .constructors(&self.run, node.global)
+            .constructors(&self.run, rigid.global)
             .get(1)
             .ok_or(Wrong::Malformed)
             .map_err(refusal)?;
         let prepend = Global {
-            source: node.global.source,
+            source: rigid.global.source,
             member: prepend,
         };
         let declared = self
             .state
-            .declared_type(&self.run, prepend, node.at, node.site)
+            .declared_type(&self.run, prepend, rigid.at, rigid.site)
             .map_err(refusal)?;
         let mut telescope = self.telescope(declared)?;
         let of = self
@@ -1329,20 +1409,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .map_err(refusal)?;
         self.give(&mut telescope, of).map_err(refusal)?;
         let mark = self.next_binder(&telescope).map_err(refusal)?.mark;
-        let expected = self.parameter(&telescope).map_err(refusal)?;
+        let of_item = self.parameter(&telescope).map_err(refusal)?;
+        let mut items = Vec::with_capacity(count);
         for position in 0..count {
-            self.enter_held(expected, mark, Given::Built)
+            self.enter_held(of_item, mark, Given::Built)
                 .map_err(refusal)?;
             self.given_starts(true);
             let raised = self.raised();
-            item(self, position, expected)?;
+            let asked = self.expected(of_item);
+            let part = item(self, position, asked)?;
+            self.part_at::<E>(&part, asked)?;
             self.argument_ends(raised).map_err(refusal)?;
             if mark == Some(Class::Linear) {
-                self.oblige(Obligation::InProgram { type_: expected })
+                self.oblige(Obligation::InProgram { type_: of_item })
                     .map_err(refusal)?;
             }
+            items.push(part);
         }
-        Ok(())
+        let sort = Value::sort(None);
+        let stated = self
+            .stated(node, head, sort, |form| match form {
+                Form::List { type_, .. } => Some(type_),
+                _ => None,
+            })
+            .map_err(E::from)?;
+        let items: Vec<Term> = items.iter().map(|part| self.here(part)).collect();
+        Ok(self.typed(node, type_, |builder| builder.list(stated, &items)))
     }
 
     /// The rule of a projection: the type of the value is a record with
@@ -2161,15 +2253,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Variable(index) => return self.infer_variable(term, index, environment),
-            Form::Mention(target, site) => Ok(self.mention_type(target, site)?),
-            Form::Sort(_, site) => Ok(self.type_of_sort(site)?),
+            Form::Mention(target, _) => {
+                return self.mention(Self::read_node(term, environment), target);
+            }
+            Form::Sort(class, _) => return self.sort(Self::read_node(term, environment), class),
             // A finished term holds no unknown.
             Form::Unknown { .. } => Err(Wrong::Malformed.into()),
             Form::Function { .. } => Err(Wrong::FunctionUnexpected.into()),
             Form::Tuple { .. } => Err(Wrong::TupleUnexpected.into()),
             Form::TupleType { .. } => self.infer_tuple_type(term, environment),
             Form::Number { .. } | Form::List { .. } | Form::Offset { .. } => {
-                self.infer_literal(term, environment)
+                return self.infer_literal(term, environment);
             }
             Form::Sequence { .. } => self.infer_sequence(term, environment),
             Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
@@ -2189,7 +2283,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
         let (stated, number, items) = match self.run.root().form(term) {
             Form::Number {
                 type_,
@@ -2227,7 +2321,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         match number {
             Some((negative, magnitude)) => {
-                self.number(type_, negative, &magnitude)?;
                 let natural = self.numeric(type_)? == Numeric::Natural;
                 if natural && written != Written::Mention {
                     return Err(Wrong::Malformed.into());
@@ -2236,21 +2329,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     if !natural {
                         return Err(Wrong::Malformed.into());
                     }
+                    self.number_fits(type_, negative, &magnitude)?;
                     self.check(rest, environment, type_)?;
+                    return Ok(self.found(term, environment, type_));
                 }
+                let expected = self.expected(type_);
+                self.number(
+                    Self::read_node(term, environment),
+                    expected,
+                    negative,
+                    &magnitude,
+                )
             }
             None => {
                 if written != Written::Applied {
                     return Err(Wrong::Malformed.into());
                 }
-                self.list(type_, items.len(), |check, position, expected| {
-                    check
-                        .check(items[position], environment, expected)
-                        .map(|_| ())
-                })?;
+                let expected = self.expected(type_);
+                self.list(
+                    Self::read_node(term, environment),
+                    expected,
+                    items.len(),
+                    |check, position, expected| {
+                        check.check(items[position], environment, expected.type_())
+                    },
+                )
             }
         }
-        Ok(type_)
     }
 
     /// The type of a tuple type of a finished term. Each form that holds
@@ -2307,7 +2412,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         local: crate::value::Local<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         let level = self.run.level_of(local, None);
-        if level.is_none() && <R::Writing as Writing>::writes(node) {
+        if level.is_none() && <R::Writing as Writing>::existing(node).is_none() {
             return Err(Wrong::Malformed.into());
         }
         let type_ = self.mention_local(local);

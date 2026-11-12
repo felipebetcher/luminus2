@@ -272,7 +272,7 @@ impl Quote {
                         rest.iter()
                             .fold(*first, |parent, inner| builder.path(parent, *inner))
                     }
-                    _ => check.run.site(),
+                    _ => check.new_site()?,
                 };
                 Ok(Self::builder(check).sort(class, site))
             }

@@ -276,6 +276,32 @@ pub(crate) fn differs(
     }
 }
 
+/// Compares a type found with the type expected where no place is
+/// blamed: what waits on an unknown is kept, and a refusal goes back to
+/// the walk, which blames it.
+pub(crate) fn fits_or_waits(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Result<(), Refusal<Unknown>> {
+    match check.fits(found, expected) {
+        Err(Refusal::Stuck(unknown)) => {
+            let run = check.run_mut();
+            let (place, refined) = (run.place(run.standing_at), run.refined);
+            run.waiting.push(Waiting {
+                what: Waits::Comparison { found, expected },
+                place,
+                refined,
+                next: None,
+            });
+            let kept = run.waiting.len() as u32 - 1;
+            run.wait(unknown, kept);
+            Ok(())
+        }
+        answer => answer,
+    }
+}
+
 fn compare(
     check: &mut Ck<'_>,
     found: Value<Unknown>,

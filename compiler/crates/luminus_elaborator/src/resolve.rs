@@ -24,9 +24,9 @@
 use std::sync::Arc;
 
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::Value;
+use luminus_kernel::{Fresh, Typed, Value};
 use luminus_syntax::{Expression, Node, Postfix, Token};
-use luminus_terms::{Block, Member, Term, Unknown};
+use luminus_terms::{Block, Member, Unknown};
 
 use crate::elaboration::{Ck, Elab, Elaboration, Stop, node as at_node, token as at_token};
 use crate::names::{Found, Module, Names, Program, Reached, Stands};
@@ -90,14 +90,9 @@ pub(crate) fn member<'s>(
     check: &mut Ck<'s>,
     block: &'s Arc<Block>,
     member: Member,
-) -> Elab<(Term, Value<Unknown>)> {
-    let run = check.run_mut();
-    let target = run.import(block, member);
-    // A mention of a block with no level reads none, and writes no
-    // site.
-    let site = block.has_levels().then(|| run.site());
-    let term = run.writer.raw().mention(target, site);
-    Ok((term, check.mention_type(target, site)?))
+) -> Elab<Typed<Unknown>> {
+    let target = check.run_mut().import(block, member);
+    Ok(check.mention(Fresh::NEW, target)?)
 }
 
 /// What is said of a module or a root that stands where a value is
