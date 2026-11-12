@@ -990,18 +990,33 @@ What phase 16 leaves to those after it:
   its sequence, a label in a flat sequence, is a fifth kind of statement
   read by the same head, whose cursor then names where the sequence
   goes on (`Head::Join`).
-- Phase 16b, the second session of this phase: the statement reserved
-  in front, and its users: the join point after a part that holds a
-  jump and that code follows (LUS9003 today), a row reached on several
-  paths checked once, an or-pattern in a binding with `else`, a part
-  that waited and then gives a new value, a member not decided yet named
-  in front inside a tuple (`pairs=all`), the block written again for
-  actions and for kinds, a `type` in a block, a function a block binds
-  with a key, LUS2034, and what may not end followed through a record;
-  and the lines of `tests/meetings/waits.txt` that name it: a loop with
-  no exit that agrees with every value used once, the mark of a field
-  of the value of a loop, an instance found through it, a rule of
-  computation proved through it.
+- Phase 16b built, besides: a part made in one context of `Check` is
+  used only there (a part and a `Subject` are not `Send`, and a rule's
+  closure is; the doors a part crosses a closure by are `Walked` and
+  listed in `structure.rs`; a statement's terms are taken where its
+  sequence says it stands); the label, the code after a part that jumps
+  out of itself, as a join point whose body is the rest of its
+  sequence; LUS5006 for such a part inside an expression; one verdict a
+  sequence joins over what it binds in front (`Holds`); a `match` on a
+  value out of the program where nothing keeps its value, refused where
+  its branches run; a loop that keeps the marks of what it carries and
+  never comes back where it has no exit. A new form whose value a later
+  rule takes from outside the rule's closure passes a `Walked`, and is
+  listed with why. A part that jumps out of itself and is no end is the
+  whole value of its statement: a statement form that takes a value
+  some other way (a pattern) joins `loops::label` where it walks it.
+- Phase 16c, the third session of this phase: the statement reserved in
+  front (`Check::reserve`, filled by a closure in the scope and position
+  it was opened at), and its users: a part that waited and then gives a
+  new value, a row reached on several paths checked once (an exact
+  count of the rows each leaf takes, since a row checked as a join point
+  loses the refinement of its one path), an or-pattern in a binding
+  with `else` (its sides go on with a label), the block written again
+  for actions and for kinds, a `type` in a block and a function a block
+  binds with a key (one mechanism: a member written over the locals it
+  mentions), LUS2034, and what may not end followed through a record;
+  and the lines of `tests/meetings/waits.txt` that name it: a rule of
+  computation proved through a loop is a mismatch inside its `break`.
 - Phase 17: an inferred measure (LUS5005, `values.md`, How it ends) is
   a fuel the checker writes, whose calls owe `m' < m`, a decided hole;
   until then a loop with no list and no fuel is LUS5005 with its ways

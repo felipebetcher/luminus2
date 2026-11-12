@@ -297,9 +297,8 @@ built yet, and what is open.
   `read_after`): a name written later on that way, or handed on by a
   part or a loop around it. A name the program reads only through a
   path the syntax does not show, as a jump of a loop around it whose
-  name is not written after the part, is not handed out, and a loop
-  whose body never leaves is counted as leaving (`tests/meetings/
-  waits.txt`, phase 16b).
+  name is not written after the part, is not handed out. A loop whose
+  body never gets to its end never comes back (`count.rs`, `JoinEnds`).
 - While the sequence that binds it is typed, a join point's name is a
   variable (`join.rs`): a value a loop gives does not compute in a type
   written after it in the same block, where the theory would unfold the
