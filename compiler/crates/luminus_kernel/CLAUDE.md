@@ -331,7 +331,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   opens (`Head::Member`): a field of it, a `match` on it, a statement
   that takes it apart and a call of it wait, but where its result names
   its value (`equation.rs`). Which constructor a value is of, for a
-  `match` and for a statement, is one function (`constructor_number`).
+  `match`, a statement and `shape.rs`, which writes a stopped statement
+  back, is one function (`State::taken`), and the branch a statement
+  takes for another constructor is another (`other_arm`); whether a
+  value is written with a constructor at all, for a cast and a row of
+  `Equal`, is `State::constructor_of`.
 - `rules_in_force.rs` is the rules of computation in force somewhere: `Rule`,
   read off the type of a lemma, and `Rules`, a persistent map from a
   head to a discrimination tree of the left sides on it. `Run::rules`

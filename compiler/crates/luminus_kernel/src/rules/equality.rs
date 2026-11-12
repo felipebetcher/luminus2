@@ -459,15 +459,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let written = |check: &mut Self, side| -> Answer<Option<(Global, Arguments)>> {
             let side = check.weak_head(side)?;
-            let Value::Rigid(rigid) = check.state.constructor_form(&check.run, side)? else {
-                return Ok(None);
-            };
-            let node = check.state.region.rigids[rigid.0];
-            Ok(matches!(
-                check.state.declaration(&check.run, node.global, Part::Kind),
-                Some(Declaration::Constructor { .. })
-            )
-            .then_some((node.global, node.arguments.unwrap_or(Arguments::NONE))))
+            Ok(check
+                .state
+                .constructor_of(&check.run, side)?
+                .map(|(node, _)| (node.global, node.arguments.unwrap_or(Arguments::NONE))))
         };
         let (left, right) = (
             written(self, equality.left)?,

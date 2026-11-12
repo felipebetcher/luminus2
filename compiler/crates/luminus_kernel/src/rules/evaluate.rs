@@ -1540,15 +1540,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     ..
                 } => {
                     let fields = (names.len() - hypotheses.len()) as u32;
-                    let taken = match self.constructor_form(run, value)? {
-                        Value::Rigid(rigid) => {
-                            let rigid = self.region.rigids[rigid.0];
-                            self.constructor_number(run, rigid)?
-                                .map(|number| (rigid, number))
-                        }
-                        _ => None,
-                    };
-                    let (rigid, number) = match taken {
+                    let (number, arguments) = match self.taken(run, value)? {
                         Some(taken) => taken,
                         None => {
                             let stuck = value;
@@ -1561,9 +1553,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                             return Ok(Control::Return(self.eliminated(stuck, taken)?));
                         }
                     };
-                    let arguments = rigid.arguments.unwrap_or(Arguments::NONE);
                     if number != constructor {
-                        let branch = others.get(number).or(default).ok_or(Wrong::Malformed)?;
+                        let (_, branch) = other_arm(|number| others.get(number), default, number)
+                            .ok_or(Wrong::Malformed)?;
                         let form = self.branch_form(run, instance, branch);
                         return Ok(Control::Enter(
                             self.under_fields(run, instance, form, inside, arguments)?,
@@ -1929,23 +1921,52 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         )
     }
 
-    /// The number of the constructor a value written with a member is
-    /// of, for whoever takes it apart: a `match` and a statement. None
-    /// for what a declared member gives, which waits. O(1).
+    /// Which constructor a forced value is of, for whoever takes it
+    /// apart, a `match`, a statement and whoever writes one back: its
+    /// number and its arguments, whose fields are the last. A number and
+    /// a list are the constructor they stand for (`constructor_parts`).
+    /// None where the value waits, as what a declared member gives does.
+    /// O(1), and for a literal the values of its fields.
     ///
     /// # Errors
     ///
     /// `Malformed` for a member that is neither, as a former.
-    fn constructor_number<R: Run<'s, Unknown = U>>(
+    pub(crate) fn taken<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
-        rigid: RigidNode,
-    ) -> Result<Option<u32>, Wrong> {
+        value: Value<U>,
+    ) -> Result<Option<(u32, Arguments)>, Wrong> {
+        let Value::Rigid(handle) = value else {
+            return Ok(self.constructor_parts(value));
+        };
+        let rigid = self.region.rigids[handle.0];
         match self.declaration(run, rigid.global, Part::Kind) {
-            Some(Declaration::Constructor { number, .. }) => Ok(Some(number)),
+            Some(Declaration::Constructor { number, .. }) => {
+                Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
+            }
             _ if self.has_no_body(run, rigid.global) => Ok(None),
             _ => Err(Wrong::Malformed),
         }
+    }
+
+    /// The value of a constructor a value is written with, with its
+    /// number: a value of a constructor, and a number or a list as the
+    /// constructor it stands for (`constructor_form`). None for any
+    /// other value, a type among them. The value is given at the head
+    /// its reader needs. O(1), and one value for a literal.
+    pub(crate) fn constructor_of<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        value: Value<U>,
+    ) -> Result<Option<(RigidNode, u32)>, Wrong> {
+        let Value::Rigid(handle) = self.constructor_form(run, value)? else {
+            return Ok(None);
+        };
+        let rigid = self.region.rigids[handle.0];
+        Ok(match self.declaration(run, rigid.global, Part::Kind) {
+            Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
+            _ => None,
+        })
     }
 
     /// The `match` of a closure on the value of its scrutinee, forced.
@@ -1957,30 +1978,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         closure: ClosureNode,
         made: Option<Closure>,
     ) -> Result<Control<U>, Wrong> {
-        if let Value::Rigid(handle) = scrutinee {
-            let rigid = self.region.rigids[handle.0];
-            if let Some(number) = self.constructor_number(run, rigid)? {
-                let branch = self.branch(run, closure, Arm::Constructor(number))?;
-                let given = rigid.arguments.unwrap_or(Arguments::NONE);
-                // The default branch binds no field.
-                return Ok(Control::Enter(self.under_fields(
-                    run,
-                    closure.instance,
-                    branch,
-                    closure.environment,
-                    given,
-                )?));
-            }
-        }
-        // A number and a list are the constructor they stand for.
-        if let Some((number, fields)) = self.constructor_parts(scrutinee) {
+        if let Some((number, given)) = self.taken(run, scrutinee)? {
             let branch = self.branch(run, closure, Arm::Constructor(number))?;
+            // The default branch binds no field.
             return Ok(Control::Enter(self.under_fields(
                 run,
                 closure.instance,
                 branch,
                 closure.environment,
-                fields,
+                given,
             )?));
         }
         let made = made.unwrap_or_else(|| self.region.closure(closure));
@@ -2336,5 +2342,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             },
             _ => None,
         }
+    }
+}
+
+/// The branch a statement that takes a value apart takes for another
+/// constructor than its own: that constructor's, which `own` finds
+/// among those it holds, or the default one, with its arm. O(the
+/// lookup).
+pub(crate) fn other_arm(
+    own: impl FnOnce(u32) -> Option<luminus_terms::Branch>,
+    default: Option<luminus_terms::Branch>,
+    number: u32,
+) -> Option<(Arm, luminus_terms::Branch)> {
+    match own(number) {
+        Some(branch) => Some((Arm::Constructor(number), branch)),
+        None => default.map(|branch| (Arm::Default, branch)),
     }
 }

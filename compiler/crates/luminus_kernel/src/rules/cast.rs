@@ -178,17 +178,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let Value::Rigid(written) = self.state.constructor_form(&self.run, value)? else {
+        let Some((written, _)) = self.state.constructor_of(&self.run, value)? else {
             return Ok(None);
         };
-        let written = self.state.region.rigids[written.0];
-        if !matches!(
-            self.state
-                .declaration(&self.run, written.global, Part::Kind),
-            Some(Declaration::Constructor { .. })
-        ) {
-            return Ok(None);
-        }
         let given = written.arguments.unwrap_or(Arguments::NONE);
         let seen_at = to.arguments.unwrap_or(Arguments::NONE);
         let (source, _) = self.fields_of(from, written.global)?;

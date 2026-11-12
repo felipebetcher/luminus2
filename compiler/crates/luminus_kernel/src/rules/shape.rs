@@ -14,12 +14,12 @@
 use std::sync::Arc;
 
 use luminus_terms::{
-    Block, Class, Declaration, Default, Form, Member, SequenceStatement, Site, StatementCursor,
+    Block, Class, Default, Form, Member, SequenceStatement, Site, StatementCursor,
 };
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
-use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typing::{Names, Telescope};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
@@ -998,13 +998,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .map(|at| text(self, names.get(at)))
                     .collect();
                 let hypotheses: Vec<luminus_terms::Term> = hypotheses.iter().collect();
-                let others: Vec<(u32, usize)> = others
-                    .iter()
-                    .map(|(number, branch)| {
-                        let form = self.state.branch_form(&self.run, closure.instance, branch);
-                        (number, form.fields())
-                    })
-                    .collect();
+                let others: Vec<(u32, luminus_terms::Branch)> = others.iter().collect();
                 let arms = Arms {
                     sequence: closure,
                     cursor: at,
@@ -1014,28 +1008,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .state
                     .evaluate(&self.run, closure.instance, value, inside)?;
                 let value = self.force(value)?;
-                if let Value::Rigid(rigid) = value {
-                    let rigid = self.state.region.rigids[rigid.0];
-                    let Some(Declaration::Constructor { number, .. }) =
-                        self.state.declaration(&self.run, rigid.global, Part::Kind)
-                    else {
-                        return Err(Wrong::Malformed);
-                    };
-                    let given = rigid.arguments.unwrap_or(Arguments::NONE);
+                if let Some((number, given)) = self.state.taken(&self.run, value)? {
                     if number != constructor {
-                        let arm = match others.binary_search_by_key(&number, |other| other.0) {
-                            Ok(found) => (Arm::Constructor(number), others[found].1),
-                            Err(_) => (Arm::Default, 0),
-                        };
+                        let (arm, branch) = crate::rules::evaluate::other_arm(
+                            |number| {
+                                others
+                                    .binary_search_by_key(&number, |other| other.0)
+                                    .ok()
+                                    .map(|found| others[found].1)
+                            },
+                            default,
+                            number,
+                        )
+                        .ok_or(Wrong::Malformed)?;
+                        let branch_fields = self
+                            .state
+                            .branch_form(&self.run, closure.instance, branch)
+                            .fields();
                         let fields = (given.count as usize)
-                            .checked_sub(arm.1)
+                            .checked_sub(branch_fields)
                             .ok_or(Wrong::Malformed)?;
                         let values: Vec<_> = (fields as u32..given.count)
                             .map(|at| self.state.region.value(given.start + at))
                             .collect::<Option<_>>()
                             .ok_or(Wrong::Malformed)?;
                         return Ok(Some(StatementShape::Other(
-                            self.other_branch(&arms, arm.0, &values)?.0,
+                            self.other_branch(&arms, arm, &values)?.0,
                         )));
                     }
                     let parameters = (given.count as usize)
@@ -1088,6 +1086,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     &hypotheses,
                     &mut reader.sequence,
                 )?);
+                let others: Vec<(u32, usize)> = others
+                    .iter()
+                    .map(|&(number, branch)| {
+                        let form = self.state.branch_form(&self.run, closure.instance, branch);
+                        (number, form.fields())
+                    })
+                    .collect();
                 Ok(Some(StatementShape::Take {
                     value,
                     constructor,
