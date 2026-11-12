@@ -47,7 +47,7 @@ use crate::rules::check::Check;
 use crate::rules::class::Held;
 use crate::rules::count::StuckAt;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
-use crate::rules::value::{Head, Holding, LiteralNode, Origin, Value};
+use crate::rules::value::{Head, LiteralNode, Origin, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
@@ -225,10 +225,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// binder chosen at compile time, or a constant of a sequence, which
     /// each copy is given.
     fn is_constant(&self, local: crate::rules::value::Local<R::Unknown>) -> bool {
-        matches!(
-            self.state.region.locals[local.0].origin,
-            Origin::Bound(Holding::Constant)
-        )
+        matches!(self.state.region.locals[local.0].origin, Origin::Constant)
     }
 }
 

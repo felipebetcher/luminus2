@@ -1373,11 +1373,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn bound_constant(&mut self, local: Value<R::Unknown>) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.region.locals[local.0].origin = Origin::Bound(if self.count.erased > 0 {
-                Holding::Erased
+            self.state.region.locals[local.0].origin = if self.count.erased > 0 {
+                Origin::Bound(Holding::Erased)
             } else {
-                Holding::Constant
-            });
+                Origin::Constant
+            };
             self.log(Event::Bind {
                 local,
                 mark: None,
@@ -2315,8 +2315,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     match (origin, self.held(mark, type_, inside)?) {
                         // A constant is made again at each mention
                         // (`language/values.md`, In code that runs).
-                        (Origin::Bound(Holding::Constant), Held::Ghost) => Held::Ghost,
-                        (Origin::Bound(Holding::Constant), _) => Held::Free,
+                        (Origin::Constant, Held::Ghost) => Held::Ghost,
+                        (Origin::Constant, _) => Held::Free,
                         // What the checker computes counts nothing.
                         (_, Held::Ghost) => Held::Ghost,
                         (_, _) if matches!(replay.flow(), At::Checked) => Held::Free,
@@ -2331,9 +2331,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let closed = held == Held::Ghost
                     || match origin {
                         Origin::Made
-                        | Origin::Bound(Holding::Erased | Holding::Constant)
+                        | Origin::Constant
+                        | Origin::Bound(Holding::Erased)
                         | Origin::Field {
-                            holding: Holding::Erased | Holding::Constant,
+                            holding: Holding::Erased,
                             ..
                         } => true,
                         // A name of a sequence bound to a value, or to a
@@ -2631,7 +2632,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(());
         }
         if let At::Taken { event } = base
-            && let Origin::Bound(Holding::Constant) = self.state.region.locals[local.0].origin
+            && let Origin::Constant = self.state.region.locals[local.0].origin
         {
             // A `match` on a constant is decided in each copy.
             replay.decided.insert(event);

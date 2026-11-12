@@ -334,12 +334,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Verdict::Term);
         }
         let holding = match node.origin {
-            Origin::Made => Holding::Erased,
+            // A constant is known: each copy is given its value.
+            Origin::Made | Origin::Constant => Holding::Erased,
             Origin::Bound(holding) | Origin::Field { holding, .. } => holding,
         };
         let mut ghost = match holding {
-            // A constant is known: each copy is given its value.
-            Holding::Erased | Holding::Constant => true,
+            Holding::Erased => true,
             Holding::Held { mark, tracked } => match self.held(mark, node.type_, Held::Linear) {
                 Ok(Held::Ghost) => true,
                 Ok(Held::Free) => tracked,

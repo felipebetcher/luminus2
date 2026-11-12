@@ -373,6 +373,12 @@ pub(crate) enum Origin<U> {
     Made,
     /// A binder a rule bound, held as its binder says.
     Bound(Holding),
+    /// A value the checker computes: a key, a binder whose type is a sort
+    /// or a family of types of a function that runs, or a constant of a
+    /// sequence. It is closed and known (`language/values.md`, What is
+    /// closed), and has the class of its type. A field taken out of a
+    /// value is never one.
+    Constant,
     /// A field a `match` or a statement bound out of a value: a piece of
     /// that value (`termination.rs`), held as its binder says and as the
     /// value is.
@@ -387,11 +393,6 @@ pub(crate) enum Holding {
     /// Bound where code runs or is tracked, under a mark; `tracked` says
     /// a tracked function stood around it.
     Held { mark: Option<Class>, tracked: bool },
-    /// A value the checker computes: a key, a binder whose type is a sort
-    /// or a family of types of a function that runs, or a constant of a
-    /// sequence. It is closed and known (`language/values.md`, What is
-    /// closed), and has the class of its type.
-    Constant,
 }
 
 impl<U: Copy> Origin<U> {
@@ -399,7 +400,7 @@ impl<U: Copy> Origin<U> {
     pub(crate) fn taken_from(self) -> Option<Value<U>> {
         match self {
             Self::Field { from, .. } => Some(from),
-            Self::Made | Self::Bound(_) => None,
+            Self::Made | Self::Bound(_) | Self::Constant => None,
         }
     }
 }

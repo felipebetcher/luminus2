@@ -148,7 +148,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the one in work takes from where its part `Began`). At the
   end of the outermost standing the value is read to a normal form that
   must be a value form or stuck only at a constant of the definition in
-  work (`Holding::Constant`), `Stuck` otherwise (`stuck_at`). A body of
+  work (`Origin::Constant`), `Stuck` otherwise (`stuck_at`). A body of
   a function inside a standing is code that runs again. A binder whose
   type is a sort or a family of types of a function that runs is a key
   without the word (`chosen_at_compile_time`). A key is called through,
