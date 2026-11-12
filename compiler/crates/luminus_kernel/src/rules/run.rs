@@ -139,6 +139,24 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// What a comparison of a type found with a type expected does where
+    /// it meets an unknown (`Check::checked`): whoever can wait keeps it,
+    /// to ask it again once the unknown is solved, and answers yes for
+    /// now; any other run refuses. The comparison was made; it is not
+    /// made again here. The kernel's run has no unknown to meet.
+    ///
+    /// # Errors
+    ///
+    /// `Stuck` on the unknown, for a run that cannot wait.
+    fn comparison_stuck(
+        _check: &mut Check<'s, Self>,
+        _found: Value<Self::Unknown>,
+        _expected: Value<Self::Unknown>,
+        on: Self::Unknown,
+    ) -> Result<(), Refusal<Self::Unknown>> {
+        Err(Refusal::Stuck(on))
+    }
+
     /// The kind an unknown stands for, with whether it is final: one
     /// that is not is the least kind so far of a function type that
     /// reads a `type` of the block that lacks constructors. None while

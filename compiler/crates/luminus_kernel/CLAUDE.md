@@ -75,8 +75,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   A rule writes its node through the `Writing` of its run: `Writer`, the
   builder of a block being written, or `Reads`, the node of a finished
   term. `Check::checked` is the rule of a part found where a type is
-  asked; `checked_waiting` is the same for a run whose comparisons may
-  wait.
+  asked, and the only one: where its comparison meets an unknown, the
+  run says what it does (`Run::comparison_stuck`), so an elaborator
+  keeps it to ask again and no run that can wait has a rule that
+  refuses there. A part of another type is given back (`Mismatched`)
+  for whoever casts.
 - A statement of a sequence is written in one place
   (`Sequence::push_written`), each of its terms taken where the sequence
   says the statement stands (`Check::statement_part`): the depth the

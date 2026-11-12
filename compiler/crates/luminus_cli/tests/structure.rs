@@ -295,6 +295,30 @@ const DECIDERS: &[Decider] = &[
             "the one writer of a statement of a sequence a rule writes",
         )],
     ),
+    // A type found is compared with a type expected by `Check::checked`,
+    // which waits where the run can wait. The elaborator compares by
+    // hand only where it builds the waiting itself, or tries a fit it
+    // gives up.
+    (
+        ".fits(",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/unify.rs free fits_or_waits",
+                "a comparison that waits: the one place it is kept",
+            ),
+            (
+                "luminus_elaborator/src/unify.rs free compare",
+                "a comparison that waited, asked again",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free unapplied",
+                "a fit tried and given up: whether a name stands for the function expected",
+            ),
+        ],
+    ),
+    (".has_type(", "luminus_elaborator/", &[]),
+    (".convert_fit(", "luminus_elaborator/", &[]),
     // Which parts the kernel only checks is `Check::inferable`.
     ("Form::Function", "luminus_elaborator/", &[]),
     ("Form::Tuple", "luminus_elaborator/", &[]),

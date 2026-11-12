@@ -69,6 +69,12 @@ impl From<Refusal<Unknown>> for Stop {
     }
 }
 
+impl From<luminus_kernel::Mismatched<Unknown>> for Stop {
+    fn from(mismatched: luminus_kernel::Mismatched<Unknown>) -> Self {
+        Self::Refusal(mismatched.into())
+    }
+}
+
 impl From<Wrong> for Stop {
     fn from(wrong: Wrong) -> Self {
         Self::Refusal(Refusal::Wrong(wrong))
@@ -933,6 +939,16 @@ impl<'s> Run<'s> for Elaboration<'s> {
         self.kinds.get(&place?).copied()
     }
 
+    fn comparison_stuck(
+        check: &mut Ck<'s>,
+        found: Value<Unknown>,
+        expected: Value<Unknown>,
+        on: Unknown,
+    ) -> Result<(), Refusal<Unknown>> {
+        crate::unify::comparison_waits(check, found, expected, on);
+        Ok(())
+    }
+
     fn kind_unknown(&mut self) -> Option<Unknown> {
         let made = self.tick();
         let unknown = self.writer.kind_unknown();
@@ -1146,15 +1162,6 @@ impl<'s> Writes<'s> for Elaboration<'s> {
 
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Target {
         Elaboration::import(self, block, member)
-    }
-
-    fn comparison_waits(
-        check: &mut Ck<'s>,
-        found: Value<Unknown>,
-        expected: Value<Unknown>,
-        on: Unknown,
-    ) {
-        crate::unify::comparison_waits(check, found, expected, on);
     }
 
     type Trial = Attempt;

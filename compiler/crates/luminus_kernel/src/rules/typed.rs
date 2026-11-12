@@ -376,6 +376,18 @@ impl<U: std::fmt::Debug> std::fmt::Debug for Walked<U> {
     }
 }
 
+/// A part whose type differs from the one asked of it (`Check::checked`):
+/// given back whole, for whoever may cast between the two types, and a
+/// mismatch for any other.
+#[must_use]
+pub struct Mismatched<U>(pub Typed<U>);
+
+impl<U> From<Mismatched<U>> for Refusal<U> {
+    fn from(_: Mismatched<U>) -> Self {
+        Refusal::Wrong(Wrong::Mismatch)
+    }
+}
+
 /// The type a rule asks a part at. Only a rule makes one, so a driver
 /// hands down the type the rule wanted there and no other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,29 +592,42 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The rule of a term found where a type is asked: the two fit, and
-    /// a type belongs to a marked sort by its class. The answer is the
-    /// term at the type asked.
+    /// a type belongs to a marked sort by its class. Where the comparison
+    /// meets an unknown, whoever runs the rules says what it does
+    /// (`Run::comparison_stuck`): an elaborator keeps it and asks it again
+    /// once the unknown is solved. So no run that can wait has a rule
+    /// that refuses there. The answer is the term at the type asked, or
+    /// the term given back where the two types differ, for whoever may
+    /// cast between them.
     ///
     /// # Errors
     ///
-    /// `Mismatch`, and the unknown the comparison waits on.
+    /// What the comparison refuses other than a mismatch.
     pub fn checked(
         &mut self,
         found: Typed<R::Unknown>,
         expected: Expected<R::Unknown>,
-    ) -> Result<Typed<R::Unknown>, Refusal<R::Unknown>> {
+    ) -> Result<Result<Typed<R::Unknown>, Mismatched<R::Unknown>>, Refusal<R::Unknown>> {
         if found.type_ != expected.0 {
-            self.has_type(found.type_, expected.0, |check| {
+            let compared = self.has_type(found.type_, expected.0, |check| {
                 check.value(&found).map_err(Refusal::from)
-            })?;
+            });
+            match compared {
+                Ok(()) => {}
+                Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(Mismatched(found))),
+                Err(Refusal::Stuck(on)) => {
+                    R::comparison_stuck(self, found.type_, expected.0, on)?;
+                }
+                Err(refusal) => return Err(refusal),
+            }
         }
-        Ok(Typed {
+        Ok(Ok(Typed {
             term: found.term,
             type_: expected.0,
             made: found.made,
             value: found.value,
             stays: std::marker::PhantomData,
-        })
+        }))
     }
 
     /// A second typed term of a part that stood where nothing is

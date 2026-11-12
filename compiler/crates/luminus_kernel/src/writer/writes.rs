@@ -57,16 +57,6 @@ pub trait Writes<'s>: Run<'s, Unknown = Unknown, Writing = Writer> {
         value: Value<Unknown>,
     ) -> Result<(), Refusal<Unknown>>;
 
-    /// Told that a comparison of a type found with a type expected
-    /// waits on an unknown: it is kept, and asked again once the unknown
-    /// is solved. The comparison was made; it is not made again here.
-    fn comparison_waits(
-        check: &mut Check<'s, Self>,
-        found: Value<Unknown>,
-        expected: Value<Unknown>,
-        on: Unknown,
-    );
-
     /// The slot of the imports that names a member of another block.
     fn import(&mut self, block: &'s Arc<Block>, member: Member) -> Import;
 
@@ -100,43 +90,6 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             value: std::cell::Cell::new(None),
             stays: std::marker::PhantomData,
         }
-    }
-
-    /// The rule of a term found where a type is asked, for a run whose
-    /// comparisons may wait: where the comparison waits on an unknown,
-    /// whoever runs the rules keeps it and asks it again once the unknown
-    /// is solved (`Writes::stands_for`). The answer is the term at the
-    /// type asked, or the term given back where the two types differ, for
-    /// whoever may cast between them.
-    ///
-    /// # Errors
-    ///
-    /// What the comparison refuses other than a mismatch.
-    pub fn checked_waiting(
-        &mut self,
-        found: Typed<Unknown>,
-        expected: Expected<Unknown>,
-    ) -> Result<Result<Typed<Unknown>, Typed<Unknown>>, Refusal<Unknown>> {
-        if found.type_ != expected.0 {
-            let compared = self.has_type(found.type_, expected.0, |check| {
-                check.value(&found).map_err(Refusal::from)
-            });
-            match compared {
-                Ok(()) => {}
-                Err(Refusal::Wrong(Wrong::Mismatch)) => return Ok(Err(found)),
-                Err(Refusal::Stuck(on)) => {
-                    R::comparison_waits(self, found.type_, expected.0, on);
-                }
-                Err(refusal) => return Err(refusal),
-            }
-        }
-        Ok(Ok(Typed {
-            term: found.term,
-            type_: expected.0,
-            made: found.made,
-            value: found.value,
-            stays: std::marker::PhantomData,
-        }))
     }
 
     /// A new unknown of the scope of another, of a type. O(1).

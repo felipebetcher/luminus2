@@ -683,9 +683,9 @@ fn check_inferred(
     };
     let found = typed.type_();
     stand_at(check, at_node(node));
-    let typed = match check.checked_waiting(typed, expected)? {
+    let typed = match check.checked(typed, expected)? {
         Ok(checked) => return Ok(checked),
-        Err(typed) => typed,
+        Err(luminus_kernel::Mismatched(typed)) => typed,
     };
     // Two types that differ: one former at arguments proved equal is a
     // cast, and any other pair the mismatch.
@@ -709,7 +709,7 @@ pub(crate) fn checked(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let found = typed.type_();
-    match check.checked_waiting(typed, expected)? {
+    match check.checked(typed, expected)? {
         Ok(checked) => Ok(checked),
         Err(_) => {
             fits(check, found, expected.type_(), at_node(node))?;
@@ -1382,7 +1382,7 @@ fn fill_and_call(
             }
             Some(Operand::Walked { node: at, part }) => {
                 stand_at(check, at_node(at));
-                Ok(check.checked(part.part(), parameter.expected)?)
+                checked(check, at, part.part(), parameter.expected)
             }
             None => argument(check, node, None, parameter, &signs[position]),
         }
@@ -3419,7 +3419,7 @@ fn family_of(
             let over =
                 luminus_kernel::quote_abstracting(check, whole, leaf, level).map_err(escaped)?;
             let typed = check.infer(over, inside)?;
-            Ok(check.checked(typed, result)?)
+            Ok(check.checked(typed, result)??)
         },
     );
     check.run_mut().leave(depth);
@@ -3622,7 +3622,7 @@ fn casts_over(
     cast_over(check, of, sides, family, proof, |check, from| {
         let inner = check.nested(|check| casts_over(check, node, before, value))?;
         fits(check, has, from.type_(), at_node(node))?;
-        Ok(check.checked(inner, from)?)
+        checked(check, node, inner, from)
     })
 }
 
