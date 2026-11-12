@@ -168,6 +168,8 @@ pub(crate) fn function(check: &mut Ck<'_>, name: Token, node: Node) -> Elab<()> 
     run.ends = ends;
     run.loops = loops;
     run.fronts = fronts;
+    // A walk that failed may have left binders open.
+    run.writer.abandon(0);
     run.writer.attach(detached);
     run.move_to(from.0);
     run.writer.stand_in(Fresh::NEW, from.1);

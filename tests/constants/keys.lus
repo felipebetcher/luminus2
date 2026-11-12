@@ -52,3 +52,12 @@ local_key = function (x: Flag) -> Flag {
     pick = function (flag: constant Flag, y: Flag) -> Flag { choose(n, flag, y) };
     pick(.No, x)
 };
+
+// The value a local function with a key needs, written where it needs
+// it (`keys_errors.lus`, `value_needed`).
+Is = type (flag: Flag) { Shown };
+value_written = function (x: Flag) -> Flag {
+    f = function (k: constant Flag) -> Is(.Yes) { Is(.Yes).Shown };
+    f(.No);
+    x
+};

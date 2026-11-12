@@ -53,3 +53,14 @@ external given: constant Flag; //~ ERROR LUS2018
 
 // At the top level, a value the checker cannot compute.
 top: Flag = input(); //~ ERROR LUS2029
+
+// A local with a value is a binder of the member as any other: its body
+// does not see the value. Written in the body, it is the same program
+// at no cost (`keys.lus`, `value_written`).
+Is = type (flag: Flag) { Shown };
+value_needed = function (x: Flag) -> Flag {
+    n = Flag.Yes;
+    f = function (k: constant Flag) -> Is(.Yes) { Is(n).Shown }; //~ ERROR LUS2001
+    f(.No);
+    x
+};
