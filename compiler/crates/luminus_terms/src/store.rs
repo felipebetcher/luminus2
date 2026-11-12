@@ -216,11 +216,8 @@ pub(crate) struct Entry {
     pub(crate) declaration: Declaration,
     pub(crate) constructors: Vec<Member>,
     pub(crate) height: u32,
-    pub(crate) acts: crate::form::Acts,
     pub(crate) written: crate::form::Written,
-    pub(crate) termination: Option<crate::form::Termination>,
-    pub(crate) known: Option<crate::form::Known>,
-    pub(crate) gives_proof: bool,
+    pub(crate) stated: crate::form::Stated,
 }
 
 pub(crate) struct Store {
@@ -646,30 +643,12 @@ macro_rules! read_store {
                 .map_or(&[], |entry| &entry.constructors)
         }
 
-        fn acts(&self, member: Member) -> crate::form::Acts {
-            self.store
-                .entry(member)
-                .map_or(crate::form::Acts::No, |entry| entry.acts)
-        }
-
-        fn termination(&self, member: Member) -> Option<&crate::form::Termination> {
-            self.store
-                .entry(member)
-                .and_then(|entry| entry.termination.as_ref())
+        fn stated(&self, member: Member) -> Option<&crate::form::Stated> {
+            self.store.entry(member).map(|entry| &entry.stated)
         }
 
         fn written(&self, member: Member) -> Option<crate::form::Written> {
             self.store.entry(member).map(|entry| entry.written)
-        }
-
-        fn gives_proof(&self, member: Member) -> bool {
-            self.store
-                .entry(member)
-                .is_some_and(|entry| entry.gives_proof)
-        }
-
-        fn known(&self, member: Member) -> Option<crate::form::Known> {
-            self.store.entry(member).and_then(|entry| entry.known)
         }
 
         fn path(&self, site: Site) -> Option<(Site, Site)> {

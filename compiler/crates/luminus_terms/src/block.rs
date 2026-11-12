@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use luminus_structures::WordBuildHasher;
 
 use crate::form::{
-    Declaration, Holds, Import, Kind, Known, Member, Site, Target, Term, Termination, Unknown,
+    Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown,
 };
 use crate::levels::Levels;
 use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
@@ -276,28 +276,23 @@ impl TermBuilder {
                     0,
                 ),
             };
-            let termination = match (&entry.termination, declaration) {
-                (Some(termination), _) => Some(freezer.termination(termination)),
-                (None, Declaration::Definition { .. }) => {
-                    clock += 1;
-                    Some(Termination {
-                        closed: clock,
-                        order: Box::default(),
-                        holds: Box::default(),
-                    })
-                }
-                (None, _) => None,
-            };
-            let known = entry.known.map(|known| freezer.known(known));
+            let mut stated = entry
+                .stated
+                .renamed(&mut |target| freezer.target(target));
+            if stated.termination.is_none() && matches!(declaration, Declaration::Definition { .. }) {
+                clock += 1;
+                stated.termination = Some(Termination {
+                    closed: clock,
+                    order: Box::default(),
+                    holds: Box::default(),
+                });
+            }
             freezer.to.members.push(Some(Entry {
                 declaration,
                 constructors: entry.constructors.clone(),
                 height,
-                acts: entry.acts,
                 written: entry.written,
-                termination,
-                known,
-                gives_proof: entry.gives_proof,
+                stated,
             }));
         }
         // A rule the check of the block reads is a mention of its lemma,
@@ -974,62 +969,11 @@ impl Freezer<'_> {
         self.sites[word as usize - 1]
     }
 
-    /// How a definition ends, with the members its places name copied.
-    fn termination(&mut self, termination: &Termination) -> Termination {
-        let holds = termination
-            .holds
-            .iter()
-            .map(|place| Holds {
-                at: place.at.clone(),
-                through: place.through.as_ref().map(|(target, from)| {
-                    let target = match *target {
-                        Target::Imported(import) => Target::Imported(self.import(import.index())),
-                        own @ Target::Own(_) => own,
-                    };
-                    (target, from.clone())
-                }),
-            })
-            .collect();
-        Termination {
-            closed: termination.closed,
-            order: termination.order.clone(),
-            holds,
-        }
-    }
-
-    /// A known name with the members it names copied.
-    fn known(&mut self, known: Known) -> Known {
-        let mut target = |target: Target| match target {
+    /// A member the builder names, as the block names it.
+    fn target(&mut self, target: Target) -> Target {
+        match target {
             Target::Imported(import) => Target::Imported(self.import(import.index())),
             own @ Target::Own(_) => own,
-        };
-        match known {
-            Known::Equal { unit, empty } => Known::Equal {
-                unit: target(unit),
-                empty: target(empty),
-            },
-            Known::Quotient { equivalent } => Known::Quotient {
-                equivalent: target(equivalent),
-            },
-            Known::Computes { equal } => Known::Computes {
-                equal: target(equal),
-            },
-            Known::Integer { natural } => Known::Integer {
-                natural: target(natural),
-            },
-            Known::FixedInteger { sign, width } => Known::FixedInteger {
-                sign: target(sign),
-                width: target(width),
-            },
-            Known::Computed(computed) => Known::Computed(computed.renamed(target)),
-            other @ (Known::Unit
-            | Known::Empty
-            | Known::Equivalent
-            | Known::Objective
-            | Known::Natural
-            | Known::List
-            | Known::Sign
-            | Known::Width) => other,
         }
     }
 

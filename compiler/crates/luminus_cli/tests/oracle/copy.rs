@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
-    Member, Name, Never, Read, SequenceStatement, Site, Target, Term, TermBuilder, Variable,
+    Member, Name, Never, Read, SequenceStatement, Site, Stated, Target, Term, TermBuilder, Variable,
 };
 
 /// A member of another block an edit writes a mention of.
@@ -339,6 +339,16 @@ impl<'b> Copy<'b> {
         for _ in &members {
             self.builder.reserve();
         }
+        // What each member states, with the members it names as the copy
+        // names them.
+        let mut stated: HashMap<Member, Stated> = HashMap::new();
+        for &member in &members {
+            let renamed = from
+                .stated(member)
+                .expect("a member of a block is stated")
+                .renamed(&mut |target| self.target(target));
+            stated.insert(member, renamed);
+        }
         // Each event at its position: a declaration, a body, a cycle.
         let mut events: Vec<(u32, Event)> = Vec::new();
         let mut cycles: HashMap<u32, Vec<Member>> = HashMap::new();
@@ -377,7 +387,7 @@ impl<'b> Copy<'b> {
                         .map(|member| {
                             let order = match &self.change {
                                 Change::Order(changed, order) if changed == member => order.clone(),
-                                _ => from.termination(*member).unwrap().order.clone(),
+                                _ => stated[member].termination.as_ref().unwrap().order.clone(),
                             };
                             (*member, order)
                         })
@@ -385,16 +395,12 @@ impl<'b> Copy<'b> {
                     let mut cycle: Vec<luminus_terms::Ending<'_>> =
                         Vec::with_capacity(orders.len());
                     for (member, order) in &orders {
-                        let mut holds = from.termination(*member).unwrap().holds.to_vec();
+                        let mut holds =
+                            stated[member].termination.as_ref().unwrap().holds.to_vec();
                         if let Change::Ends(changed, place) = self.change
                             && changed == *member
                         {
                             holds.remove(place);
-                        }
-                        for place in &mut holds {
-                            if let Some((target, _)) = &mut place.through {
-                                *target = self.target(*target);
-                            }
                         }
                         cycle.push((*member, &order[..], holds.into_boxed_slice()));
                     }
@@ -403,9 +409,15 @@ impl<'b> Copy<'b> {
             }
         }
         for &member in &members {
+            let Stated {
+                acts,
+                termination: _,
+                known,
+                gives_proof,
+            } = &stated[&member];
             let acts = match self.change {
                 Change::Acts(changed, acts) if changed == member => acts,
-                _ => from.acts(member),
+                _ => *acts,
             };
             if matches!(
                 from.declaration(member),
@@ -413,11 +425,11 @@ impl<'b> Copy<'b> {
             ) {
                 self.builder.set_acts(member, acts);
             }
-            let gives = from.gives_proof(member) || self.change == Change::GivesProof(member);
+            let gives = *gives_proof || self.change == Change::GivesProof(member);
             self.builder.state_gives_proof(member, gives);
             let known = match &self.change {
                 Change::Known(changed, known) if *changed == member => *known,
-                _ => from.known(member).map(|known| self.known(known)),
+                _ => *known,
             };
             self.builder.state_known(member, known);
         }
@@ -546,39 +558,6 @@ impl<'b> Copy<'b> {
                 let (block, member) = self.from.imported(import);
                 let block = Arc::clone(block);
                 self.builder.import(&block, member)
-            }
-        }
-    }
-
-    fn known(&mut self, known: Known) -> Known {
-        match known {
-            Known::Unit => Known::Unit,
-            Known::Empty => Known::Empty,
-            Known::Equal { unit, empty } => Known::Equal {
-                unit: self.target(unit),
-                empty: self.target(empty),
-            },
-            Known::Equivalent => Known::Equivalent,
-            Known::Quotient { equivalent } => Known::Quotient {
-                equivalent: self.target(equivalent),
-            },
-            Known::Objective => Known::Objective,
-            Known::Computes { equal } => Known::Computes {
-                equal: self.target(equal),
-            },
-            Known::Natural => Known::Natural,
-            Known::Integer { natural } => Known::Integer {
-                natural: self.target(natural),
-            },
-            Known::List => Known::List,
-            Known::Sign => Known::Sign,
-            Known::Width => Known::Width,
-            Known::FixedInteger { sign, width } => Known::FixedInteger {
-                sign: self.target(sign),
-                width: self.target(width),
-            },
-            Known::Computed(computed) => {
-                Known::Computed(computed.renamed(|target| self.target(target)))
             }
         }
     }

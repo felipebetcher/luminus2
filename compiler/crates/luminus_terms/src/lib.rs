@@ -12,7 +12,7 @@ pub use builder::{Bound, Detached, JoinEnds, TermBuilder, Variable};
 pub use form::{
     Acts, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class, Computed, Declaration,
     Default, Ending, Ends, Form, Holds, Import, Kind, Kinded, Known, Measure, Member, Never, Read,
-    SequenceStatement, Site, StatementCursor, Statements, Target, Term, Termination, Terms,
+    SequenceStatement, Site, Stated, StatementCursor, Statements, Target, Term, Termination, Terms,
     Unknown, Written,
 };
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};

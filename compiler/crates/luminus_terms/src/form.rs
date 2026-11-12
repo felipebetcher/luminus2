@@ -269,6 +269,59 @@ pub struct Termination {
     pub holds: Box<[Holds]>,
 }
 
+impl Termination {
+    /// The same statement with each member its places name renamed.
+    #[must_use]
+    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+        let Self {
+            closed,
+            order,
+            holds,
+        } = self;
+        Self {
+            closed: *closed,
+            order: order.clone(),
+            holds: holds.iter().map(|place| place.renamed(target)).collect(),
+        }
+    }
+}
+
+/// What a block states of a member beside its terms, which the kernel
+/// checks: whether it is an action, how it ends, the name of the
+/// language it is, and whether it gives a proof. It names members by
+/// the imports of its block, so a copy into another block goes through
+/// `renamed`, which takes each table apart whole: a table added here,
+/// or a member named in one, does not compile until the copy renames
+/// it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Stated {
+    pub acts: Acts,
+    pub termination: Option<Termination>,
+    pub known: Option<Known>,
+    pub gives_proof: bool,
+}
+
+impl Stated {
+    /// The same statements with each member they name renamed.
+    #[must_use]
+    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+        let Self {
+            acts,
+            termination,
+            known,
+            gives_proof,
+        } = self;
+        Self {
+            acts: *acts,
+            termination: termination
+                .as_ref()
+                .map(|termination| termination.renamed(target)),
+            known: known.map(|known| known.renamed(target)),
+            gives_proof: *gives_proof,
+        }
+    }
+}
+
 /// A definition of a cycle that closes, the list it goes down by, and the
 /// places it holds what may not end (`TermBuilder::close_cycle`).
 pub type Ending<'a> = (Member, &'a [Measure], Box<[Holds]>);
@@ -290,6 +343,20 @@ pub struct Holds {
     /// one's, so reading the grammar never makes a path longer around a
     /// cycle.
     pub through: Option<(Target, Box<[u32]>)>,
+}
+
+impl Holds {
+    /// The same place with the member it reads through renamed.
+    #[must_use]
+    pub fn renamed(&self, target: &mut impl FnMut(Target) -> Target) -> Self {
+        let Self { at, through } = self;
+        Self {
+            at: at.clone(),
+            through: through
+                .as_ref()
+                .map(|(member, from)| (target(*member), from.clone())),
+        }
+    }
 }
 
 /// Where a member was written, on the clock of its block: the position
@@ -346,6 +413,41 @@ pub enum Known {
     FixedInteger { sign: Target, width: Target },
     /// A function the rules compute in binary on closed numbers.
     Computed(Computed),
+}
+
+impl Known {
+    /// The same name with each member its rule produces renamed.
+    #[must_use]
+    pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
+        match self {
+            Self::Equal { unit, empty } => Self::Equal {
+                unit: target(unit),
+                empty: target(empty),
+            },
+            Self::Quotient { equivalent } => Self::Quotient {
+                equivalent: target(equivalent),
+            },
+            Self::Computes { equal } => Self::Computes {
+                equal: target(equal),
+            },
+            Self::Integer { natural } => Self::Integer {
+                natural: target(natural),
+            },
+            Self::FixedInteger { sign, width } => Self::FixedInteger {
+                sign: target(sign),
+                width: target(width),
+            },
+            Self::Computed(computed) => Self::Computed(computed.renamed(target)),
+            Self::Unit
+            | Self::Empty
+            | Self::Equivalent
+            | Self::Objective
+            | Self::Natural
+            | Self::List
+            | Self::Sign
+            | Self::Width => self,
+        }
+    }
 }
 
 /// A function of the library that the rules compute in binary. A member
@@ -1275,13 +1377,21 @@ pub trait Read {
     /// the higher of two definitions first.
     fn height(&self, member: Member) -> u32;
 
-    /// Whether a definition is stated to be an action. A builder answers
-    /// what was stated so far.
-    fn acts(&self, member: Member) -> Acts;
+    /// What the block states of a member beside its terms. A builder
+    /// answers what was stated so far.
+    fn stated(&self, member: Member) -> Option<&Stated>;
+
+    /// Whether a definition is stated to be an action.
+    fn acts(&self, member: Member) -> Acts {
+        self.stated(member).map_or(Acts::No, |stated| stated.acts)
+    }
 
     /// How a definition is stated to end. A builder answers none until
     /// the cycle of the definition is closed.
-    fn termination(&self, member: Member) -> Option<&Termination>;
+    fn termination(&self, member: Member) -> Option<&Termination> {
+        self.stated(member)
+            .and_then(|stated| stated.termination.as_ref())
+    }
 
     /// Where a member was written.
     fn written(&self, member: Member) -> Option<Written>;
@@ -1291,10 +1401,14 @@ pub trait Read {
     /// a constructor of one. Such a definition never unfolds, and two
     /// values it gives convert (`language/theory.md`, Conversion and
     /// equality).
-    fn gives_proof(&self, member: Member) -> bool;
+    fn gives_proof(&self, member: Member) -> bool {
+        self.stated(member).is_some_and(|stated| stated.gives_proof)
+    }
 
     /// The name of the language a member is stated to be.
-    fn known(&self, member: Member) -> Option<Known>;
+    fn known(&self, member: Member) -> Option<Known> {
+        self.stated(member).and_then(|stated| stated.known)
+    }
 
     /// What a site that is a path reads: the site of this block it stands
     /// under, and the site of the block mentioned there.

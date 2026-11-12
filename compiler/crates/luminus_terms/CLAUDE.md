@@ -43,8 +43,7 @@ only way to make one, and the block a finished one is frozen into.
   its cycle of calls was whole and the list its calls go down by.
   Whoever writes the block says so (`close_cycle`), with where each
   definition holds what may not end (`Holds`, a place of fields, alone
-  or through another definition), and the kernel checks it. Freezing
-  copies the members those places name as it copies a mention. A
+  or through another definition), and the kernel checks it. A
   builder has a clock, which advances at each declaration, each body
   and each cycle closed; a member holds where its type and its
   body were written (`Written`). A definition nobody closed is closed
@@ -58,6 +57,13 @@ only way to make one, and the block a finished one is frozen into.
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.
+- What a block states of a member beside its terms is one `Stated`:
+  whether it acts, how it ends, the name it is and whether it gives a
+  proof. It names members by the imports of its block, so it leaves the
+  block only through `Stated::renamed`, which takes each table apart
+  whole: freezing and the oracle's copy both go through it, and a table
+  added, or a member named in one, does not compile until it is
+  renamed there.
 - A number is one node that states its type, its sign and its
   magnitude, words of 32 bits in the node; `Offset` is a closed number
   more than a term, `.Successor` that many times in one node; a list is

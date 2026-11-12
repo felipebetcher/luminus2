@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use luminus_terms::{
     Acts, Block, Branch, BranchForm, Class, Declaration, Form, FreezeError, Import, Known, Member,
-    Name, Read, Site, Target, Term, TermBuilder, Termination, Unknown, Variable, Written,
+    Name, Read, Site, Target, Term, TermBuilder, Unknown, Variable, Written,
 };
 
 use crate::rules::typed::{Typed, Writing, sealed};
@@ -360,24 +360,12 @@ impl Read for Writer {
         self.builder.height(member)
     }
 
-    fn acts(&self, member: Member) -> Acts {
-        self.builder.acts(member)
-    }
-
-    fn termination(&self, member: Member) -> Option<&Termination> {
-        self.builder.termination(member)
+    fn stated(&self, member: Member) -> Option<&luminus_terms::Stated> {
+        self.builder.stated(member)
     }
 
     fn written(&self, member: Member) -> Option<Written> {
         self.builder.written(member)
-    }
-
-    fn gives_proof(&self, member: Member) -> bool {
-        self.builder.gives_proof(member)
-    }
-
-    fn known(&self, member: Member) -> Option<Known> {
-        self.builder.known(member)
     }
 
     fn path(&self, site: Site) -> Option<(Site, Site)> {

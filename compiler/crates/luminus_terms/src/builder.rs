@@ -24,7 +24,7 @@ use luminus_structures::{Id, InternTable, Name, WordBuildHasher, hash_words};
 use crate::block::Block;
 use crate::form::{
     Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
-    Kinded, Known, Member, Read, Site, Target, Term, Termination, Unknown, Written,
+    Kinded, Known, Member, Read, Site, Stated, Target, Term, Termination, Unknown, Written,
 };
 use crate::store::{
     Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
@@ -234,7 +234,7 @@ impl TermBuilder {
         let entry = entry.expect("a member is declared before it is assumed");
         if let Declaration::Definition { type_, .. } = entry.declaration {
             entry.declaration = Declaration::External { type_, mark: None };
-            entry.termination = None;
+            entry.stated.termination = None;
         }
     }
 
@@ -289,9 +289,12 @@ impl TermBuilder {
             entry.is_none() || ahead && finishes,
             "a member is declared once"
         );
-        let acts = entry.as_ref().map_or(Acts::No, |entry| entry.acts);
-        let known = entry.as_ref().and_then(|entry| entry.known);
-        let gives_proof = entry.as_ref().is_some_and(|entry| entry.gives_proof);
+        // What was stated of a member declared ahead stays, but how it
+        // ends, which its body states.
+        let stated = entry.as_ref().map_or_else(Stated::default, |entry| Stated {
+            termination: None,
+            ..entry.stated.clone()
+        });
         self.clock += 1;
         let declared = entry
             .as_ref()
@@ -300,14 +303,11 @@ impl TermBuilder {
             declaration,
             constructors: Vec::new(),
             height: u32::MAX,
-            acts,
             written: Written {
                 declared,
                 defined: self.clock,
             },
-            termination: None,
-            known,
-            gives_proof,
+            stated,
         });
     }
 
@@ -321,6 +321,7 @@ impl TermBuilder {
         self.store.members[member.index()]
             .as_mut()
             .expect("a member is declared before it is stated to give a proof")
+            .stated
             .gives_proof = gives_proof;
     }
 
@@ -334,6 +335,7 @@ impl TermBuilder {
         self.store.members[member.index()]
             .as_mut()
             .expect("a member is declared before it is stated a known name")
+            .stated
             .known = known;
     }
 
@@ -365,7 +367,7 @@ impl TermBuilder {
                 matches!(entry.declaration, Declaration::Definition { .. }),
                 "a cycle that is closed holds definitions with their bodies"
             );
-            entry.termination = Some(Termination {
+            entry.stated.termination = Some(Termination {
                 closed: self.clock,
                 order: order.into(),
                 holds: holds.clone(),
@@ -389,6 +391,7 @@ impl TermBuilder {
         self.store.members[member.index()]
             .as_mut()
             .expect("a member is declared before it is stated an action")
+            .stated
             .acts = acts;
     }
 
