@@ -348,8 +348,8 @@ pub(crate) struct LocalNode<U> {
     pub(crate) type_: Value<U>,
     /// What a binding is bound to; none for a variable.
     pub(crate) value: Option<Value<U>>,
-    /// How its binder holds it, as far as the rule that bound it knew.
-    pub(crate) bound: BoundAs,
+    /// Where it comes from, which says how it is held.
+    pub(crate) origin: Origin<U>,
     /// Whether it is a binder that the type of its function calls
     /// through (`action.rs`).
     pub(crate) called_through: bool,
@@ -359,25 +359,44 @@ pub(crate) struct LocalNode<U> {
     pub(crate) provisional: Option<(u32, u32)>,
     /// Whether a rule opened the value of a provisional binding.
     pub(crate) relied: bool,
-    /// For a field a `match` or a statement bound out of a value: that
-    /// value, of which it is a piece (`termination.rs`).
-    pub(crate) taken_from: Option<Value<U>>,
     /// Whether its value is one a refinement in force gave it: it has
     /// none again when the refinement ends.
     pub(crate) refined: bool,
 }
 
-/// How a binder holds its local, for the verdict of a call through it.
+/// Where a local comes from, which says how it is held, for the verdict
+/// of a call through it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum BoundAs {
+pub(crate) enum Origin<U> {
     /// A variable a rule made on the way: the binder of a function type,
     /// which only its own type mentions.
-    Unnoted,
+    Made,
+    /// A binder a rule bound, held as its binder says.
+    Bound(Holding),
+    /// A field a `match` or a statement bound out of a value: a piece of
+    /// that value (`termination.rs`), held as its binder says and as the
+    /// value is.
+    Field { holding: Holding, from: Value<U> },
+}
+
+/// How a binder holds its local.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Holding {
     /// Bound where nothing is counted: it is held `ghost`.
     Erased,
     /// Bound where code runs or is tracked, under a mark; `tracked` says
     /// a tracked function stood around it.
     Held { mark: Option<Class>, tracked: bool },
+}
+
+impl<U: Copy> Origin<U> {
+    /// The value it is a field of, where it is one.
+    pub(crate) fn taken_from(self) -> Option<Value<U>> {
+        match self {
+            Self::Field { from, .. } => Some(from),
+            Self::Made | Self::Bound(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1099,11 +1118,10 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Value::Local(Local(self.locals.push(LocalNode {
             type_,
             value,
-            bound: BoundAs::Unnoted,
+            origin: Origin::Made,
             called_through: false,
             provisional: None,
             relied: false,
-            taken_from: None,
             refined: false,
         })))
     }

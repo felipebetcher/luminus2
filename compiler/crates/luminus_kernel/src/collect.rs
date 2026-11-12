@@ -69,7 +69,7 @@ use luminus_structures::{Id, Marks};
 use crate::value::{
     Ap, ApNode, Arguments, Cast, CastNode, Cell, Closure, ClosureNode, Elimination, Environment,
     Flexible, FlexibleNode, Frame, FrameNode, Head, Literal, LiteralNode, Local, LocalNode,
-    Magnitude, Neutral, NeutralNode, Region, Rigid, RigidNode, Suspended, SuspensionNode,
+    Magnitude, Neutral, NeutralNode, Origin, Region, Rigid, RigidNode, Suspended, SuspensionNode,
     TupleNode, Value,
 };
 
@@ -189,7 +189,9 @@ impl<U> LocalNode<U> {
     fn each<V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
         visitor.value(&mut self.type_);
         optional(&mut self.value, visitor);
-        optional(&mut self.taken_from, visitor);
+        if let Origin::Field { from, .. } = &mut self.origin {
+            visitor.value(from);
+        }
     }
 }
 

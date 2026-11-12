@@ -162,12 +162,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Says that a field was bound out of a value: it is a piece of
     /// what that value is.
-    pub(crate) fn taken_from(&mut self, field: Value<R::Unknown>, from: Value<R::Unknown>) {
-        if let Value::Local(local) = field {
-            self.state.region.locals[local.0].taken_from = Some(from);
-        }
-    }
-
     /// The rule of a mention, for a definition of the block in work
     /// mentioned in a body: where its cycle is not whole, the mention is
     /// logged.
@@ -255,7 +249,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             (false, false) => Passed::Same(position),
                         });
                     }
-                    if let Some(from) = self.state.region.locals[local.0].taken_from {
+                    if let Some(from) = self.state.region.locals[local.0].origin.taken_from() {
                         (strict, applied) = (true, false);
                         value = from;
                     } else if let Some(bound) = self.state.opened_local(local) {

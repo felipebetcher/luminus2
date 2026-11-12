@@ -597,8 +597,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut fields = Vec::with_capacity(constructed.fields.len());
         for (field, (variable, mark)) in constructed.fields.iter().enumerate() {
-            self.bound(*variable, *mark, taken, field as u32);
-            self.taken_from(*variable, scrutinee);
+            self.bound_out_of(*variable, *mark, (taken, field as u32), scrutinee);
             fields.push(*variable);
         }
         let (inside, hypotheses) =
@@ -1452,8 +1451,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give_value(sequence.names_mut(), *variable)
                 .map_err(refusal)?;
             names.push(bound(self, field, *variable));
-            self.bound(*variable, *mark, taken, field as u32);
-            self.taken_from(*variable, value);
+            self.bound_out_of(*variable, *mark, (taken, field as u32), value);
         }
         let fields = constructed.fields.len();
         let mut hypotheses = Vec::with_capacity(equations.len());

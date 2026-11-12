@@ -92,7 +92,7 @@ use crate::evaluate::Kinding;
 use crate::run::{KindQuestion, Refusal, Run, Wrong};
 use crate::typing::Telescope;
 use crate::value::ClosureNode;
-use crate::value::{BoundAs, Local, Value};
+use crate::value::{Holding, Local, Origin, Value};
 
 /// Why the classes or the count refuse.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1137,15 +1137,43 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         inside: Option<u32>,
         field: u32,
     ) {
+        self.bound_from(local, mark, inside, field, None);
+    }
+
+    /// A field a `match` or a statement bound out of a value, with the
+    /// mark of its binder; `inside` is the subject it is a field of and
+    /// the number of the field.
+    pub(crate) fn bound_out_of(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        (inside, field): (Option<u32>, u32),
+        from: Value<R::Unknown>,
+    ) {
+        self.bound_from(local, mark, inside, field, Some(from));
+    }
+
+    fn bound_from(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        inside: Option<u32>,
+        field: u32,
+        from: Option<Value<R::Unknown>>,
+    ) {
         if let Value::Local(local) = local {
             let place = self.count.place;
-            self.state.region.locals[local.0].bound = if self.count.erased > 0 {
-                BoundAs::Erased
+            let holding = if self.count.erased > 0 {
+                Holding::Erased
             } else {
-                BoundAs::Held {
+                Holding::Held {
                     mark,
                     tracked: self.count.tracked > 0,
                 }
+            };
+            self.state.region.locals[local.0].origin = match from {
+                Some(from) => Origin::Field { holding, from },
+                None => Origin::Bound(holding),
             };
             self.log(Event::Bind {
                 local,

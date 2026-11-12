@@ -55,7 +55,7 @@ use crate::class::Held;
 use crate::count::Raised;
 use crate::run::{Part, Refusal, Run, Wrong};
 use crate::value::{
-    BoundAs, Closure, Elimination, Global, Head, LiteralNode, Local, Neutral, Value,
+    Closure, Elimination, Global, Head, Holding, LiteralNode, Local, Neutral, Origin, Value,
 };
 
 /// What the rule of a call answers of the call.
@@ -333,9 +333,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if node.called_through {
             return Ok(Verdict::Term);
         }
-        let mut ghost = match node.bound {
-            BoundAs::Unnoted | BoundAs::Erased => true,
-            BoundAs::Held { mark, tracked } => match self.held(mark, node.type_, Held::Linear) {
+        let holding = match node.origin {
+            Origin::Made => Holding::Erased,
+            Origin::Bound(holding) | Origin::Field { holding, .. } => holding,
+        };
+        let mut ghost = match holding {
+            Holding::Erased => true,
+            Holding::Held { mark, tracked } => match self.held(mark, node.type_, Held::Linear) {
                 Ok(Held::Ghost) => true,
                 Ok(Held::Free) => tracked,
                 Ok(_) | Err(Refusal::Stuck(_)) => false,
@@ -346,7 +350,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // holds it: `ghost` out of a value held `ghost`
         // (`language/syntax.md`, Taking a value apart). The value is read
         // as it was written, before what a branch learned of it.
-        if !ghost && let Some(from) = node.taken_from {
+        if !ghost && let Origin::Field { from, .. } = node.origin {
             ghost = match from {
                 Value::Local(outer) if outer != local => {
                     self.nested(|check| check.variable_known(outer))? == Verdict::Term
