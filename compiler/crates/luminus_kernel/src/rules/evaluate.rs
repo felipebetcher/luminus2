@@ -1402,17 +1402,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             },
             Pending::Piece { neutral, measure } => {
-                let waits = match value {
-                    Value::Neutral(piece) => {
-                        let node = self.region.neutrals[piece.0];
-                        matches!(node.head, Head::Local(_))
-                            && matches!(
-                                node.elimination,
-                                Some(Elimination::Project(_) | Elimination::Apply(_))
-                            )
-                    }
-                    _ => false,
-                };
+                let waits = self.region.piece_of(value).is_some();
                 match waits {
                     true => Control::Kept(neutral),
                     false => self.unfold(run, neutral, measure, false)?,

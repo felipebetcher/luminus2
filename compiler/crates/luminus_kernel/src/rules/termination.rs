@@ -281,20 +281,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// applications alone, and whether the first of them is a
     /// projection. O(the eliminations).
     fn made_of(&self, neutral: Neutral<R::Unknown>) -> Option<(Local<R::Unknown>, bool)> {
+        let local = self.state.region.piece_of(Value::Neutral(neutral))?;
         let mut at = neutral;
-        loop {
-            let node = self.state.region.neutrals[at.0];
-            let projected = match node.elimination? {
-                Elimination::Project(_) => true,
-                Elimination::Apply(_) => false,
-                Elimination::Match(_) | Elimination::Take(..) => return None,
-            };
-            match (node.of, node.head) {
-                (Some(of), _) => at = of,
-                (None, Head::Local(local)) => return Some((local, projected)),
-                (None, _) => return None,
-            }
+        while let Some(of) = self.state.region.neutrals[at.0].of {
+            at = of;
         }
+        let projected = matches!(
+            self.state.region.neutrals[at.0].elimination,
+            Some(Elimination::Project(_))
+        );
+        Some((local, projected))
     }
 
     /// Checks the mentions logged for a member of the block in work

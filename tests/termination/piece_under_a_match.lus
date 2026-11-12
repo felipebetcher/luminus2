@@ -1,0 +1,21 @@
+// A call of a function whose list holds a parameter unfolds where the
+// argument there is no projection or application of a variable, alone
+// or under further ones: a field of a `match` on a variable is none,
+// so `halves` unfolds at it and its first field is known.
+
+Flag = free type { Yes, No };
+
+halves = function (k: Natural) -> (first: Natural, rest: Natural) {
+    (first = .Zero, rest = match k { .Zero { .Zero } .Successor(p) { self(p).rest } })
+};
+
+pairs = function (flag: Flag) -> (left: Natural, right: Natural) {
+    match flag {
+        .Yes { (left = .Zero, right = .Zero) }
+        .No { (left = .Successor(.Zero), right = .Zero) }
+    }
+};
+
+first_is_zero = function (flag: Flag) -> Equal(halves(pairs(flag).left).first, .Zero) {
+    .Reflexivity
+};

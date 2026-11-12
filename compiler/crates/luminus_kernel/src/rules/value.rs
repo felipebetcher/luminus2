@@ -1203,6 +1203,23 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         Closure(self.closures.push(closure))
     }
 
+    /// The variable a value is a piece of: a projection or an
+    /// application of it, alone or under further ones (`language/
+    /// syntax.md`, When a definition unfolds). A call whose list holds a
+    /// parameter does not unfold at one, and termination reads one as
+    /// that parameter or a piece of it. O(1), by the bit each neutral
+    /// keeps (`NeutralNode::plain`).
+    pub(crate) fn piece_of(&self, value: Value<U>) -> Option<Local<U>> {
+        let Value::Neutral(neutral) = value else {
+            return None;
+        };
+        let node = self.neutrals[neutral.0];
+        match node.head {
+            Head::Local(local) if node.plain && node.elimination.is_some() => Some(local),
+            _ => None,
+        }
+    }
+
     pub(crate) fn rigid(&mut self, rigid: RigidNode) -> Value<U> {
         Value::Rigid(Rigid(self.rigids.push(rigid)))
     }
