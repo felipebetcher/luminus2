@@ -210,18 +210,26 @@ impl<'s> Facts<'s> {
         sites
     }
 
-    /// The block read under a mention.
+    /// The block read under a mention: the nodes up to one whose block is
+    /// known, or to the root, then each block on the way down, kept.
+    /// O(the nodes whose block was not known).
     fn block(&mut self, node: Node) -> Result<&'s Block, Wrong> {
-        if let Some(block) = self.nodes[node as usize].block {
-            return Ok(block);
+        let mut path = Vec::new();
+        let mut at = Some(node);
+        let mut inside = self.root;
+        while let Some(here) = at {
+            if let Some(block) = self.nodes[here as usize].block {
+                inside = block;
+                break;
+            }
+            path.push(here);
+            at = self.nodes[here as usize].parent;
         }
-        let inside = match self.nodes[node as usize].parent {
-            None => self.root,
-            Some(parent) => self.block(parent)?,
-        };
-        let block: &'s Block = block_at(inside, self.nodes[node as usize].site)?.0;
-        self.nodes[node as usize].block = Some(block);
-        Ok(block)
+        for here in path.into_iter().rev() {
+            inside = block_at(inside, self.nodes[here as usize].site)?.0.as_ref();
+            self.nodes[here as usize].block = Some(inside);
+        }
+        Ok(inside)
     }
 
     /// The first mention of the path of a node, and the path below it;

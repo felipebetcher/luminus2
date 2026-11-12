@@ -1723,12 +1723,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 });
                 Ok(Value::Suspended(Suspended(suspension)))
             }
-            // A tuple holds its fields as arguments, so one written
-            // inside another nests, as the term does.
-            Form::Tuple { .. } | Form::List { .. } => {
-                self.nested(|state| state.evaluate(run, instance, term, environment))
-            }
-            _ => self.evaluate(run, instance, term, environment),
+            // A tuple and a list hold their parts as arguments, a number
+            // more than a value its rest, and an unknown its solution: each
+            // comes back here for what it holds, so one written inside
+            // another nests, as the term does. Every argument evaluated
+            // goes through the guard, which costs a comparison where the
+            // stack has room.
+            _ => self.nested(|state| state.evaluate(run, instance, term, environment)),
         }
     }
 

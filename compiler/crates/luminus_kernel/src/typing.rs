@@ -583,7 +583,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (of_one, of_other) = if one.given < one.count {
             (self.parameter(&one)?, self.parameter(&other)?)
         } else {
-            (self.result(&one)?, self.result(&other)?)
+            (
+                self.nested(|check| check.result(&one))?,
+                self.nested(|check| check.result(&other))?,
+            )
         };
         Ok(self.equal_at(former, sort, of_one, of_other))
     }

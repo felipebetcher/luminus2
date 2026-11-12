@@ -722,37 +722,66 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
 
 /// The variance of a path in a block: the place of its first site with
 /// the variance below it, joined with the place of each site of the block
-/// that names a part of the path. O(depth squared) lookups.
+/// that names a part of the path.
+///
+/// The variance below a site is that of the rest of the path in the block
+/// the site reads, and a site the block names on the way asks the
+/// variance of the rest past it in the block it reads: each is the
+/// variance of a suffix of the path, read in the block the path reaches
+/// there. So they are found once each, from the last site back, in a
+/// loop: O(depth squared) lookups, and the stack of the thread does not
+/// grow with the path.
 ///
 /// # Errors
 ///
 /// `Malformed` where a site on the way is of no mention.
 pub fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
-    let [first, rest @ ..] = sites else {
+    if sites.is_empty() {
         return Err(Wrong::Malformed);
-    };
-    let place = block.levels().place(*first);
-    if rest.is_empty() {
+    }
+    // The block each site is read in, and the member it mentions there.
+    let mut blocks: Vec<&Block> = vec![block];
+    let mut targets = Vec::with_capacity(sites.len());
+    for site in &sites[..sites.len() - 1] {
+        let (next, target) = block_at(blocks[blocks.len() - 1], *site)?;
+        blocks.push(next.as_ref());
+        targets.push(target);
+    }
+    // The variance of each suffix, the shortest first.
+    let mut suffixes = vec![Variance::Irrelevant; sites.len()];
+    for start in (0..sites.len()).rev() {
+        suffixes[start] = suffix(&blocks, &targets, sites, &suffixes, start)?;
+    }
+    Ok(suffixes[0])
+}
+
+/// The variance of the path from `start`, read in the block it reaches
+/// there, given the variance of every longer start.
+fn suffix(
+    blocks: &[&Block],
+    targets: &[Member],
+    sites: &[Site],
+    suffixes: &[Variance],
+    start: usize,
+) -> Result<Variance, Wrong> {
+    let block = blocks[start];
+    let place = block.levels().place(sites[start]);
+    if start + 1 == sites.len() {
         return Ok(place.variance);
     }
-    let (next, target) = block_at(block, *first)?;
-    let mut found = under_mention(place, target, variance(next, rest)?);
+    let mut found = under_mention(place, targets[start], suffixes[start + 1]);
     // A term of the block may write the path itself, or a mention on it.
-    let (mut under, mut named) = (next, *first);
-    for (position, inner) in rest.iter().enumerate() {
+    let mut named = sites[start];
+    for (position, inner) in sites[start + 1..].iter().enumerate() {
         let Some(site) = block.path_site(named, *inner) else {
             break;
         };
         let place = block.levels().place(site);
-        let below = &rest[position + 1..];
-        if below.is_empty() {
+        let at = start + 1 + position;
+        if at + 1 == sites.len() {
             found = join(found, place.variance);
         } else if place != Place::NOWHERE {
-            let (next, target) = block_at(under, *inner)?;
-            found = join(found, under_mention(place, target, variance(next, below)?));
-            under = next;
-        } else {
-            under = block_at(under, *inner)?.0;
+            found = join(found, under_mention(place, targets[at], suffixes[at + 1]));
         }
         named = site;
     }

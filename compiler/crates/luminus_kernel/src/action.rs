@@ -380,7 +380,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => return Ok(false),
             }
         };
-        if self.variable_known(local)? == Verdict::Term {
+        if self.nested(|check| check.variable_known(local))? == Verdict::Term {
             return Ok(true);
         }
         let mut type_ = self.state.region.locals[local.0].type_;

@@ -1,0 +1,552 @@
+//! What the structure of the compiler's code must keep, held by lists
+//! that a scan of the sources is compared with.
+//!
+//! - Every walk that nests as what it reads nests goes through a guard
+//!   (`Check::nested`, or `deeper` on a `GrowingStack`), so its depth is
+//!   bounded by the bytes a check allows and not by the stack of a thread
+//!   (`compiler/architecture.md`, Depth). `RECURSIONS` lists each function
+//!   on a cycle of calls that passes no guard, with what bounds its
+//!   depth. A recursion written without a guard fails here in the commit
+//!   that writes it.
+//! - A limit only refuses (`CLAUDE.md`). `CONSTANTS` lists each integer
+//!   constant of the sources, with whether it is a bound and what it
+//!   refuses, or why it changes no answer. A constant that would stand
+//!   for a bound fails here until it is said which.
+//!
+//! The scan works by name within a file: a function is a `fn` and the
+//! braces of its body, a method one inside an `impl`. A call is its name
+//! followed by `(`: bare, of a free function; on `self` or `Self`, of a
+//! method; and in the kernel, on the `check` or the `state` a closure of
+//! a rule is given, of a method. A call inside the parentheses of
+//! `nested(` or `deeper(` is guarded. So a
+//! cycle through a function of another file, or through a closure kept
+//! and called later, is not seen. Comments, strings and character
+//! literals are skipped.
+//!
+//! Time: O(the bytes of the sources).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+/// Each function on a cycle of calls that passes no guard, by the crate
+/// and the file, and what bounds the depth of the recursion.
+const RECURSIONS: &[(&str, &str)] = &[
+    (
+        "luminus_cli/src/sources.rs collect",
+        "one level for each folder of a path, which the file system bounds by the \
+         length of a path",
+    ),
+    (
+        "luminus_diagnostics/src/json.rs value_json",
+        "two levels: a value of a message is a list of texts at most",
+    ),
+    (
+        "luminus_kernel/src/count.rs judge",
+        "one level: a field defaulted is judged as one binder defaulted",
+    ),
+    (
+        "luminus_structures/src/persistent.rs inserted",
+        "one level for each five bits of a hash of 64, and one split at each",
+    ),
+];
+
+/// The integer constants of the sources, by file, each group with
+/// whether it bounds a check: what it refuses at, or why no answer
+/// depends on it.
+const CONSTANTS: &[(&str, &[&str], &str)] = &[
+    (
+        "luminus_cli/src/command.rs",
+        &["PASSED", "FAILED", "WRONG_USE"],
+        "the exit statuses of the program",
+    ),
+    (
+        "luminus_elaborator/src/call.rs",
+        &["SCANNED"],
+        "tuning: how many binders a name is looked for among before a map is made; \
+         either way finds the same binder",
+    ),
+    (
+        "luminus_kernel/src/reads.rs",
+        &["WHOLE"],
+        "a mark: a variable read whole, not a field of it",
+    ),
+    (
+        "luminus_kernel/src/evaluate.rs",
+        &["EVERY"],
+        "tuning: how often the bound of space is asked, which refuses the same at \
+         any spacing since it is asked again after each collection",
+    ),
+    (
+        "luminus_structures/src/graph.rs",
+        &["NEW"],
+        "a mark: a node not visited yet",
+    ),
+    (
+        "luminus_structures/src/natural.rs",
+        &["CHUNK", "CHUNK_DIGITS"],
+        "the base of a numeral written in decimal, nine digits at a time",
+    ),
+    (
+        "luminus_structures/src/hash.rs",
+        &["SEED", "MULTIPLIER"],
+        "the constants of the hash of the tables of a run",
+    ),
+    (
+        "luminus_structures/src/stack.rs",
+        &["RED_ZONE", "LARGEST", "SPINS"],
+        "tuning: what a stack keeps free, the size a stack grows to, and how long a side \
+         spins before it parks; the bound is Limits::stack, the bytes all stacks sum to",
+    ),
+    (
+        "luminus_structures/src/stack.rs",
+        &["IDLE", "POSTED", "DONE", "CLOSED"],
+        "the states of a stack handed over",
+    ),
+    (
+        "luminus_structures/src/persistent.rs",
+        &["BITS", "MASK"],
+        "the bits of a hash each level of the map reads",
+    ),
+    (
+        "luminus_structures/src/lines.rs",
+        &["LOW", "HIGH"],
+        "the masks of a search eight bytes at a time",
+    ),
+    (
+        "luminus_syntax/src/tree.rs",
+        &[
+            "PUBLIC",
+            "NAMED",
+            "TYPED",
+            "DEFAULT",
+            "PARAMETERS",
+            "ATTRIBUTES",
+            "RESULT",
+            "CONSTANT",
+            "SYMBOL",
+            "EXITS",
+            "BODY",
+            "UNBOUNDED",
+            "VALUE",
+            "MARK",
+        ],
+        "the flags of a node of the tree",
+    ),
+    (
+        "luminus_syntax/src/parser.rs",
+        &["PRODUCT", "SUM", "COMPARISON", "NONE"],
+        "the levels of the operators, and a mark of no node",
+    ),
+    (
+        "luminus_terms/src/store.rs",
+        &[
+            "VARIABLE",
+            "MENTION",
+            "SORT",
+            "UNKNOWN",
+            "APPLICATION",
+            "FUNCTION_TYPE",
+            "FUNCTION",
+            "BRANCH",
+            "MATCH",
+            "SEQUENCE",
+            "TUPLE_TYPE",
+            "TUPLE",
+            "PROJECTION",
+            "CAST",
+            "AP",
+            "NUMBER",
+            "LIST",
+            "OFFSET",
+            "BIND",
+            "OPEN",
+            "TAKE",
+            "WAITS",
+        ],
+        "the tags of a node and of a statement",
+    ),
+    (
+        "luminus_terms/src/store.rs",
+        &["FIELD_LIMIT"],
+        "a bound: a block past it is refused at freeze (FreezeError::TooLarge), \
+         reported as a budget passed",
+    ),
+    (
+        "luminus_terms/src/form.rs",
+        &["ABSOLUTE"],
+        "a mark: a start of the sites that is absolute, not relative",
+    ),
+];
+
+#[test]
+fn every_recursion_passes_a_guard_or_is_listed() {
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let text = std::fs::read_to_string(&file).expect("a source is read");
+        let kernel = name_of(&file).starts_with("luminus_kernel/");
+        for function in unguarded_cycles(&strip(&text), kernel) {
+            found.insert(format!("{} {function}", name_of(&file)));
+        }
+    }
+    let listed: BTreeSet<String> = RECURSIONS
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "recursions that pass no guard and are not listed: {new:?}\n\
+         listed and not found: {gone:?}"
+    );
+}
+
+#[test]
+fn every_constant_is_said_a_bound_or_not() {
+    let mut found = BTreeSet::new();
+    for file in sources() {
+        let text = std::fs::read_to_string(&file).expect("a source is read");
+        for constant in integer_constants(&strip(&text)) {
+            found.insert(format!("{} {constant}", name_of(&file)));
+        }
+    }
+    let listed: BTreeSet<String> = CONSTANTS
+        .iter()
+        .flat_map(|(file, names, _)| names.iter().map(move |name| format!("{file} {name}")))
+        .collect();
+    let new: Vec<_> = found.difference(&listed).collect();
+    let gone: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "integer constants not listed: {new:?}\nlisted and not found: {gone:?}"
+    );
+}
+
+/// The `.rs` files under the `src` of every crate, in order.
+fn sources() -> Vec<PathBuf> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    let mut entries: Vec<_> = std::fs::read_dir(&crates)
+        .expect("the crates are read")
+        .flatten()
+        .map(|entry| entry.path().join("src"))
+        .filter(|path| path.is_dir())
+        .collect();
+    entries.sort();
+    for source in entries {
+        collect(&source, &mut files);
+    }
+    files.sort();
+    files
+}
+
+fn collect(directory: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(directory)
+        .expect("a folder is read")
+        .flatten()
+    {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+}
+
+/// A file by its crate and its path in the crate: `luminus_kernel/src/count.rs`.
+fn name_of(file: &Path) -> String {
+    let parts: Vec<_> = file
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    let at = parts
+        .iter()
+        .rposition(|part| part == "src")
+        .expect("a source is under src");
+    parts[at - 1..].join("/")
+}
+
+/// The text with every comment, string and character literal written as
+/// spaces, so that braces and names are read where they are code.
+fn strip(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut at = 0;
+    let blank = |out: &mut Vec<u8>, from: usize, to: usize| {
+        for byte in &mut out[from..to] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    };
+    while at < bytes.len() {
+        match bytes[at] {
+            b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                let end = text[at..].find('\n').map_or(bytes.len(), |end| at + end);
+                blank(&mut out, at, end);
+                at = end;
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'*') => {
+                let end = text[at + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |end| at + 2 + end + 2);
+                blank(&mut out, at, end);
+                at = end;
+            }
+            b'r' if matches!(bytes.get(at + 1), Some(b'#' | b'"'))
+                && (at == 0 || !is_word(bytes[at - 1])) =>
+            {
+                let hashes = bytes[at + 1..]
+                    .iter()
+                    .take_while(|byte| **byte == b'#')
+                    .count();
+                if bytes.get(at + 1 + hashes) != Some(&b'"') {
+                    at += 1;
+                    continue;
+                }
+                let close = format!("\"{}", "#".repeat(hashes));
+                let start = at + 2 + hashes;
+                let end = text[start..]
+                    .find(&close)
+                    .map_or(bytes.len(), |end| start + end + close.len());
+                blank(&mut out, at, end);
+                at = end;
+            }
+            b'"' => {
+                let mut end = at + 1;
+                while end < bytes.len() && bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                blank(&mut out, at, (end + 1).min(bytes.len()));
+                at = end + 1;
+            }
+            b'\'' => {
+                // A character literal, and not a lifetime.
+                let end = if bytes.get(at + 1) == Some(&b'\\') {
+                    text[at + 2..].find('\'').map(|end| at + 2 + end + 1)
+                } else if bytes.get(at + 2) == Some(&b'\'') {
+                    Some(at + 3)
+                } else {
+                    None
+                };
+                match end {
+                    Some(end) => {
+                        blank(&mut out, at, end);
+                        at = end;
+                    }
+                    None => at += 1,
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    String::from_utf8(out).expect("blanking keeps the text whole")
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The byte after the bracket that closes the one at `open`.
+fn closing(bytes: &[u8], open: usize) -> usize {
+    let (left, right) = (bytes[open], if bytes[open] == b'{' { b'}' } else { b')' });
+    let mut depth = 0;
+    for (at, byte) in bytes.iter().enumerate().skip(open) {
+        if *byte == left {
+            depth += 1;
+        } else if *byte == right {
+            depth -= 1;
+            if depth == 0 {
+                return at + 1;
+            }
+        }
+    }
+    bytes.len()
+}
+
+/// The ranges of the bodies of the `impl`s of a text.
+fn impls(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("impl") {
+        let start = from + at;
+        from = start + 4;
+        let before = start > 0 && is_word(bytes[start - 1]);
+        let after = bytes.get(start + 4).is_some_and(|byte| is_word(*byte));
+        if before || after {
+            continue;
+        }
+        let Some(brace) = text[start..].find('{') else {
+            break;
+        };
+        let open = start + brace;
+        ranges.push((open, closing(bytes, open)));
+    }
+    ranges
+}
+
+/// Each function of a text with the range of its body, its name written
+/// `free name` or `method name` by whether it stands in an `impl`.
+fn functions(text: &str) -> Vec<(String, usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("fn ") {
+        let start = from + at;
+        from = start + 3;
+        if start > 0 && is_word(bytes[start - 1]) {
+            continue;
+        }
+        let name: String = text[start + 3..]
+            .chars()
+            .take_while(|character| character.is_alphanumeric() || *character == '_')
+            .collect();
+        if name.is_empty() {
+            continue;
+        }
+        // The body is the first brace after the signature, unless a `;`
+        // comes first: a declaration with no body.
+        let rest = &text[start..];
+        let (Some(brace), semicolon) = (rest.find('{'), rest.find(';')) else {
+            continue;
+        };
+        if semicolon.is_some_and(|semicolon| semicolon < brace) {
+            continue;
+        }
+        let open = start + brace;
+        found.push((name, open, closing(bytes, open)));
+    }
+    let impls = impls(text);
+    found
+        .into_iter()
+        .map(|(name, open, close)| {
+            let method = impls
+                .iter()
+                .any(|(left, right)| *left < open && open < *right);
+            let kind = if method { "method" } else { "free" };
+            (format!("{kind} {name}"), open, close)
+        })
+        .collect()
+}
+
+/// The ranges of the arguments of each call of a guard.
+fn guarded(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut ranges = Vec::new();
+    for guard in ["nested(", "deeper("] {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(guard) {
+            let start = from + at;
+            from = start + guard.len();
+            if start > 0 && is_word(bytes[start - 1]) {
+                continue;
+            }
+            let open = start + guard.len() - 1;
+            ranges.push((open, closing(bytes, open)));
+        }
+    }
+    ranges
+}
+
+/// The functions of a text on a cycle of calls that passes no guard. In
+/// the kernel, a closure's `check` and `state` are the rule's own.
+fn unguarded_cycles(text: &str, kernel: bool) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let functions = functions(text);
+    let names: BTreeSet<&str> = functions.iter().map(|(name, ..)| name.as_str()).collect();
+    let guards = guarded(text);
+    let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let receivers: &[&str] = if kernel {
+        &["self.", "Self::", "check.", "state."]
+    } else {
+        &["self.", "Self::"]
+    };
+    for (name, open, close) in &functions {
+        for callee in &names {
+            let (kind, bare_name) = callee.split_once(' ').expect("a kind and a name");
+            let pattern = format!("{bare_name}(");
+            let mut from = *open;
+            while let Some(at) = text[from..*close].find(&pattern) {
+                let start = from + at;
+                from = start + pattern.len();
+                if start > 0 && is_word(bytes[start - 1]) {
+                    continue;
+                }
+                // A bare call is of a free function, a call on a receiver
+                // of the rule's own of a method. A method of that name on
+                // another value is no call of it.
+                let before = &text[..start];
+                // The receiver itself is a name, not a field of another
+                // value: `self.state.evaluate(` is no call on `state`.
+                let own = receivers.iter().any(|receiver| {
+                    before.ends_with(receiver)
+                        && before[..before.len() - receiver.len()]
+                            .bytes()
+                            .next_back()
+                            .is_none_or(|byte| !is_word(byte) && byte != b'.')
+                });
+                let bare =
+                    !before.ends_with('.') && !before.ends_with(':') && !before.ends_with("fn ");
+                let calls = match kind {
+                    "method" => own,
+                    _ => bare,
+                };
+                if !calls {
+                    continue;
+                }
+                if guards
+                    .iter()
+                    .any(|(left, right)| *left < start && start < *right)
+                {
+                    continue;
+                }
+                edges.entry(name.as_str()).or_default().insert(callee);
+            }
+        }
+    }
+    // A function is on a cycle where it reaches itself.
+    let mut on_cycle = Vec::new();
+    for name in &names {
+        let mut seen = BTreeSet::new();
+        let mut work: Vec<&str> = edges.get(name).into_iter().flatten().copied().collect();
+        while let Some(next) = work.pop() {
+            if seen.insert(next) {
+                work.extend(edges.get(next).into_iter().flatten().copied());
+            }
+        }
+        if seen.contains(name) {
+            let (_, bare_name) = name.split_once(' ').expect("a kind and a name");
+            on_cycle.push(bare_name.to_owned());
+        }
+    }
+    on_cycle
+}
+
+/// The names of the integer constants of a text.
+fn integer_constants(text: &str) -> Vec<String> {
+    let integers = ["u8", "u16", "u32", "u64", "u128", "usize", "i32", "i64"];
+    let mut found = Vec::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for line in text.lines() {
+        let line = line.trim_start();
+        let line = line
+            .strip_prefix("pub(crate) ")
+            .or_else(|| line.strip_prefix("pub "))
+            .unwrap_or(line);
+        let Some(rest) = line.strip_prefix("const ") else {
+            continue;
+        };
+        let Some((name, rest)) = rest.split_once(':') else {
+            continue;
+        };
+        let type_ = rest.split('=').next().unwrap_or("").trim();
+        if integers.contains(&type_) {
+            let name = name.trim().to_owned();
+            *seen.entry(name.clone()).or_default() += 1;
+            found.push(name);
+        }
+    }
+    found
+}

@@ -796,53 +796,57 @@ pub(crate) fn builds(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Callee> 
 }
 
 /// The rule of a projection, for the field of a name. Where the type of
-/// the value waits on an unknown, so does the reading.
+/// the value waits on an unknown, so does the reading. A path goes
+/// through each some-type to its value, in a loop: O(the some-types).
 pub(crate) fn project<'s>(
     check: &mut Ck<'s>,
-    term: Term,
-    type_: Value<Unknown>,
-    subject: Subject,
+    mut term: Term,
+    mut type_: Value<Unknown>,
+    mut subject: Subject,
     name: Token,
 ) -> Elab<(Term, Value<Unknown>)> {
-    if let Some(on) = check.waits_on(type_)? {
-        let step = Step::Project {
-            term,
-            type_,
-            subject,
-            name,
-        };
-        return postpone(check, step, None, on, at_token(name));
-    }
     let written = check.run().statement.token_text(name);
-    let position = field_signs(check, type_)?.and_then(|(_, signs)| {
-        signs
-            .iter()
-            .position(|field| field.name.as_deref() == Some(written))
-    });
-    let Some(position) = position else {
-        // A path goes through some value of a type to the value.
-        if let Some(count) = crate::some::fields(check, type_)? {
-            let term = with_its_type(check, term, type_)?;
-            let environment = check.run().environment;
-            let value = check.argument(term, environment)?;
-            let (inner, _) = check.projection(type_, value, &subject, count as u32 - 1)?;
-            let projected = check.run_mut().builder.projection(term, count as u32 - 1);
-            let subject = check.subject();
-            return project(check, projected, inner, subject, name);
+    loop {
+        if let Some(on) = check.waits_on(type_)? {
+            let step = Step::Project {
+                term,
+                type_,
+                subject,
+                name,
+            };
+            return postpone(check, step, None, on, at_token(name));
         }
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_token(name),
-            Message::new("this value has no field `{name}`").with("name", text(written)),
-        ));
-    };
-    let term = with_its_type(check, term, type_)?;
-    let environment = check.run().environment;
-    let value = check.argument(term, environment)?;
-    let (field_type, _) = check.projection(type_, value, &subject, position as u32)?;
-    taken_out(check, type_, field_type, name)?;
-    let projected = check.run_mut().builder.projection(term, position as u32);
-    Ok((projected, field_type))
+        let position = field_signs(check, type_)?.and_then(|(_, signs)| {
+            signs
+                .iter()
+                .position(|field| field.name.as_deref() == Some(written))
+        });
+        let Some(position) = position else {
+            // A path goes through some value of a type to the value.
+            if let Some(count) = crate::some::fields(check, type_)? {
+                term = with_its_type(check, term, type_)?;
+                let environment = check.run().environment;
+                let value = check.argument(term, environment)?;
+                let (inner, _) = check.projection(type_, value, &subject, count as u32 - 1)?;
+                term = check.run_mut().builder.projection(term, count as u32 - 1);
+                type_ = inner;
+                subject = check.subject();
+                continue;
+            }
+            return Err(check.run_mut().error(
+                Code::NoSuchField,
+                at_token(name),
+                Message::new("this value has no field `{name}`").with("name", text(written)),
+            ));
+        };
+        let term = with_its_type(check, term, type_)?;
+        let environment = check.run().environment;
+        let value = check.argument(term, environment)?;
+        let (field_type, _) = check.projection(type_, value, &subject, position as u32)?;
+        taken_out(check, type_, field_type, name)?;
+        let projected = check.run_mut().builder.projection(term, position as u32);
+        return Ok((projected, field_type));
+    }
 }
 
 /// Refuses a field path that takes a value used once out of a value
@@ -1142,7 +1146,7 @@ fn construct<'s>(
     // A some-type is the one tuple type a constructor goes through.
     if let Some(count) = crate::some::fields(check, expected)? {
         return crate::some::through(check, node, expected, count, |check, type_| {
-            construct(check, node, type_, name, entries)
+            check.nested(|check| construct(check, node, type_, name, entries))
         });
     }
     let Constructing {
