@@ -3,7 +3,7 @@ default-branch    p
 or-pattern        p r
 local-binding     p r r
 pattern-binding   p p p p
-binding-with-else r p r r p
+binding-with-else r p r p p
 function-in-place p r r p p r
 hole              p p p p p p p
 declared-ahead    p r p p r r r r
@@ -26,3 +26,5 @@ action            p p r p p p p p p r p p p p p . p p p p p p p p
 number            p r r p p r r p r r p r p p p . r p . p p . p p p
 constant          p r r p p r r p r r p r p p p . r . . . p p p p p p
 trait             p r r r p r p p r r p r p p p . r p . . p p p p p p p
+loop              p r r p r p p r r r p r r r r r r r r r r r p p r r r r
+write             p r r p r p p r r r p r r r . . r . . . . . p p . r . . p

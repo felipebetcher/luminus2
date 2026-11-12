@@ -1,0 +1,77 @@
+// A loop where it meets other features: a binding with `else` that
+// leaves it, a function that calls itself around it, a function written
+// in place, and an invariant that is a proposition.
+
+Count = free type {
+    None,
+    More(less: Self),
+};
+
+Choice = free type { Yes, No };
+
+Same = type (a: Count, b: Count) { Shown };
+
+// A binding with `else` whose other branch leaves the loop.
+walked = function (start: Count) -> Count {
+    n = start;
+    total: Count = .None;
+    loop walk {
+        .More(less) = n else {
+            .None { walk.break(total) }
+        };
+        mutable n = less;
+        mutable total = .More(total);
+        walk()
+    }
+};
+
+// A loop inside a function that calls itself.
+outer = function (rounds: Count, start: Count) -> Count {
+    match rounds {
+        .None { start }
+        .More(fewer) {
+            n = start;
+            loop walk {
+                match n {
+                    .None { self(fewer, start) }
+                    .More(less) {
+                        mutable n = less;
+                        walk()
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A loop in a function written in place.
+in_place = function (start: Count) -> Count {
+    counted = function (from: Count) -> Count {
+        n = from;
+        loop walk {
+            match n {
+                .None { n }
+                .More(less) {
+                    mutable n = less;
+                    walk()
+                }
+            }
+        }
+    };
+    counted(start)
+};
+
+// An invariant that is a proposition, found at the entry and at each
+// call.
+same_all_along = function (start: Count, held: Same(start, start)) -> Count {
+    n = start;
+    loop walk (same: Same(n, n) = .Shown) {
+        match n {
+            .None { n }
+            .More(less) {
+                mutable n = less;
+                walk()
+            }
+        }
+    }
+};

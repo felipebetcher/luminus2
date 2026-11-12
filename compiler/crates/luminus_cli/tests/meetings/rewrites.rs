@@ -67,6 +67,10 @@ pub enum Rewrite {
     TupleField,
     /// The value goes through a tuple and is taken by a pattern.
     TuplePattern,
+    /// The value is the value of a loop that leaves at once with it:
+    /// `loop meeting_loop { meeting_loop.break(e) }` is `e`, in a function
+    /// only, since a loop runs (`language/values.md`, `loop`).
+    ThroughLoop,
     /// A definition is declared, then defined.
     DeclaredAhead,
     /// Two definitions that follow one another are both declared, then
@@ -105,7 +109,7 @@ const PROOF: (&str, &str) = (
 );
 
 impl Rewrite {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -119,6 +123,7 @@ impl Rewrite {
         Self::CalledFunction,
         Self::TupleField,
         Self::TuplePattern,
+        Self::ThroughLoop,
         Self::DeclaredAhead,
         Self::DeclaredTogether,
         Self::AnotherModule,
@@ -144,6 +149,7 @@ impl Rewrite {
             Self::CalledFunction => "called-function",
             Self::TupleField => "tuple-field",
             Self::TuplePattern => "tuple-pattern",
+            Self::ThroughLoop => "through-loop",
             Self::DeclaredAhead => "declared-ahead",
             Self::DeclaredTogether => "declared-together",
             Self::AnotherModule => "another-module",
@@ -543,6 +549,15 @@ pub fn sites(
                 None,
                 Some(") = (meeting = "),
                 Some("); meeting_pair.meeting }"),
+            ])
+        }),
+        Rewrite::ThroughLoop => each(&|place| {
+            place.waits()?;
+            place.typed(&[
+                Some("{ meeting: "),
+                None,
+                Some(" = loop meeting_loop { meeting_loop.break("),
+                Some(") }; meeting }"),
             ])
         }),
         Rewrite::TuplePattern => each(&|place| {

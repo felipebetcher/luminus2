@@ -54,10 +54,12 @@ pub enum Feature {
     Number,
     Constant,
     Trait,
+    Loop,
+    Write,
 }
 
 impl Feature {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 30] = [
         Self::Match,
         Self::DefaultBranch,
         Self::OrPattern,
@@ -86,6 +88,8 @@ impl Feature {
         Self::Number,
         Self::Constant,
         Self::Trait,
+        Self::Loop,
+        Self::Write,
     ];
 
     /// The name of its row and of its column.
@@ -119,6 +123,8 @@ impl Feature {
             Self::Number => "number",
             Self::Constant => "constant",
             Self::Trait => "trait",
+            Self::Loop => "loop",
+            Self::Write => "write",
         }
     }
 
@@ -146,6 +152,7 @@ impl Feature {
             Self::Number => &["literals", "operators"],
             Self::Constant => &["constants"],
             Self::Trait => &["traits"],
+            Self::Loop | Self::Write => &["loops"],
         }
     }
 }
@@ -173,6 +180,8 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         | NodeKind::Sum
         | NodeKind::Comparison => Some(Feature::Number),
         NodeKind::SelfValue => Some(Feature::Recursion),
+        NodeKind::Loop | NodeKind::Break => Some(Feature::Loop),
+        NodeKind::Write => Some(Feature::Write),
         // Told with what stands around them.
         NodeKind::Definition
         | NodeKind::Declaration
@@ -187,7 +196,6 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         // Plain: a form every program has, or one no rule reads yet.
         NodeKind::Error
         | NodeKind::External
-        | NodeKind::Write
         | NodeKind::Path
         | NodeKind::Attributes
         | NodeKind::Attribute
@@ -196,7 +204,6 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         | NodeKind::Call
         | NodeKind::Dereference
         | NodeKind::Pointer
-        | NodeKind::Break
         | NodeKind::Index
         | NodeKind::UnnamedConstructor
         | NodeKind::Entry
@@ -207,7 +214,6 @@ fn of_kind(kind: NodeKind) -> Option<Feature> {
         | NodeKind::Block
         | NodeKind::Type
         | NodeKind::ConstructorDeclaration
-        | NodeKind::Loop
         | NodeKind::As => None,
     }
 }

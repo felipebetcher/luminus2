@@ -1,0 +1,8 @@
+usage/paths.lus through-loop never LUS4001 phase 16b
+usage/classes.lus through-loop once LUS4001 phase 16b
+usage/classes.lus through-loop owned LUS4001 phase 16b
+traits/table.lus through-loop signed LUS2002 phase 16b
+computation/polymorphic.lus through-loop length_of_append LUS2001 phase 16b
+computation/polymorphic.lus through-loop joined LUS2001 phase 16b
+computation/polymorphic.lus through-loop at_natural LUS2001 phase 16b
+computation/polymorphic.lus through-loop at_lists LUS2001 phase 16b
