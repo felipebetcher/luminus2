@@ -64,7 +64,7 @@ use luminus_kernel::{
     Standing, Subject, Typed, Value,
 };
 use luminus_syntax::{
-    BinderForm, Children, Expression, Mark, Node, Pattern, Postfix, StatementForm, Token,
+    BinderForm, Children, Expression, Node, Pattern, Postfix, StatementForm, Token,
 };
 use luminus_terms::{Class, Kind, Kinded, Member, Read, Target, Unknown};
 
@@ -72,6 +72,7 @@ use crate::call::{Callee, Entries, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Role, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
 use crate::library::Name;
+use crate::marks::{Marking, marking};
 use crate::names::At;
 use crate::names::{Constructor, Stands};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
@@ -90,16 +91,6 @@ pub(crate) fn not_read(check: &mut Ck<'_>, node: Node, what: &'static str) -> St
         at_node(node),
         Message::new("the compiler does not read {what} yet").with("what", text(what)),
     )
-}
-
-pub(crate) fn class_of(mark: Mark) -> Class {
-    match mark {
-        Mark::Free => Class::Free,
-        Mark::Linear => Class::Linear,
-        Mark::Ghost => Class::Ghost,
-        Mark::Tracked => Class::Tracked,
-        Mark::Proposition => Class::Proposition,
-    }
 }
 
 fn escaped(escape: Escape) -> Stop {
@@ -222,12 +213,11 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
         ),
         Expression::Name(name) => mention(check, name),
         Expression::Sort => sort(check, None),
-        Expression::Marked {
-            mark: Some(mark),
-            constant: false,
-            operand,
-        } if matches!(statement.expression(operand), Expression::Sort) => {
-            sort(check, Some(class_of(mark)))
+        Expression::Marked { .. } if matches!(marking(statement, node), Marking::Sort(..)) => {
+            let Marking::Sort(class, _) = marking(statement, node) else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            sort(check, class)
         }
         Expression::TupleType { binders } => {
             let binders: Vec<Node> = binders.collect();
@@ -257,28 +247,20 @@ fn infer_form<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
 fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     let statement = check.run().statement;
     match statement.expression(node) {
-        Expression::Marked {
-            mark,
-            constant: false,
-            operand,
-        } => match (mark, statement.expression(operand)) {
-            (mark, Expression::Function { .. }) => {
-                function(check, operand, mark, None).map(|written| written.typed)
+        Expression::Marked { .. } => match marking(statement, node) {
+            Marking::Kind(kind, function_node) => {
+                function(check, function_node, Some(kind), None).map(|written| written.typed)
             }
-            (Some(_), _) => Err(check.run_mut().error(
+            Marking::Constant(operand) => computed(check, node, operand, None),
+            Marking::Holding { .. } | Marking::Type(..) => Err(check.run_mut().error(
                 Code::MarkDoesNotFit,
                 at_node(node),
                 Message::new(
                     "a mark that changes a class stands at the head of the type of a binder or of a field of a result tuple",
                 ),
             )),
-            _ => Err(not_read(check, node, "`constant` here")),
+            Marking::Plain | Marking::Sort(..) => Err(luminus_kernel::Wrong::Malformed.into()),
         },
-        Expression::Marked {
-            mark: None,
-            constant: true,
-            operand,
-        } => computed(check, node, operand, None),
         Expression::Hole => hole(check, node, None),
         Expression::SelfType => Err(not_read(
             check,
@@ -365,17 +347,18 @@ fn check_form<'s>(
         Expression::Function { body: Some(_), .. } if lifts(check) => {
             lifted_function(check, node, node, None, expected)
         }
-        Expression::Marked {
-            mark,
-            constant: false,
-            operand,
-        } if lifts(check)
-            && matches!(
-                statement.expression(operand),
-                Expression::Function { body: Some(_), .. }
-            ) =>
+        Expression::Marked { .. }
+            if lifts(check)
+                && matches!(
+                    marking(statement, node),
+                    Marking::Kind(_, function_node)
+                        if matches!(statement.expression(function_node), Expression::Function { body: Some(_), .. })
+                ) =>
         {
-            lifted_function(check, node, operand, mark, expected)
+            let Marking::Kind(kind, function_node) = marking(statement, node) else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            lifted_function(check, node, function_node, Some(kind), expected)
         }
         Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
         Expression::Constructor { name } => {
@@ -412,11 +395,14 @@ fn check_form<'s>(
             Some(expected),
             crate::operators::Read::Value,
         ),
-        Expression::Marked {
-            mark: None,
-            constant: true,
-            operand,
-        } => computed(check, node, operand, Some(expected)),
+        Expression::Marked { .. } if matches!(marking(statement, node), Marking::Constant(_)) => {
+            computed(
+                check,
+                node,
+                marking(statement, node).operand(node),
+                Some(expected),
+            )
+        }
         _ => check_inferred(check, node, expected),
     }
 }
@@ -772,11 +758,11 @@ fn lifted_function(
     check: &mut Ck<'_>,
     node: Node,
     function_node: Node,
-    mark: Option<Mark>,
+    kind: Option<Kind>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     lifted(check, node, expected, |check| {
-        let written = function(check, function_node, mark, None)?;
+        let written = function(check, function_node, kind, None)?;
         let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok((signature, written.type_, written.typed))
     })
@@ -1540,35 +1526,9 @@ pub(crate) fn unknown_constructor(
 }
 
 /// The mark, whether it is `constant`, and the type of a type written
-/// with prefixes at its head. `constant Type` is `Type`, and a mark
-/// before `Type` is the class of the sort (`language/values.md`,
-/// Grammar).
+/// at the head of a binder or of a statement (`marks.rs`).
 pub(crate) fn marked_type(check: &Ck<'_>, declared_type: Node) -> (Option<Class>, bool, Node) {
-    let statement = check.run().statement;
-    match statement.expression(declared_type) {
-        // `ghost` and `tracked` before `function` state its kind, which
-        // the function type holds: they mark no binder.
-        Expression::Marked {
-            mark: Some(Mark::Ghost | Mark::Tracked),
-            constant: false,
-            operand,
-        } if matches!(statement.expression(operand), Expression::Function { .. }) => {
-            (None, false, declared_type)
-        }
-        Expression::Marked {
-            mark,
-            constant,
-            operand,
-        } if !matches!(statement.expression(operand), Expression::Sort) => {
-            (mark.map(class_of), constant, operand)
-        }
-        Expression::Marked {
-            mark: None,
-            constant: true,
-            operand,
-        } => (None, false, operand),
-        _ => (None, false, declared_type),
-    }
+    marking(check.run().statement, declared_type).of_binder(declared_type)
 }
 
 /// A binder of a list of the source, as its rule sees it.
@@ -2690,12 +2650,8 @@ fn bind<'s>(
     };
     // `name = constant e;` binds a constant as `name: constant T = e;`
     // does.
-    let (constant, value) = match check.run().statement.expression(value) {
-        Expression::Marked {
-            mark: None,
-            constant: true,
-            operand,
-        } => (true, operand),
+    let (constant, value) = match marking(check.run().statement, value) {
+        Marking::Constant(operand) => (true, operand),
         _ => (constant, value),
     };
     // Where nothing runs, `constant` changes nothing.
@@ -2764,7 +2720,7 @@ pub(crate) struct Written {
 pub(crate) fn function<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    mark: Option<Mark>,
+    kind: Option<Kind>,
     declare: Option<Declare<'_, 's>>,
 ) -> Elab<Written> {
     let statement = check.run().statement;
@@ -2777,13 +2733,8 @@ pub(crate) fn function<'s>(
     else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let stated = match mark {
-        Some(Mark::Ghost) => Some(Kind::Erased),
-        Some(Mark::Tracked) => Some(Kind::Tracked),
-        // A function with no `->` states that it runs.
-        _ if result.is_none() => Some(Kind::Runs),
-        _ => None,
-    };
+    // A function with no `->` states that it runs.
+    let stated = kind.or(result.is_none().then_some(Kind::Runs));
     let binders: Vec<Node> = binders.collect();
     let binders = of_signature(check, &binders);
     let (signature, _) = binders_to(check, stated, false, &binders, |check| match result {

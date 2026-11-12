@@ -188,6 +188,38 @@ const DECIDERS: &[Decider] = &[
             "the one decoder of the kind of a head word",
         )],
     ),
+    // What a mark at the head of a node is: phase 15 found a binder's
+    // class read where `ghost function` stated a kind.
+    (
+        "Expression::Marked",
+        "luminus_elaborator/",
+        &[
+            (
+                "luminus_elaborator/src/marks.rs free marking",
+                "the one reader of what the prefixes at the head of a node say",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free infer_form",
+                "sends a marked node to `marking`",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free infer_other",
+                "sends a marked node to `marking`",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free check_form",
+                "sends a marked node to `marking`",
+            ),
+            (
+                "luminus_elaborator/src/expression.rs free argument_holes",
+                "a walk of the syntax that looks through every prefix and reads none",
+            ),
+            (
+                "luminus_elaborator/src/blocks.rs free walk",
+                "the walk of what a statement mentions, which reads no mark",
+            ),
+        ],
+    ),
     // Which parts the kernel only checks is `Check::inferable`.
     ("Form::Function", "luminus_elaborator/", &[]),
     ("Form::Tuple", "luminus_elaborator/", &[]),

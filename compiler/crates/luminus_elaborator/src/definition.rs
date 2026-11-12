@@ -30,9 +30,7 @@ use luminus_kernel::{
     Check, Fresh, Kernel, LeastRanks, Limits, Refused, Region, Rule, RuleRefused, Typed, Value,
     Wrong, rule_stands,
 };
-use luminus_syntax::{
-    BinderForm, Expression, Mark, Node, Postfix, Statement, StatementForm, Token,
-};
+use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
 use luminus_terms::{
     Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Unknown,
 };
@@ -42,10 +40,9 @@ use crate::blocks::BlockSource;
 use crate::elaboration::{
     Ck, Elab, Elaboration, Own, Stop, Written, blame, node as at_node, token as at_token,
 };
-use crate::expression::{
-    as_written, binders_to, check_against, class_of, function, infer, not_read, own,
-};
+use crate::expression::{as_written, binders_to, check_against, function, infer, not_read, own};
 use crate::library::Name;
+use crate::marks::{Marking, marking};
 use crate::names::{
     At, Constructor, Elaborated, Export, Found, Gives, Names, NotChecked, Place, Program, ReadOf,
     Stands,
@@ -634,14 +631,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 .get(written)
                 .copied()
                 .filter(|own| !own.defined && declared_type.is_none());
-            let (mark, form) = match statement.expression(value) {
-                Expression::Marked {
-                    mark,
-                    constant: false,
-                    operand,
-                } if matches!(statement.expression(operand), Expression::Type { .. }) => {
-                    (mark, operand)
-                }
+            let (class, form) = match marking(statement, value) {
+                Marking::Type(class, operand) => (Some(class), operand),
                 _ => (None, value),
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
@@ -669,7 +660,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 let outcome = type_definition(
                     check,
                     name,
-                    mark,
+                    class,
                     form,
                     first,
                     &mut constructors,
@@ -694,7 +685,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 }
                 let mut constructors = Vec::new();
                 let outcome =
-                    type_definition(check, name, mark, form, first, &mut constructors, None);
+                    type_definition(check, name, class, form, first, &mut constructors, None);
                 let member = check.run().self_type;
                 if outcome.is_ok() {
                     state_known(check, written, member);
@@ -1073,12 +1064,8 @@ fn is_function(check: &Ck<'_>, value: Node) -> bool {
 /// The function a value is, under its mark, where it is one written
 /// with its body.
 fn own_function(statement: Statement<'_>, value: Node) -> Option<Node> {
-    let form = match statement.expression(value) {
-        Expression::Marked {
-            constant: false,
-            operand,
-            ..
-        } => operand,
+    let form = match marking(statement, value) {
+        Marking::Kind(_, operand) => operand,
         _ => value,
     };
     matches!(
@@ -1109,12 +1096,8 @@ fn definition<'s>(
         body(check, reserved, value, first)?;
         return top_level_class(check, type_, false, None, declared_type);
     }
-    let (mark, form) = match statement.expression(value) {
-        Expression::Marked {
-            mark,
-            constant: false,
-            operand,
-        } => (mark, operand),
+    let (kind, form) = match marking(statement, value) {
+        Marking::Kind(kind, operand) => (Some(kind), operand),
         _ => (None, value),
     };
     if let Expression::Function { body: Some(_), .. } = statement.expression(form) {
@@ -1133,7 +1116,7 @@ fn definition<'s>(
         };
         let subject = check.subject();
         let written = check
-            .definition_walked(|check| function(check, form, mark, Some(&mut declare)))
+            .definition_walked(|check| function(check, form, kind, Some(&mut declare)))
             .and_then(|written| {
                 check.defined(&subject, &written.typed);
                 finish(check, first).map(|()| written)
@@ -1182,7 +1165,7 @@ fn top_level_class(
 fn type_definition(
     check: &mut Ck<'_>,
     name: Token,
-    mark: Option<Mark>,
+    class: Option<luminus_terms::Class>,
     node: Node,
     first: usize,
     constructors: &mut Vec<Constructor>,
@@ -1197,7 +1180,6 @@ fn type_definition(
     else {
         return Err(Wrong::Malformed.into());
     };
-    let class = mark.map(class_of);
     // The class of the type is known with its last constructor.
     check.declaring(true);
     let all: Vec<Node> = parameters.into_iter().flatten().collect();
@@ -1328,13 +1310,8 @@ fn type_definition(
 /// Whether the type a binder writes is a sort, marked or not: the
 /// binder is then a type, which no some-type leaves out.
 fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
-    match statement.expression(declared_type) {
-        Expression::Sort => true,
-        Expression::Marked { operand, .. } => {
-            matches!(statement.expression(operand), Expression::Sort)
-        }
-        _ => false,
-    }
+    matches!(statement.expression(declared_type), Expression::Sort)
+        || matches!(marking(statement, declared_type), Marking::Sort(..))
 }
 
 /// Asks of a `type` whose constructors are written what its class and a
