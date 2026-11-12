@@ -579,6 +579,143 @@ pub enum Form<'t, U> {
 }
 
 impl<'t, U> Form<'t, U> {
+    /// Each part of a term of this form, one level deep, with how many
+    /// binders of the term stand around it; `branch_form` opens a branch.
+    /// A variable, a mention, a sort and an unknown have none. This is
+    /// the one table of the parts of a form: whoever walks terms as
+    /// written goes through it, on a stack of its own.
+    pub fn parts<'b>(
+        self,
+        branch_form: impl Fn(Branch) -> BranchForm<'b>,
+        part: &mut dyn FnMut(Term, u32),
+    ) {
+        match self {
+            Self::Variable(_) | Self::Mention(..) | Self::Sort(..) | Self::Unknown { .. } => {}
+            Self::FunctionType {
+                binders,
+                result: inside,
+                ..
+            }
+            | Self::Function {
+                binders,
+                body: inside,
+                ..
+            } => {
+                for position in 0..binders.len() {
+                    let binder = binders.get(position);
+                    part(binder.type_, position as u32);
+                    if let Default::Given(default) = binder.default {
+                        part(default, position as u32);
+                    }
+                }
+                part(inside, binders.len() as u32);
+            }
+            Self::TupleType { binders } => {
+                for position in 0..binders.len() {
+                    let binder = binders.get(position);
+                    part(binder.type_, position as u32);
+                    if let Default::Given(default) = binder.default {
+                        part(default, position as u32);
+                    }
+                }
+            }
+            Self::Application {
+                function,
+                arguments,
+            } => {
+                part(function, 0);
+                for argument in arguments.iter() {
+                    part(argument, 0);
+                }
+            }
+            Self::Match {
+                scrutinee,
+                motive,
+                branches,
+                default,
+                respects,
+            } => {
+                part(scrutinee, 0);
+                let branches = std::iter::once(motive)
+                    .chain(branches.iter().map(|(_, branch)| branch))
+                    .chain(default)
+                    .chain(respects);
+                for branch in branches {
+                    for (term, under) in branch_form(branch).parts() {
+                        part(term, under);
+                    }
+                }
+            }
+            Self::Sequence { statements, result } => {
+                let mut before = 0;
+                for statement in statements.iter() {
+                    match statement {
+                        SequenceStatement::Bind { type_, value, .. } => {
+                            part(type_, before);
+                            part(value, before);
+                        }
+                        SequenceStatement::Open { value, .. } => part(value, before),
+                        SequenceStatement::Take {
+                            value,
+                            others,
+                            default,
+                            ..
+                        } => {
+                            part(value, before);
+                            for (type_, under) in statement.stated() {
+                                part(type_, before + under);
+                            }
+                            for other in others.iter().map(|(_, other)| other).chain(default) {
+                                for (term, under) in branch_form(other).parts() {
+                                    part(term, before + under);
+                                }
+                            }
+                        }
+                    }
+                    before += statement.slots();
+                }
+                part(result, before);
+            }
+            Self::Tuple { fields } => {
+                for field in fields.iter() {
+                    part(field, 0);
+                }
+            }
+            Self::Projection { value, .. } => part(value, 0),
+            Self::Number { type_, .. } => part(type_, 0),
+            Self::Offset { type_, rest, .. } => {
+                part(type_, 0);
+                part(rest, 0);
+            }
+            Self::List { type_, items } => {
+                part(type_, 0);
+                for item in items.iter() {
+                    part(item, 0);
+                }
+            }
+            Self::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                for term in [from, to, proof, value] {
+                    part(term, 0);
+                }
+            }
+            Self::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                for term in [family, left, right, proof] {
+                    part(term, 0);
+                }
+            }
+        }
+    }
+
     /// The same form for a reader to whom an unknown is a `V`.
     pub fn with_unknown<V>(self, change: impl FnOnce(U) -> V) -> Form<'t, V> {
         match self {

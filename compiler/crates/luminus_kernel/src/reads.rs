@@ -21,7 +21,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use luminus_terms::{Default, Form, SequenceStatement, Term};
+use luminus_terms::{Form, Term};
 
 use crate::evaluate::State;
 use crate::run::{Run, Wrong};
@@ -41,132 +41,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         term: Term,
         part: &mut dyn FnMut(Term, u32),
     ) {
-        match self.form(run, instance, term) {
-            Form::Variable(_) | Form::Mention(..) | Form::Sort(..) | Form::Unknown { .. } => {}
-            Form::FunctionType {
-                binders,
-                result: inside,
-                ..
-            }
-            | Form::Function {
-                binders,
-                body: inside,
-                ..
-            } => {
-                for position in 0..binders.len() {
-                    let binder = binders.get(position);
-                    part(binder.type_, position as u32);
-                    if let Default::Given(default) = binder.default {
-                        part(default, position as u32);
-                    }
-                }
-                part(inside, binders.len() as u32);
-            }
-            Form::TupleType { binders } => {
-                for position in 0..binders.len() {
-                    let binder = binders.get(position);
-                    part(binder.type_, position as u32);
-                    if let Default::Given(default) = binder.default {
-                        part(default, position as u32);
-                    }
-                }
-            }
-            Form::Application {
-                function,
-                arguments,
-            } => {
-                part(function, 0);
-                for argument in arguments.iter() {
-                    part(argument, 0);
-                }
-            }
-            Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                part(scrutinee, 0);
-                let branches = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default)
-                    .chain(respects);
-                for branch in branches {
-                    for (term, under) in self.branch_form(run, instance, branch).parts() {
-                        part(term, under);
-                    }
-                }
-            }
-            Form::Sequence { statements, result } => {
-                let mut before = 0;
-                for statement in statements.iter() {
-                    match statement {
-                        SequenceStatement::Bind { type_, value, .. } => {
-                            part(type_, before);
-                            part(value, before);
-                        }
-                        SequenceStatement::Open { value, .. } => part(value, before),
-                        SequenceStatement::Take {
-                            value,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            part(value, before);
-                            for (type_, under) in statement.stated() {
-                                part(type_, before + under);
-                            }
-                            for other in others.iter().map(|(_, other)| other).chain(default) {
-                                for (term, under) in self.branch_form(run, instance, other).parts()
-                                {
-                                    part(term, before + under);
-                                }
-                            }
-                        }
-                    }
-                    before += statement.slots();
-                }
-                part(result, before);
-            }
-            Form::Tuple { fields } => {
-                for field in fields.iter() {
-                    part(field, 0);
-                }
-            }
-            Form::Projection { value, .. } => part(value, 0),
-            Form::Number { type_, .. } => part(type_, 0),
-            Form::Offset { type_, rest, .. } => {
-                part(type_, 0);
-                part(rest, 0);
-            }
-            Form::List { type_, items } => {
-                part(type_, 0);
-                for item in items.iter() {
-                    part(item, 0);
-                }
-            }
-            Form::Cast {
-                from,
-                to,
-                proof,
-                value,
-            } => {
-                for term in [from, to, proof, value] {
-                    part(term, 0);
-                }
-            }
-            Form::Ap {
-                family,
-                left,
-                right,
-                proof,
-            } => {
-                for term in [family, left, right, proof] {
-                    part(term, 0);
-                }
-            }
-        }
+        let branch_form = |branch| self.branch_form(run, instance, branch);
+        self.form(run, instance, term).parts(branch_form, part);
     }
 
     /// What the term of a closure reads of its environment: each variable

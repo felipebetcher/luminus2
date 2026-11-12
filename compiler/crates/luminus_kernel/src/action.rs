@@ -613,138 +613,15 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         if reader.free_range(term) <= inside || !seen.insert((term, before, inside)) {
             continue;
         }
+        let form = reader.form(term);
+        if let Form::Application { function, .. } = form
+            && let Form::Variable(index) = reader.form(function)
+            && let Some(out) = index.checked_sub(inside)
+            && out < before
+        {
+            called.push(before - 1 - out);
+        }
         let mut part = |term: Term, more: u32| work.push((term, before, inside + more));
-        match reader.form(term) {
-            Form::Variable(_) | Form::Mention(..) | Form::Sort(..) | Form::Unknown { .. } => {}
-            Form::Application {
-                function,
-                arguments,
-            } => {
-                if let Form::Variable(index) = reader.form(function)
-                    && let Some(out) = index.checked_sub(inside)
-                    && out < before
-                {
-                    called.push(before - 1 - out);
-                }
-                part(function, 0);
-                for argument in arguments.iter() {
-                    part(argument, 0);
-                }
-            }
-            Form::FunctionType {
-                binders,
-                result: under,
-                ..
-            }
-            | Form::Function {
-                binders,
-                body: under,
-                ..
-            } => {
-                binders_parts(binders, &mut part);
-                part(under, binders.len() as u32);
-            }
-            Form::TupleType { binders } => binders_parts(binders, &mut part),
-            Form::Match {
-                scrutinee,
-                motive,
-                branches,
-                default,
-                respects,
-            } => {
-                part(scrutinee, 0);
-                let arms = std::iter::once(motive)
-                    .chain(branches.iter().map(|(_, branch)| branch))
-                    .chain(default)
-                    .chain(respects);
-                for branch in arms {
-                    for (term, under) in reader.branch_form(branch).parts() {
-                        part(term, under);
-                    }
-                }
-            }
-            Form::Sequence { statements, result } => {
-                let mut names = 0;
-                for statement in statements.iter() {
-                    match statement {
-                        luminus_terms::SequenceStatement::Bind { type_, value, .. } => {
-                            part(type_, names);
-                            part(value, names);
-                            names += 1;
-                        }
-                        luminus_terms::SequenceStatement::Open { value, names: more } => {
-                            part(value, names);
-                            names += more.len() as u32;
-                        }
-                        luminus_terms::SequenceStatement::Take {
-                            value,
-                            names: more,
-                            others,
-                            default,
-                            ..
-                        } => {
-                            part(value, names);
-                            for (type_, under) in statement.stated() {
-                                part(type_, names + under);
-                            }
-                            for branch in others.iter().map(|(_, branch)| branch).chain(default) {
-                                for (term, under) in reader.branch_form(branch).parts() {
-                                    part(term, names + under);
-                                }
-                            }
-                            names += more.len() as u32;
-                        }
-                    }
-                }
-                part(result, names);
-            }
-            Form::Tuple { fields } => {
-                for field in fields.iter() {
-                    part(field, 0);
-                }
-            }
-            Form::Projection { value, .. } => part(value, 0),
-            Form::Number { type_, .. } => part(type_, 0),
-            Form::Offset { type_, rest, .. } => {
-                part(type_, 0);
-                part(rest, 0);
-            }
-            Form::List { type_, items } => {
-                part(type_, 0);
-                for item in items.iter() {
-                    part(item, 0);
-                }
-            }
-            Form::Cast {
-                from,
-                to,
-                proof,
-                value,
-            } => {
-                for term in [from, to, proof, value] {
-                    part(term, 0);
-                }
-            }
-            Form::Ap {
-                family,
-                left,
-                right,
-                proof,
-            } => {
-                for term in [family, left, right, proof] {
-                    part(term, 0);
-                }
-            }
-        }
-    }
-}
-
-fn binders_parts(binders: luminus_terms::Binders<'_>, part: &mut impl FnMut(Term, u32)) {
-    for position in 0..binders.len() {
-        let binder = binders.get(position);
-        part(binder.type_, position as u32);
-        if let luminus_terms::Default::Given(default) = binder.default {
-            part(default, position as u32);
-        }
+        form.parts(|branch| reader.branch_form(branch), &mut part);
     }
 }
