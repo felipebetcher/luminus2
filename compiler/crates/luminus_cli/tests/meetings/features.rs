@@ -53,10 +53,11 @@ pub enum Feature {
     Action,
     Number,
     Constant,
+    Trait,
 }
 
 impl Feature {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Match,
         Self::DefaultBranch,
         Self::OrPattern,
@@ -84,6 +85,7 @@ impl Feature {
         Self::Action,
         Self::Number,
         Self::Constant,
+        Self::Trait,
     ];
 
     /// The name of its row and of its column.
@@ -116,6 +118,7 @@ impl Feature {
             Self::Action => "action",
             Self::Number => "number",
             Self::Constant => "constant",
+            Self::Trait => "trait",
         }
     }
 
@@ -142,6 +145,7 @@ impl Feature {
             Self::Action => &["actions"],
             Self::Number => &["literals", "operators"],
             Self::Constant => &["constants"],
+            Self::Trait => &["traits"],
         }
     }
 }
@@ -375,6 +379,17 @@ impl<'tree> Declared<'tree> {
                     features.add(Feature::Proposition);
                 }
                 "Equal" | "Empty" => features.add(Feature::Proposition),
+                // A trait of the prelude, a function of one of its
+                // operations, or an instance of the table.
+                "Order" | "DecidableOrder" | "DecidableEquality" | "Addition" | "Subtraction"
+                | "Multiplication" | "Division" | "Remainder" | "Less" | "LessOrEqual"
+                | "minimum" | "maximum" => features.add(Feature::Trait),
+                _ if text.starts_with("order_of_")
+                    || text.starts_with("decidable_order_of_")
+                    || text.starts_with("addition_of_") =>
+                {
+                    features.add(Feature::Trait);
+                }
                 _ => {}
             }
         }

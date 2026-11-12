@@ -85,6 +85,13 @@ pub enum Rewrite {
     /// closed, so `constant` changes nothing (`language/values.md`, One
     /// modality).
     AsConstant,
+    /// A comparison `<`, `<=`, `>` or `>=` that is the type of a binder
+    /// is the call of `Less` or `LessOrEqual` of the prelude on its
+    /// operands: a binder's type is a type, where a comparison is its
+    /// proposition, and at a number of the table of instances the
+    /// function is the operation (`language/tokens.md`, A function of a
+    /// trait).
+    OrderAsFunction,
 }
 
 /// What the rewrites that match on a value declare, at the top of the
@@ -98,7 +105,7 @@ const PROOF: (&str, &str) = (
 );
 
 impl Rewrite {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::UnderMatch,
         Self::UnderWaitingMatch,
         Self::UnderDefault,
@@ -118,6 +125,7 @@ impl Rewrite {
         Self::NumeralAsSuccessors,
         Self::SuccessorsAsNumeral,
         Self::AsConstant,
+        Self::OrderAsFunction,
     ];
 
     /// The name a run is given it by.
@@ -142,6 +150,7 @@ impl Rewrite {
             Self::NumeralAsSuccessors => "numeral-as-successors",
             Self::SuccessorsAsNumeral => "successors-as-numeral",
             Self::AsConstant => "as-constant",
+            Self::OrderAsFunction => "order-as-function",
         }
     }
 
@@ -628,7 +637,63 @@ pub fn sites(
         Rewrite::DeclaredAhead => declared_ahead(tree),
         Rewrite::DeclaredTogether => declared_together(tree),
         Rewrite::AnotherModule => another_module(tree),
+        Rewrite::OrderAsFunction => {
+            if !prelude || defines(tree, "Less") || defines(tree, "LessOrEqual") {
+                return Vec::new();
+            }
+            orders_as_functions(tree)
+        }
     }
+}
+
+/// A site at each comparison of order that is the type of a binder: the
+/// call of the function of its operation on its operands, `>` and `>=`
+/// with the two swapped.
+fn orders_as_functions(tree: &SyntaxTree) -> Vec<Site> {
+    let mut sites = Vec::new();
+    for (index, statement) in tree.statements().enumerate() {
+        for node in (0..statement.node_count()).map(luminus_syntax::Node::from_index) {
+            if statement.kind(node) != NodeKind::Binder {
+                continue;
+            }
+            let BinderForm::Binder { declared_type, .. } = statement.binder(node) else {
+                continue;
+            };
+            let Expression::Operation {
+                level: luminus_syntax::Level::Comparison,
+                operands,
+            } = statement.expression(declared_type)
+            else {
+                continue;
+            };
+            let operands: Vec<_> = operands.collect();
+            let [(None, left), (Some(operator), right)] = operands[..] else {
+                continue;
+            };
+            let (function, left, right) = match operator {
+                luminus_syntax::TokenKind::Less => ("Less", left, right),
+                luminus_syntax::TokenKind::LessEqual => ("LessOrEqual", left, right),
+                luminus_syntax::TokenKind::Greater => ("Less", right, left),
+                luminus_syntax::TokenKind::GreaterEqual => ("LessOrEqual", right, left),
+                _ => continue,
+            };
+            sites.push(Site {
+                statement: index,
+                more: 0,
+                edits: vec![Edit {
+                    range: statement.node_bytes(declared_type),
+                    pieces: vec![
+                        Piece::Text(format!("{function}(")),
+                        Piece::Source(statement.node_bytes(left)),
+                        text(", "),
+                        Piece::Source(statement.node_bytes(right)),
+                        text(")"),
+                    ],
+                }],
+            });
+        }
+    }
+    sites
 }
 
 fn source<'tree>(tree: &'tree SyntaxTree, range: &Range<u32>) -> &'tree str {
