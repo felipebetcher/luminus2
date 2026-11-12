@@ -1,0 +1,935 @@
+//! The mutants of a block: each one change that makes the block wrong
+//! by construction, so that the kernel must refuse it.
+//!
+//! Each operator says where it applies and why what it writes cannot
+//! stand. The licence of each is read off the block alone, never off the
+//! kernel's answer, so an admitted mutant is a defect of the kernel or of
+//! the licence, and is read once.
+//!
+//! A value is counted, in what follows, where it stands in the body of a
+//! function that runs, in no type, and, where it is an argument of a
+//! call, the callee is a member whose type is a function that runs and
+//! whose binder there is not held `ghost`. A type is used once where it
+//! is of a declared former or a declared member whose sort is stated
+//! `linear` or `tracked`.
+//!
+//! Time: one walk of the block, and O(1) at each occurrence for each
+//! operator but those that look at the binders near a variable, which
+//! look at a bounded number. Space: the changes found.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use luminus_terms::{
+    Acts, Block, Class, Declaration, Form, Kind, Kinded, Known, Member, Read, SequenceStatement,
+    Target, Term,
+};
+
+use crate::copy::{Change, Edit, Entry, Other, Others, Seen, resolve, walk};
+
+/// One mutant: the operator that wrote it and its change.
+#[derive(Clone, Debug)]
+pub struct Mutant {
+    pub operator: Operator,
+    pub change: Change,
+}
+
+/// The operators. Each variant is one way to break a block, and says why
+/// the block it writes cannot stand.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+pub enum Operator {
+    /// An occurrence is `poison`, a value of a type nothing else has.
+    /// Every place of a finished term is typed against something, and
+    /// `Poison` converts with no type but itself: no place takes it.
+    Poison,
+    /// A function written with another kind than its type: the rule of a
+    /// function asks the kind of its type.
+    Kind,
+    /// A binder of a function written with a mark its type does not give.
+    Mark,
+    /// A function with one binder more than its type has.
+    ExtraBinder,
+    /// A branch of a `match` given to a constructor the type has not.
+    BranchNumber,
+    /// A branch binds one name more than its constructor has fields.
+    ExtraField,
+    /// A branch states `Unit` for a hypothesis, which is no `Equal`.
+    Hypothesis,
+    /// A `match` with no default, on a variable of a closed type of no
+    /// index, loses the branch of a constructor: each constructor of
+    /// such a type fits.
+    DropBranch,
+    /// Two arguments of a call, each a constructor of another `type`,
+    /// trade places. The first of them was taken by its binder at a type
+    /// of its own former under the arguments before it, which are not
+    /// changed; a constructor of another former is never of that type.
+    Swap,
+    /// A call gives one argument fewer: a call gives every argument.
+    DropArgument,
+    /// A call where values are counted, of a member whose result is of
+    /// the closed type of one of its binders, is the argument it gives
+    /// there alone: another argument, a variable of a type used once
+    /// given to a counted binder, loses its use on that path.
+    Collapse,
+    /// A variable of a type used once, counted, is given a second time
+    /// in place of another argument of the same closed type.
+    Double,
+    /// A counted variable of a type used once stands where another of the
+    /// same closed type was: the first is used once less on its path and
+    /// the second once more.
+    Exchange,
+    /// A variable bound by a lambda that runs is, at one place, a
+    /// variable of the program around the lambda, of the same closed
+    /// type, whose values exist where code runs.
+    Capture,
+    /// A field of a constructor that mentions its own former mentions it
+    /// to the left of an arrow.
+    Negative,
+    /// The mention of its own former a constructor ends in is `Poison`.
+    ConstructorResult,
+    /// A field of a constructor of a proposition is of type `Poison`,
+    /// no proposition and not known to be objective.
+    FieldNotObjective,
+    /// A constructor of no field, where no type is a function type, is
+    /// the body of a function.
+    Lambda,
+    /// A sequence that takes a value apart is called, where nothing says
+    /// its type.
+    Applied,
+    /// A variable is read as the field of a tuple of it alone, where
+    /// nothing says the type of the tuple.
+    Tupled,
+    /// A statement that takes a value apart takes it as the constructor
+    /// of another of its branches.
+    TakeConstructor,
+    /// A statement that opens a record takes it apart as a `type`.
+    OpenToTake,
+    /// A statement that binds a name states the type `Poison` for it,
+    /// which no value but `poison` is of.
+    BindType,
+    /// A number or a list stated at the type `Poison`.
+    NumberType,
+    /// A number of 97 bits at an integer type of a fixed width.
+    Huge,
+    /// A variable bound to a call of an action, given to a counted
+    /// binder, is that call.
+    Inline,
+    /// The declared type of a member, stated `Type` of a class, is bare
+    /// `Type`.
+    BareType,
+    /// A declared value is of `Once`, a type used once, at the top level.
+    DeclaredOnce,
+    /// A binder of the type of a definition, a function type that runs,
+    /// with no mark and of a type whose values exist where code runs, is
+    /// given the default the checker finds.
+    Default,
+    /// A binder of a definition, of a type whose values exist where code
+    /// runs, that its body counts, is held `ghost`, in its type and in its
+    /// body alike.
+    Ghost,
+    /// A binder of a definition of a type stated used once, with no mark,
+    /// is held `free`, in its type and in its body alike: a mark the type
+    /// cannot have.
+    MarkFree,
+    /// A binder of a definition of a type stated `linear`, with no mark,
+    /// given where a value is counted to a binder of no mark of a type
+    /// stated `linear` or `free`, is held `tracked`: a token where a value
+    /// runs.
+    MarkTracked,
+    /// A binder of a definition of a type stated `free`, with no mark,
+    /// given where a value is counted to a binder of no mark of a type
+    /// stated `free`, is held `linear`: a value used once copied.
+    MarkLinear,
+    /// A binder of a definition that runs, held `ghost`, of a type stated
+    /// used once, loses its mark: no counted place uses it, so it is used
+    /// on no path.
+    Unghost,
+    /// A `match` on a class of a quotient loses its proof that related
+    /// values give one value: its type is no proposition, since it holds
+    /// one.
+    DropRespects,
+    /// A definition whose result holds values where code runs, called
+    /// where code runs and counts in another member, or whose body calls
+    /// an action where code runs, is erased, in its type and in its body
+    /// alike. A call in its own body runs nothing once it is erased.
+    Erased,
+    /// A definition stated to be an action is stated to be none, or the
+    /// other way: the block states the least set of actions, each shown
+    /// by a reason, so the first has a reason and the second none.
+    Acts,
+    /// A definition whose cycle goes down by a list is stated to go down
+    /// by none: a list is stated only where its cycle calls itself.
+    Order,
+    /// A member whose type gives a `Natural` is stated to give a proof.
+    GivesProof,
+    /// A `type` stated `Unit` is stated `Empty`, and the other way; one
+    /// of several constructors is stated `Unit`.
+    Known,
+    /// The block states it reads a rule of computation from one of its
+    /// own members, which is no lemma of another block.
+    OwnRule,
+    /// A former states more parameters than its type has binders.
+    Parameters,
+    /// The first member's declared type is a mention of the last member,
+    /// declared after it.
+    Undeclared,
+    /// The block shown at a bound of no step: a block that types a body
+    /// takes one at least.
+    Bound,
+    /// The block shown to a kernel that admitted none of the blocks it
+    /// imports.
+    NotAdmitted,
+    /// The ranks shown with the block, the first above zero of a sort of
+    /// the block one lower. The ranks found are the least, so such a
+    /// rank is forced by a fact about levels, which the one lowered
+    /// breaks.
+    Ranks,
+}
+
+/// Every mutant of a block, in the order of the operators.
+pub fn mutants(block: &Block, others: &Others) -> Vec<Mutant> {
+    let mut found = Vec::new();
+    let mut members = Members::default();
+    {
+        let mut seen = |seen: Seen<'_>| occurrence(block, &seen, &mut found, &mut members);
+        walk(block, others, &mut seen);
+    }
+    for member in block.members() {
+        stated(block, member, &mut found);
+    }
+    for (member, binder) in members.ghost {
+        found.push(Mutant {
+            operator: Operator::Ghost,
+            change: Change::MarkMember {
+                member,
+                binder,
+                mark: Some(Class::Ghost),
+            },
+        });
+    }
+    for (member, binder, operator, mark) in marks(block, &members.given) {
+        found.push(Mutant {
+            operator,
+            change: Change::MarkMember {
+                member,
+                binder,
+                mark,
+            },
+        });
+    }
+    for member in members.erased {
+        found.push(Mutant {
+            operator: Operator::Erased,
+            change: Change::KindMember {
+                member,
+                kind: Kind::Erased,
+            },
+        });
+    }
+    found
+}
+
+/// The changes to whole members the walk finds licences for.
+#[derive(Default)]
+struct Members {
+    /// Binders of definitions their bodies count.
+    ghost: BTreeSet<(Member, usize)>,
+    /// Definitions called where code runs and counts, or whose bodies
+    /// call an action where code runs.
+    erased: BTreeSet<Member>,
+    /// Binders of definitions their bodies give to a counted binder of
+    /// no mark, with the class that binder's type is stated with.
+    given: BTreeSet<(Member, usize, Class)>,
+}
+
+fn term(found: &mut Vec<Mutant>, operator: Operator, at: usize, edit: Edit) {
+    found.push(Mutant {
+        operator,
+        change: Change::Term { at, edit },
+    });
+}
+
+/// The mutants at one occurrence.
+fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &mut Members) {
+    let at = seen.at;
+    term(found, Operator::Poison, at, Edit::Poison);
+    if seen.root
+        && let Some(member) = seen.member
+    {
+        roots(block, seen, member, found);
+    }
+    match seen.form {
+        Form::Function {
+            kind: Kinded::Is(kind),
+            binders,
+            ..
+        } => {
+            let other = match kind {
+                Kind::Runs => Kind::Erased,
+                Kind::Erased | Kind::Tracked => Kind::Runs,
+            };
+            term(found, Operator::Kind, at, Edit::Kind(other));
+            for binder in 0..binders.len() {
+                let mark = match binders.get(binder).mark {
+                    Some(Class::Ghost) => Some(Class::Linear),
+                    _ => Some(Class::Ghost),
+                };
+                term(found, Operator::Mark, at, Edit::Mark { binder, mark });
+            }
+            term(found, Operator::ExtraBinder, at, Edit::ExtraBinder);
+        }
+        Form::Match {
+            branches, default, ..
+        } => {
+            for (number, branch) in branches.iter() {
+                let to = 1 << 20;
+                term(
+                    found,
+                    Operator::BranchNumber,
+                    at,
+                    Edit::BranchNumber { from: number, to },
+                );
+                term(found, Operator::ExtraField, at, Edit::ExtraField { number });
+                if !block.branch_form(branch).hypotheses.is_empty() {
+                    term(found, Operator::Hypothesis, at, Edit::Hypothesis { number });
+                }
+            }
+            if default.is_none()
+                && let Some(Entry {
+                    held: Some((type_, _)),
+                    ..
+                }) = seen.scrutinee
+                && let Some((other, former, parameters, binders)) = former_of(block, type_)
+                && parameters == binders
+                && other.constructors(former).len() == branches.len()
+            {
+                for (number, _) in branches.iter() {
+                    term(found, Operator::DropBranch, at, Edit::DropBranch { number });
+                }
+            }
+            if seen.form_respects() {
+                term(found, Operator::DropRespects, at, Edit::DropRespects);
+            }
+            if seen.runs
+                && let Some(Entry {
+                    origin: Some(origin),
+                    held: Some((type_, _)),
+                    ..
+                }) = seen.scrutinee
+                && holds_at_run(block, type_)
+            {
+                members.ghost.insert(origin);
+            }
+        }
+        Form::Application {
+            function,
+            arguments,
+        } => {
+            let formers: Vec<Option<(usize, Member)>> = arguments
+                .iter()
+                .map(|argument| constructor_of(block, argument))
+                .collect();
+            for left in 0..formers.len() {
+                for right in left + 1..formers.len() {
+                    if let (Some(a), Some(b)) = (formers[left], formers[right])
+                        && a != b
+                    {
+                        term(found, Operator::Swap, at, Edit::Swap { left, right });
+                    }
+                }
+            }
+            if !arguments.is_empty() {
+                term(
+                    found,
+                    Operator::DropArgument,
+                    at,
+                    Edit::DropArgument(arguments.len() - 1),
+                );
+            }
+            let counted_here = seen.runs && is_counted_place(block, seen);
+            if counted_here {
+                doubled(block, seen, function, arguments.len(), found);
+                collapsed(block, seen, function, arguments.len(), found);
+            }
+            if let Form::Mention(target, _) = block.form(function) {
+                if counted_here
+                    && let Target::Own(callee) = target
+                    && seen.member != Some(callee)
+                    && gives_at_run(block, callee)
+                {
+                    members.erased.insert(callee);
+                }
+                if seen.runs
+                    && let Some(member) = seen.member
+                    && resolve(block, target)
+                        .is_some_and(|(other, callee)| other.acts(callee).is_action())
+                {
+                    members.erased.insert(member);
+                }
+            }
+        }
+        Form::Mention(target, _) => {
+            if let Some(former) = seen.in_field
+                && target == Target::Own(former)
+            {
+                term(found, Operator::Negative, at, Edit::Negative);
+            }
+            if let Some(former) = seen.in_constructor
+                && seen.in_field.is_none()
+                && target == Target::Own(former)
+            {
+                term(
+                    found,
+                    Operator::ConstructorResult,
+                    at,
+                    Edit::Other(Other::PoisonType),
+                );
+            }
+            if !seen.in_type
+                && let Some((other, member)) = resolve(block, target)
+                && let Some(Declaration::Constructor { type_, .. }) = other.declaration(member)
+                && !matches!(other.form(type_), Form::FunctionType { .. })
+            {
+                term(found, Operator::Lambda, at, Edit::Lambda);
+            }
+        }
+        Form::Sequence { statements, .. } => {
+            let mut takes = false;
+            for (statement, form) in statements.iter().enumerate() {
+                match form {
+                    SequenceStatement::Take { others, .. } => {
+                        takes = true;
+                        for (to, _) in others.iter() {
+                            term(
+                                found,
+                                Operator::TakeConstructor,
+                                at,
+                                Edit::TakeConstructor { statement, to },
+                            );
+                        }
+                    }
+                    SequenceStatement::Open { .. } => {
+                        term(
+                            found,
+                            Operator::OpenToTake,
+                            at,
+                            Edit::OpenToTake { statement },
+                        );
+                    }
+                    SequenceStatement::Bind { .. } => {
+                        term(found, Operator::BindType, at, Edit::BindType { statement });
+                    }
+                }
+            }
+            if takes && !seen.in_type {
+                term(found, Operator::Applied, at, Edit::Applied);
+            }
+        }
+        Form::Number { type_, .. } => {
+            term(found, Operator::NumberType, at, Edit::NumberType);
+            if let Form::Application { function, .. } = block.form(type_)
+                && let Form::Mention(target, _) = block.form(function)
+                && resolve(block, target).is_some_and(|(other, member)| {
+                    matches!(other.known(member), Some(Known::FixedInteger { .. }))
+                })
+            {
+                term(found, Operator::Huge, at, Edit::Huge);
+            }
+        }
+        Form::Offset { .. } | Form::List { .. } => {
+            term(found, Operator::NumberType, at, Edit::NumberType);
+        }
+        Form::Variable(_) => variable(block, seen, found, members),
+        Form::Sort(..)
+        | Form::FunctionType { .. }
+        | Form::Function {
+            kind: Kinded::Waits(_),
+            ..
+        }
+        | Form::TupleType { .. }
+        | Form::Tuple { .. }
+        | Form::Projection { .. }
+        | Form::Cast { .. }
+        | Form::Ap { .. }
+        | Form::Unknown { .. } => {}
+    }
+    if seen.binder_type
+        && let Some(former) = seen.in_field
+        && sort_class(block, former) == Some(Class::Proposition)
+    {
+        term(
+            found,
+            Operator::FieldNotObjective,
+            at,
+            Edit::Other(Other::PoisonType),
+        );
+    }
+}
+
+/// The mutants at the declared type of a member.
+fn roots(block: &Block, seen: &Seen<'_>, member: Member, found: &mut Vec<Mutant>) {
+    let at = seen.at;
+    if member.index() == 0
+        && let Some(last) = block.members().last()
+        && last != member
+    {
+        term(found, Operator::Undeclared, at, Edit::Own(last));
+    }
+    match (block.declaration(member), seen.form) {
+        (Some(Declaration::External { .. }), Form::Sort(Some(_), _)) => {
+            term(found, Operator::BareType, at, Edit::SortClass(None));
+        }
+        (Some(Declaration::External { .. }), Form::Mention(..)) => {
+            term(found, Operator::DeclaredOnce, at, Edit::Other(Other::Once));
+        }
+        (
+            Some(Declaration::Definition { .. }),
+            Form::FunctionType {
+                kind: Kinded::Is(Kind::Runs),
+                binders,
+                ..
+            },
+        ) => {
+            for binder in 0..binders.len() {
+                let written = binders.get(binder);
+                if written.mark.is_none()
+                    && written.default == luminus_terms::Default::Written
+                    && block.free_range(written.type_) == 0
+                    && holds_at_run(block, written.type_)
+                {
+                    term(found, Operator::Default, at, Edit::Default { binder });
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The mutants at a variable.
+fn variable(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: &mut Members) {
+    let Some(variable) = &seen.variable else {
+        return;
+    };
+    let at = seen.at;
+    if seen.in_type || !seen.runs {
+        return;
+    }
+    term(found, Operator::Tupled, at, Edit::Tupled);
+    let counted = is_counted_place(block, seen) && seen.argument_of.is_some();
+    if counted
+        && let Some(origin) = variable.entry.origin
+        && let Some((type_, _)) = variable.entry.held
+        && holds_at_run(block, type_)
+    {
+        members.ghost.insert(origin);
+    }
+    if counted
+        && let Some(origin) = variable.entry.origin
+        && let Some((callee, position)) = seen.argument_of
+        && let Some((binders, other)) = callee_binders(block, callee)
+        && let Some((None, Some(type_))) = binders.get(position).copied()
+        && let Some((head_block, head_member)) = head(other, type_)
+        && let Some(class) = sort_class(head_block, head_member)
+    {
+        members.given.insert((origin.0, origin.1, class));
+    }
+    if counted
+        && let Some((value, _)) = variable.entry.value
+        && let Form::Application { function, .. } = block.form(value)
+        && let Form::Mention(target, _) = block.form(function)
+        && resolve(block, target).is_some_and(|(other, member)| other.acts(member).is_action())
+    {
+        term(found, Operator::Inline, at, Edit::Inline);
+    }
+    let Some((type_, mark)) = variable.entry.held else {
+        return;
+    };
+    if mark == Some(Class::Ghost) {
+        return;
+    }
+    for (index, near) in &variable.near {
+        let Some((other_type, other_mark)) = near.held else {
+            continue;
+        };
+        if other_type.structure() != type_.structure()
+            || other_mark == Some(Class::Ghost)
+            || near.value.is_some()
+        {
+            continue;
+        }
+        if counted && stated_once(block, type_) && variable.entry.value.is_none() {
+            term(found, Operator::Exchange, at, Edit::Variable(*index));
+        }
+        // Bound by the innermost lambda, and the other around it.
+        if seen.lambdas >= 2
+            && holds_at_run(block, other_type)
+            && variable.entry.lambdas + 1 == seen.lambdas
+            && near.lambdas + 1 < seen.lambdas
+        {
+            term(found, Operator::Capture, at, Edit::Variable(*index));
+        }
+    }
+}
+
+/// Whether an occurrence stands where its value is counted: as an
+/// argument, the callee is a member whose type is a function that runs
+/// and whose binder there is not held `ghost`; otherwise it is no
+/// argument.
+fn is_counted_place(block: &Block, seen: &Seen<'_>) -> bool {
+    let Some((callee, position)) = seen.argument_of else {
+        return true;
+    };
+    let Some((binders, _)) = callee_binders(block, callee) else {
+        return false;
+    };
+    position < binders.len() && binders[position].0 != Some(Class::Ghost)
+}
+
+/// The mark of a binder and its type, where the type is closed.
+type Held = (Option<Class>, Option<Term>);
+
+/// The marks and the closed types of the binders of a member called,
+/// where its type is a function that runs, and the block of the member;
+/// none otherwise.
+fn callee_binders(
+    block: &Block,
+    callee: Term,
+) -> Option<(Vec<Held>, &Block)> {
+    let Form::Mention(target, _) = block.form(callee) else {
+        return None;
+    };
+    let (other, member) = resolve(block, target)?;
+    let declaration = other.declaration(member)?;
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Runs),
+        binders,
+        ..
+    } = other.form(declaration.type_())
+    else {
+        return None;
+    };
+    let binders = (0..binders.len())
+        .map(|index| {
+            let binder = binders.get(index);
+            let closed = (other.free_range(binder.type_) == 0).then_some(binder.type_);
+            (binder.mark, closed)
+        })
+        .collect();
+    Some((binders, other))
+}
+
+/// The former of the constructor an argument mentions, by the address of
+/// its block.
+fn constructor_of(block: &Block, argument: Term) -> Option<(usize, Member)> {
+    let Form::Mention(target, _) = block.form(argument) else {
+        return None;
+    };
+    let (other, member) = resolve(block, target)?;
+    match other.declaration(member)? {
+        Declaration::Constructor { former, .. } => {
+            Some((std::ptr::from_ref(other) as usize, former))
+        }
+        _ => None,
+    }
+}
+
+/// A variable of a type used once, given again where the callee counts
+/// it: the two binders are of one closed type, which the variable is of
+/// since the call stood. Two types are compared by their structure,
+/// which leaves out the sites of their mentions.
+fn doubled(block: &Block, seen: &Seen<'_>, function: Term, count: usize, found: &mut Vec<Mutant>) {
+    let Some((binders, _)) = callee_binders(block, function) else {
+        return;
+    };
+    if binders.len() != count {
+        return;
+    }
+    let counted = |position: usize| binders[position].0 != Some(Class::Ghost);
+    for from in 0..count {
+        let Some(Some((type_, mark))) = seen.held.get(from) else {
+            continue;
+        };
+        if *mark == Some(Class::Ghost) || !stated_once(block, *type_) || !counted(from) {
+            continue;
+        }
+        for to in 0..count {
+            if to != from
+                && counted(to)
+                && let (Some(to_type), Some(from_type)) = (binders[to].1, binders[from].1)
+                && to_type.structure() == from_type.structure()
+            {
+                term(found, Operator::Double, seen.at, Edit::Double { from, to });
+            }
+        }
+    }
+}
+
+/// A call that is one of its arguments alone, where the callee's result
+/// is of the closed type of that binder and another argument is a
+/// variable of a type used once, given to a counted binder.
+fn collapsed(
+    block: &Block,
+    seen: &Seen<'_>,
+    function: Term,
+    count: usize,
+    found: &mut Vec<Mutant>,
+) {
+    let Some((binders, callee)) = callee_binders(block, function) else {
+        return;
+    };
+    let Form::Mention(target, _) = block.form(function) else {
+        return;
+    };
+    let Some((_, member)) = resolve(block, target) else {
+        return;
+    };
+    let Some(declaration) = callee.declaration(member) else {
+        return;
+    };
+    let Form::FunctionType { result, .. } = callee.form(declaration.type_()) else {
+        return;
+    };
+    if binders.len() != count || callee.free_range(result) != 0 {
+        return;
+    }
+    let dropped = (0..count).any(|position| {
+        binders[position].0 != Some(Class::Ghost)
+            && matches!(seen.held.get(position), Some(Some((type_, mark)))
+                if *mark != Some(Class::Ghost) && stated_once(block, *type_))
+    });
+    for kept in 0..count {
+        let Some(type_) = binders[kept].1 else {
+            continue;
+        };
+        let others = (0..count)
+            .filter(|position| *position != kept)
+            .any(|position| {
+                binders[position].0 != Some(Class::Ghost)
+                    && matches!(seen.held.get(position), Some(Some((type_, mark)))
+                    if *mark != Some(Class::Ghost) && stated_once(block, *type_))
+            });
+        if dropped && others && type_.structure() == result.structure() {
+            term(found, Operator::Collapse, seen.at, Edit::Collapse(kept));
+        }
+    }
+}
+
+/// The member a closed type mentions at its head.
+fn head(block: &Block, type_: Term) -> Option<(&Block, Member)> {
+    let head = match block.form(type_) {
+        Form::Application { function, .. } => function,
+        _ => type_,
+    };
+    let Form::Mention(target, _) = block.form(head) else {
+        return None;
+    };
+    resolve(block, target)
+}
+
+/// The former a closed type is of, with its block, its parameters and
+/// its binders.
+fn former_of(block: &Block, type_: Term) -> Option<(&Block, Member, u32, u32)> {
+    let (other, member) = head(block, type_)?;
+    let Some(Declaration::Former { type_, parameters }) = other.declaration(member) else {
+        return None;
+    };
+    let binders = match other.form(type_) {
+        Form::FunctionType { binders, .. } => binders.len() as u32,
+        _ => 0,
+    };
+    Some((other, member, parameters, binders))
+}
+
+/// The class the sort of a member's declared type states, past every
+/// binder.
+fn sort_class(block: &Block, member: Member) -> Option<Class> {
+    let mut result = block.declaration(member)?.type_();
+    while let Form::FunctionType { result: inner, .. } = block.form(result) {
+        result = inner;
+    }
+    match block.form(result) {
+        Form::Sort(class, _) => class,
+        _ => None,
+    }
+}
+
+/// Whether a closed type's values exist where code runs: its head is a
+/// former or a declared member stated `free` or `linear`. A `type` of no
+/// class stated may be erased.
+fn holds_at_run(block: &Block, type_: Term) -> bool {
+    let Some((other, member)) = head(block, type_) else {
+        return false;
+    };
+    matches!(
+        other.declaration(member),
+        Some(Declaration::Former { .. } | Declaration::External { .. })
+    ) && matches!(sort_class(other, member), Some(Class::Free | Class::Linear))
+}
+
+/// Whether a definition of the block is a function that runs whose
+/// result, a closed type, holds values where code runs.
+fn gives_at_run(block: &Block, member: Member) -> bool {
+    let Some(Declaration::Definition { type_, .. }) = block.declaration(member) else {
+        return false;
+    };
+    let Form::FunctionType {
+        kind: Kinded::Is(Kind::Runs),
+        result,
+        ..
+    } = block.form(type_)
+    else {
+        return false;
+    };
+    block.free_range(result) == 0 && holds_at_run(block, result)
+}
+
+/// Whether a closed type is of a member whose declared sort is stated
+/// used once.
+fn stated_once(block: &Block, type_: Term) -> bool {
+    let Some((other, member)) = head(block, type_) else {
+        return false;
+    };
+    matches!(
+        other.declaration(member),
+        Some(Declaration::Former { .. } | Declaration::External { .. })
+    ) && matches!(
+        sort_class(other, member),
+        Some(Class::Linear | Class::Tracked)
+    )
+}
+
+/// The changes to the mark of a binder of a definition, with their
+/// licences: the definition's type is a function type that runs and its
+/// body a function, and the binder's type is closed.
+fn marks(
+    block: &Block,
+    given: &BTreeSet<(Member, usize, Class)>,
+) -> Vec<(Member, usize, Operator, Option<Class>)> {
+    let mut found = Vec::new();
+    for member in block.members() {
+        let Some(Declaration::Definition { type_, body }) = block.declaration(member) else {
+            continue;
+        };
+        let (
+            Form::FunctionType {
+                kind: Kinded::Is(Kind::Runs),
+                binders,
+                ..
+            },
+            Form::Function { .. },
+        ) = (block.form(type_), block.form(body))
+        else {
+            continue;
+        };
+        for binder in 0..binders.len() {
+            let written = binders.get(binder);
+            if block.free_range(written.type_) != 0 {
+                continue;
+            }
+            let class =
+                head(block, written.type_).and_then(|(other, member)| sort_class(other, member));
+            let once = matches!(class, Some(Class::Linear | Class::Tracked));
+            let gives = |to: Class| given.contains(&(member, binder, to));
+            match written.mark {
+                None if once => {
+                    found.push((member, binder, Operator::MarkFree, Some(Class::Free)));
+                }
+                _ => {}
+            }
+            if written.mark.is_none()
+                && class == Some(Class::Linear)
+                && (gives(Class::Linear) || gives(Class::Free))
+            {
+                found.push((member, binder, Operator::MarkTracked, Some(Class::Tracked)));
+            }
+            if written.mark.is_none() && class == Some(Class::Free) && gives(Class::Free) {
+                found.push((member, binder, Operator::MarkLinear, Some(Class::Linear)));
+            }
+            if written.mark == Some(Class::Ghost) && once {
+                found.push((member, binder, Operator::Unghost, None));
+            }
+        }
+    }
+    found
+}
+
+/// The mutants of what a block states of a member.
+fn stated(block: &Block, member: Member, found: &mut Vec<Mutant>) {
+    let push = |found: &mut Vec<Mutant>, operator, change| found.push(Mutant { operator, change });
+    match block.declaration(member) {
+        Some(Declaration::Definition { type_, .. }) => {
+            let acts = match block.acts(member) {
+                Acts::No => Acts::Yes {
+                    rank: std::num::NonZeroU32::MIN,
+                },
+                Acts::Yes { .. } => Acts::No,
+            };
+            push(found, Operator::Acts, Change::Acts(member, acts));
+            if block
+                .termination(member)
+                .is_some_and(|termination| !termination.order.is_empty())
+            {
+                push(
+                    found,
+                    Operator::Order,
+                    Change::Order(member, Box::default()),
+                );
+            }
+            if !block.gives_proof(member) && gives_natural(block, type_) {
+                push(found, Operator::GivesProof, Change::GivesProof(member));
+            }
+        }
+        Some(Declaration::External { type_, .. }) => {
+            if !block.gives_proof(member) && gives_natural(block, type_) {
+                push(found, Operator::GivesProof, Change::GivesProof(member));
+            }
+        }
+        Some(Declaration::Former { type_, .. }) => {
+            let known = match block.known(member) {
+                Some(Known::Unit) => Some(Known::Empty),
+                Some(Known::Empty) => Some(Known::Unit),
+                None if block.constructors(member).len() >= 2 => Some(Known::Unit),
+                _ => None,
+            };
+            if let Some(known) = known {
+                push(found, Operator::Known, Change::Known(member, Some(known)));
+            }
+            let binders = match block.form(type_) {
+                Form::FunctionType { binders, .. } => binders.len() as u32,
+                _ => 0,
+            };
+            push(
+                found,
+                Operator::Parameters,
+                Change::Parameters(member, binders + 1),
+            );
+        }
+        Some(Declaration::Constructor { .. } | Declaration::Declared { .. }) | None => {}
+    }
+    if member.index() == 0 {
+        push(found, Operator::OwnRule, Change::OwnRule(member));
+    }
+}
+
+/// Whether the result of a type, past every binder, is the `Natural`.
+fn gives_natural(block: &Block, type_: Term) -> bool {
+    let mut result = type_;
+    while let Form::FunctionType { result: inner, .. } = block.form(result) {
+        result = inner;
+    }
+    let Form::Mention(target, _) = block.form(result) else {
+        return false;
+    };
+    resolve(block, target)
+        .is_some_and(|(other, member)| other.known(member) == Some(Known::Natural))
+}
+
+/// The member stated `Unit` among blocks, to write a hypothesis with.
+pub fn unit_of(blocks: &[Arc<Block>]) -> Option<(Arc<Block>, Member)> {
+    blocks.iter().find_map(|block| {
+        block
+            .members()
+            .find(|member| block.known(*member) == Some(Known::Unit))
+            .map(|member| (Arc::clone(block), member))
+    })
+}

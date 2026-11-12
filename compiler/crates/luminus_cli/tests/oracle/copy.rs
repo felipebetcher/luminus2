@@ -1,0 +1,1121 @@
+//! A frozen block written again into a builder, with one change.
+//!
+//! The copy reads the block through `Read` and writes each member, each
+//! term and each thing the block states with the builder, in the order
+//! of the clock of the block, so that each is written at the position it
+//! was: a declaration, a body and a cycle closed each advance the clock
+//! once. Its terms are walked in one order, and each occurrence of a
+//! term has its number in it: a change names the occurrence it is made
+//! at, since a term of a block is shared and only one of its occurrences
+//! is changed. A site is mapped to a new one once, and a path is written
+//! again from its parent and the site it reads. What the block states of
+//! its levels is not copied: the kernel derives it.
+//!
+//! Every form, every declaration and every statement is matched with no
+//! rest, so a form or a stated thing added to the terms does not compile
+//! here until the copy writes it.
+//!
+//! Time: O(the occurrences of the terms of the block). Space: the block
+//! written again, and a word for each site.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use luminus_terms::{
+    Binder, Block, Bound, Branch, Class, Declaration, Default, Form, Kind, Kinded, Known, Measure,
+    Member, Name, Never, Read, SequenceStatement, Site, Target, Term, TermBuilder, Variable,
+};
+
+/// A member of another block an edit writes a mention of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Other {
+    /// `Poison`, a `free Type` nothing else is.
+    PoisonType,
+    /// `Once`, a `linear Type`.
+    Once,
+}
+
+/// A change at one occurrence of a term.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// The term is `poison`, of a type nothing else has.
+    Poison,
+    /// The term is a mention of a member of the block of `poison`.
+    Other(Other),
+    /// The term is a mention of a member of the block.
+    Own(Member),
+    /// A function or a function type of another kind.
+    Kind(Kind),
+    /// A binder of a function or a function type with another mark.
+    Mark { binder: usize, mark: Option<Class> },
+    /// A binder of a function type given the default the checker finds.
+    Default { binder: usize },
+    /// A function with one binder more than it has, of type `Poison`.
+    ExtraBinder,
+    /// The branch of a `match` for one constructor given to another.
+    BranchNumber { from: u32, to: u32 },
+    /// The branch of a `match` for a constructor binds one name more
+    /// than the constructor has fields.
+    ExtraField { number: u32 },
+    /// The type a branch states for its first hypothesis is `unit`.
+    Hypothesis { number: u32 },
+    /// A `match` without the branch of a constructor.
+    DropBranch { number: u32 },
+    /// A `match` without its proof that related values give one value.
+    DropRespects,
+    /// Two arguments of a call trade places.
+    Swap { left: usize, right: usize },
+    /// An argument of a call is a second copy of another.
+    Double { from: usize, to: usize },
+    /// A call without one of its arguments.
+    DropArgument(usize),
+    /// A call is one of its arguments alone.
+    Collapse(usize),
+    /// A mention, in a field of a constructor, of the former of the
+    /// constructor, written as a function from it to it.
+    Negative,
+    /// The term is the body of a function from `Poison`.
+    Lambda,
+    /// The term is called with no argument.
+    Applied,
+    /// The term is the first field of a tuple of it alone.
+    Tupled,
+    /// A statement that takes a value apart takes it as another
+    /// constructor.
+    TakeConstructor { statement: usize, to: u32 },
+    /// A statement that opens a record takes it apart as the first
+    /// constructor of a `type`.
+    OpenToTake { statement: usize },
+    /// A statement that binds a name states the type `Poison` for it.
+    BindType { statement: usize },
+    /// A number or a list stated at the type `Poison`.
+    NumberType,
+    /// A number of 97 bits.
+    Huge,
+    /// A variable bound by a statement to a value is that value.
+    Inline,
+    /// A variable is the variable of another binder, by its index here.
+    Variable(u32),
+    /// A sort of another class.
+    SortClass(Option<Class>),
+}
+
+/// The one change of a copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// None: the copy is the block.
+    Nothing,
+    /// An edit at the occurrence of that number.
+    Term { at: usize, edit: Edit },
+    /// A definition stated to be an action or not.
+    Acts(Member, luminus_terms::Acts),
+    /// A definition stated to end by another list.
+    Order(Member, Box<[Measure]>),
+    /// A member stated to give a proof.
+    GivesProof(Member),
+    /// A member stated to be another name the rules know.
+    Known(Member, Option<Known>),
+    /// The block states it reads a rule of computation of one of its own
+    /// members.
+    OwnRule(Member),
+    /// A former states another number of parameters.
+    Parameters(Member, u32),
+    /// Every name of a binder is another: nothing reads one, so the
+    /// block stands as it did.
+    Names,
+    /// A binder of a definition held with another mark, in its type and
+    /// in its body alike.
+    MarkMember {
+        member: Member,
+        binder: usize,
+        mark: Option<Class>,
+    },
+    /// A definition of another kind, in its type and in its body alike.
+    KindMember { member: Member, kind: Kind },
+}
+
+/// Members of other blocks the edits write.
+#[derive(Clone)]
+pub struct Others {
+    pub poison: (Arc<Block>, Member),
+    pub poison_type: (Arc<Block>, Member),
+    pub once: (Arc<Block>, Member),
+    pub unit: Option<(Arc<Block>, Member)>,
+}
+
+/// What the copy knows of a binder open in the block.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry {
+    variable: Variable,
+    /// Its type and its mark, where its type is closed.
+    pub held: Option<(Term, Option<Class>)>,
+    /// The value a statement binds it to, and how many binders stand
+    /// around the value.
+    pub value: Option<(Term, usize)>,
+    /// The member whose body binds it as its binder of that position.
+    pub origin: Option<(Member, usize)>,
+    /// How many bodies of functions stand around it.
+    pub lambdas: usize,
+}
+
+/// A variable the walk sees.
+#[derive(Clone, Debug)]
+pub struct VariableSeen {
+    pub entry: Entry,
+    /// The other binders, the nearest first, each with its index here.
+    pub near: Vec<(u32, Entry)>,
+}
+
+/// How many binders around a variable are shown with it.
+const NEAR: usize = 16;
+
+/// What the walk sees at an occurrence, for whoever chooses where to
+/// change a block.
+pub struct Seen<'b> {
+    pub at: usize,
+    pub form: Form<'b, Never>,
+    /// The member whose terms hold it; none for a rule the block states.
+    pub member: Option<Member>,
+    /// Whether the occurrence stands in a type: the type of a member or
+    /// of a binder, a result type, a motive, a hypothesis.
+    pub in_type: bool,
+    /// The former of the constructor in whose type it stands, where it
+    /// stands in the type of a field.
+    pub in_field: Option<Member>,
+    /// Whether it is the whole type of a binder.
+    pub binder_type: bool,
+    /// Whether it is the whole declared type of its member.
+    pub root: bool,
+    /// The former of the constructor in whose type it stands.
+    pub in_constructor: Option<Member>,
+    /// Where it is an argument of a call: the callee and its position.
+    pub argument_of: Option<(Term, usize)>,
+    /// For a `match` on a variable, what is known of its binder.
+    pub scrutinee: Option<Entry>,
+    /// Whether it stands in the body of a function that runs, and in no
+    /// type.
+    pub runs: bool,
+    /// How many bodies of functions stand around it.
+    pub lambdas: usize,
+    /// For a call, each argument that is a variable: the type and the
+    /// mark of its binder, where the binder states a type that sees no
+    /// other binder.
+    pub held: Vec<Option<(Term, Option<Class>)>>,
+    /// For a variable, what is known of its binder and those near.
+    pub variable: Option<VariableSeen>,
+}
+
+impl Seen<'_> {
+    /// Whether the occurrence is a `match` that holds the proof that
+    /// related values give one value.
+    pub fn form_respects(&self) -> bool {
+        matches!(
+            self.form,
+            Form::Match {
+                respects: Some(_),
+                ..
+            }
+        )
+    }
+}
+
+/// A copy in work.
+pub struct Copy<'b> {
+    from: &'b Block,
+    pub builder: TermBuilder,
+    change: Change,
+    others: Others,
+    sites: HashMap<Site, Site>,
+    names: HashMap<Name, Name>,
+    /// Each binder open in the block, the innermost last.
+    scope: Vec<Entry>,
+    /// The kind of each function whose body is walked, the innermost
+    /// last.
+    kinds: Vec<Kind>,
+    /// The type written for each member declared ahead, which its
+    /// declaration writes again.
+    ahead: HashMap<Member, Term>,
+    /// The number of the next occurrence.
+    next: usize,
+    member: Option<Member>,
+    in_type: u32,
+    in_constructor: Option<Member>,
+    /// How many binder types it stands in.
+    in_binder: u32,
+    /// Whether the next occurrence is the whole type of a binder.
+    binder_type: bool,
+    /// Whether the next occurrence is the whole declared type.
+    root_next: bool,
+    /// Where the next occurrence is an argument of a call.
+    argument_next: Option<(Term, usize)>,
+    /// An edit for the next occurrence, where the change is to a member.
+    forced: Option<Edit>,
+    /// The binders of the body of a member, where the next function is
+    /// that body.
+    body_of: Option<Member>,
+    /// Whoever looks at each occurrence.
+    seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
+}
+
+/// Copies a block with one change. Freezing what it gives may fail, where
+/// the change leaves a term that no builder can freeze.
+pub fn copy(from: &Block, change: Change, others: &Others) -> TermBuilder {
+    let mut copy = Copy::new(from, change, others.clone(), None);
+    copy.members();
+    copy.builder
+}
+
+/// Walks a block as `copy` does, and shows each occurrence.
+pub fn walk<'b>(from: &'b Block, others: &Others, seen: &'b mut dyn FnMut(Seen<'b>)) {
+    let mut copy = Copy::new(from, Change::Nothing, others.clone(), Some(seen));
+    copy.members();
+}
+
+/// The block and the member a target names, seen from a block.
+pub fn resolve(block: &Block, target: Target) -> Option<(&Block, Member)> {
+    match target {
+        Target::Own(member) => Some((block, member)),
+        Target::Imported(import) => {
+            let (other, member) = block.imported(import);
+            Some((other.as_ref(), member))
+        }
+    }
+}
+
+impl<'b> Copy<'b> {
+    fn new(
+        from: &'b Block,
+        change: Change,
+        others: Others,
+        seen: Option<&'b mut dyn FnMut(Seen<'b>)>,
+    ) -> Self {
+        Self {
+            from,
+            builder: TermBuilder::new(),
+            change,
+            others,
+            sites: HashMap::new(),
+            names: HashMap::new(),
+            scope: Vec::new(),
+            kinds: Vec::new(),
+            ahead: HashMap::new(),
+            next: 0,
+            member: None,
+            in_type: 0,
+            in_constructor: None,
+            in_binder: 0,
+            binder_type: false,
+            root_next: false,
+            argument_next: None,
+            forced: None,
+            body_of: None,
+            seen,
+        }
+    }
+
+    /// Writes every member, in the order of the clock.
+    fn members(&mut self) {
+        let from = self.from;
+        let members: Vec<Member> = from.members().collect();
+        for _ in &members {
+            self.builder.reserve();
+        }
+        // Each event at its position: a declaration, a body, a cycle.
+        let mut events: Vec<(u32, Event)> = Vec::new();
+        let mut cycles: HashMap<u32, Vec<Member>> = HashMap::new();
+        for &member in &members {
+            let written = from
+                .written(member)
+                .expect("a member of a block is written");
+            if written.declared < written.defined {
+                events.push((written.declared, Event::Ahead(member)));
+            }
+            events.push((written.defined, Event::Declare(member)));
+            if let Some(termination) = from.termination(member) {
+                cycles.entry(termination.closed).or_default().push(member);
+            }
+        }
+        for (closed, cycle) in cycles {
+            events.push((closed, Event::Close(cycle)));
+        }
+        events.sort_by_key(|(position, _)| *position);
+        for (position, event) in events {
+            assert_eq!(
+                self.builder.clock() + 1,
+                position,
+                "the clock of a block advances once at each event"
+            );
+            match event {
+                Event::Ahead(member) => {
+                    let type_ = self.root(member, from.declaration(member).unwrap().type_());
+                    self.ahead.insert(member, type_);
+                    self.builder.declare_ahead(member, type_);
+                }
+                Event::Declare(member) => self.declare(member),
+                Event::Close(cycle) => {
+                    let orders: Vec<(Member, Box<[Measure]>)> = cycle
+                        .iter()
+                        .map(|member| {
+                            let order = match &self.change {
+                                Change::Order(changed, order) if changed == member => order.clone(),
+                                _ => from.termination(*member).unwrap().order.clone(),
+                            };
+                            (*member, order)
+                        })
+                        .collect();
+                    let cycle: Vec<(Member, &[Measure])> = orders
+                        .iter()
+                        .map(|(member, order)| (*member, &order[..]))
+                        .collect();
+                    self.builder.close_cycle(&cycle);
+                }
+            }
+        }
+        for &member in &members {
+            let acts = match self.change {
+                Change::Acts(changed, acts) if changed == member => acts,
+                _ => from.acts(member),
+            };
+            if matches!(
+                from.declaration(member),
+                Some(Declaration::Definition { .. })
+            ) {
+                self.builder.set_acts(member, acts);
+            }
+            let gives = from.gives_proof(member) || self.change == Change::GivesProof(member);
+            self.builder.state_gives_proof(member, gives);
+            let known = match &self.change {
+                Change::Known(changed, known) if *changed == member => *known,
+                _ => from.known(member).map(|known| self.known(known)),
+            };
+            self.builder.state_known(member, known);
+        }
+        for rule in from.rules() {
+            self.member = None;
+            let rule = self.term(*rule);
+            self.builder.state_rule(rule);
+        }
+        if let Change::OwnRule(member) = self.change {
+            let rule = self.builder.mention(Target::Own(member), None);
+            self.builder.state_rule(rule);
+        }
+    }
+
+    /// The edit a change to a member makes at the root of its type or of
+    /// its body.
+    fn member_edit(&self, member: Member) -> Option<Edit> {
+        match self.change {
+            Change::MarkMember {
+                member: changed,
+                binder,
+                mark,
+            } if changed == member => Some(Edit::Mark { binder, mark }),
+            Change::KindMember {
+                member: changed,
+                kind,
+            } if changed == member => Some(Edit::Kind(kind)),
+            _ => None,
+        }
+    }
+
+    /// Declares a member as the block declares it.
+    fn declare(&mut self, member: Member) {
+        let from = self.from;
+        match from
+            .declaration(member)
+            .expect("a member of a block is declared")
+        {
+            Declaration::Declared { .. } => unreachable!("a frozen block defines every member"),
+            Declaration::Definition { type_, body } => {
+                let type_ = self.root(member, type_);
+                self.member = Some(member);
+                self.forced = self.member_edit(member);
+                self.body_of = Some(member);
+                let body = self.term(body);
+                self.body_of = None;
+                self.builder.define(member, type_, body);
+            }
+            Declaration::External { type_, mark } => {
+                let type_ = self.root(member, type_);
+                self.builder.external_held(member, type_, mark);
+            }
+            Declaration::Former { type_, parameters } => {
+                let type_ = self.root(member, type_);
+                let parameters = match self.change {
+                    Change::Parameters(changed, parameters) if changed == member => parameters,
+                    _ => parameters,
+                };
+                self.builder.former(member, type_, parameters);
+            }
+            Declaration::Constructor {
+                type_,
+                former,
+                number: _,
+            } => {
+                self.in_constructor = Some(former);
+                let type_ = self.root(member, type_);
+                self.in_constructor = None;
+                self.builder.constructor(member, former, type_);
+            }
+        }
+    }
+
+    /// The type of a member, written once where it was declared ahead.
+    fn root(&mut self, member: Member, type_: Term) -> Term {
+        self.member = Some(member);
+        if let Some(written) = self.ahead.get(&member) {
+            return *written;
+        }
+        self.forced = self.member_edit(member);
+        self.root_next = true;
+        self.typed(|copy| copy.term(type_))
+    }
+
+    fn typed<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.in_type += 1;
+        let written = write(self);
+        self.in_type -= 1;
+        written
+    }
+
+    fn name(&mut self, name: Option<Name>) -> Option<Name> {
+        let name = name?;
+        if let Some(copied) = self.names.get(&name) {
+            return Some(*copied);
+        }
+        let copied = if self.change == Change::Names {
+            let text = format!("renamed_{}", self.names.len());
+            self.builder.name(&text)
+        } else {
+            self.builder.name(self.from.text(name))
+        };
+        self.names.insert(name, copied);
+        Some(copied)
+    }
+
+    fn site(&mut self, site: Site) -> Site {
+        if let Some(copied) = self.sites.get(&site) {
+            return *copied;
+        }
+        let copied = match self.from.path(site) {
+            Some((parent, inner)) => {
+                let parent = self.site(parent);
+                TermBuilder::path(&mut self.builder, parent, inner)
+            }
+            None => self.builder.site(),
+        };
+        self.sites.insert(site, copied);
+        copied
+    }
+
+    fn target(&mut self, target: Target) -> Target {
+        match target {
+            Target::Own(member) => Target::Own(member),
+            Target::Imported(import) => {
+                let (block, member) = self.from.imported(import);
+                let block = Arc::clone(block);
+                self.builder.import(&block, member)
+            }
+        }
+    }
+
+    fn known(&mut self, known: Known) -> Known {
+        match known {
+            Known::Unit => Known::Unit,
+            Known::Empty => Known::Empty,
+            Known::Equal { unit, empty } => Known::Equal {
+                unit: self.target(unit),
+                empty: self.target(empty),
+            },
+            Known::Equivalent => Known::Equivalent,
+            Known::Quotient { equivalent } => Known::Quotient {
+                equivalent: self.target(equivalent),
+            },
+            Known::Objective => Known::Objective,
+            Known::Computes { equal } => Known::Computes {
+                equal: self.target(equal),
+            },
+            Known::Natural => Known::Natural,
+            Known::Integer { natural } => Known::Integer {
+                natural: self.target(natural),
+            },
+            Known::List => Known::List,
+            Known::Sign => Known::Sign,
+            Known::Width => Known::Width,
+            Known::FixedInteger { sign, width } => Known::FixedInteger {
+                sign: self.target(sign),
+                width: self.target(width),
+            },
+            Known::Computed(computed) => {
+                Known::Computed(computed.renamed(|target| self.target(target)))
+            }
+        }
+    }
+
+    fn mention_of(&mut self, (block, member): (Arc<Block>, Member)) -> Term {
+        let target = self.builder.import(&block, member);
+        let site = block.has_levels().then(|| self.builder.site());
+        self.builder.mention(target, site)
+    }
+
+    fn other(&mut self, other: Other) -> Term {
+        let member = match other {
+            Other::PoisonType => self.others.poison_type.clone(),
+            Other::Once => self.others.once.clone(),
+        };
+        self.mention_of(member)
+    }
+
+    /// The edit at this occurrence, where the change is one.
+    fn edit_here(&mut self, at: usize) -> Option<Edit> {
+        if let Some(forced) = self.forced.take() {
+            return Some(forced);
+        }
+        match &self.change {
+            Change::Term { at: here, edit } if *here == at => Some(edit.clone()),
+            _ => None,
+        }
+    }
+
+    fn bind(&mut self) -> Variable {
+        self.bind_entry(None, None)
+    }
+
+    /// Opens a binder of the block, with what is known of it.
+    fn bind_entry(
+        &mut self,
+        held: Option<(Term, Option<Class>)>,
+        value: Option<(Term, usize)>,
+    ) -> Variable {
+        let variable = self.builder.bind();
+        self.scope.push(Entry {
+            variable,
+            held,
+            value,
+            origin: None,
+            lambdas: self.kinds.len(),
+        });
+        variable
+    }
+
+    fn variable_seen(&self, index: u32) -> VariableSeen {
+        let length = self.scope.len();
+        let entry = self.scope[length - 1 - index as usize];
+        let near = (0..length.min(NEAR) as u32)
+            .filter(|other| *other != index)
+            .map(|other| (other, self.scope[length - 1 - other as usize]))
+            .collect();
+        VariableSeen { entry, near }
+    }
+
+    /// Copies a term at the depth it stands at.
+    pub fn term(&mut self, term: Term) -> Term {
+        let at = self.next;
+        self.next += 1;
+        let from = self.from;
+        let form = from.form(term);
+        let binder_type = std::mem::replace(&mut self.binder_type, false);
+        let root = std::mem::replace(&mut self.root_next, false);
+        let argument_of = self.argument_next.take();
+        let body_of = self.body_of.take();
+        if self.seen.is_some() {
+            let held = match form {
+                Form::Application { arguments, .. } => arguments
+                    .iter()
+                    .map(|argument| match from.form(argument) {
+                        Form::Variable(index) => {
+                            self.scope[self.scope.len() - 1 - index as usize].held
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let variable = match form {
+                Form::Variable(index) => Some(self.variable_seen(index)),
+                _ => None,
+            };
+            let scrutinee = match form {
+                Form::Match { scrutinee, .. } => match from.form(scrutinee) {
+                    Form::Variable(index) => {
+                        Some(self.scope[self.scope.len() - 1 - index as usize])
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let runs = self.in_type == 0 && self.kinds.last() == Some(&Kind::Runs);
+            let seen = Seen {
+                root,
+                in_constructor: self.in_constructor,
+                argument_of,
+                scrutinee,
+                at,
+                form,
+                member: self.member,
+                in_type: self.in_type > 0,
+                in_field: self.in_constructor.filter(|_| self.in_binder > 0),
+                binder_type,
+                runs,
+                lambdas: self.kinds.len(),
+                held,
+                variable,
+            };
+            if let Some(look) = self.seen.as_mut() {
+                look(seen);
+            }
+        }
+        let edit = self.edit_here(at);
+        match &edit {
+            Some(Edit::Poison) => return self.mention_of(self.others.poison.clone()),
+            Some(Edit::Other(other)) => return self.other(*other),
+            Some(Edit::Own(member)) => return self.builder.mention(Target::Own(*member), None),
+            Some(Edit::Lambda) => {
+                let type_ = self.other(Other::PoisonType);
+                let variable = self.builder.bind();
+                let body = self.form(form, None, None);
+                return self
+                    .builder
+                    .function(Kind::Runs, &[(variable, plain(type_))], body);
+            }
+            Some(Edit::Applied) => {
+                let function = self.form(form, None, None);
+                return self.builder.application(function, &[]);
+            }
+            Some(Edit::Tupled) => {
+                let field = self.form(form, None, None);
+                let tuple = self.builder.tuple(&[field]);
+                return self.builder.projection(tuple, 0);
+            }
+            _ => {}
+        }
+        self.form(form, edit, body_of)
+    }
+
+    /// Copies a form, with the edit made at it.
+    fn form(&mut self, form: Form<'b, Never>, edit: Option<Edit>, body_of: Option<Member>) -> Term {
+        let from = self.from;
+        match form {
+            Form::Variable(index) => {
+                if edit == Some(Edit::Inline) {
+                    let entry = self.scope[self.scope.len() - 1 - index as usize];
+                    if let Some((value, depth)) = entry.value {
+                        let deeper = self.scope.split_off(depth);
+                        let written = self.term(value);
+                        self.scope.extend(deeper);
+                        return written;
+                    }
+                }
+                let index = match edit {
+                    Some(Edit::Variable(other)) => other,
+                    _ => index,
+                };
+                let entry = self.scope[self.scope.len() - 1 - index as usize];
+                self.builder.variable(entry.variable)
+            }
+            Form::Mention(target, site) => {
+                let target = self.target(target);
+                let site = site.map(|site| self.site(site));
+                let mention = self.builder.mention(target, site);
+                if edit == Some(Edit::Negative) {
+                    let variable = self.builder.bind();
+                    let binder = plain(mention);
+                    return self
+                        .builder
+                        .function_type(Kind::Runs, &[(variable, binder)], mention);
+                }
+                mention
+            }
+            Form::Sort(class, site) => {
+                let site = self.site(site);
+                let class = match edit {
+                    Some(Edit::SortClass(class)) => class,
+                    _ => class,
+                };
+                self.builder.sort(class, site)
+            }
+            Form::FunctionType {
+                kind,
+                binders,
+                result,
+            } => {
+                let kind = kind_of(kind, edit.as_ref());
+                let binders = self.typed(|copy| {
+                    copy.binders(
+                        (0..binders.len()).map(|index| binders.get(index)),
+                        edit.as_ref(),
+                        None,
+                    )
+                });
+                let result = self.typed(|copy| copy.term(result));
+                self.close(binders.len());
+                self.builder.function_type(kind, &binders, result)
+            }
+            Form::Function {
+                kind,
+                binders,
+                body,
+            } => {
+                let kind = kind_of(kind, edit.as_ref());
+                let mut written = self.typed(|copy| {
+                    copy.binders(
+                        (0..binders.len()).map(|index| binders.get(index)),
+                        edit.as_ref(),
+                        body_of,
+                    )
+                });
+                if edit == Some(Edit::ExtraBinder) {
+                    // A binder no term of the block reads.
+                    let type_ = self.other(Other::PoisonType);
+                    written.push((self.builder.bind(), plain(type_)));
+                }
+                self.kinds.push(kind);
+                let body = self.term(body);
+                self.kinds.pop();
+                self.close(binders.len());
+                self.builder.function(kind, &written, body)
+            }
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                let callee = function;
+                let function = self.term(function);
+                let mut written = Vec::new();
+                for (position, argument) in arguments.iter().enumerate() {
+                    self.argument_next = Some((callee, position));
+                    written.push(self.term(argument));
+                }
+                match edit {
+                    Some(Edit::Swap { left, right }) => written.swap(left, right),
+                    Some(Edit::Double { from, to }) => written[to] = written[from],
+                    Some(Edit::DropArgument(dropped)) => {
+                        written.remove(dropped);
+                    }
+                    Some(Edit::Collapse(kept)) => return written[kept],
+                    _ => {}
+                }
+                self.builder.application(function, &written)
+            }
+            Form::Match {
+                scrutinee,
+                motive,
+                branches,
+                default,
+                respects,
+            } => {
+                let scrutinee = self.term(scrutinee);
+                let motive = self.typed(|copy| copy.branch(motive, None));
+                let mut written = Vec::new();
+                for (number, branch) in branches.iter() {
+                    let copied = self.branch(branch, edit.clone().map(|edit| (number, edit)));
+                    let number = match edit {
+                        Some(Edit::BranchNumber { from, to }) if from == number => to,
+                        _ => number,
+                    };
+                    if edit != Some(Edit::DropBranch { number }) {
+                        written.push((number, copied));
+                    }
+                }
+                let default = default.map(|branch| self.branch(branch, None));
+                let respects = respects.map(|branch| self.branch(branch, None));
+                let respects = respects.filter(|_| edit != Some(Edit::DropRespects));
+                self.builder
+                    .match_respecting(scrutinee, motive, &written, default, respects)
+            }
+            Form::Sequence { statements, result } => {
+                let mut bound = Vec::new();
+                let mut names = Vec::new();
+                for (position, statement) in statements.iter().enumerate() {
+                    match statement {
+                        SequenceStatement::Bind {
+                            type_,
+                            name,
+                            mark,
+                            value,
+                        } => {
+                            let type_written = self.typed(|copy| copy.term(type_));
+                            let type_written = if edit
+                                == Some(Edit::BindType {
+                                    statement: position,
+                                }) {
+                                self.other(Other::PoisonType)
+                            } else {
+                                type_written
+                            };
+                            let depth = self.scope.len();
+                            let value_written = self.term(value);
+                            let held = (from.free_range(type_) == 0).then_some((type_, mark));
+                            let variable = self.bind_entry(held, Some((value, depth)));
+                            names.push((variable, self.name(name)));
+                            bound.push(Bound::Bind {
+                                type_: type_written,
+                                mark,
+                                value: value_written,
+                            });
+                        }
+                        SequenceStatement::Open {
+                            value,
+                            names: opened,
+                        } => {
+                            let value = self.term(value);
+                            for index in 0..opened.len() {
+                                let variable = self.bind();
+                                names.push((variable, self.name(opened.get(index))));
+                            }
+                            let count = opened.len() as u32;
+                            bound.push(
+                                if edit
+                                    == Some(Edit::OpenToTake {
+                                        statement: position,
+                                    })
+                                {
+                                    Bound::Take {
+                                        value,
+                                        constructor: 0,
+                                        count,
+                                        hypotheses: Vec::new(),
+                                        others: Vec::new(),
+                                        default: None,
+                                    }
+                                } else {
+                                    Bound::Open { value, count }
+                                },
+                            );
+                        }
+                        SequenceStatement::Take {
+                            value,
+                            constructor,
+                            names: taken,
+                            hypotheses,
+                            others,
+                            default,
+                        } => {
+                            let value = self.term(value);
+                            let others: Vec<(u32, Branch)> = others
+                                .iter()
+                                .map(|(number, branch)| (number, self.branch(branch, None)))
+                                .collect();
+                            let default = default.map(|branch| self.branch(branch, None));
+                            let fields = taken.len() - hypotheses.len();
+                            for index in 0..fields {
+                                let variable = self.bind();
+                                names.push((variable, self.name(taken.get(index))));
+                            }
+                            let mut stated = Vec::new();
+                            for (at, type_) in hypotheses.iter().enumerate() {
+                                stated.push(self.typed(|copy| copy.term(type_)));
+                                let variable = self.bind();
+                                names.push((variable, self.name(taken.get(fields + at))));
+                            }
+                            let constructor = match edit {
+                                Some(Edit::TakeConstructor { statement, to })
+                                    if statement == position =>
+                                {
+                                    to
+                                }
+                                _ => constructor,
+                            };
+                            bound.push(Bound::Take {
+                                value,
+                                constructor,
+                                count: taken.len() as u32,
+                                hypotheses: stated,
+                                others,
+                                default,
+                            });
+                        }
+                    }
+                }
+                let result = self.term(result);
+                self.close(names.len());
+                self.builder.sequence(&bound, &names, result)
+            }
+            Form::TupleType { binders } => {
+                let binders = self.binders(
+                    (0..binders.len()).map(|index| binders.get(index)),
+                    None,
+                    None,
+                );
+                self.close(binders.len());
+                self.builder.tuple_type(&binders)
+            }
+            Form::Tuple { fields } => {
+                let fields: Vec<Term> = fields.iter().map(|field| self.term(field)).collect();
+                self.builder.tuple(&fields)
+            }
+            Form::Projection { value, field } => {
+                let value = self.term(value);
+                self.builder.projection(value, field)
+            }
+            Form::Cast {
+                from,
+                to,
+                proof,
+                value,
+            } => {
+                let (from, to) = self.typed(|copy| (copy.term(from), copy.term(to)));
+                let proof = self.term(proof);
+                let value = self.term(value);
+                self.builder.cast(from, to, proof, value)
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                proof,
+            } => {
+                let family = self.term(family);
+                let left = self.term(left);
+                let right = self.term(right);
+                let proof = self.term(proof);
+                self.builder.ap(family, left, right, proof)
+            }
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => {
+                let type_ = self.typed(|copy| copy.term(type_));
+                let type_ = self.number_type(type_, edit.as_ref());
+                if edit == Some(Edit::Huge) {
+                    return self.builder.number(type_, negative, &[0, 0, 0, 1]);
+                }
+                self.builder.number(type_, negative, magnitude)
+            }
+            Form::Offset { type_, by, rest } => {
+                let type_ = self.typed(|copy| copy.term(type_));
+                let type_ = self.number_type(type_, edit.as_ref());
+                let rest = self.term(rest);
+                self.builder.offset(type_, by, rest)
+            }
+            Form::List { type_, items } => {
+                let type_ = self.typed(|copy| copy.term(type_));
+                let type_ = self.number_type(type_, edit.as_ref());
+                let items: Vec<Term> = items.iter().map(|item| self.term(item)).collect();
+                self.builder.list(type_, &items)
+            }
+            Form::Unknown { unknown, .. } => match unknown {},
+        }
+    }
+
+    /// The type a number or a list states, or `Poison` where the edit
+    /// says.
+    fn number_type(&mut self, type_: Term, edit: Option<&Edit>) -> Term {
+        match edit {
+            Some(Edit::NumberType) => self.other(Other::PoisonType),
+            _ => type_,
+        }
+    }
+
+    /// Opens a binder for each binder, after writing its type and its
+    /// default under the ones before it. The binders of the body of a
+    /// member know their position.
+    fn binders(
+        &mut self,
+        binders: impl Iterator<Item = Binder>,
+        edit: Option<&Edit>,
+        body_of: Option<Member>,
+    ) -> Vec<(Variable, Binder)> {
+        let mut written = Vec::new();
+        for (index, binder) in binders.enumerate() {
+            self.in_binder += 1;
+            self.binder_type = true;
+            let type_ = self.term(binder.type_);
+            self.in_binder -= 1;
+            let default = match (binder.default, edit) {
+                (_, Some(Edit::Default { binder })) if *binder == index => Default::Found,
+                (Default::Written, _) => Default::Written,
+                (Default::Found, _) => Default::Found,
+                (Default::Given(default), _) => Default::Given(self.term(default)),
+            };
+            let name = self.name(binder.name);
+            let mark = match edit {
+                Some(Edit::Mark {
+                    binder: changed,
+                    mark,
+                }) if *changed == index => *mark,
+                _ => binder.mark,
+            };
+            let held =
+                (self.from.free_range(binder.type_) == 0).then_some((binder.type_, binder.mark));
+            let variable = self.bind_entry(held, None);
+            if let Some(member) = body_of {
+                self.scope.last_mut().unwrap().origin = Some((member, index));
+            }
+            written.push((
+                variable,
+                Binder {
+                    type_,
+                    name,
+                    mark,
+                    default,
+                },
+            ));
+        }
+        written
+    }
+
+    /// A branch, with an edit made to it where the edit names its
+    /// constructor.
+    fn branch(&mut self, branch: Branch, edit: Option<(u32, Edit)>) -> Branch {
+        let from = self.from;
+        let form = from.branch_form(branch);
+        let fields = form.fields();
+        let mut names = Vec::new();
+        for index in 0..fields {
+            let variable = self.bind();
+            names.push((variable, self.name(form.names.get(index))));
+        }
+        let extra = matches!(edit, Some((number, Edit::ExtraField { number: changed })) if number == changed);
+        if extra {
+            // One name more than the fields, which nothing in the branch
+            // reads: it is no binder of the block's.
+            names.push((self.builder.bind(), None));
+        }
+        let unit = matches!(edit, Some((number, Edit::Hypothesis { number: changed })) if number == changed);
+        let mut hypotheses = Vec::new();
+        for (position, type_) in form.hypotheses.iter().enumerate() {
+            let written = self.typed(|copy| copy.term(type_));
+            let written = match (&self.others.unit, unit && position == 0) {
+                (Some(unit), true) => self.mention_of(unit.clone()),
+                _ => written,
+            };
+            hypotheses.push(written);
+            let variable = self.bind();
+            names.push((variable, self.name(form.names.get(fields + position))));
+        }
+        let body = self.term(form.body);
+        let opened = fields + form.hypotheses.len();
+        self.scope.truncate(self.scope.len() - opened);
+        self.builder.branch_with(&names, &hypotheses, body)
+    }
+
+    /// Forgets the binders of a form whose constructor closes them.
+    fn close(&mut self, count: usize) {
+        self.scope.truncate(self.scope.len() - count);
+    }
+}
+
+enum Event {
+    Ahead(Member),
+    Declare(Member),
+    Close(Vec<Member>),
+}
+
+fn plain(type_: Term) -> Binder {
+    Binder {
+        type_,
+        name: None,
+        mark: None,
+        default: Default::Written,
+    }
+}
+
+fn kind_of(kind: Kinded<Never>, edit: Option<&Edit>) -> Kind {
+    match (kind, edit) {
+        (_, Some(Edit::Kind(changed))) => *changed,
+        (Kinded::Is(kind), _) => kind,
+        (Kinded::Waits(never), _) => match never {},
+    }
+}

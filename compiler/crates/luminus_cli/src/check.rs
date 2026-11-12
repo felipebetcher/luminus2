@@ -156,6 +156,14 @@ pub fn check(sources: &Sources) -> Report {
 /// Checks the files, each check within the bounds given.
 #[must_use]
 pub fn check_within(sources: &Sources, limits: Limits) -> Report {
+    check_with(sources, &Kernel::new(limits))
+}
+
+/// Checks the files, each block admitted by a kernel beside the one
+/// given, within its bounds: whoever gives it reads what was admitted.
+#[must_use]
+pub fn check_with(sources: &Sources, kernel: &Kernel) -> Report {
+    let limits = kernel.limits();
     let order = order(sources);
     let count = sources.files().len();
     let mut diagnostics = sources.diagnostics().to_vec();
@@ -170,7 +178,6 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
         program.reach(path.clone(), *reached);
     }
     let mut modules: Vec<Option<Arc<Module>>> = vec![None; count];
-    let kernel = Kernel::new(limits);
     {
         // The files of one height reach none of each other.
         let files: Vec<File> = order
@@ -198,7 +205,7 @@ pub fn check_within(sources: &Sources, limits: Limits) -> Report {
                 })
                 .collect();
             let found = in_parallel(&work, available_threads(), |(file, header)| {
-                check_file(sources, *file, header.clone(), &program, limits, &kernel)
+                check_file(sources, *file, header.clone(), &program, limits, kernel)
             });
             for ((file, _), (found, module)) in work.iter().zip(found) {
                 diagnostics.extend(found.diagnostics);

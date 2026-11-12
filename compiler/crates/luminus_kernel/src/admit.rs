@@ -677,11 +677,32 @@ impl Kernel {
     /// set of blocks, with a region of its own.
     #[must_use]
     pub fn beside(&self) -> Self {
+        self.beside_within(self.limits)
+    }
+
+    /// A kernel that admits into the same set of blocks, within other
+    /// bounds or with another tuning.
+    #[must_use]
+    pub fn beside_within(&self, limits: Limits) -> Self {
         Self {
             admitted: Arc::clone(&self.admitted),
             region: Region::new(),
-            limits: self.limits,
+            limits,
         }
+    }
+
+    /// The bounds each check of this kernel runs within.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Every block admitted by this kernel and those beside it, in no
+    /// order. O(the blocks).
+    #[must_use]
+    pub fn admitted(&self) -> Vec<Arc<Block>> {
+        let admitted = self.admitted.lock().expect("no admission panics");
+        admitted.values().cloned().collect()
     }
 
     /// Checks a block and admits it, in one walk of its terms. The

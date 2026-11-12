@@ -1,0 +1,205 @@
+//! Every reason the kernel refuses a block for, and what reaches it.
+//!
+//! `reached` is matched over `Wrong` and `FaultKind` with no rest, and
+//! gives each reason its place in `reasons`: a reason the kernel gains
+//! does not compile here until it is said which mutant reaches it, or
+//! why no block can, and `whole` fails until it is in the list. A whole
+//! run of the test fails where a reason said to be reached by a mutant
+//! is the answer to none (`main.rs`).
+
+use luminus_kernel::{FaultKind, Wrong};
+
+/// What reaches a reason.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reach {
+    /// A mutant of a block of `tests/`.
+    Mutant,
+    /// No mutant yet: a block reaches it, and the mutant that would is
+    /// said. The run lists each, so the debt is read at every run.
+    Owed(&'static str),
+    /// No block, for the reason given.
+    Never(&'static str),
+}
+
+/// The place of a reason in `reasons`, and what reaches it.
+pub fn reached(reason: Wrong) -> (usize, Reach) {
+    use Reach::{Mutant, Never, Owed};
+    match reason {
+        Wrong::Bound => (0, Mutant),
+        Wrong::Malformed => (1, Mutant),
+        Wrong::Undeclared => (2, Mutant),
+        Wrong::NotAdmitted => (3, Mutant),
+        Wrong::Recursion => (4, Mutant),
+        Wrong::Position => (
+            5,
+            Never("a builder writes each member at the position its clock gives"),
+        ),
+        Wrong::Mismatch => (6, Mutant),
+        Wrong::NotAType => (7, Mutant),
+        Wrong::NotAFunction => (8, Mutant),
+        Wrong::ArgumentCount => (9, Mutant),
+        Wrong::FunctionUnexpected => (10, Mutant),
+        Wrong::BinderCount => (11, Mutant),
+        Wrong::Kind => (12, Mutant),
+        Wrong::Mark => (13, Mutant),
+        Wrong::NotAnInductive => (14, Mutant),
+        Wrong::BranchCount => (15, Mutant),
+        Wrong::MissingBranch => (16, Mutant),
+        Wrong::HypothesisType => (17, Mutant),
+        Wrong::NeverFits => (
+            18,
+            Owed(
+                "a statement that takes a value of `Vector(T, k)` apart as `.Prepend` takes, \
+                 in its place, a local of `Vector(T, .Zero)`: no program has two such locals",
+            ),
+        ),
+        Wrong::SequenceUnexpected => (19, Mutant),
+        Wrong::Positivity => (20, Mutant),
+        Wrong::FieldCount => (21, Mutant),
+        Wrong::TupleUnexpected => (22, Mutant),
+        Wrong::NotARecord => (23, Mutant),
+        Wrong::RecordMatched => (24, Mutant),
+        Wrong::FormerType => (25, Mutant),
+        Wrong::ConstructorResult => (26, Mutant),
+        Wrong::ProofNotShown => (27, Mutant),
+        Wrong::KnownShape => (28, Mutant),
+        Wrong::NoNumber => (29, Mutant),
+        Wrong::DoesNotFit => (30, Mutant),
+        Wrong::ListUnexpected => (
+            31,
+            Never(
+                "a list states its type, whose head must mention the known `List` first \
+                 (`typing.rs`, `infer_literal`); only a block that states `List` of a \
+                 definition reaches it, which `KnownShape` refuses after",
+            ),
+        ),
+        Wrong::NoRule => (32, Mutant),
+        Wrong::ActionNotStated => (33, Mutant),
+        Wrong::ActionNotWitnessed => (34, Mutant),
+        Wrong::NewValueInsideExpression => (35, Mutant),
+        Wrong::Level => (36, Mutant),
+        Wrong::Fault(fault) => match fault {
+            FaultKind::UsedTwice => (37, Mutant),
+            FaultKind::NeverUsed => (38, Mutant),
+            FaultKind::BranchesDisagree => (39, Mutant),
+            FaultKind::Copied => (40, Mutant),
+            FaultKind::PartLeft => (
+                41,
+                Owed(
+                    "a field read of a record built in place, whose other field is marked \
+                     `linear`: no program reads a field of a value it builds",
+                ),
+            ),
+            FaultKind::ErasedUsed => (42, Mutant),
+            FaultKind::TokenWhereValueRuns => (43, Mutant),
+            FaultKind::Captured => (44, Mutant),
+            FaultKind::ErasedFunctionRuns => (45, Mutant),
+            FaultKind::MatchOnErased => (46, Mutant),
+            FaultKind::NoTermWhereNothingRuns => (47, Mutant),
+            FaultKind::CalledThroughNotKnown => (
+                48,
+                Owed(
+                    "the argument a callee's type calls through, a definition, is a \
+                     definition the block states an action, of the same type: no program \
+                     has two such definitions in one block",
+                ),
+            ),
+            FaultKind::MarkDoesNotFit => (49, Mutant),
+            FaultKind::FieldNotObjective => (50, Mutant),
+            FaultKind::DataOutOfProof => (51, Mutant),
+            FaultKind::QuotientRead => (52, Mutant),
+            FaultKind::TrackedOnFree => (53, Never("a warning: the block stands")),
+            FaultKind::CountedInGhostFunction => (54, Never("a warning: the block stands")),
+            FaultKind::ClassDoesNotBelong => (55, Mutant),
+            FaultKind::BareType => (56, Mutant),
+            FaultKind::DeclaredValueNothingGives => (57, Mutant),
+            FaultKind::DefaultWhereItRuns => (58, Mutant),
+            FaultKind::Waits => (59, Never("the kernel's run has no unknown")),
+        },
+    }
+}
+
+/// Every reason, in the order of their places.
+pub fn reasons() -> Vec<Wrong> {
+    use FaultKind as F;
+    let faults = [
+        F::UsedTwice,
+        F::NeverUsed,
+        F::BranchesDisagree,
+        F::Copied,
+        F::PartLeft,
+        F::ErasedUsed,
+        F::TokenWhereValueRuns,
+        F::Captured,
+        F::ErasedFunctionRuns,
+        F::MatchOnErased,
+        F::NoTermWhereNothingRuns,
+        F::CalledThroughNotKnown,
+        F::MarkDoesNotFit,
+        F::FieldNotObjective,
+        F::DataOutOfProof,
+        F::QuotientRead,
+        F::TrackedOnFree,
+        F::CountedInGhostFunction,
+        F::ClassDoesNotBelong,
+        F::BareType,
+        F::DeclaredValueNothingGives,
+        F::DefaultWhereItRuns,
+        F::Waits,
+    ];
+    let mut reasons = vec![
+        Wrong::Bound,
+        Wrong::Malformed,
+        Wrong::Undeclared,
+        Wrong::NotAdmitted,
+        Wrong::Recursion,
+        Wrong::Position,
+        Wrong::Mismatch,
+        Wrong::NotAType,
+        Wrong::NotAFunction,
+        Wrong::ArgumentCount,
+        Wrong::FunctionUnexpected,
+        Wrong::BinderCount,
+        Wrong::Kind,
+        Wrong::Mark,
+        Wrong::NotAnInductive,
+        Wrong::BranchCount,
+        Wrong::MissingBranch,
+        Wrong::HypothesisType,
+        Wrong::NeverFits,
+        Wrong::SequenceUnexpected,
+        Wrong::Positivity,
+        Wrong::FieldCount,
+        Wrong::TupleUnexpected,
+        Wrong::NotARecord,
+        Wrong::RecordMatched,
+        Wrong::FormerType,
+        Wrong::ConstructorResult,
+        Wrong::ProofNotShown,
+        Wrong::KnownShape,
+        Wrong::NoNumber,
+        Wrong::DoesNotFit,
+        Wrong::ListUnexpected,
+        Wrong::NoRule,
+        Wrong::ActionNotStated,
+        Wrong::ActionNotWitnessed,
+        Wrong::NewValueInsideExpression,
+        Wrong::Level,
+    ];
+    reasons.extend(faults.map(Wrong::Fault));
+    reasons
+}
+
+/// Whether `reasons` holds every reason `reached` places: each place
+/// once, from zero on.
+pub fn whole() -> Result<(), String> {
+    for (index, reason) in reasons().into_iter().enumerate() {
+        let (place, _) = reached(reason);
+        if place != index {
+            return Err(format!(
+                "{reason:?} is at {index} in `reasons` and at {place} in `reached`"
+            ));
+        }
+    }
+    Ok(())
+}

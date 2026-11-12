@@ -85,3 +85,7 @@ unwrap = function (option: Option(Token), token: Token) -> Token {
         .Some(value) { join(value, token) }
     }
 };
+
+// A binder held `ghost` is no use: a function may name a token it does
+// not take.
+glance = function (token: Token, seen: ghost Token) -> Token { token };
