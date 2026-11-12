@@ -403,8 +403,10 @@ read first, and the other is checked against it.
 **Propositions over numbers.** A proposition is over numbers where an operand
 is a `Natural`, an `Integer` or an operator of arithmetic, or where the two
 operands are words of two integer types. The operands then meet in `Integer`
-where one is an `Integer` or a word of a signed type or of a sign not known,
-and in `Natural` otherwise. A word is read by `natural` or `integer`, a
+where one is an `Integer`, a word of a signed type or of a sign not known, or
+a number below zero, and in `Natural` otherwise; an operator of arithmetic
+is each of its leaves here, so `x * y == y * x` of two `Integer` meets in
+`Integer`. A word is read by `natural` or `integer`, a
 `Natural` beside an `Integer` by `.NonNegative`. With `count: u64` and `n:
 Natural`, `count + 1 <= n` is `NaturalLessOrEqual(natural_sum(natural(count),
 1), n)`. Two words of one type are compared as that type. A signed word where a

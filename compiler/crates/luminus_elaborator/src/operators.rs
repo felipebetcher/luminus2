@@ -368,6 +368,136 @@ fn machine_result(
     field_written(check, term, type_, 0)
 }
 
+/// An operator of arithmetic in a proposition, before it is written:
+/// its leaves, each walked where it has a type of its own, under the
+/// operators that hold them.
+enum Sum {
+    Leaf(Operand),
+    /// The operands of one level, each after its operator, of the node
+    /// of the operation.
+    Chain(Node, Vec<(Option<TokenKind>, Sum)>),
+}
+
+/// The leaves of an operator of arithmetic, walked. A recursion as deep
+/// as the operators nest, on the stack that grows.
+fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
+    let statement = check.run().statement;
+    match statement.expression(node) {
+        Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
+            let mut parts = Vec::new();
+            for (operator, part) in operands {
+                parts.push((operator, check.nested(|check| leaves(check, part))?));
+            }
+            Ok(Sum::Chain(node, parts))
+        }
+        _ => Ok(Sum::Leaf(typed(check, Operand::Node(node))?)),
+    }
+}
+
+/// An operator of arithmetic written at the type its comparison meets
+/// in: each leaf read at that type, then each operator from the left.
+fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Value<Unknown>) -> Elab<Operand> {
+    match sum {
+        Sum::Leaf(leaf) => {
+            let node = match leaf {
+                Operand::Node(node) | Operand::Walked { node, .. } => node,
+            };
+            met(check, node, TokenKind::Plus, leaf, meet, of)
+        }
+        Sum::Chain(node, parts) => {
+            let mut parts = parts.into_iter();
+            let Some((_, first)) = parts.next() else {
+                return Err(not_read(check, node, "an operation with no operand"));
+            };
+            let mut left = check.nested(|check| folded(check, first, meet, of))?;
+            for (operator, right) in parts {
+                let right = check.nested(|check| folded(check, right, meet, of))?;
+                let operator = operator.unwrap_or(TokenKind::Plus);
+                let (term, type_) =
+                    arithmetic(check, node, operator, left, right, Some(of), false)?;
+                left = Operand::Walked {
+                    node,
+                    term,
+                    type_,
+                    depth: check.run().builder.depth(),
+                    apart: None,
+                };
+            }
+            Ok(left)
+        }
+    }
+}
+
+/// An operand of a proposition over numbers read at the type the
+/// operands meet in: a word by `natural` or `integer`, a `Natural`
+/// beside an `Integer` by `.NonNegative`, a part with no type of its
+/// own against that type, and any other as it is.
+fn met(
+    check: &mut Ck<'_>,
+    node: Node,
+    operator: TokenKind,
+    operand: Operand,
+    meet: Domain,
+    of: Value<Unknown>,
+) -> Elab<Operand> {
+    let kind = numeric_of(check, &operand)?;
+    let reading = match meet {
+        Domain::Natural => "natural",
+        _ => "integer",
+    };
+    Ok(match (operand, kind) {
+        (operand, Some(Numeric::Fixed { signed, .. })) => {
+            let signed = signed != Some(false);
+            if signed && meet == Domain::Natural {
+                return Err(check.run_mut().error(
+                    Code::TypeMismatch,
+                    at_node(node),
+                    Message::new("a signed integer is no `Natural`: its number is an `Integer`"),
+                ));
+            }
+            let (function, function_type) = library(check, node, reading, form(operator))?;
+            let (term, type_) = call_written(
+                check,
+                node,
+                function,
+                function_type,
+                &[(Some("x"), operand)],
+            )?;
+            Operand::Walked {
+                node,
+                term,
+                type_,
+                depth: check.run().builder.depth(),
+                apart: None,
+            }
+        }
+        (Operand::Walked { term, depth, .. }, Some(Numeric::Natural))
+            if meet == Domain::Integer =>
+        {
+            let term = check.run_mut().raised(term, depth);
+            let term = construct_numbered(check, node, of, 0, |_, _| Ok(term))?;
+            Operand::Walked {
+                node,
+                term,
+                type_: of,
+                depth: check.run().builder.depth(),
+                apart: None,
+            }
+        }
+        (Operand::Node(part), _) => {
+            let term = check_against(check, part, of)?;
+            Operand::Walked {
+                node: part,
+                term,
+                type_: of,
+                depth: check.run().builder.depth(),
+                apart: None,
+            }
+        }
+        (operand, _) => operand,
+    })
+}
+
 /// A comparison of two operands: its proposition where a sort is
 /// expected, and the call that decides it anywhere else.
 fn comparison(
@@ -386,29 +516,50 @@ fn comparison(
         TokenKind::EqualEqual => (Relation::Equal, left, right),
         _ => (Relation::NotEqual, left, right),
     };
-    // What each operand is, before either is walked against a type.
+    // What each operand is, before either is walked against a type. In
+    // a proposition an operator of arithmetic is a number, whatever its
+    // leaves are: they are walked, and the operator is written once the
+    // type the operands meet in is known. Where the comparison decides,
+    // it is walked as any operand, and is the machine's on two words.
     let arithmetic = [&left, &right].map(|operand| match operand {
-        Operand::Node(node) => is_arithmetic(check, *node),
+        Operand::Node(node) => proposition && is_arithmetic(check, *node),
         Operand::Walked { .. } => false,
     });
-    let negative = [&left, &right]
+    let mut negative = [&left, &right]
         .iter()
         .any(|operand| is_literal(check, operand) == Some(true));
-    let walk = |check: &mut Ck<'_>, operand: Operand, arithmetic: bool| {
-        if arithmetic {
-            Ok(operand)
-        } else {
-            typed(check, operand)
+    let mut sums = [None, None];
+    let mut operands = [left, right];
+    for position in 0..2 {
+        match (arithmetic[position], operands[position]) {
+            (true, Operand::Node(node)) => sums[position] = Some(leaves(check, node)?),
+            (_, operand) => operands[position] = typed(check, operand)?,
         }
-    };
-    let mut operands = [
-        walk(check, left, arithmetic[0])?,
-        walk(check, right, arithmetic[1])?,
-    ];
+    }
     let kinds = [
         numeric_of(check, &operands[0])?,
         numeric_of(check, &operands[1])?,
     ];
+    // An operator of arithmetic is of the `Integer` where a leaf of it
+    // is one, is a word of a signed type or of a sign not known, or is
+    // a number below zero.
+    let mut integer_inside = false;
+    for sum in sums.iter().flatten() {
+        let mut work = vec![sum];
+        while let Some(sum) = work.pop() {
+            match sum {
+                Sum::Chain(_, parts) => work.extend(parts.iter().map(|(_, part)| part)),
+                Sum::Leaf(leaf) => {
+                    negative |= is_literal(check, leaf) == Some(true);
+                    integer_inside |= match numeric_of(check, leaf)? {
+                        Some(Numeric::Integer) => true,
+                        Some(Numeric::Fixed { signed, .. }) => signed != Some(false),
+                        _ => false,
+                    };
+                }
+            }
+        }
+    }
     let is = |kind: fn(&Numeric) -> bool| kinds.iter().flatten().any(kind);
     // The sign and the width of each word, where they are closed: a
     // sign that is not known is read as a signed one.
@@ -431,7 +582,7 @@ fn comparison(
     let untyped = kinds.iter().all(Option::is_none);
     let domain = if numbers || (untyped && proposition) {
         let signed = words.iter().any(|(signed, _)| *signed != Some(false));
-        if is(|kind| *kind == Numeric::Integer) || signed || negative {
+        if is(|kind| *kind == Numeric::Integer) || signed || negative || integer_inside {
             Some(Domain::Integer)
         } else {
             Some(Domain::Natural)
@@ -464,65 +615,16 @@ fn comparison(
     };
     // The operands of a proposition over numbers meet in one of them.
     if let Some(meet @ (Domain::Natural | Domain::Integer)) = domain {
-        let (written, reading) = match meet {
-            Domain::Natural => ("Natural", "natural"),
-            _ => ("Integer", "integer"),
+        let written = match meet {
+            Domain::Natural => "Natural",
+            _ => "Integer",
         };
         let (of, _) = library(check, node, written, form(operator))?;
         let of = check.evaluate(of, luminus_kernel::Environment::EMPTY)?;
-        for (operand, kind) in operands.iter_mut().zip(kinds) {
-            *operand = match (*operand, kind) {
-                (operand, Some(Numeric::Fixed { signed, .. })) => {
-                    let signed = signed != Some(false);
-                    if signed && meet == Domain::Natural {
-                        return Err(check.run_mut().error(
-                            Code::TypeMismatch,
-                            at_node(node),
-                            Message::new(
-                                "a signed integer is no `Natural`: its number is an `Integer`",
-                            ),
-                        ));
-                    }
-                    let (function, function_type) = library(check, node, reading, form(operator))?;
-                    let (term, type_) = call_written(
-                        check,
-                        node,
-                        function,
-                        function_type,
-                        &[(Some("x"), operand)],
-                    )?;
-                    Operand::Walked {
-                        node,
-                        term,
-                        type_,
-                        depth: check.run().builder.depth(),
-                        apart: None,
-                    }
-                }
-                (Operand::Walked { term, depth, .. }, Some(Numeric::Natural))
-                    if meet == Domain::Integer =>
-                {
-                    let term = check.run_mut().raised(term, depth);
-                    let term = construct_numbered(check, node, of, 0, |_, _| Ok(term))?;
-                    Operand::Walked {
-                        node,
-                        term,
-                        type_: of,
-                        depth: check.run().builder.depth(),
-                        apart: None,
-                    }
-                }
-                (Operand::Node(part), _) => {
-                    let term = check_against(check, part, of)?;
-                    Operand::Walked {
-                        node: part,
-                        term,
-                        type_: of,
-                        depth: check.run().builder.depth(),
-                        apart: None,
-                    }
-                }
-                (operand, _) => operand,
+        for position in 0..2 {
+            operands[position] = match sums[position].take() {
+                Some(sum) => folded(check, sum, meet, of)?,
+                None => met(check, node, operator, operands[position], meet, of)?,
             };
         }
     }

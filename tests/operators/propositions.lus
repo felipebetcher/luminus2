@@ -25,6 +25,12 @@ closed: 40 * 40 == 1600 = .Reflexivity;
 ordered: 2 + 2 < 5 = .();
 signed: -3 < 2 = .();
 
+// An operator of arithmetic is of the `Integer` where a leaf of it is.
+commutes = function (x: Integer, y: Integer, proof: x * y == y * x) -> Equal(x * y, y * x) { proof };
+distributes = function (x: Integer, y: Integer, z: Integer, proof: x * { y + z } == x * y + x * z) -> Unit { .() };
+below_zero = function (n: Natural, proof: n + 1 > 2 * -1) -> Integer.NonNegative(n) + 1 > Integer.Negative(1) { proof };
+word_inside = function (count: i8, n: Natural, proof: count + n <= n + 1) -> integer(count) + .NonNegative(n) <= Integer.NonNegative(n) + 1 { proof };
+
 // A `Natural` beside an `Integer` is read by `.NonNegative`.
 meets = function (n: Natural, x: Integer, proof: n < x) -> Integer.NonNegative(n) < x { proof };
 

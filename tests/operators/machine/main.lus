@@ -41,6 +41,12 @@ equal = function (a: u64, b: u64) -> Decision(a == b) { a == b };
 differs = function (a: u64, b: u64) -> Decision(a != b) { a != b };
 against = function (a: u8) -> Decision(a < 10) { a < 10 };
 
+// An operator inside a comparison that decides is the machine's too.
+summed = function (a: u8, b: u8, c: u8) -> u8 {
+    answer = a + b < c;
+    a
+};
+
 // The proposition of two words of one type is of that type.
 ordered = function (a: i8, b: i8, proof: a < b) -> integer(a) < integer(b) { proof };
 
