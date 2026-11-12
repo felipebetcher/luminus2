@@ -682,7 +682,8 @@ enum At<U> {
     Result,
     /// It flows into a name, or is a result, of a type that is neither in
     /// the program nor used once: nothing is counted of what flows there,
-    /// and a call there still runs and counts its own arguments.
+    /// and a call there still runs and counts its own arguments, as a
+    /// `match` there on a value in the program takes it apart.
     Unheld,
     Callee,
     Project {
@@ -921,11 +922,6 @@ impl<U: Copy + Eq + std::hash::Hash, P: Copy> Replay<U, P> {
 
     fn erased(&self) -> bool {
         matches!(self.flow(), At::Erased)
-    }
-
-    /// Whether nothing is counted of a value that flows here.
-    fn counts_nothing(&self) -> bool {
-        matches!(self.flow(), At::Erased | At::Unheld | At::Checked)
     }
 
     fn tracked(&self) -> bool {
@@ -2927,12 +2923,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             SubjectKind::Opened { type_ } => (type_, 1, None),
             _ => return Err(Wrong::Malformed.into()),
         };
-        let erased = replay.counts_nothing();
-        let held = match held {
-            _ if erased => Held::Ghost,
+        let own = match held {
             Some(held) => held,
             None => self.held(None, type_, Held::Linear)?,
         };
+        // Where a value nothing keeps flows, a call still runs, and so
+        // does a `match` on a value in the program: it takes it apart
+        // there. One on a value out of the program runs nothing.
+        let erased = match replay.flow() {
+            At::Erased | At::Checked => true,
+            At::Unheld => own == Held::Ghost,
+            _ => false,
+        };
+        let held = if erased { Held::Ghost } else { own };
         if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {
             *taken = Some(held);
         }

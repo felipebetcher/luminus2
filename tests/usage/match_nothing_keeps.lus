@@ -1,0 +1,23 @@
+// A `match` whose value nothing keeps, a `Unit`, still runs where what it
+// takes apart is in the program: its fields are values of the program.
+
+Count = free type { None, More(less: Self) };
+
+use_it = function (c: Count) { };
+
+// At the end of a function that gives a `Unit`.
+at_the_end = function (c: Count) {
+    match c {
+        .None { }
+        .More(less) { use_it(less) }
+    }
+};
+
+// As a statement, whose value is dropped.
+dropped = function (c: Count) -> Count {
+    match c {
+        .None { }
+        .More(less) { use_it(less) }
+    };
+    c
+};
