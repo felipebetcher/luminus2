@@ -1273,17 +1273,17 @@ fn writes_a_sort(statement: Statement<'_>, declared_type: Node) -> bool {
 /// was read is final: none of it was a `type` of the block that lacks
 /// constructors.
 fn former_stands(check: &mut Ck<'_>, former: Member, name: At) -> Elab<bool> {
-    let before = check.lower_unwhole();
-    let asked = check
-        .stated_class_fits(former)
-        .and_then(|()| check.proposition_holds(former));
-    let unwhole = check.raise_unwhole(before);
-    if unwhole {
-        return Ok(false);
+    let asked = check.answered(|check| {
+        check
+            .stated_class_fits(former)
+            .and_then(|()| check.proposition_holds(former))
+    });
+    match asked {
+        luminus_kernel::Answered::NotFinal(_) => Ok(false),
+        luminus_kernel::Answered::Final(asked) => asked
+            .map(|()| true)
+            .map_err(|refusal| blame(check, refusal.into(), name)),
     }
-    asked
-        .map(|()| true)
-        .map_err(|refusal| blame(check, refusal.into(), name))
 }
 
 /// How many of the parameters of a `type` are parameters, and not

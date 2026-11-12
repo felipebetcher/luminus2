@@ -87,7 +87,7 @@ use luminus_terms::{Class, Kind, Kinded, Member};
 
 use crate::action::{FunctionMark, Ran, Reason, Verdict};
 use crate::check::Check;
-use crate::class::Held;
+use crate::class::{Answered, Held};
 use crate::evaluate::Kinding;
 use crate::run::{KindQuestion, Refusal, Run, Wrong};
 use crate::typing::Telescope;
@@ -1392,10 +1392,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         obligation: Obligation<R::Unknown>,
     ) -> Rule<'s, Option<Option<FaultKind>>, R> {
-        let before = std::mem::replace(&mut self.class_unwhole, false);
-        let judged = self.judge(obligation);
-        let unwhole = std::mem::replace(&mut self.class_unwhole, before);
-        Ok((!unwhole).then_some(judged?))
+        match self.answered(|check| check.judge(obligation)) {
+            Answered::Final(judged) => Ok(Some(judged?)),
+            Answered::NotFinal(_) => Ok(None),
+        }
     }
 
     fn judge(&mut self, obligation: Obligation<R::Unknown>) -> Rule<'s, Option<FaultKind>, R> {
@@ -1492,12 +1492,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         binders: &[(Option<Class>, Value<R::Unknown>)],
         result: Value<R::Unknown>,
     ) -> (Rule<'s, Kind, R>, bool) {
-        let before = (self.class_unwhole, self.class_least);
-        (self.class_unwhole, self.class_least) = (false, true);
-        let found = self.kind_found(binders, result);
-        let unwhole = self.class_unwhole;
-        (self.class_unwhole, self.class_least) = before;
-        (found, unwhole)
+        let least = std::mem::replace(&mut self.class_least, true);
+        let found = self.answered(|check| check.kind_found(binders, result));
+        self.class_least = least;
+        let unwhole = !found.is_final();
+        (found.value(), unwhole)
     }
 
     fn kind_kept(
@@ -1645,23 +1644,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What `kind_found` refuses.
     pub fn kinds_owed(&mut self) -> Rule<'s, Vec<(R::Place, Kind)>, R> {
         let mut owed = std::mem::take(&mut self.count.owed_kinds);
-        let unwhole = self.class_unwhole;
-        // A kind only rises, so each turn but the last raises one.
-        for _ in 0..=owed.len() {
-            let mut rose = false;
-            for kind in &mut owed {
-                let found = self.kind_found(&kind.question.binders, kind.question.result)?;
-                if found != kind.now {
-                    kind.now = found;
-                    self.run.kind_stands(kind.question.unknown, found, false);
-                    rose = true;
+        // What the turns read of classes tells nothing to what is read
+        // around them.
+        let turns = self.answered(|check| -> Rule<'s, (), R> {
+            // A kind only rises, so each turn but the last raises one.
+            for _ in 0..=owed.len() {
+                let mut rose = false;
+                for kind in &mut owed {
+                    let found = check.kind_found(&kind.question.binders, kind.question.result)?;
+                    if found != kind.now {
+                        kind.now = found;
+                        check.run.kind_stands(kind.question.unknown, found, false);
+                        rose = true;
+                    }
+                }
+                if !rose {
+                    break;
                 }
             }
-            if !rose {
-                break;
-            }
-        }
-        self.class_unwhole = unwhole;
+            Ok(())
+        });
+        turns.value()?;
         let leaned = std::mem::take(&mut self.count.kinds_leaned);
         let mut changed = Vec::new();
         for kind in owed {

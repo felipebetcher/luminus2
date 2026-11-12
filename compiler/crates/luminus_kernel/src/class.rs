@@ -282,17 +282,43 @@ pub(crate) enum Inside {
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
-impl<'s, R: Run<'s>> Check<'s, R> {
-    /// Lowers the mark that a class was found from a `type` that lacks
-    /// constructors, and gives what it was, for `raise_unwhole`.
-    pub fn lower_unwhole(&mut self) -> bool {
-        std::mem::replace(&mut self.class_unwhole, false)
+/// An answer that read a class, and whether it is final: one that read a
+/// `type` of the block in work that lacks constructors, or a kind that is
+/// the least so far, may be another once the block is whole.
+#[derive(Debug)]
+#[must_use]
+pub enum Answered<T> {
+    Final(T),
+    NotFinal(T),
+}
+
+impl<T> Answered<T> {
+    /// The answer, final or not.
+    pub fn value(self) -> T {
+        match self {
+            Self::Final(value) | Self::NotFinal(value) => value,
+        }
     }
 
-    /// Whether a class was found from a `type` that lacks constructors
-    /// since `lower_unwhole`; the mark is what it was before.
-    pub fn raise_unwhole(&mut self, before: bool) -> bool {
-        std::mem::replace(&mut self.class_unwhole, before)
+    #[must_use]
+    pub fn is_final(&self) -> bool {
+        matches!(self, Self::Final(_))
+    }
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// What `walk` answers, and whether it is final: whether no class it
+    /// read was found from a `type` that lacks constructors or from a
+    /// kind that is the least so far. What is read around it is told
+    /// nothing of it.
+    pub fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
+        let before = std::mem::replace(&mut self.class_unwhole, false);
+        let value = walk(self);
+        if std::mem::replace(&mut self.class_unwhole, before) {
+            Answered::NotFinal(value)
+        } else {
+            Answered::Final(value)
+        }
     }
 
     /// The class of a type.
@@ -312,11 +338,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(known);
         }
         let depth = self.classes_inside.len();
-        let unwhole = std::mem::replace(&mut self.class_unwhole, false);
-        let class = self.nested(|check| check.class_of_head(type_));
-        let final_ = !std::mem::replace(&mut self.class_unwhole, unwhole);
+        let found = self.answered(|check| check.nested(|check| check.class_of_head(type_)));
+        // A class that is not final makes what read it not final.
+        let final_ = found.is_final();
         self.class_unwhole |= !final_;
-        let class = class?;
+        let class = found.value()?;
         if final_ && self.class_met_again >= depth {
             self.state.region.classes.insert_since(type_, class, floor);
         }

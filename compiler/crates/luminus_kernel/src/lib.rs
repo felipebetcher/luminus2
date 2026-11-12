@@ -37,7 +37,7 @@ mod writes;
 pub use action::{Ran, Reason, Verdict};
 pub use admit::{Admitted, Kernel, Refused, Shown};
 pub use check::Check;
-pub use class::{Answer, Held, TypeClass};
+pub use class::{Answer, Answered, Held, TypeClass};
 pub use count::{Apart, Fault, FaultKind, Faults, Later, Raised, Standing, Subject};
 pub use evaluate::Arm;
 pub use facts::{Facts, Node, Ranks};
