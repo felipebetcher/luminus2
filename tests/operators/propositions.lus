@@ -1,0 +1,49 @@
+// Where a sort is expected a comparison is its proposition, and nothing
+// of it runs.
+
+// The proposition of each comparison at the `Natural`.
+less = function (a: Natural, b: Natural, proof: a < b) -> .Successor(a) <= b { proof };
+equal = function (a: Natural, b: Natural, proof: a == b) -> Equal(a, b) { proof };
+differs = function (a: Natural, b: Natural, proof: a != b) -> Not(Equal(a, b)) { proof };
+
+// `>` and `>=` swap the operands.
+greater = function (a: Natural, b: Natural, proof: a > b) -> b < a { proof };
+at_least = function (a: Natural, b: Natural, proof: a >= b) -> b <= a { proof };
+
+// At the `Integer`.
+integer_less = function (x: Integer, y: Integer, proof: x < y) -> x + 1 <= y { proof };
+integer_greater = function (x: Integer, y: Integer, proof: x > y) -> y < x { proof };
+
+// At any other type `==` is `Equal`.
+Colour = type { Red, Green };
+same = function (a: Colour, b: Colour, proof: a == b) -> Equal(a, b) { proof };
+red: Colour.Red == Colour.Red = .Reflexivity;
+
+// An operator of arithmetic whose leaves are all literals is a number at
+// once.
+closed: 40 * 40 == 1600 = .Reflexivity;
+ordered: 2 + 2 < 5 = .();
+signed: -3 < 2 = .();
+
+// A `Natural` beside an `Integer` is read by `.NonNegative`.
+meets = function (n: Natural, x: Integer, proof: n < x) -> Integer.NonNegative(n) < x { proof };
+
+// A word among numbers is read by `natural` or `integer`.
+reads = function (count: u64, n: Natural, proof: count + 1 <= n) -> natural(count) + 1 <= n { proof };
+reads_signed = function (count: i32, x: Integer, proof: count <= x) -> integer(count) <= x { proof };
+unsigned_among_integers = function (count: u8, x: Integer, proof: count <= x) -> integer(count) <= x { proof };
+two_types = function (a: u8, b: u16, proof: a < b) -> natural(a) < natural(b) { proof };
+two_signs = function (a: u8, b: i16, proof: a < b) -> integer(a) < integer(b) { proof };
+
+// A word where a number is expected is read the same way, wherever it
+// stands.
+length = function (count: u64) -> Natural { count };
+value = function (count: i8) -> Integer { count };
+unsigned_value = function (count: u16) -> Integer { count };
+Sized = type (n: Natural) { () };
+sized = function (capacity: u64, value: Sized(capacity)) -> Sized(natural(capacity)) { value };
+
+// Anywhere else a comparison decides its proposition: at the numbers by
+// a ghost function of the prelude.
+decides = ghost function (a: Natural, b: Natural) -> Decision(a < b) { a < b };
+decides_at_most = ghost function (a: Natural, b: Natural) -> Decision(a <= b) { a <= b };

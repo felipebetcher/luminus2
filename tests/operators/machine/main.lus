@@ -1,0 +1,49 @@
+// Anywhere a number of the checker is not expected, an operator is the
+// machine's, on two integers of one fixed type: the call of an external
+// of `std.fixed_integers`, whose result is its first field.
+
+adds = function (a: u64, b: u64) -> u64 { a + b };
+takes = function (a: i32, b: i32) -> i32 { a - b };
+scales = function (a: u8, b: u8) -> u8 { a * b };
+divides = function (a: u16, b: u16) -> u16 { a / b };
+remains = function (a: i64, b: i64) -> i64 { a % b };
+
+// A literal takes the type of the other operand, and the type expected
+// reaches the operands.
+more = function (a: u64) -> u64 { a + 1 };
+both = function () -> u8 { 2 + 3 };
+chain = function (a: u64) -> u64 { a + 1 + a };
+nested = function (a: u32, b: u32) -> u32 { a * { b + 1 } };
+
+// An operator inside an expression is bound in front of its statement.
+passes = function (a: u64, b: u64) -> u64 { adds(a + b, b) };
+bound = function (a: u64, b: u64) -> u64 {
+    sum = a + b;
+    sum * 2
+};
+
+// A tuple pattern on an operator names its result and its equation.
+names = function (a: u32, b: u32) -> u32 {
+    (sum = s, same = e) = a + b;
+    s
+};
+states = function (a: u32, b: u32) -> u32 {
+    (difference = d, same = e) = a - b;
+    stated: integer(d) == integer(a) - integer(b) = e;
+    d
+};
+
+// A comparison decides its proposition, which is over the two words.
+less = function (a: i16, b: i16) -> Decision(a < b) { a < b };
+at_most = function (a: u8, b: u8) -> Decision(a <= b) { a <= b };
+greater = function (a: u8, b: u8) -> Decision(b < a) { a > b };
+equal = function (a: u64, b: u64) -> Decision(a == b) { a == b };
+differs = function (a: u64, b: u64) -> Decision(a != b) { a != b };
+against = function (a: u8) -> Decision(a < 10) { a < 10 };
+
+// The proposition of two words of one type is of that type.
+ordered = function (a: i8, b: i8, proof: a < b) -> integer(a) < integer(b) { proof };
+
+// In an erased position an operator of the machine stands in place.
+Holds = type (x: u8) { () };
+erased = function (a: u8, b: u8, value: Holds(a + b)) -> Holds(a + b) { value };

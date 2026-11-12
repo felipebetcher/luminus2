@@ -1,0 +1,44 @@
+// Where a `Natural` or an `Integer` is expected, or an operand is one, an
+// operator of arithmetic is the function of that number.
+
+Sized = type (n: Natural) { () };
+Signed = type (x: Integer) { () };
+
+// The type expected says which operation it is.
+sum: Natural = 2 + 3;
+product: Natural = 2 * 3;
+whole: Integer = 2 - 5;
+negative: Integer = -2 * 3;
+summed: Equal(sum, 5) = .Reflexivity;
+multiplied: Equal(product, 6) = .Reflexivity;
+below: Equal(whole, Integer.Negative(2)) = .Reflexivity;
+times: Equal(negative, Integer.Negative(5)) = .Reflexivity;
+
+// Where nothing is expected, the operand that has a type of its own.
+adds = function (a: Natural, b: Natural) -> Natural { a + b };
+scales = function (a: Natural, value: Sized(a * 2)) -> Sized(2 * a) { value };
+shifts = function (x: Integer, value: Signed(x + 1)) -> Signed(1 + x) { value };
+constructor = function (a: Natural, value: Sized(a + .Successor(.Zero))) -> Sized(.Successor(a)) { value };
+
+// An operator binds as the grammar says, and a block groups.
+bound: Equal(2 + 3 * 4, 14) = .Reflexivity;
+grouped: Equal({ 2 + 3 } * 4, 20) = .Reflexivity;
+left: Equal(10 - 3 - 2, 5) = .Reflexivity;
+
+// `-` on the `Natural` owes that the result is no less than zero, and `/`
+// and `%` a divisor that is not zero: a hypothesis in scope is the proof,
+// and a closed one is found by computing.
+takes = function (a: Natural, b: Natural, fits: b <= a) -> Natural { a - b };
+divides = function (a: Natural, b: Natural, nonzero: b != 0) -> Natural { a / b };
+remains = function (a: Natural, b: Natural, nonzero: b != 0) -> Natural { a % b };
+taken: Equal(7 - 2, 5) = .Reflexivity;
+
+// Each computes as its total function.
+is_total = function (a: Natural, b: Natural, fits: b <= a) -> Equal(a - b, truncated_difference(a, b)) { .Reflexivity };
+quotient_is_total = function (a: Natural, b: Natural, nonzero: b != 0) -> Equal(a / b, natural_total_quotient(a, b)) { .Reflexivity };
+
+// The integers.
+integer_adds = function (x: Integer, y: Integer) -> Integer { x + y };
+integer_takes = function (x: Integer, y: Integer) -> Integer { x - y };
+integer_scales = function (x: Integer, y: Integer) -> Integer { x * y };
+difference: Equal(integer_takes(3, 5), -2) = .Reflexivity;

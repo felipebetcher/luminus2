@@ -1,0 +1,18 @@
+// What a comparison refuses.
+
+Colour = type { Red, Green };
+
+// An order of a type that has none.
+ordered = function (a: Colour, b: Colour, proof: a < b) -> Unit { .() }; //~ ERROR LUS2001
+
+// A signed word where a `Natural` is expected.
+length = function (count: i32) -> Natural { count }; //~ ERROR LUS2001
+
+// A comparison that runs says nothing of its operands.
+runs = function () -> u8 {
+    answer = 2 < 3; //~ ERROR LUS2002
+    7
+};
+
+// Two values of two types.
+mixed = function (a: Colour, n: Natural, proof: a == n) -> Unit { .() }; //~ ERROR LUS2001

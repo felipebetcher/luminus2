@@ -1,0 +1,17 @@
+// What an operator of arithmetic refuses.
+
+Colour = type { Red, Green };
+
+// No type other than a number's can use an operator.
+paints = function (a: Colour, b: Colour) -> Colour { a + b }; //~ ERROR LUS2001
+mixed = function (a: Natural, b: Colour) -> Natural { a + b }; //~ ERROR LUS2001
+
+// What `-` owes is not found: nothing in scope says `b <= a`.
+takes = function (a: Natural, b: Natural) -> Natural { a - b }; //~ ERROR LUS2002
+divides = function (a: Natural, b: Natural) -> Natural { a / b }; //~ ERROR LUS2002
+
+// In code that runs, numbers that nothing gives a type have none.
+runs = function () -> u8 {
+    count = 2 + 3; //~ ERROR LUS2002
+    7
+};

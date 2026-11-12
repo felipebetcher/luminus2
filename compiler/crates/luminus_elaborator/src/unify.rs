@@ -384,15 +384,26 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     {
         return Ok(());
     }
-    let (unknown, type_, at, role) = (
+    let (unknown, type_, at, role, refined) = (
         entry.unknown,
         entry.type_,
         entry.place.at,
         entry.role.clone(),
+        entry.refined,
     );
-    match check.one_value(type_) {
-        Ok(Some(only)) => {
-            if solve(check, unknown, only)?.is_ok() {
+    // The type is read under the refinement the unknown was made under:
+    // a branch that learned `a` is `.Zero` has ended by now, and
+    // `a <= b` has one value there alone.
+    let from = stand_under(check, refined);
+    let only = check.one_value(type_);
+    let solved = match only {
+        Ok(Some(only)) => solve(check, unknown, only).map(|solved| solved.is_ok()),
+        _ => Ok(false),
+    };
+    stand_under(check, from);
+    match only {
+        Ok(Some(_)) => {
+            if solved? {
                 return drain(check);
             }
         }

@@ -79,3 +79,30 @@ more = function (x: Natural) -> 18446744073709551616 + x == 18446744073709551615
 peeled = function (x: Natural, y: Natural, known: x <= y) -> 1000000 + x <= 1000000 + y { known };
 dropped = function (x: Natural) -> Equal(truncated_difference(1000000 + x, 999999), 1 + x) { .Reflexivity };
 never = function (x: Natural, absurd: 18446744073709551616 + x <= 5) -> Empty { absurd };
+
+// A number more than a variable is the number once a branch learns the
+// variable, and what waited on the variable goes on from there.
+Sized = type (n: Natural) { () };
+learned = function (x: Natural, value: Sized(5 + x), waits: Sized(truncated_difference(x, 2))) -> Unit {
+    match x {
+        .Zero {
+            closed: Sized(5) = value;
+            none: Sized(0) = waits;
+            .()
+        }
+        .Successor(y) {
+            more: Sized(6 + y) = value;
+            match y {
+                .Zero {
+                    six: Sized(6) = value;
+                    .()
+                }
+                .Successor(z) {
+                    seven: Sized(7 + z) = value;
+                    left: Sized(z) = waits;
+                    .()
+                }
+            }
+        }
+    }
+};

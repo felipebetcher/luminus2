@@ -300,6 +300,24 @@ NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
     .Successor(m) <= n
 };
 
+// Whether one number is at most another, and below it. Recursion is on both:
+// a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
+decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(a <= b) {
+    match a {
+        .Zero { .Yes }
+        .Successor(a1) {
+            match b {
+                .Zero { .No(refutation = function (at_most) { match at_most { } }) }
+                .Successor(b1) { self(a1, b1) }
+            }
+        }
+    }
+};
+
+decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(a < b) {
+    decide_natural_less_or_equal(.Successor(a), b)
+};
+
 // What `a - b`, `a / b` and `a % b` stand for where a `Natural` is expected
 // (lang.md 2.12). Each owes what the machine's owes and keeps the proof in its
 // term: `b <= a`, and a divisor that is not zero. Each computes as `truncated_difference`,

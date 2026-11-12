@@ -1,0 +1,10 @@
+// What an operator of the machine refuses.
+
+// Two operands of two types.
+mixed = function (a: u8, b: u16) -> u8 { a + b }; //~ ERROR LUS2001
+
+// A literal that does not fit the type of the other operand.
+over = function (a: u8) -> u8 { a + 256 }; //~ ERROR LUS2015
+
+// An operator that runs where no statement stands to bind it in front.
+top: u8 = 2 + 3; //~ ERROR LUS2016
