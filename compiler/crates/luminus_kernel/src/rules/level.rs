@@ -1211,9 +1211,15 @@ pub fn places(block: &Block) -> Vec<Place> {
                             .map(|type_| (type_, Standing::Irrelevant, false)),
                     );
                 }
+                // The branch that respects the relation is a proof whole,
+                // the types of its hypotheses with its body.
                 if let Some(respects) = respects {
-                    let proof = block.branch_form(respects).body;
-                    work.push((proof, Standing::Irrelevant, false));
+                    work.extend(
+                        block
+                            .branch_form(respects)
+                            .parts()
+                            .map(|(part, _)| (part, Standing::Irrelevant, false)),
+                    );
                 }
             }
             Form::Sequence { statements, result } => {
