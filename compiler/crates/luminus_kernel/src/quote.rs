@@ -235,17 +235,10 @@ impl Quote {
         check: &mut Check<'s, R>,
         value: Value<Unknown>,
     ) -> Result<Term, Escape> {
-        if let Some((scrutinee, level)) = self.abstracted {
-            let forced = check.force(value)?;
-            // Conversion asks no type, and a proof converts with any
-            // value it is compared with: a value that is one of a type
-            // of one value is no occurrence of the scrutinee.
-            if matches!(forced, Value::Neutral(_) | Value::Local(_))
-                && !check.single(forced)?
-                && check.converts_as_it_stands(forced, scrutinee)?
-            {
-                return Ok(Self::builder(check).at(level));
-            }
+        if let Some((scrutinee, level)) = self.abstracted
+            && check.occurs_as(value, scrutinee)?
+        {
+            return Ok(Self::builder(check).at(level));
         }
         check.nested(|check| self.of_shape(check, value))
     }

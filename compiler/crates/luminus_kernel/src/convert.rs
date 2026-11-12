@@ -207,6 +207,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(answer? == Conversion::Equal)
     }
 
+    /// Whether a value is an occurrence of another, for a type written
+    /// over the other: the two convert as they stand, and the value is a
+    /// variable or waits, and is no value of a type of one value.
+    /// Conversion takes such a value as equal to any value of its type,
+    /// so it would occur wherever a value of its type stands.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn occurs_as(
+        &mut self,
+        value: Value<R::Unknown>,
+        of: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        let forced = self.force(value)?;
+        if !matches!(forced, Value::Neutral(_) | Value::Local(_)) || self.single(forced)? {
+            return Ok(false);
+        }
+        self.converts_as_it_stands(forced, of)
+    }
+
     /// Whether a type found fits a type expected: the two convert, but
     /// that a sort of the first is at a level at most that of the other,
     /// a function type fits by its result, and a `type` by its covariant
@@ -610,7 +631,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// token type, what a lemma or a constructor of a proposition gives,
     /// and a call or a field of one of those. O(1) beside the class of
     /// the type of a variable, which is kept.
-    pub fn single(&mut self, value: Value<R::Unknown>) -> Answer<bool> {
+    pub(crate) fn single(&mut self, value: Value<R::Unknown>) -> Answer<bool> {
         let head = match value {
             Value::Local(local) => Head::Local(local),
             Value::Neutral(neutral) => {
