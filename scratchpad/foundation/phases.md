@@ -103,22 +103,29 @@ by the kernel and the elaborator, and how a test runs.
     arithmetic. The plan and the choice of the engine are in
     `phase-17.md` beside this file.
 
-18. Decided arithmetic, second part. Parts A to C are built, part D is
-    designed; `phase-18.md` beside this file holds the engine chosen, the
-    defects met and the design of part D.
+18. Decided arithmetic, second part. Parts A to C and D1 are built in a
+    first session; `phase-18.md` beside this file holds the engine chosen,
+    the defects met and the design of part D.
 
-    Owes:
+    Owes, for its second session:
 
-    - `Part` and `Rational` read by rule (parts D2 and D3), which wait for
-      the ratio lemmas of `memory.lus` to be admitted: they need a path
-      refined as it stands (phase 23). The rational sort and strict facts
-      are built (D1); the design is in `phase-18.md`.
+    - First, a shape the first session fixed in three places: a step of
+      evaluation kept in a neutral's cell (`Pending::Opened`,
+      `Pending::Unfolded`, `Pending::Through`) is kept only if nothing it
+      read depended on a refinement, and each variant checks that by
+      itself. The kept step outlived the refinement it read
+      (`tests/matching/refined_then_lifted.lus`). Make the one place a step
+      is kept the place that checks what it read, so a new variant cannot
+      leave the check out.
     - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
-      checker writes, whose calls owe `m' < m`, a decided hole.
-    - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
-      goal fails, and it is the library's: `b + borrow` can overflow at
-      `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008 where
-      its goal follows linearly over products of four factors.
+      checker writes, whose calls owe `m' < m`, a decided hole. The design
+      is in `phase-18.md`.
+    - `library/rationals.lus` 862 is LUS3008 where its goal follows
+      linearly over products of four factors: find what is read wrong.
+    - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the goal
+      fails because `b + borrow` can overflow at `b = 2^w - 1`,
+      `borrow = 1`. The library is wrong there: write the function so that
+      it does what its statement says.
 
 19. Decided equality, equal types, no size. `proofs.md`.
 
@@ -213,6 +220,9 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
+    - `Part` and `Rational` read by rule (phase 18's parts D2 and D3),
+      once the ratio lemmas of `memory.lus` (342, 410) are admitted, which
+      needs a path refined as it stands. The design is in `phase-18.md`.
     - A local with an address makes its definition an action: one call of
       `Check::reason` where the local is bound (`action.rs`; `theory.md`,
       Rules, rule 6). A local with an address that a loop writes is

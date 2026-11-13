@@ -16,7 +16,9 @@ is your call, and you will keep building on it.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
 - While you iterate, run the one test a change concerns; run the whole
-  suite once, before a commit. It takes half a minute.
+  suite once, before a commit: `cargo test --no-fail-fast` and `cargo
+  clippy --all-targets -- -D warnings`. Without `--no-fail-fast` a failing
+  test binary hides the ones after it.
 - A run that proves a point takes seconds, so give each command a limit
   of a minute or less. A run that reaches it is the finding: something
   costs more than it should.
