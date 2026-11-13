@@ -129,7 +129,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a value names any of `locals`, walking through the value
     /// of a local with one but those of `opaque`: what a term written
     /// with the locals of `opaque` as variables and every other local
-    /// with a value as that value mentions.
+    /// with a value as that value mentions. A value that also waits on
+    /// an unknown names what it was met naming: the walk goes on past
+    /// the unknown, and what it met is the answer.
     ///
     /// # Errors
     ///
@@ -143,14 +145,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if locals.is_empty() {
             return Ok(false);
         }
-        let mut sought =
-            |found: Met<R::Unknown>| matches!(found, Met::Local(met) if locals.contains(&met));
+        let mut named = false;
+        let mut sought = |found: Met<R::Unknown>| {
+            let sought = matches!(found, Met::Local(met) if locals.contains(&met));
+            named |= sought;
+            sought
+        };
         let mut walk = Walk::new(&mut sought);
         walk.opaque = opaque;
-        Ok(matches!(
-            self.mentions(&mut walk, value, false)?,
-            Mentions::Somewhere | Mentions::UnderConstructors
-        ))
+        self.mentions(&mut walk, value, false)?;
+        Ok(named)
     }
 
     /// Whether a value names a variable, as written.
