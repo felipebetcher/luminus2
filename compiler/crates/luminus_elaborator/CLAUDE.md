@@ -56,11 +56,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   sign or width is, waits as a step of the walk; when its definition
   ends it is of the `Natural`, or of the `Integer` below zero, where
   nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
-  `replicate`. Where a `Part` is expected, `1` and `m/n` are
-  `part_fraction(m, n)` of the module of `Part`, LUS2039 at a zero; `m/n`
-  where nothing runs and nothing gives its type waits as a number does: a
-  part where anything ties it to one by the end of its definition, the
-  quotient of two `Natural` otherwise.
+  `replicate`. Where a `Part` or a `Rational` is expected, a number is
+  `fraction(n, 1)` of the module of its type (`part_fraction`,
+  `rational_fraction`), LUS2039 for a part not above zero; a `Natural`
+  where one is expected is LUS2001 with its conversion named.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a

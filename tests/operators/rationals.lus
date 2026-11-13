@@ -1,0 +1,22 @@
+// The values of a `Rational`: a number where a rational is expected is that
+// rational, below zero too, and `+`, `-`, `*`, `/` and the orders are the
+// members of `std.rationals` the table gives. `/` is exact and owes a
+// divisor that is not zero.
+(Rational, rational) = std.rationals;
+
+three: Rational = 3;
+negative: Rational = -3/4;
+
+sum = function (x: Rational, y: Rational) -> Rational { x + y };
+difference = function (x: Rational, y: Rational) -> Rational { x - y };
+product = function (x: Rational, y: Rational) -> Rational { x * y };
+quotient = function (x: Rational, y: Rational, nonzero: y != .Zero) -> Rational { x / y };
+by_zero = function (x: Rational, y: Rational) -> Rational { x / y }; //~ ERROR LUS3001
+
+below = function (x: Rational, y: Rational) -> Type { x < y };
+
+// An `Integer` becomes a rational by its conversion.
+of_integers = function (a: Integer, b: Integer, nonzero: rational(b) != .Zero) -> Rational {
+    rational(a) / rational(b)
+};
+integer_as_rational = function (a: Integer) -> Rational { a }; //~ ERROR LUS2001

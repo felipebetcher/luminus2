@@ -213,15 +213,20 @@ finite float (IEEE 754): `0.1` is the `f64` of bits `4591870180066957722`, and
 n).x` of those bits, a value form, so the kernel reads nothing of the decimal.
 A number right after a `.` is never a fraction: `pair.0.1` is a path.
 
-**Parts.** Where a `Part` is expected, `1` and `m/n` with `m` and `n` not zero
-are literals; `m/n` is one literal, no operator, so it stands in a type
-([Cells and paths](memory.md)). It is one literal where it stands as a whole
-operand, and the operators around it group as usual: `p * 1/2` is `(p * 1) /
-2`, and a part divided is LUS2058, so the product is written `p * { 1/2 }`.
-A zero in either place is LUS2039. Where nothing runs and nothing is
-expected, `m/n` waits: it is a `Part` where anything ties it to one by the end
-of its definition, and the quotient of two `Natural` otherwise. In code that
-runs it is `/` of two literals.
+**Parts and rationals.** A number takes the type expected of it, as
+everywhere: where a `Part` is expected, `3` is the part 3, and a number
+not above zero is LUS2039; where a `Rational` is expected, `-3` is the
+rational -3. There is no literal of a fraction: `3/4` where a part is
+expected is `3 / 4` of two parts, and `-3/4` where a rational is expected
+`-3 / 4` of two rationals, by the exact quotient (**Parts and rationals**
+in [Operators](#operators)), so either stands in a type ([Cells and
+paths](memory.md)). The operators group as usual: `p * 1/2` is `(p * 1) /
+2`, which is `p/2`. A `Natural / Natural` is the quotient of the naturals,
+rounded down, and never a part: a part or a rational is made of numbers that
+are variables by its conversion, `part(n) / part(m)`, where `part` owes `n >
+0`, or `rational(a) / rational(b)`. A `Natural` where a `Part` is expected,
+or a number of the integers where a `Rational` is, is a type error that names
+the conversion.
 
 **Strings.** A string literal is a `Pointer(Text)`: the address of its bytes,
 ending in a zero byte, in read-only static data. In an erased position it is
@@ -452,6 +457,18 @@ over the numbers [Decided arithmetic](proofs.md#decided-arithmetic) reads it
 so, and elsewhere `decided_is_double_negation(d, twice, P = Q)` of the prelude
 decides the hole, `d` the call of the row of `Q`. Conversion does not take
 `Not(Not(Q))` for `Q`.
+
+**Parts and rationals.** Where a `Part` is expected, or nothing is and an
+operand is a part, `+`, `*` and `/` are `part_sum`, `part_product` and
+`part_quotient` of `memory.lus`, and `<` and `<=` are `PartLess` and
+`PartLessOrEqual`; a part has no `-` and no `%`. `/` is the exact quotient
+of two positive rationals: it is total and owes nothing. Where a `Rational`
+is expected, or an operand is one, `+`, `-`, `*` and `/` are
+`rational_sum`, `rational_difference`, `rational_product` and
+`rational_divided` of `rationals.lus`, and the orders `RationalLess` and
+`RationalLessOrEqual`; `/` is exact and owes a divisor that is not zero. At
+`Natural`, `Integer` and the integer types `/` stays the quotient of
+integers, so the `/` that runs and the `/` of a proof are one.
 
 **Numbers.** Where a `Natural` or an `Integer` is expected, the arithmetic
 operators are `natural_sum`, `natural_difference`, `natural_product`,

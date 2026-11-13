@@ -61,12 +61,12 @@
 //! it, it is LUS2016. A tuple pattern on the operator names
 //! both fields.
 //!
-//! **Parts.** A `Part` (`Known::Part`) is a number of the table: `+`
-//! and `*`, the two orders and their decisions, and the instances of
-//! `Order`, `Addition` and `Multiplication`, each a member of the module
-//! of the former of `Part`, read whether or not it exports it
-//! (`member_for`). `m/n` of two numbers written as they stand where a part
-//! is expected is one literal (`literals.rs`, `part`).
+//! **Parts and rationals.** A `Part` (`Known::Part`) and a `Rational`
+//! (`Known::Rational`) are numbers of the table: `+`, `*` and the exact
+//! `/` at a part, and `+`, `-`, `*` and the exact `/` at a rational, which
+//! owes a divisor not zero, the orders, the decisions of parts, and the
+//! instances, each a member of the module of the former of the type, read
+//! whether or not it exports it (`member_for`).
 //!
 //! Not read yet: the operators on floats and on addresses, the rows and
 //! the instances at the floats, whose domain comes with `floats.lus`, and
@@ -102,6 +102,8 @@ pub(crate) enum Domain {
     /// `Part`: the address of its block, none for the block in work,
     /// whose file is the module.
     Part(Option<usize>),
+    /// Two rationals, their names those of the module of `Rational`.
+    Rational(Option<usize>),
 }
 
 impl Domain {
@@ -116,13 +118,17 @@ impl Domain {
             Numeric::Natural => Some(Self::Natural),
             Numeric::Integer => Some(Self::Integer),
             Numeric::Fixed { .. } => Some(Self::Machine),
-            Numeric::Part => {
+            Numeric::Part | Numeric::Rational => {
                 let weak = check.weak_head(type_)?;
                 let home = match check.shape(weak)?.0 {
                     Shape::Rigid(mentioned, _) => crate::expression::address(mentioned.block),
                     _ => None,
                 };
-                Some(Self::Part(home))
+                Some(if numeric == Numeric::Part {
+                    Self::Part(home)
+                } else {
+                    Self::Rational(home)
+                })
             }
             Numeric::Other => None,
         })
@@ -142,7 +148,9 @@ pub(crate) fn member_for<'s>(
 )> {
     let run = check.run_mut();
     match domain {
-        Domain::Part(Some(home)) => run.library_member_in(name, home),
+        Domain::Part(Some(home)) | Domain::Rational(Some(home)) => {
+            run.library_member_in(name, home)
+        }
         _ => run.library_member(name, None),
     }
 }
@@ -156,7 +164,7 @@ pub(crate) fn library_in(
     form: &'static str,
     domain: Domain,
 ) -> Elab<Typed<Unknown>> {
-    if !matches!(domain, Domain::Part(Some(_))) {
+    if !matches!(domain, Domain::Part(Some(_)) | Domain::Rational(Some(_))) {
         return library(check, node, name, form);
     }
     match member_for(check, name, domain) {
@@ -287,13 +295,22 @@ fn row(operation: Operation, domain: Domain) -> Option<Name> {
         Domain::Part(_) => match operation {
             Operation::Sum => Some(Name::PartSum),
             Operation::Product => Some(Name::PartProduct),
+            Operation::Quotient => Some(Name::PartQuotient),
             Operation::Less => Some(Name::PartLess),
             Operation::LessOrEqual => Some(Name::PartLessOrEqual),
             Operation::Difference
-            | Operation::Quotient
             | Operation::Remainder
             | Operation::Minimum
             | Operation::Maximum => None,
+        },
+        Domain::Rational(_) => match operation {
+            Operation::Sum => Some(Name::RationalSum),
+            Operation::Difference => Some(Name::RationalDifference),
+            Operation::Product => Some(Name::RationalProduct),
+            Operation::Quotient => Some(Name::RationalDivided),
+            Operation::Less => Some(Name::RationalLess),
+            Operation::LessOrEqual => Some(Name::RationalLessOrEqual),
+            Operation::Remainder | Operation::Minimum | Operation::Maximum => None,
         },
         Domain::Machine => Some(match operation {
             Operation::Sum => Name::FixedIntegerSum,
@@ -392,11 +409,20 @@ pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Name> {
             Trait::Order => Some(Name::OrderOfPart),
             Trait::Addition => Some(Name::AdditionOfPart),
             Trait::Multiplication => Some(Name::MultiplicationOfPart),
+            Trait::Division => Some(Name::DivisionOfPart),
             Trait::DecidableOrder
             | Trait::DecidableEquality
             | Trait::Subtraction
-            | Trait::Division
             | Trait::Remainder => None,
+        },
+        Domain::Rational(_) => match trait_ {
+            Trait::Addition => Some(Name::AdditionOfRational),
+            Trait::Subtraction => Some(Name::SubtractionOfRational),
+            Trait::Multiplication => Some(Name::MultiplicationOfRational),
+            Trait::Division => Some(Name::DivisionOfRational),
+            Trait::Order | Trait::DecidableOrder | Trait::DecidableEquality | Trait::Remainder => {
+                None
+            }
         },
         Domain::Machine => Some(match trait_ {
             Trait::Order => Name::OrderOfFixedInteger,
@@ -506,6 +532,8 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
             Relation::Equal => Some(Name::DecidePartEqual),
             Relation::NotEqual => None,
         },
+        // A rational is decided nowhere: it is never in the program.
+        Domain::Rational(_) => None,
         Domain::Machine => Some(match relation {
             Relation::Less => Name::DecideFixedIntegerLess,
             Relation::LessOrEqual => Name::DecideFixedIntegerLessOrEqual,
@@ -588,34 +616,6 @@ fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
     }
 }
 
-/// `m/n` of two numbers written as they stand: the two numbers, where a
-/// node is one.
-pub(crate) fn written_fraction(check: &Ck<'_>, node: Node) -> Option<(Node, Node)> {
-    let statement = check.run().statement;
-    let Expression::Operation { operands, .. } = statement.expression(node) else {
-        return None;
-    };
-    let parts: Vec<_> = operands.collect();
-    let [(None, top), (Some(TokenKind::Slash), bottom)] = parts[..] else {
-        return None;
-    };
-    (matches!(statement.expression(top), Expression::Number(_))
-        && matches!(statement.expression(bottom), Expression::Number(_)))
-    .then_some((top, bottom))
-}
-
-/// The node of a number written as it stands, where an operand is one.
-fn literal_node(check: &Ck<'_>, operand: &Operand) -> Option<Node> {
-    let Operand::Node(node) = operand else {
-        return None;
-    };
-    matches!(
-        check.run().statement.expression(*node),
-        Expression::Number(_)
-    )
-    .then_some(*node)
-}
-
 /// Whether a part is an operator of arithmetic.
 fn is_arithmetic(check: &Ck<'_>, node: Node) -> bool {
     matches!(
@@ -654,26 +654,6 @@ pub(crate) fn operation<'s>(
     asked: Option<Expected<Unknown>>,
     read: Read,
 ) -> Elab<Typed<Unknown>> {
-    // `m/n` where nothing runs and nothing gives its type waits: a part
-    // where anything ties it to one by the end of its definition, and the
-    // quotient of two `Natural` otherwise (`language/values.md`,
-    // Literals, Parts).
-    if written_fraction(check, node).is_some() && matches!(check.standing(), Standing::Erased) {
-        let waits = match asked {
-            Some(asked) => check.waits_on(asked.type_())?.map(|on| (asked, on)),
-            None => {
-                let asked = crate::expression::unknown_expected(check, node)?;
-                check.waits_on(asked.type_())?.map(|on| (asked, on))
-            }
-        };
-        if let Some((asked, on)) = waits {
-            let step = crate::walk::Step::Check {
-                node,
-                expected: asked,
-            };
-            return crate::walk::postpone(check, step, Some(asked), on, at_node(node));
-        }
-    }
     let expected = asked.map(|asked| asked.type_());
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
@@ -814,14 +794,6 @@ fn arithmetic<'s>(
             ));
         }
     };
-    // `m/n` where a part is expected is one literal (`language/values.md`,
-    // Literals, Parts).
-    if let (Domain::Part(_), Operation::Quotient, Spelling::Operator(_)) =
-        (domain, operation, spelling)
-        && let (Some(top), Some(bottom)) = (literal_node(check, &left), literal_node(check, &right))
-    {
-        return crate::literals::part(check, node, top, Some(bottom), domain);
-    }
     let name = match (row(operation, domain), spelling) {
         (Some(name), _) => name,
         // The table gives the number no instance of the trait: the
@@ -829,23 +801,12 @@ fn arithmetic<'s>(
         (None, Spelling::Function(block, member)) => {
             return function_called(check, node, block, member, left, right);
         }
-        (None, Spelling::Operator(_))
-            if matches!(domain, Domain::Part(_)) && operation == Operation::Quotient =>
-        {
-            return Err(check.run_mut().error(
-                Code::PartDivided,
-                at_node(node),
-                Message::new(
-                    "a part has no quotient: `m/n` is one literal only where it is a whole operand, and the operators around it group as usual; write `p * { 1/2 }`",
-                ),
-            ));
-        }
         (None, Spelling::Operator(_)) => {
             return Err(check.run_mut().error(
                 Code::TypeMismatch,
                 at_node(node),
                 Message::new(
-                    "{operator} is not an operation of parts: a part has `+`, `*` and the orders",
+                    "{operator} is no operation of parts: a part has `+`, `*`, `/` and the orders",
                 )
                 .with("operator", Named::Text(spelling.form().to_owned())),
             ));
@@ -911,11 +872,6 @@ enum Sum {
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
     let statement = check.run().statement;
-    // `m/n` of two numbers written as they stand is one leaf, walked
-    // where the type it meets in is known: it may be a part.
-    if written_fraction(check, node).is_some() {
-        return Ok(Sum::Leaf(Operand::Node(node)));
-    }
     match statement.expression(node) {
         Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
             let mut parts = Vec::new();
@@ -932,13 +888,8 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
 /// in: each leaf read at that type, then each operator from the left.
 fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> Elab<Operand> {
     match sum {
-        // A leaf of parts is a part, or is walked against the type of
-        // parts, as `m/n` is.
-        Sum::Leaf(Operand::Node(node)) if matches!(meet, Domain::Part(_)) => {
-            let part = check.walked_apart(|check| check_against(check, node, of))?;
-            Ok(Operand::Walked { node, part })
-        }
-        Sum::Leaf(leaf) if matches!(meet, Domain::Part(_)) => Ok(leaf),
+        // A leaf of fractions is one already.
+        Sum::Leaf(leaf) if matches!(meet, Domain::Part(_) | Domain::Rational(_)) => Ok(leaf),
         Sum::Leaf(leaf) => {
             let node = leaf.node();
             met(check, node, form(TokenKind::Plus), leaf, meet, of)
@@ -1116,10 +1067,12 @@ fn comparison<'s>(
         }
     }
     for operand in work {
-        if let (Some(Numeric::Part), Operand::Walked { part: walked, .. }) =
-            (numeric_of(check, operand)?, operand)
+        if let (
+            Some(numeric @ (Numeric::Part | Numeric::Rational)),
+            Operand::Walked { part: walked, .. },
+        ) = (numeric_of(check, operand)?, operand)
         {
-            part = Domain::of(check, Numeric::Part, walked.type_())?;
+            part = Domain::of(check, numeric, walked.type_())?;
             break;
         }
     }
@@ -1166,10 +1119,15 @@ fn comparison<'s>(
     };
     // The operands of a proposition over numbers meet in one of them.
     // Sums of parts are written at the type of parts.
-    if let Some(meet @ Domain::Part(_)) = domain
+    if let Some(meet @ (Domain::Part(_) | Domain::Rational(_))) = domain
         && sums.iter().any(Option::is_some)
     {
-        let of = library_in(check, node, Name::Part, spelling.form(), meet)?;
+        let former = if matches!(meet, Domain::Part(_)) {
+            Name::Part
+        } else {
+            Name::Rational
+        };
+        let of = library_in(check, node, former, spelling.form(), meet)?;
         let of = check.as_expected(&of)?;
         for position in 0..2 {
             if let Some(sum) = sums[position].take() {

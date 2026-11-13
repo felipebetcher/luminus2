@@ -251,26 +251,6 @@ impl<'s> Step<'s> {
                     let typed = crate::literals::number(check, node, token, Some(expected), true)?;
                     return Ok((typed, None));
                 }
-                if forced
-                    && crate::operators::written_fraction(check, node).is_some()
-                    && let Some(_) = check.waits_on(expected.type_())?
-                {
-                    // `m/n` nothing tied to a part is the quotient of two
-                    // `Natural`.
-                    let natural = crate::literals::library(
-                        check,
-                        node,
-                        crate::library::Name::Natural,
-                        "a number that nothing gives a type",
-                    )?;
-                    let natural = check.value(&natural)?;
-                    crate::unify::fits(
-                        check,
-                        natural,
-                        expected.type_(),
-                        crate::elaboration::node(node),
-                    )?;
-                }
                 Ok((check_against(check, node, expected)?, None))
             }
             Self::Project {
@@ -320,17 +300,15 @@ impl<'s> Step<'s> {
 }
 
 impl<'s> Step<'s> {
-    /// Whether the step is a number, or `m/n` of two, that waits on the
-    /// type expected of it: it is decided when its definition ends
+    /// Whether the step is a number that waits on the type expected of
+    /// it: it is decided when its definition ends
     /// (`language/values.md`, Literals).
     pub(crate) fn is_number(&self, check: &Ck<'s>) -> bool {
         match self {
-            Self::Check { node, .. } => {
-                matches!(
-                    check.run().statement.expression(*node),
-                    Expression::Number(_)
-                ) || crate::operators::written_fraction(check, *node).is_some()
-            }
+            Self::Check { node, .. } => matches!(
+                check.run().statement.expression(*node),
+                Expression::Number(_)
+            ),
             _ => false,
         }
     }

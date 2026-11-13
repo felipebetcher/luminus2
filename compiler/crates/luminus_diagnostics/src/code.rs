@@ -117,7 +117,6 @@ codes! {
     EntryMissingOrGivenTwice = 2055, Error, "an entry is missing or given twice", ["syntax.md#application"];
     NamesOfPathsDisagree = 2056, Error, "the names of an or-pattern or of a row reached on two paths do not agree", ["syntax.md#match"];
     GhostBinderReadsAsCounted = 2057, Warning, "a binder held `ghost` that reads as counted: write `ghost`", ["theory.md#where-marks-are-written"];
-    PartDivided = 2058, Error, "a part divided: `m/n` is a literal only as a whole operand", ["values.md#literals", "values.md#operators"];
     ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic"];
     EqualityHoleFails = 3002, Error, "an equality hole fails", ["proofs.md#decided-equality"];
     NoSizeFails = 3003, Error, "`NoSize` fails", ["proofs.md#no-size"];

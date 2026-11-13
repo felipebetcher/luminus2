@@ -775,8 +775,9 @@ public Part = ghost type { Whole(n: Natural), Fraction(whole: Natural, rest: Abo
 
 `.Whole(n)` is `n + 1` and `.Fraction(w, rest)` is `w + 1/rest`; `.Last(n)` is
 `n + 2` and `.More(n, rest)` is `n + 1 + 1/rest`. The constructors are not
-exported. Where a `Part` is expected, `1` and `m/n` are literals, written as
-their spelling, and stand in types. `part_sum`, `part_half`,
+exported. Where a `Part` is expected a number is that part, and `3/4` is the
+exact quotient `3 / 4` of two parts; a `Natural` becomes one by `part(n)`.
+Each stands in types. `part_sum`, `part_quotient`, `part_half`,
 `part_product(outer, inner)` (the part of a token held in a content whose
 access has part `outer`), `PartLessOrEqual` and `PartLess` are definitions over
 `part_top` and `part_bottom` in lowest terms, decided by

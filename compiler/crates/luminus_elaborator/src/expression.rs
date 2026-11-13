@@ -711,6 +711,13 @@ fn check_inferred(
     {
         return Ok(cast);
     }
+    if let Some(message) = conversion_named(check, found, wanted) {
+        return Err(check.run_mut().error(
+            Code::TypeMismatch,
+            at_node(node),
+            Message::new(message),
+        ));
+    }
     // The comparison says where the two differ.
     fits(check, found, wanted, at_node(node))?;
     Err(luminus_kernel::Wrong::Mismatch.into())
@@ -728,9 +735,41 @@ pub(crate) fn checked(
     match check.checked(typed, expected)? {
         Ok(checked) => Ok(checked),
         Err(_) => {
+            if let Some(message) = conversion_named(check, found, expected.type_()) {
+                return Err(check.run_mut().error(
+                    Code::TypeMismatch,
+                    at_node(node),
+                    Message::new(message),
+                ));
+            }
             fits(check, found, expected.type_(), at_node(node))?;
             Err(luminus_kernel::Wrong::Mismatch.into())
         }
+    }
+}
+
+/// What is said where a number of the integers stands where a part or a
+/// rational is expected: no number becomes one but by its conversion
+/// (`language/values.md`, Literals, Parts).
+fn conversion_named(
+    check: &mut Ck<'_>,
+    found: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Option<&'static str> {
+    let (Ok(found), Ok(expected)) = (check.numeric(found), check.numeric(expected)) else {
+        return None;
+    };
+    match (found, expected) {
+        (luminus_kernel::Numeric::Natural, luminus_kernel::Numeric::Part) => Some(
+            "a `Natural` is no part: the part of `n` above zero is `part(n)`, as in `part(n) / part(m)`",
+        ),
+        (
+            luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer,
+            luminus_kernel::Numeric::Rational,
+        ) => Some(
+            "a number of the integers is no rational: the rational of `a` is `rational(a)`, as in `rational(a) / rational(b)`",
+        ),
+        _ => None,
     }
 }
 

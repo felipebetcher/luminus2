@@ -110,8 +110,9 @@ rules:
   chain. A prefix binds tighter than every operator, so a mark on a comparison
   is written on a block, `ghost { 0 < count }`.
   [Operators](values.md#operators) says what an operator is.
-- **A part.** Where a `Part` is expected, `1` and `m/n` with two numbers are
-  literals ([Cells and paths](memory.md)).
+- **A part.** A number takes the type expected of it: where a `Part` is
+  expected `3` is a part, and `3/4` is `3 / 4` of two parts, grouped as any
+  operator ([Literals](values.md#literals)).
 - **`_`** is a hole in an expression ([Application](#application)), ignores a
   field in a pattern ([`match`](#match)), and is a binder or a result field
   with no name in a signature ([Application](#application)).

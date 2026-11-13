@@ -142,7 +142,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::List => self.is_list(global)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
-            Known::Part => self.is_part(global)?,
+            Known::Part | Known::Rational => self.is_part(global)?,
             Known::Fraction {
                 of,
                 top,

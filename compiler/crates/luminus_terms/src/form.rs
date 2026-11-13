@@ -415,6 +415,9 @@ pub enum Known {
     /// operators whose names the module of its former gives
     /// (`language/values.md`, Operators).
     Part,
+    /// `Rational`: a `type` of no binder, a number of the table of
+    /// operators whose names the module of its former gives.
+    Rational,
     /// `fraction(t, b)` of a fraction type `of`: a `type` of no binder
     /// whose value decided arithmetic reads as the rational `top(x) /
     /// bottom(x)`, `top` of the `Integer` where `signed` and of the
@@ -519,7 +522,8 @@ impl Known {
             | Self::List
             | Self::Sign
             | Self::Width
-            | Self::Part => self,
+            | Self::Part
+            | Self::Rational => self,
             Self::Fraction {
                 of,
                 top,
@@ -573,6 +577,9 @@ pub enum FractionFunction {
     Half,
     /// `x · y`: `fraction(top(x)·top(y), bottom(x)·bottom(y))`.
     Product,
+    /// `x / y` of a type whose every top is above zero: `fraction(top(x)·
+    /// bottom(y), bottom(x)·top(y))`.
+    Quotient,
     /// `-x`: at each constructor of the type, the top of the result is
     /// the negated top of the operand and its bottom the same bottom.
     Negation,

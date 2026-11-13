@@ -107,6 +107,8 @@ pub enum Numeric {
     },
     /// The `Part`.
     Part,
+    /// The `Rational`.
+    Rational,
     Other,
 }
 
@@ -1537,6 +1539,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(Known::Natural) => Numeric::Natural,
             Some(Known::Integer { .. }) => Numeric::Integer,
             Some(Known::Part) => Numeric::Part,
+            Some(Known::Rational) => Numeric::Rational,
             Some(Known::FixedInteger { sign, width }) if arguments.count == 2 => {
                 let mut numbers = [None; 2];
                 for (position, of) in [(0, sign), (1, width)] {
@@ -1667,9 +1670,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Err(Wrong::DoesNotFit.into())
                 }
             }
-            Numeric::Integer | Numeric::Fixed { .. } | Numeric::Part | Numeric::Other => {
-                Err(Wrong::NoNumber.into())
-            }
+            Numeric::Integer
+            | Numeric::Fixed { .. }
+            | Numeric::Part
+            | Numeric::Rational
+            | Numeric::Other => Err(Wrong::NoNumber.into()),
         }
     }
 

@@ -1,15 +1,20 @@
-// The values of a `Part`: `1` and `m/n` are its literals, `+` and `*` its
-// operations, `<` and `<=` its orders, each the member of `std.memory`
-// that the table gives a part.
-(Part, part_half) = std.memory;
+// The values of a `Part`: a number where a part is expected is that part,
+// `+`, `*` and `/` its operations, `<` and `<=` its orders, each the member
+// of `std.memory` the table gives a part. `/` of two parts is exact.
+(Part, part) = std.memory;
 
 whole: Part = 1;
+three: Part = 3;
 half: Part = 1/2;
 two_thirds: Part = 4/6;
 
 sum = function (p: Part, q: Part) -> Part { p + q };
 product = function (p: Part, q: Part) -> Part { p * q };
+quotient = function (p: Part, q: Part) -> Part { p / q };
 with_a_literal = function (p: Part) -> Part { p + 1/2 };
+
+// The operators group as usual: `p * 1/2` is `(p * 1) / 2`, which is `p/2`.
+halved = function (p: Part) -> Part { p * 1/2 };
 
 below_whole = function (p: Part) -> Type { p <= 1 };
 strictly = function (p: Part, q: Part) -> Type { p < q };
@@ -17,18 +22,11 @@ strictly = function (p: Part, q: Part) -> Type { p < q };
 // The order of parts is that of their cross products.
 weakened = function (p: Part, q: Part, below: p < q) -> p <= q { _ };
 
-// Where nothing runs and nothing gives its type, `m/n` waits: a part where
-// anything ties it to one, the quotient of two `Natural` otherwise.
-tied = ghost function () -> Part { half = 1/2; half };
-quotient = ghost function () -> Natural { two = 4/2; two };
-untied = ghost function () -> Natural { left = 4/2; 2 };
-tied_by_an_equation = ghost function ()
-    -> Equal(left = { half = 1/2; half }, right = part_half(1), T = Part) { _ };
-
-// `m/n` is one literal where it is a whole operand; around it the
-// operators group as usual, and a part has no quotient.
-halved = function (p: Part) -> Part { p * { 1/2 } };
-grouped_left = function (p: Part) -> Part { p * 1/2 }; //~ ERROR LUS2058
+// A `Natural` becomes a part by its conversion, which owes it above zero.
+of_naturals = function (n: Natural, m: Natural, above: 0 < n, more: 0 < m) -> Part {
+    part(n) / part(m)
+};
+natural_as_part = function (n: Natural) -> Part { n }; //~ ERROR LUS2001
 
 // The table gives a part nothing else.
 difference = function (p: Part, q: Part) -> Part { p - q }; //~ ERROR LUS2001
@@ -36,6 +34,3 @@ difference = function (p: Part, q: Part) -> Part { p - q }; //~ ERROR LUS2001
 // A part is above zero.
 nothing: Part = 0/2; //~ ERROR LUS2039
 none_below: Part = 3/0; //~ ERROR LUS2039
-
-// A number alone is a part only where it is `1`.
-two: Part = 2; //~ ERROR LUS2001

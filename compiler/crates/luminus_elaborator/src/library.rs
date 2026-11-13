@@ -132,6 +132,7 @@ names! {
     FixedIntegerLess = "FixedIntegerLess",
     FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual",
     PartFraction = "part_fraction",
+    PartQuotient = "part_quotient",
     PartSum = "part_sum",
     PartProduct = "part_product",
     PartLess = "PartLess",
@@ -151,6 +152,7 @@ names! {
     RationalSum = "rational_sum",
     RationalProduct = "rational_product",
     RationalNegation = "rational_negation",
+    RationalDivided = "rational_divided",
     RationalDifference = "rational_difference",
     RationalLess = "RationalLess",
     RationalLessOrEqual = "RationalLessOrEqual",
@@ -204,6 +206,11 @@ names! {
     OrderOfPart = "order_of_part",
     AdditionOfPart = "addition_of_part",
     MultiplicationOfPart = "multiplication_of_part",
+    DivisionOfPart = "division_of_part",
+    AdditionOfRational = "addition_of_rational",
+    SubtractionOfRational = "subtraction_of_rational",
+    MultiplicationOfRational = "multiplication_of_rational",
+    DivisionOfRational = "division_of_rational",
     // The function of each operation, which reads an instance of its
     // trait.
     Less = "Less",

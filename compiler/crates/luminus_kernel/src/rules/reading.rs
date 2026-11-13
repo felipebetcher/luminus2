@@ -57,7 +57,9 @@
 //! every top above zero each atom is an unknown above zero, and so is a
 //! product of those; with the ratio `fraction` keeps, a function of the
 //! type is its rule over its operands (`FractionFunction`, checked by its
-//! body), the half `x · 1/2`; a negation, checked at
+//! body), the half `x · 1/2`, a quotient by a number its inverse times the
+//! dividend and by another value a new unknown `d` above zero with `d · y =
+//! x`, which reads every top above zero; a negation, checked at
 //! each constructor of the type to negate the top and keep the bottom,
 //! needs only the bottoms above zero; a value written with
 //! constructors whose top and bottom compute to closed numbers is their
@@ -1262,6 +1264,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // keeps; every other function does.
             && (fraction.functions
                 || (function == FractionFunction::Negation && fraction.bottom_positive))
+            // A quotient reads the top of its divisor above zero.
+            && (function != FractionFunction::Quotient || fraction.top_positive)
         {
             let mut read = Vec::with_capacity(operands.len());
             for operand in operands {
@@ -1277,6 +1281,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     sum
                 }
                 FractionFunction::Product => multiplied(&read[0], &read[1]),
+                FractionFunction::Quotient => {
+                    let (dividend, divisor) = (&read[0], &read[1]);
+                    match constant_of(divisor) {
+                        // By a number, its inverse times the dividend.
+                        Some(by) if !by.is_zero() => {
+                            multiplied(dividend, &ratio(Rational::whole(Integer::ONE).divided(&by)))
+                        }
+                        // Otherwise `d` with `d · y = x`, above zero.
+                        _ => {
+                            let quotient = reader.new_rational(StandsFor::Made);
+                            let mut scaled = multiplied(&single(quotient), divisor);
+                            add(&mut scaled, dividend.clone(), &Integer::from(-1));
+                            let form = reader.form(scaled);
+                            let source = std::mem::replace(&mut reader.source, Source::Made);
+                            reader.fact(form.negated());
+                            reader.fact(form);
+                            reader.positive.push(quotient);
+                            reader.strict_fact(Form::of(
+                                Integer::ZERO,
+                                vec![(quotient, Integer::ONE)],
+                            ));
+                            reader.source = source;
+                            single(quotient)
+                        }
+                    }
+                }
                 FractionFunction::Negation => {
                     let mut negation = constant(Integer::ZERO);
                     add(&mut negation, read[0].clone(), &Integer::from(-1));
@@ -1793,7 +1823,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match function {
             FractionFunction::Negation => return self.stated_negation(global, of),
             FractionFunction::Difference => return self.stated_difference(global, of),
-            FractionFunction::Sum | FractionFunction::Half | FractionFunction::Product => {}
+            FractionFunction::Sum
+            | FractionFunction::Half
+            | FractionFunction::Product
+            | FractionFunction::Quotient => {}
         }
         let fraction = of;
         let Some((_, _, _, signed)) = self.fraction_parts(fraction)? else {
@@ -1840,6 +1873,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             FractionFunction::Product => {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 (multiplied(top_x, top_y), multiplied(bottom_x, bottom_y))
+            }
+            FractionFunction::Quotient => {
+                let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
+                (multiplied(top_x, bottom_y), multiplied(bottom_x, top_y))
             }
             FractionFunction::Negation | FractionFunction::Difference => return Ok(false),
         };
@@ -2188,11 +2225,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
+/// The constant a polynomial is, where it is one.
+fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
+    match polynomial.len() {
+        0 => Some(Rational::ZERO),
+        1 => polynomial.get(&Vec::new()).cloned(),
+        _ => None,
+    }
+}
+
 /// How many operands a function of a fraction type takes.
 fn arity(function: FractionFunction) -> usize {
     match function {
         FractionFunction::Half | FractionFunction::Negation => 1,
-        FractionFunction::Sum | FractionFunction::Product | FractionFunction::Difference => 2,
+        FractionFunction::Sum
+        | FractionFunction::Product
+        | FractionFunction::Quotient
+        | FractionFunction::Difference => 2,
     }
 }
 

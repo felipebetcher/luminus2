@@ -81,6 +81,19 @@ part_product = function (outer: Part, inner: Part) -> Part {
     )
 };
 
+// The quotient of two parts, exact: `p / q`, total, since a part is above
+// zero (lang.md 2.12).
+part_quotient = function (p: Part, q: Part) -> Part {
+    part_fraction(part_top(p) * part_bottom(q), part_bottom(p) * part_top(q))
+};
+
+// The part `n`, for `n` above zero: how a `Natural` becomes a part, as in
+// `part(n) / part(m)`. A `Natural` is no part, and `n / m` of two is their
+// quotient rounded down.
+public part = function (n: Natural, positive: 0 < n = _) -> Part {
+    part_fraction(n, 1)
+};
+
 PartLessOrEqual = function (p: Part, q: Part) -> proposition Type {
     part_top(p) * part_bottom(q) <= part_top(q) * part_bottom(p)
 };
@@ -99,7 +112,7 @@ decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b
 
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
-
+public division_of_part: Division(Part) = .(quotient = function (p, q) { p / q });
 // ---- The laws of parts -----------------------------------------------------
 // The spelling of a part is that of the ratio of its top and its bottom: two
 // fractions of one ratio give one part, and the top and the bottom of a part
@@ -566,4 +579,3 @@ parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cr
     );
     transitivity(symmetry(part_fraction_rebuilds_part()), transitivity(same, part_fraction_rebuilds_part()))
 };
-

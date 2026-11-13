@@ -97,6 +97,26 @@ public rational_quotient = function (x: Rational, y: Rational) -> Rational {
     rational_product(x, rational_inverse(y))
 };
 
+// x / y, exact, for y not zero: `x / y` (lang.md 2.12).
+public rational_divided = function (x: Rational, y: Rational, nonzero: y != .Zero = _) -> Rational {
+    rational_quotient(x, y)
+};
+
+// The rational `a`: how an `Integer` becomes a rational, as in
+// `rational(a) / rational(b)`.
+public rational = function (a: Integer) -> Rational {
+    rational_of_integer(a)
+};
+
+// The instances the table gives a rational (lang.md 2.12).
+public addition_of_rational: Addition(Rational) = .(sum = function (a, b) { rational_sum(a, b) });
+public subtraction_of_rational: Subtraction(Rational) = .(difference = function (a, b) { rational_difference(a, b) });
+public multiplication_of_rational: Multiplication(Rational) = .(product = function (a, b) { rational_product(a, b) });
+public division_of_rational: Division(Rational) = .(
+    quotient = function (a, b, owes = nonzero) { a / b },
+    Owes = function (a, b) { b != .Zero },
+);
+
 // ---- The orders ------------------------------------------------------------
 
 public RationalLessOrEqual = function (x: Rational, y: Rational) -> ghost Type {

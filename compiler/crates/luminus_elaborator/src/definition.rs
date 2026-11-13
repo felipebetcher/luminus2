@@ -816,6 +816,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::Sign => Some(Known::Sign),
         Name::Width => Some(Known::Width),
         Name::Part => Some(Known::Part),
+        Name::Rational => Some(Known::Rational),
         // A fraction type: its member `fraction`, then what names it.
         Name::PartFraction | Name::RationalFraction => {
             let signed = name == Name::RationalFraction;
@@ -858,6 +859,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
             })
         }
         Name::PartSum
+        | Name::PartQuotient
         | Name::PartHalf
         | Name::PartProduct
         | Name::RationalSum
@@ -867,6 +869,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
             let function = match name {
                 Name::PartSum | Name::RationalSum => luminus_terms::FractionFunction::Sum,
                 Name::PartHalf => luminus_terms::FractionFunction::Half,
+                Name::PartQuotient => luminus_terms::FractionFunction::Quotient,
                 Name::RationalNegation => luminus_terms::FractionFunction::Negation,
                 Name::RationalDifference => luminus_terms::FractionFunction::Difference,
                 _ => luminus_terms::FractionFunction::Product,
@@ -960,7 +963,6 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Congruence
         | Name::Not
         | Name::Lexicographic
-        | Name::Rational
         | Name::PartTop
         | Name::PartBottom
         | Name::RationalTop
@@ -971,6 +973,12 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::OrderOfPart
         | Name::AdditionOfPart
         | Name::MultiplicationOfPart
+        | Name::DivisionOfPart
+        | Name::RationalDivided
+        | Name::AdditionOfRational
+        | Name::SubtractionOfRational
+        | Name::MultiplicationOfRational
+        | Name::DivisionOfRational
         | Name::Accessible
         | Name::EveryNaturalIsAccessible
         | Name::Length

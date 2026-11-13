@@ -648,6 +648,13 @@ public Multiplication = type (T: Type) {
     ),
 };
 
+public Division = type (T: Type) {
+    public (
+        Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
+        quotient: function (a: T, b: T, owes: Owes(a, b) = _) -> T,
+    ),
+};
+
 // The laws of the orders of the numbers, which the library proves or
 // leaves to holes that arithmetic decides (phase 17): stated here.
 external natural_less_is_irreflexive: function (a: Natural, less: NaturalLess(a, a)) -> Empty;
