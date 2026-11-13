@@ -1,0 +1,203 @@
+# Phase 19: decided equality, equal types, no size
+
+The plan, for the coordinator to read before anything is built.
+
+## What the library asks today
+
+`luminus check --root std=library library` gives 184 errors. Of those
+this phase owes:
+
+- 18 holes of `Equal` at a type that is no number, all in `logical.lus`
+  (`Map`, `Option`, `AtLeast`, the nodes of a tree): congruence over the
+  hypotheses, and constructors taken apart.
+- 12 refutations that need constructors disjoint or injective:
+  `absurd()` under `x != .Zero` at `Rational` (`rationals.lus` 630),
+  `.Nan { absurd() }` under `ca != .Nan` (`rounding.lus`, seven), and a
+  `Not` of two `.Even` values (`logical.lus` 736, 1673, 1745).
+- At most one cast (`logical.lus` 138, not confirmed).
+
+`NoSize` and the hypotheses of a default branch fail nowhere: nothing in
+the library asks them yet. A probe shows both are missing.
+
+## What the research found
+
+**The search.** A congruence closure with a proof forest (Nieuwenhuis
+and Oliveras, "Fast congruence closure and extensions", Inf. & Comp.
+2007, §3 and §4): union-find, use lists, a table of signatures, a queue
+of merges to do, and on each merge an edge labelled with its reason, a
+hypothesis or the congruence of two calls. `explain(a, b)` walks the two
+paths to their nearest common ancestor; with a second union-find each
+edge is explained once, so an explanation costs about the edges it
+uses. Merges are at most the nodes less one, so the closure ends with
+injectivity too: taking two constructors apart merges nodes that exist.
+Time O(n log n), space O(n), n the nodes of the hypotheses and the goal.
+
+**The evidence.** Rocq's `congruence` (`plugins/cc/ccproof.ml`,
+`cctac.ml`), Lean's `grind` (`Grind/Proof.lean`, `Ctor.lean`) and the
+earlier compiler (`lus_decide/src/closure.rs`, `proof.rs`) all turn the
+explanation into a term of `transitivity`, `symmetry` and congruence, and
+the kernel types it as any term. A certificate of congruence steps
+checked by lookups is the other way (Z3's proof DAG). Here the term is
+right, and is what `proofs.md` states:
+
+- Nothing new is trusted. Injectivity and disjointness are already
+  rules of the kernel: the row of `Equal` at two values written with one
+  constructor is the tuple of the equalities of their fields, and at two
+  constructors is `Empty` (`theory.md`, Conversion and equality). So
+  taking `.C(a) == .C(b)` apart is a field of the proof, and
+  `.C(..) == .D(..)` is a proof of `Empty` as it stands. A certificate
+  would state those rules a second time, in a second checker.
+- A congruence at a position a later type reads is the congruence over
+  the tuple of the arguments that differ: `Equal` at a tuple type is the
+  tuple of the equalities of its fields, each cast along the earlier
+  ones, which the kernel has. Rocq fails there ("dependent equality");
+  Selsam and de Moura need UIP for it, which the proofs that are one
+  give here.
+- Rocq and `grind` write the same sub-proof again where two paths reach
+  it. Here each step is a statement of one sequence, named once and
+  mentioned after: the proof is a DAG written flat, as a body is.
+
+**Numbers.** Nelson–Oppen exchanges equalities between the terms both
+theories share. Integer arithmetic is not convex, so a complete exchange
+branches; `proofs.md` asks less: two arguments of type `Natural`,
+`Integer` or `Part` are equal where decided arithmetic decides it. So
+the closure asks the arithmetic on demand, of the pairs that would merge
+two calls, and the other way group 2 of the made hypotheses gives the
+arithmetic what the closure proves of its atoms.
+
+**Cycles.** `x == .Successor(x)` is no contradiction for a congruence
+closure; Z3 adds an occurs check. `proofs.md` states only injectivity
+and disjointness, and neither Rocq nor `grind` refutes a cycle. Not in
+this phase.
+
+## Where each part lives
+
+- **The closure** is `luminus_decide` (`closure.rs`): it reads no term.
+  A problem is nodes, each a leaf or a head applied to nodes, with for
+  each argument whether it is compared (congruence is taken), skipped (a
+  proposition) or fixed (the result type reads it: merged only where it
+  is the same node); what each head is (a constructor of which type and
+  number, which of its fields are taken apart, a `.Class` of a quotient
+  none); the equations and the differences, each with its source; and
+  the goal. It answers with an explanation, steps in a flat array, each
+  naming earlier ones by index: a hypothesis, symmetry, transitivity, a
+  congruence of two calls with a step for each argument that differs, a
+  field taken out of an equation of two constructors, an equation the
+  arithmetic gave, and the ends: two constructors that meet, a
+  difference whose sides meet. Or with the pairs of numbers it would
+  need to go on, which the elaborator decides and hands back as
+  equations, until none is new. Unit tests over problems, as for the
+  simplex.
+- **The reading** is the elaborator's (`equality.rs`): values brought
+  to their normal form by computation, then interned as nodes. A call of
+  a member is its head; a constructor states its type and number from
+  its declaration; a closed number is a leaf of its value; a field `e.f`
+  whose type reads no other field is a head of its own applied to `e`; a
+  stuck `match`, a call that is no term and a call of `bitwise` are
+  leaves. Leaves are one node where they convert, compared only within
+  one bucket of their kind and type. The positions of a head are read
+  off its telescope once per head. Only the searcher reads this way:
+  the kernel types the proof and reads no closure, so this is no second
+  copy of a rule.
+- **The proof** is written by the rules, as a sequence of statements,
+  one for each step used, each `step: Equal(l, r) = ...`:
+  a hypothesis is its variable; symmetry and transitivity are calls of
+  the lemmas of the prelude; a congruence is `congruence` over a
+  function of the arguments that differ, a tuple of them where they are
+  several (`congruence_with` where the function would name what a
+  lambda does not capture, `proofs.md`, Equal types); a field taken out
+  is a projection of the proof; an equation of numbers is a decided
+  hole; and a contradiction is the `match` with no branch on the proof of
+  `Empty`. The hole is solved to the sequence. It is checked where it is
+  written, so a step the rules refuse is a fault of the compiler,
+  reported there, never a refusal of the block.
+
+## Parts
+
+As phase 18, the phase is cut into parts, each committed whole.
+
+**A. The closure and the goals of equality.**
+
+- `luminus_decide/closure.rs`, its explanation, its tests.
+- The reading and the proof in the elaborator, as above.
+- Goals: `Equal(a, b)` at any type that the arithmetic does not decide,
+  `Not(Equal(a, b))` (with `Equal(a, b)` added, two sides of a
+  difference meet or two constructors do), and `Empty` (`absurd()`)
+  where the arithmetic finds no refutation. A function type to one of
+  these under its parameters, as now. Two sides that convert are
+  `.Reflexivity`, before any closure.
+- Hypotheses: every `Equal` and `Not(Equal)` in scope at any type, and
+  what the constructors say of them, read again until nothing is new.
+  The work spent taking equations apart is a budget that only refuses
+  (LUS9002).
+- Numbers inside calls by the arithmetic, on demand.
+- The error is LUS3002, with the place where the two sides differ;
+  a term in a message is not written yet, so it names the place and not
+  the forms.
+- Library: `logical.lus` (18 and 3), `rationals.lus` 630,
+  `rounding.lus` (eight).
+
+**B. What the closure gives the arithmetic, and the rest of the
+closure.**
+
+- Group 2 of the hypotheses the checker makes (`proofs.md`, Hypotheses
+  the checker makes): the problem read once; the closure over its atoms
+  of type `Natural` or `Integer` gives `Equal(s, t)` for two atoms it
+  proves equal, `Equal(atom, k)` for an atom equal to a closed value
+  read modulo evaluation, and a call read by a literal with an argument
+  replaced by the closed number it equals; then the problem read again.
+  Each made hypothesis is a hypothesis with its proof, as group 1.
+- Congruence at a position a later parameter's type reads: the later
+  argument cast along the equation, and `congruence` over the tuple.
+- A hypothesis `Equal(e, (a, b))` gives `Equal(e.f, a)` of each field.
+- Cases: a refutation that waits on a `match` stuck on a value of a
+  `type` with no index, split once per constructor with `Equal(s,
+  .C(fields))`; the number of splits a limit that refuses.
+
+**C. Equal types and the branches.**
+
+- The default branch binds one erased name for each constructor that
+  has a branch of its own, of type `function (fields, Equal(scrutinee,
+  .C(fields))) -> Empty` (`luminus_terms`, `BranchForm::hypotheses`;
+  `matching.rs`; `rows.rs`, `bind_hypotheses`); the closure reads it as
+  a difference. A row reached on two paths has the fact that the
+  scrutinee is none of the earlier rows made only of constructors, a
+  function the elaborator writes from those on its path (`rows.rs`).
+  `syntax.md` says today that `_ { }` has none; it changes with this,
+  and the kernel `CLAUDE.md` loses the line under "Not there yet".
+- A `match` on a quotient that gives data takes a decided hole of the
+  function type where no local proves it (`rows.rs`, `respected`).
+- A cast at two arguments both written with constructors, as
+  `.Successor(n)` and `.Successor(m)` with `Equal(n, m)` in scope: the
+  pair is decided by the closure, and the family is written over the
+  position, not over a variable (`expression.rs`, `cast_where_equal`).
+- A `cast` on a constructor of a `type` with an index, and a cast that
+  waits between two function types: no program reaches either. They
+  stay in README Open, as `phases.md` allows.
+
+## Moved out
+
+- **`NoSize`, to phase 22.** A hole of it is `size_of(layout(T)) == 0`,
+  proved by `.Reflexivity` where the size computes, and `layout` is an
+  `external` with no rule until phase 22 gives the layouts. What a fact
+  in scope gives is read now as any `Equal` at `Natural`; a fact of
+  function type matched first-order against the parts of the type is
+  the mechanism `Splits`, `Objective` and `NoMask` share, which phase 21
+  builds with them. The tag is already decided once at the declaration
+  (`matching.rs`, `needs_tag`), and nothing in the library asks a
+  `NoSize` hole.
+- **The goal between `contents(x)` and a list of cells, and the same
+  address, to phase 22.** Both read memory, which phase 22 builds.
+- **The `Array(T, n)` read as a `List(Content(T))`** (12 errors) is
+  Cells and paths, phase 22, not a cast at arguments that differ.
+
+## Tests
+
+- `luminus_decide`: problems with their explanations, a contradiction of
+  each kind, the pairs of numbers asked, the budget.
+- `tests/equality/`: goals that hold, at a type with no index, with
+  one, through a field, at a function type, with numbers inside calls;
+  LUS3002 where a goal fails; refutations by constructors; the default
+  branch; casts through constructors.
+- `tests/arithmetic/`: goals that hold only with group 2.
+- The library: the count above, each one left and what it waits for.
