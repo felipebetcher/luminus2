@@ -743,3 +743,228 @@ public Result = type (T: Type, E: Type) {
     public Ok(value: T),
     public Error(reason: E),
 };
+
+public product_by_successor_adds_factor = function (a: Natural, b: Natural) -> a * .Successor(b) == a + a * b {
+    match a {
+        .Zero { .Reflexivity }
+        .Successor(a1) {
+            rest = self(a1, b);
+            _
+        }
+    }
+};
+
+public natural_product_is_commutative = function (a: Natural, b: Natural) -> a * b == b * a {
+    match a {
+        .Zero { _ }
+        .Successor(a1) {
+            rest = self(a1, b);
+            step = product_by_successor_adds_factor(b, a1);
+            _
+        }
+    }
+};
+
+public natural_product_distributes_over_left_sum = function (a: Natural, b: Natural, c: Natural) -> { a + b } * c == a * c + b * c {
+    match a {
+        .Zero { .Reflexivity }
+        .Successor(a1) {
+            rest = self(a1, b, c);
+            _
+        }
+    }
+};
+
+public natural_product_distributes_over_right_sum = function (a: Natural, b: Natural, c: Natural) -> a * { b + c } == a * b + a * c {
+    one = natural_product_is_commutative(a, b + c);
+    two = natural_product_distributes_over_left_sum(b, c, a);
+    three = natural_product_is_commutative(b, a);
+    four = natural_product_is_commutative(c, a);
+    _
+};
+
+public natural_product_is_associative = function (a: Natural, b: Natural, c: Natural) -> a * b * c == a * { b * c } {
+    match a {
+        .Zero { .Reflexivity }
+        .Successor(a1) {
+            rest = self(a1, b, c);
+            step = natural_product_distributes_over_left_sum(b, a1 * b, c);
+            _
+        }
+    }
+};
+
+// A product by more grows with it. Recursion is on both factors that differ:
+// `0 * c` is zero, and of two successors the products are `c` more than those
+// of their predecessors.
+public natural_product_keeps_less_or_equal = function (a: Natural, b: Natural, c: Natural, less_or_equal: a <= b) -> a * c <= b * c {
+    match a {
+        .Zero { _ }
+        .Successor(a1) {
+            match b {
+                .Zero { match less_or_equal { } }
+                .Successor(b1) {
+                    below = self(a1, b1, c, less_or_equal);
+                    _
+                }
+            }
+        }
+    }
+};
+
+public natural_product_by_positive_keeps_less = function (a: Natural, b: Natural, c: Natural, less: a < b, positive: 0 < c) -> a * c < b * c {
+    less_or_equal: .Successor(a) * c <= b * c = natural_product_keeps_less_or_equal(.Successor(a), b, c, less);
+    _
+};
+
+public natural_product_of_positives_is_positive = function (a: Natural, b: Natural, left: 0 < a, right: 0 < b) -> 0 < a * b {
+    match a {
+        .Zero { absurd() }
+        .Successor(a1) { _ }
+    }
+};
+
+// What quotient_count and remainder_count keep: the units counted, `q` groups of d + 1
+// and d - u in the open group, and those of `a` still to count, are as many
+// at the end as at the start.
+counting_division_keeps_invariant = function (a: Natural, d: Natural, q: Natural, u: Natural, within: u <= d) -> (
+    same: quotient_count(a, d, q, u) * .Successor(d) + truncated_difference(d, remainder_count(a, d, u)) == q * .Successor(d) + truncated_difference(d, u) + a,
+    below: remainder_count(a, d, u) <= d,
+) {
+    match a {
+        .Zero { (.Reflexivity, within) }
+        .Successor(a1) {
+            match u {
+                .Zero {
+                    rest = self(a1, d, .Successor(q), d, _);
+                    (_, rest.below)
+                }
+                .Successor(u1) {
+                    rest = self(a1, d, q, u1, _);
+                    (_, rest.below)
+                }
+            }
+        }
+    }
+};
+
+// a is the quotient times b, and the remainder below b.
+public quotient_and_remainder_rebuild_dividend = function (a: Natural, b: Natural, positive: 0 < b) -> (
+    same: natural_total_quotient(a, b) * b + natural_total_remainder(a, b) == a,
+    below: natural_total_remainder(a, b) < b,
+) {
+    match b {
+        .Zero { absurd() }
+        .Successor(d) {
+            counted = counting_division_keeps_invariant(a, d, 0, d, _);
+            (_, _)
+        }
+    }
+};
+
+// The quotient and the remainder are the only two numbers that do so.
+public quotient_and_remainder_are_unique = function (a: Natural = _, b: Natural, q: Natural = _, r: Natural = _, below: r < b, same: q * b + r == a) -> (
+    quotient: natural_total_quotient(a, b) == q,
+    remainder: natural_total_remainder(a, b) == r,
+) {
+    known = quotient_and_remainder_rebuild_dividend(a, b, _);
+    match truncated_difference(natural_total_quotient(a, b), q) {
+        .Zero {
+            match truncated_difference(q, natural_total_quotient(a, b)) {
+                .Zero {
+                    quotient: natural_total_quotient(a, b) == q = _;
+                    product = congruence(function (n) { n * b }, quotient);
+                    (quotient, _)
+                }
+                .Successor(k) {
+                    ge: .Successor(natural_total_quotient(a, b)) <= q = _;
+                    more = natural_product_keeps_less_or_equal(.Successor(natural_total_quotient(a, b)), q, b, ge);
+                    absurd()
+                }
+            }
+        }
+        .Successor(k) {
+            ge: .Successor(q) <= natural_total_quotient(a, b) = _;
+            more = natural_product_keeps_less_or_equal(.Successor(q), natural_total_quotient(a, b), b, ge);
+            absurd()
+        }
+    }
+};
+
+// A quotient reads only the ratio of the two numbers, and the remainder
+// grows with them.
+public common_factor_keeps_quotient_scales_remainder = function (k: Natural, t: Natural, b: Natural, factor: 0 < k, positive: 0 < b) -> (
+    quotient: natural_total_quotient(k * t, k * b) == natural_total_quotient(t, b),
+    remainder: natural_total_remainder(k * t, k * b) == k * natural_total_remainder(t, b),
+) {
+    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+    whole = congruence(function (n) { k * n }, known.same);
+    spread = natural_product_distributes_over_right_sum(k, natural_total_quotient(t, b) * b, natural_total_remainder(t, b));
+    first = natural_product_is_associative(natural_total_quotient(t, b), k, b);
+    second = natural_product_is_commutative(natural_total_quotient(t, b), k);
+    third = congruence(function (n) { n * b }, second);
+    fourth = natural_product_is_associative(k, natural_total_quotient(t, b), b);
+    small = natural_product_by_positive_keeps_less(natural_total_remainder(t, b), b, k, known.below, factor);
+    turn_small = natural_product_is_commutative(natural_total_remainder(t, b), k);
+    turn_big = natural_product_is_commutative(b, k);
+    quotient_and_remainder_are_unique(k * b, _, _)
+};
+
+nonnegative_product_distributes_over_difference = function (a: Natural, c: Natural, d: Natural)
+    -> .NonNegative(a) * signed_difference(c, d) == signed_difference(a * c, a * d) {
+    match d {
+        .Zero { _ }
+        .Successor(d1) {
+            match c {
+                .Zero { _ }
+                .Successor(c1) {
+                    rest = self(a, c1, d1);
+                    up = product_by_successor_adds_factor(a, c1);
+                    down = product_by_successor_adds_factor(a, d1);
+                    _
+                }
+            }
+        }
+    }
+};
+
+negative_product_distributes_over_difference = function (b: Natural, c: Natural, d: Natural)
+    -> .Negative(b) * signed_difference(c, d) == signed_difference(.Successor(b) * d, .Successor(b) * c) {
+    match d {
+        .Zero { _ }
+        .Successor(d1) {
+            match c {
+                .Zero { _ }
+                .Successor(c1) {
+                    rest = self(b, c1, d1);
+                    up = product_by_successor_adds_factor(.Successor(b), c1);
+                    down = product_by_successor_adds_factor(.Successor(b), d1);
+                    _
+                }
+            }
+        }
+    }
+};
+
+// (a - b)(c - d) = (ac + bd) - (ad + bc).
+public product_of_differences_expands = function (a: Natural, b: Natural, c: Natural, d: Natural)
+    -> signed_difference(a, b) * signed_difference(c, d) == signed_difference(a * c + b * d, a * d + b * c) {
+    match b {
+        .Zero {
+            known = nonnegative_product_distributes_over_difference(a, c, d);
+            _
+        }
+        .Successor(b1) {
+            match a {
+                .Zero {
+                    known = negative_product_distributes_over_difference(b1, c, d);
+                    _
+                }
+                .Successor(a1) {
+                    rest = self(a1, b1, c, d);
+                    _
+                }
+            }
+        }
+    }
+};

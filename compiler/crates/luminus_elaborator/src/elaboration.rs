@@ -908,6 +908,22 @@ impl<'s> Elaboration<'s> {
         .map(Vec::as_slice)
     }
 
+    /// The mention of a member of another block that the block states
+    /// it read beside its terms (`Block::rules`), once for each member.
+    pub(crate) fn stated_read(&mut self, block: &'s Arc<Block>, member: Member) -> Term {
+        let key = (Arc::as_ptr(block) as usize, member);
+        if let Some(mention) = self.rule_mentions.get(&key) {
+            return *mention;
+        }
+        let target = self.import(block, member);
+        let (mention, site) = self.writer.state_read(target, block.has_levels());
+        if let Some(site) = site {
+            self.site_made(site);
+        }
+        self.rule_mentions.insert(key, mention);
+        mention
+    }
+
     /// The module of a block, where it is of another file.
     pub(crate) fn home(&self, block: Option<&Arc<Block>>) -> Option<&'s Arc<Module>> {
         let program: &'s Program = self.program;
@@ -1229,17 +1245,69 @@ impl<'s> Run<'s> for Elaboration<'s> {
         if !Arc::ptr_eq(of, fixed) || stated != former {
             return None;
         }
-        let key = (Arc::as_ptr(block) as usize, member);
-        if let Some(mention) = self.rule_mentions.get(&key) {
-            return Some(*mention);
-        }
-        let target = self.import(block, member);
-        let (mention, site) = self.writer.state_read(target, block.has_levels());
-        if let Some(site) = site {
-            self.site_made(site);
-        }
-        self.rule_mentions.insert(key, mention);
-        Some(mention)
+        Some(self.stated_read(block, member))
+    }
+
+    fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
+        let of = of?;
+        let names = [
+            crate::library::Name::PartFraction,
+            crate::library::Name::RationalFraction,
+        ];
+        names.into_iter().find_map(|name| {
+            let (block, member) = self.library_member_in(name, Arc::as_ptr(of) as usize)?;
+            let luminus_terms::Known::Fraction { of: stated, .. } = block.known(member)? else {
+                return None;
+            };
+            let (stated_block, stated) = match stated {
+                Target::Own(stated) => (block, stated),
+                Target::Imported(import) => block.imported(import),
+            };
+            (Arc::ptr_eq(stated_block, of) && stated == former)
+                .then(|| self.stated_read(block, member))
+        })
+    }
+
+    fn fraction_law(
+        &mut self,
+        of: Option<&'s Arc<Block>>,
+        fraction: Member,
+        kind: luminus_kernel::LawKind,
+    ) -> Option<luminus_terms::FractionLaw> {
+        use crate::library::Name;
+        let of = of?;
+        let names: &[Name] = match kind {
+            luminus_kernel::LawKind::BottomPositive => {
+                &[Name::PartBottomIsPositive, Name::RationalBottomIsPositive]
+            }
+            luminus_kernel::LawKind::TopPositive => &[Name::PartTopIsPositive],
+            luminus_kernel::LawKind::KeepsRatio => &[
+                Name::PartFractionKeepsRatio,
+                Name::RationalFractionKeepsRatio,
+            ],
+            luminus_kernel::LawKind::OneSpelling => &[
+                Name::PartsOfEqualCrossProductsAreEqual,
+                Name::RationalsOfEqualCrossProductsAreEqual,
+            ],
+        };
+        names.iter().find_map(|name| {
+            let (block, member) = self.library_member_in(*name, Arc::as_ptr(of) as usize)?;
+            let luminus_terms::Known::FractionLaw { law, of: stated } = block.known(member)? else {
+                return None;
+            };
+            let (stated_block, stated) = match stated {
+                Target::Own(stated) => (block, stated),
+                Target::Imported(import) => block.imported(import),
+            };
+            if !(Arc::ptr_eq(stated_block, of)
+                && stated == fraction
+                && luminus_kernel::LawKind::of(law) == kind)
+            {
+                return None;
+            }
+            self.stated_read(block, member);
+            Some(law)
+        })
     }
 
     fn decided(&self, leaned: crate::front::Leaned) -> Option<bool> {

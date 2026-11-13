@@ -143,6 +143,29 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
             Known::Part => self.is_part(global)?,
+            Known::Fraction {
+                of,
+                top,
+                bottom,
+                signed,
+            } => {
+                let of = self.companion(global, of)?;
+                let top = self.companion(global, top)?;
+                let bottom = self.companion(global, bottom)?;
+                self.is_fraction(global, [of, top, bottom], signed)?
+            }
+            Known::FractionLaw { law, of } => {
+                let of = self.companion(global, of)?;
+                self.stated_law(global, law, of)?
+            }
+            Known::FractionFunction { function, of } => {
+                let of = self.companion(global, of)?;
+                self.stated_fraction_function(global, function, of)?
+            }
+            Known::FractionOrder { strict, of } => {
+                let of = self.companion(global, of)?;
+                self.stated_fraction_order(global, strict, of)?
+            }
             Known::FixedInteger { sign, width } => {
                 let sign = self.companion(global, sign)?;
                 let width = self.companion(global, width)?;
@@ -482,6 +505,46 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         Ok(matches!(self.weak_head(type_)?, Value::Sort(..)))
+    }
+
+    /// `of` a `type` of no binder, with `top` of it to its numbers, the
+    /// `Integer` where `signed` and the `Natural` otherwise, `bottom` of
+    /// it to the `Natural`, and the member `fraction` of those two to it.
+    fn is_fraction(
+        &mut self,
+        fraction: Global,
+        [global, top, bottom]: [Global; 3],
+        signed: bool,
+    ) -> Rule<'s, bool, R> {
+        let Some((type_, 0)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        let number = |check: &mut Self, type_: Value<R::Unknown>, signed: bool| {
+            Ok::<_, Wrong>(match check.known_head(type_)? {
+                Some(Known::Natural) => !signed,
+                Some(Known::Integer { .. }) => signed,
+                _ => false,
+            })
+        };
+        for (member, signed) in [(top, signed), (bottom, false)] {
+            let type_ = self.state.type_by_rule(&self.run, member)?;
+            let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+                return Ok(false);
+            };
+            if !(self.is_bare(types[0], global)? && number(self, result, signed)?) {
+                return Ok(false);
+            }
+        }
+        let type_ = self.state.type_by_rule(&self.run, fraction)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        Ok(number(self, types[0], signed)?
+            && number(self, types[1], false)?
+            && self.is_bare(result, global)?)
     }
 
     /// A `type` of no binder and two constructors, each of one field of

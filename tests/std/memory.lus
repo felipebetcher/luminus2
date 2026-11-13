@@ -99,3 +99,471 @@ decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b
 
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
+
+// ---- The laws of parts -----------------------------------------------------
+// The spelling of a part is that of the ratio of its top and its bottom: two
+// fractions of one ratio give one part, and the top and the bottom of a part
+// give it back. A hole decides equations and orders between parts (lang.md
+// 3.1); these say what the functions above compute, for a proof that takes a
+// part apart.
+
+// A rational above 1 has its top above its bottom, and its bottom above zero.
+above_fraction_is_above_one = function (a: Above) -> (
+    bottom: 0 < above_fraction(a).bottom,
+    top: above_fraction(a).bottom < above_fraction(a).top,
+) {
+    match a {
+        .Last(n) { (_, _) }
+        .More(n, rest) {
+            inner = self(rest);
+            (_, _)
+        }
+    }
+};
+
+public part_top_is_positive = function (p: Part) -> 0 < part_top(p) {
+    match p {
+        .Whole(n) { _ }
+        .Fraction(whole, rest) {
+            inner = above_fraction_is_above_one(rest);
+            _
+        }
+    }
+};
+
+public part_bottom_is_positive = function (p: Part) -> 0 < part_bottom(p) {
+    match p {
+        .Whole(n) { _ }
+        .Fraction(whole, rest) {
+            inner = above_fraction_is_above_one(rest);
+            _
+        }
+    }
+};
+
+// One step of `above_of` and of `part_fraction`, where the remainder is zero
+// and where it is not.
+above_of_exact_division_is_last = function (less: Natural, top: Natural, bottom: Natural, none: natural_total_remainder(top, bottom) == 0)
+    -> above_of(.Successor(less), top, bottom) == Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) {
+    congruence(
+        function (left: Natural) -> Above {
+            match left {
+                .Zero { Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) }
+                .Successor(r) { Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, left)) }
+            }
+        },
+        none,
+    )
+};
+
+above_of_inexact_division_is_more = function (less: Natural, top: Natural, bottom: Natural, r: Natural = _, some: natural_total_remainder(top, bottom) == .Successor(r))
+    -> above_of(.Successor(less), top, bottom) == Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, .Successor(r))) {
+    congruence(
+        function (left: Natural) -> Above {
+            match left {
+                .Zero { Above.Last(truncated_difference(natural_total_quotient(top, bottom), 2)) }
+                .Successor(r) { Above.More(truncated_difference(natural_total_quotient(top, bottom), 1), above_of(less, bottom, left)) }
+            }
+        },
+        some,
+    )
+};
+
+part_fraction_of_exact_division_is_whole = function (top: Natural, bottom: Natural, none: natural_total_remainder(top, bottom) == 0)
+    -> part_fraction(top, bottom) == Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) {
+    congruence(
+        function (left: Natural) -> Part {
+            match left {
+                .Zero { Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) }
+                .Successor(r) { Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, left)) }
+            }
+        },
+        none,
+    )
+};
+
+part_fraction_of_inexact_division_is_fraction = function (top: Natural, bottom: Natural, r: Natural = _, some: natural_total_remainder(top, bottom) == .Successor(r))
+    -> part_fraction(top, bottom) == Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, .Successor(r))) {
+    congruence(
+        function (left: Natural) -> Part {
+            match left {
+                .Zero { Part.Whole(truncated_difference(natural_total_quotient(top, bottom), 1)) }
+                .Successor(r) { Part.Fraction(natural_total_quotient(top, bottom), above_of(bottom, bottom, left)) }
+            }
+        },
+        some,
+    )
+};
+
+// What `above_of` gives is top / bottom: the cross products are equal. Each
+// step takes the remainder below `bottom` as the next bottom, so a fuel at
+// least `bottom` never runs out.
+above_of_keeps_ratio = function (fuel: Natural, t: Natural, b: Natural, positive: 0 < b, above: b < t, enough: b <= fuel)
+    -> above_fraction(above_of(fuel, t, b)).top * b == t * above_fraction(above_of(fuel, t, b)).bottom {
+    match fuel {
+        .Zero { absurd() }
+        .Successor(less) {
+            known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+            match natural_total_remainder(t, b) {
+                .Zero {
+                    step = above_of_exact_division_is_last(less, t, b, _);
+                    match truncated_difference(2, natural_total_quotient(t, b)) {
+                        .Zero {
+                            back: truncated_difference(natural_total_quotient(t, b), 2) + 2 == natural_total_quotient(t, b) = _;
+                            product = congruence(function (n) { n * b }, back);
+                            there: { truncated_difference(natural_total_quotient(t, b), 2) + 2 } * b == t * 1 = _;
+                            cast(
+                                Family = function (a) { above_fraction(a).top * b == t * above_fraction(a).bottom },
+                                value = there,
+                                equal = symmetry(step),
+                            )
+                        }
+                        .Successor(k) {
+                            small: natural_total_quotient(t, b) <= 1 = _;
+                            bound = natural_product_keeps_less_or_equal(natural_total_quotient(t, b), 1, b, small);
+                            absurd()
+                        }
+                    }
+                }
+                .Successor(r) {
+                    step = above_of_inexact_division_is_more(less, t, b, _, r = r);
+                    inner = self(less, b, .Successor(r), _, known.below, _);
+                    rest = above_of(less, b, .Successor(r));
+                    T = above_fraction(rest).top;
+                    B = above_fraction(rest).bottom;
+                    match natural_total_quotient(t, b) {
+                        .Zero { absurd() }
+                        .Successor(w) {
+                            // (w + 1) T + B times b is t T, with t = (w + 1) b + r + 1 and
+                            // T (r + 1) = b B.
+                            spread = natural_product_distributes_over_left_sum(.Successor(w) * T, B, b);
+                            one = natural_product_is_associative(.Successor(w), T, b);
+                            two = natural_product_is_commutative(T, b);
+                            three = congruence(function (n: Natural) -> Natural { .Successor(w) * n }, two);
+                            four = natural_product_is_associative(.Successor(w), b, T);
+                            five = natural_product_distributes_over_left_sum(.Successor(w) * b, .Successor(r), T);
+                            six = natural_product_is_commutative(B, b);
+                            seven = natural_product_is_commutative(.Successor(r), T);
+                            quotient: natural_total_quotient(t, b) == .Successor(w) = _;
+                            times = congruence(function (n) { n * b }, quotient);
+                            split: .Successor(w) * b + .Successor(r) == t = _;
+                            whole = congruence(function (n) { n * T }, split);
+                            there: { .Successor(w) * T + B } * b == t * T = _;
+                            less_one: truncated_difference(natural_total_quotient(t, b), 1) == w = _;
+                            named = transitivity(step, congruence(function (n) { Above.More(n, rest) }, less_one));
+                            cast(
+                                Family = function (a) { above_fraction(a).top * b == t * above_fraction(a).bottom },
+                                value = there,
+                                equal = symmetry(named),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public part_fraction_keeps_ratio = function (t: Natural, b: Natural, above: 0 < t, positive: 0 < b)
+    -> part_top(part_fraction(t, b)) * b == t * part_bottom(part_fraction(t, b)) {
+    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+    match natural_total_remainder(t, b) {
+        .Zero {
+            step = part_fraction_of_exact_division_is_whole(t, b, _);
+            match natural_total_quotient(t, b) {
+                .Zero {
+                    quotient: natural_total_quotient(t, b) == 0 = _;
+                    times = congruence(function (n) { n * b }, quotient);
+                    absurd()
+                }
+                .Successor(w) {
+                    quotient: natural_total_quotient(t, b) == .Successor(w) = _;
+                    times = congruence(function (n) { n * b }, quotient);
+                    less_one: truncated_difference(natural_total_quotient(t, b), 1) == w = _;
+                    named = transitivity(step, congruence(function (n) { Part.Whole(n) }, less_one));
+                    there: .Successor(w) * b == t * 1 = _;
+                    cast(
+                        Family = function (p) { part_top(p) * b == t * part_bottom(p) },
+                        value = there,
+                        equal = symmetry(named),
+                    )
+                }
+            }
+        }
+        .Successor(r) {
+            step = part_fraction_of_inexact_division_is_fraction(t, b, _, r = r);
+            rest = above_of(b, b, .Successor(r));
+            T = above_fraction(rest).top;
+            B = above_fraction(rest).bottom;
+            inner = above_of_keeps_ratio(b, b, .Successor(r), _, known.below, _);
+            q = natural_total_quotient(t, b);
+            spread = natural_product_distributes_over_left_sum(q * T, B, b);
+            one = natural_product_is_associative(q, T, b);
+            two = natural_product_is_commutative(T, b);
+            three = congruence(function (n) { q * n }, two);
+            four = natural_product_is_associative(q, b, T);
+            split: q * b + .Successor(r) == t = _;
+            whole = congruence(function (n) { n * T }, split);
+            five = natural_product_distributes_over_left_sum(q * b, .Successor(r), T);
+            six = natural_product_is_commutative(B, b);
+            seven = natural_product_is_commutative(.Successor(r), T);
+            there: { q * T + B } * b == t * T = _;
+            cast(
+                Family = function (p) { part_top(p) * b == t * part_bottom(p) },
+                value = there,
+                equal = symmetry(step),
+            )
+        }
+    }
+};
+
+// Past `bottom`, more fuel changes nothing.
+above_of_ignores_enough_fuel = function (f: Natural, g: Natural, t: Natural, b: Natural, positive: 0 < b, on_f: b <= f, on_g: b <= g)
+    -> above_of(f, t, b) == above_of(g, t, b) {
+    match f {
+        .Zero { absurd() }
+        .Successor(f1) {
+            match g {
+                .Zero { absurd() }
+                .Successor(g1) {
+                    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+                    match natural_total_remainder(t, b) {
+                        .Zero { transitivity(above_of_exact_division_is_last(f1, t, b, _), symmetry(above_of_exact_division_is_last(g1, t, b, _))) }
+                        .Successor(r) {
+                            inner = self(f1, g1, b, .Successor(r), _, _, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, t, b, _, r = r),
+                                transitivity(
+                                    congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(t, b), 1), a) }, inner),
+                                    symmetry(above_of_inexact_division_is_more(g1, t, b, _)),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// Where k times the remainder of t by b is above zero, it is the successor
+// of a number, as `above_of` and `part_fraction` take it apart.
+scaled_remainder_is_positive = function (k: Natural, t: Natural, b: Natural, r: Natural = _, factor: 0 < k, some: natural_total_remainder(t, b) == .Successor(r))
+    -> 0 < k * .Successor(r) {
+    natural_product_of_positives_is_positive(k, .Successor(r), factor, _)
+};
+
+// `above_of` reads only the ratio of its two numbers.
+above_of_ignores_common_factor = function (f: Natural, k: Natural, t: Natural, b: Natural, factor: 0 < k, positive: 0 < b)
+    -> above_of(f, k * t, k * b) == above_of(f, t, b) {
+    match f {
+        .Zero { .Reflexivity }
+        .Successor(f1) {
+            scaled = common_factor_keeps_quotient_scales_remainder(k, t, b, factor, positive);
+            known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+            match natural_total_remainder(t, b) {
+                .Zero {
+                    none: natural_total_remainder(t, b) == 0 = _;
+                    times = congruence(function (n) { k * n }, none);
+                    transitivity(
+                        above_of_exact_division_is_last(f1, k * t, k * b, _),
+                        transitivity(
+                            congruence(function (n) { Above.Last(truncated_difference(n, 2)) }, scaled.quotient),
+                            symmetry(above_of_exact_division_is_last(f1, t, b, _)),
+                        ),
+                    )
+                }
+                .Successor(r) {
+                    some: natural_total_remainder(t, b) == .Successor(r) = _;
+                    times = congruence(function (n) { k * n }, some);
+                    big = scaled_remainder_is_positive(k, t, b, factor, some);
+                    match k * .Successor(r) {
+                        .Zero { absurd() }
+                        .Successor(m) {
+                            named: Natural.Successor(m) == k * .Successor(r) = _;
+                            inner = self(f1, k, b, .Successor(r), factor, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, k * t, k * b, _, r = m),
+                                transitivity(
+                                    congruence(function (a) { Above.More(truncated_difference(natural_total_quotient(k * t, k * b), 1), a) }, transitivity(
+                                        congruence(function (n) { above_of(f1, k * b, n) }, named),
+                                        inner,
+                                    )),
+                                    transitivity(
+                                        congruence(function (n) { Above.More(truncated_difference(n, 1), above_of(f1, b, .Successor(r))) }, scaled.quotient),
+                                        symmetry(above_of_inexact_division_is_more(f1, t, b, _)),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A part reads only the ratio of its top and its bottom.
+public part_fraction_ignores_common_factor = function (k: Natural, t: Natural, b: Natural, factor: 0 < k, positive: 0 < b)
+    -> part_fraction(k * t, k * b) == part_fraction(t, b) {
+    scaled = common_factor_keeps_quotient_scales_remainder(k, t, b, factor, positive);
+    known = quotient_and_remainder_rebuild_dividend(t, b, positive);
+    match natural_total_remainder(t, b) {
+        .Zero {
+            none: natural_total_remainder(t, b) == 0 = _;
+            times = congruence(function (n) { k * n }, none);
+            transitivity(
+                part_fraction_of_exact_division_is_whole(k * t, k * b, _),
+                transitivity(congruence(function (n) { Part.Whole(truncated_difference(n, 1)) }, scaled.quotient), symmetry(part_fraction_of_exact_division_is_whole(t, b, _))),
+            )
+        }
+        .Successor(r) {
+            some: natural_total_remainder(t, b) == .Successor(r) = _;
+            times = congruence(function (n) { k * n }, some);
+            big = scaled_remainder_is_positive(k, t, b, factor, some);
+            one_less_or_equal: 1 <= k = _;
+            at_least = natural_product_keeps_less_or_equal(1, k, b, one_less_or_equal);
+            match k * .Successor(r) {
+                .Zero { absurd() }
+                .Successor(m) {
+                    named: Natural.Successor(m) == k * .Successor(r) = _;
+                    rest = transitivity(
+                        congruence(function (n) { above_of(k * b, k * b, n) }, named),
+                        transitivity(
+                            above_of_ignores_common_factor(k * b, k, b, .Successor(r), factor, _),
+                            above_of_ignores_enough_fuel(k * b, b, b, .Successor(r), _, _, _),
+                        ),
+                    );
+                    transitivity(
+                        part_fraction_of_inexact_division_is_fraction(k * t, k * b, _, r = m),
+                        transitivity(
+                            congruence(function (a) { Part.Fraction(natural_total_quotient(k * t, k * b), a) }, rest),
+                            transitivity(
+                                congruence(function (n) { Part.Fraction(n, above_of(b, b, .Successor(r))) }, scaled.quotient),
+                                symmetry(part_fraction_of_inexact_division_is_fraction(t, b, _)),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// `above_of` gives back the rational above 1 whose fraction it is given:
+// each step finds the term it was built from.
+above_of_its_fraction_is_itself = function (a: Above, f: Natural, enough: above_fraction(a).bottom <= f)
+    -> above_of(f, above_fraction(a).top, above_fraction(a).bottom) == a {
+    match f {
+        .Zero { inner = above_fraction_is_above_one(a); absurd() }
+        .Successor(f1) {
+            match a {
+                .Last(n) {
+                    whole: truncated_difference(natural_total_quotient(n + 2, 1), 2) == n = _;
+                    transitivity(above_of_exact_division_is_last(f1, n + 2, 1, _), congruence(function (m) { Above.Last(m) }, whole))
+                }
+                .More(n, rest) {
+                    inner = above_fraction_is_above_one(rest);
+                    T = above_fraction(rest).top;
+                    B = above_fraction(rest).bottom;
+                    found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = .Successor(n));
+                    match B {
+                        .Zero { absurd() }
+                        .Successor(b1) {
+                            named: B == .Successor(b1) = _;
+                            left: natural_total_remainder(.Successor(n) * T + B, T) == .Successor(b1) = _;
+                            whole: truncated_difference(natural_total_quotient(.Successor(n) * T + B, T), 1) == n = _;
+                            back = self(rest, f1, _);
+                            transitivity(
+                                above_of_inexact_division_is_more(f1, .Successor(n) * T + B, T, left),
+                                transitivity(
+                                    congruence(function (m) { Above.More(m, above_of(f1, T, .Successor(b1))) }, whole),
+                                    congruence(function (c) { Above.More(n, c) }, transitivity(
+                                        congruence(function (x) { above_of(f1, T, x) }, symmetry(named)),
+                                        back,
+                                    )),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+};
+
+// The top and the bottom of a part give it back.
+public part_fraction_rebuilds_part = function (p: Part = _) -> part_fraction(part_top(p), part_bottom(p)) == p {
+    match p {
+        .Whole(n) {
+            whole: truncated_difference(natural_total_quotient(.Successor(n), 1), 1) == n = _;
+            transitivity(part_fraction_of_exact_division_is_whole(.Successor(n), 1, _), congruence(function (m) { Part.Whole(m) }, whole))
+        }
+        .Fraction(w, rest) {
+            inner = above_fraction_is_above_one(rest);
+            T = above_fraction(rest).top;
+            B = above_fraction(rest).bottom;
+            found = quotient_and_remainder_are_unique(T, inner.top, .Reflexivity, q = w);
+            match B {
+                .Zero { absurd() }
+                .Successor(b1) {
+                    named: B == .Successor(b1) = _;
+                    left: natural_total_remainder(w * T + B, T) == .Successor(b1) = _;
+                    back = above_of_its_fraction_is_itself(rest, T, _);
+                    transitivity(
+                        part_fraction_of_inexact_division_is_fraction(w * T + B, T, left),
+                        transitivity(
+                            congruence(function (m) { Part.Fraction(m, above_of(T, T, .Successor(b1))) }, found.quotient),
+                            congruence(function (c) { Part.Fraction(w, c) }, transitivity(
+                                congruence(function (x) { above_of(T, T, x) }, symmetry(named)),
+                                back,
+                            )),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+};
+
+// Two fractions of one ratio are one part.
+public equal_cross_products_give_equal_parts = function (
+    t1: Natural,
+    b1: Natural,
+    t2: Natural,
+    b2: Natural,
+    pos1: 0 < b1,
+    pos2: 0 < b2,
+    cross: t1 * b2 == t2 * b1,
+) -> part_fraction(t1, b1) == part_fraction(t2, b2) {
+    first = part_fraction_ignores_common_factor(b2, t1, b1, pos2, pos1);
+    second = part_fraction_ignores_common_factor(b1, t2, b2, pos1, pos2);
+    one = natural_product_is_commutative(b2, t1);
+    two = natural_product_is_commutative(b1, t2);
+    tops: b2 * t1 == b1 * t2 = _;
+    bottoms = natural_product_is_commutative(b2, b1);
+    transitivity(
+        symmetry(first),
+        transitivity(
+            congruence(function (n) { part_fraction(n, b2 * b1) }, tops),
+            transitivity(congruence(function (m) { part_fraction(b1 * t2, m) }, bottoms), second),
+        ),
+    )
+};
+
+// Two parts whose cross products are equal are one part: each is the part of
+// its top and its bottom.
+parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cross: part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a))
+    -> a == b {
+    same = equal_cross_products_give_equal_parts(
+        part_top(a),
+        part_bottom(a),
+        part_top(b),
+        part_bottom(b),
+        part_bottom_is_positive(a),
+        part_bottom_is_positive(b),
+        cross,
+    );
+    transitivity(symmetry(part_fraction_rebuilds_part()), transitivity(same, part_fraction_rebuilds_part()))
+};
+

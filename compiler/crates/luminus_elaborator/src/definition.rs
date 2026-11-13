@@ -766,6 +766,20 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
     }
 }
 
+/// The member `fraction` of the fraction type a name of it is of.
+fn fraction_of(name: Name) -> Name {
+    match name {
+        Name::RationalBottomIsPositive
+        | Name::RationalFractionKeepsRatio
+        | Name::RationalsOfEqualCrossProductsAreEqual
+        | Name::RationalSum
+        | Name::RationalProduct
+        | Name::RationalLess
+        | Name::RationalLessOrEqual => Name::RationalFraction,
+        _ => Name::PartFraction,
+    }
+}
+
 /// States that a member is a name the rules know, where the file is
 /// the prelude and the member has the name and the shape of one
 /// (`luminus_kernel`, `known.rs`). A member of another shape, and the
@@ -800,6 +814,63 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::Sign => Some(Known::Sign),
         Name::Width => Some(Known::Width),
         Name::Part => Some(Known::Part),
+        // A fraction type: its member `fraction`, then what names it.
+        Name::PartFraction | Name::RationalFraction => {
+            let signed = name == Name::RationalFraction;
+            let (of, top, bottom) = if signed {
+                (Name::Rational, Name::RationalTop, Name::RationalBottom)
+            } else {
+                (Name::Part, Name::PartTop, Name::PartBottom)
+            };
+            companion(of)
+                .zip(companion(top))
+                .zip(companion(bottom))
+                .map(|((of, top), bottom)| Known::Fraction {
+                    of,
+                    top,
+                    bottom,
+                    signed,
+                })
+        }
+        Name::PartTopIsPositive => companion(Name::PartFraction).map(|of| Known::FractionLaw {
+            law: luminus_terms::FractionLaw::TopPositive,
+            of,
+        }),
+        Name::PartBottomIsPositive | Name::RationalBottomIsPositive => companion(fraction_of(name))
+            .map(|of| Known::FractionLaw {
+                law: luminus_terms::FractionLaw::BottomPositive,
+                of,
+            }),
+        Name::PartFractionKeepsRatio | Name::RationalFractionKeepsRatio => {
+            companion(fraction_of(name)).map(|of| Known::FractionLaw {
+                law: luminus_terms::FractionLaw::KeepsRatio {
+                    above: name == Name::PartFractionKeepsRatio,
+                },
+                of,
+            })
+        }
+        Name::PartsOfEqualCrossProductsAreEqual | Name::RationalsOfEqualCrossProductsAreEqual => {
+            companion(fraction_of(name)).map(|of| Known::FractionLaw {
+                law: luminus_terms::FractionLaw::OneSpelling,
+                of,
+            })
+        }
+        Name::PartSum
+        | Name::PartHalf
+        | Name::PartProduct
+        | Name::RationalSum
+        | Name::RationalProduct => {
+            let function = match name {
+                Name::PartSum | Name::RationalSum => luminus_terms::FractionFunction::Sum,
+                Name::PartHalf => luminus_terms::FractionFunction::Half,
+                _ => luminus_terms::FractionFunction::Product,
+            };
+            companion(fraction_of(name)).map(|of| Known::FractionFunction { function, of })
+        }
+        Name::PartLess | Name::PartLessOrEqual | Name::RationalLess | Name::RationalLessOrEqual => {
+            let strict = matches!(name, Name::PartLess | Name::RationalLess);
+            companion(fraction_of(name)).map(|of| Known::FractionOrder { strict, of })
+        }
         Name::NaturalSum => computed(&|natural| Computed::Sum { natural }),
         Name::TruncatedDifference => computed(&|natural| Computed::TruncatedDifference { natural }),
         Name::Half => computed(&|natural| Computed::Half { natural }),
@@ -883,11 +954,11 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Congruence
         | Name::Not
         | Name::Lexicographic
-        | Name::PartFraction
-        | Name::PartSum
-        | Name::PartProduct
-        | Name::PartLess
-        | Name::PartLessOrEqual
+        | Name::Rational
+        | Name::PartTop
+        | Name::PartBottom
+        | Name::RationalTop
+        | Name::RationalBottom
         | Name::DecidePartLess
         | Name::DecidePartLessOrEqual
         | Name::DecidePartEqual

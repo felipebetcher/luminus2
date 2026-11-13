@@ -470,13 +470,19 @@ pub(crate) struct Admission<'s> {
 
 /// What a block states it reads beside what its terms mention: the
 /// rules of computation, with the mention of the lemma of each, by the
-/// lemma; and the members that read the number of an integer of a fixed
+/// lemma; the members that read the number of an integer of a fixed
 /// type, by the former of that type and by whether the number has a
-/// sign.
+/// sign; the members stated `Fraction` its holes read, by the former of
+/// their type; and the laws of those, by the member and the kind.
 pub(crate) struct Stated {
     rules: Rules,
     mentions: HashMap<Symbol, Term>,
     numbers: HashMap<(Symbol, bool), Term>,
+    /// The members stated `Fraction`, by the former of their type.
+    fractions: HashMap<Symbol, Term>,
+    /// The laws of fraction types, by the member stated `Fraction` and
+    /// the kind.
+    laws: HashMap<(Symbol, crate::rules::reading::LawKind), luminus_terms::FractionLaw>,
 }
 
 impl Stated {
@@ -494,6 +500,8 @@ impl Stated {
             rules: Rules::new(),
             mentions: HashMap::new(),
             numbers: HashMap::new(),
+            fractions: HashMap::new(),
+            laws: HashMap::new(),
         };
         for &mention in block.rules() {
             let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
@@ -509,6 +517,17 @@ impl Stated {
                 stated
                     .numbers
                     .insert((Symbol::of(of, former), signed), mention);
+                continue;
+            }
+            if let Some(Known::Fraction { of, .. }) = lemma.known(member) {
+                let (of, former) = crate::rules::rules_in_force::named(lemma, of);
+                stated.fractions.insert(Symbol::of(of, former), mention);
+                continue;
+            }
+            if let Some(Known::FractionLaw { law, of }) = lemma.known(member) {
+                let (of, former) = crate::rules::rules_in_force::named(lemma, of);
+                let kind = crate::rules::reading::LawKind::of(law);
+                stated.laws.insert((Symbol::of(of, former), kind), law);
                 continue;
             }
             let rule = Rule::read(lemma, member).ok_or(Wrong::NoRule)?;
@@ -609,6 +628,21 @@ impl<'s> Run<'s> for Admission<'s> {
         let stated = self.stated?;
         let key = (Symbol::of(fixed, former), signed);
         stated.numbers.get(&key).copied()
+    }
+
+    fn fraction(&mut self, of: Option<&'s Arc<Block>>, former: Member) -> Option<Term> {
+        let stated = self.stated?;
+        stated.fractions.get(&Symbol::of(of?, former)).copied()
+    }
+
+    fn fraction_law(
+        &mut self,
+        of: Option<&'s Arc<Block>>,
+        fraction: Member,
+        kind: crate::rules::reading::LawKind,
+    ) -> Option<luminus_terms::FractionLaw> {
+        let stated = self.stated?;
+        stated.laws.get(&(Symbol::of(of?, fraction), kind)).copied()
     }
 
     fn fact(

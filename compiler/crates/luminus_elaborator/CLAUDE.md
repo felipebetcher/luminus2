@@ -254,7 +254,9 @@ entered when one is first asked for, so a question costs the hypotheses
 of one former (`unify.rs`, `Hypotheses`). Then decided arithmetic
 (`decided.rs`): an unknown of a `_` or of a binder left out with no
 default, whose type is a goal the kernel's reading decides, is read with
-every hypothesis in scope. `luminus_decide` searches the problem. On a
+every hypothesis in scope. The laws of a fraction type the reading asks
+for (`Run::fraction`, `Run::fraction_law`) are found in the module of the
+type and stated among what the block read (`Block::rules`). `luminus_decide` searches the problem. On a
 refutation the unknown is the `decided` term of the hypotheses the
 certificate names (a `Lexicographic` goal is decided as its two cases,
 each field a new unknown the stage decides, `lexicographic`), read and
@@ -365,8 +367,8 @@ and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the
-decisions of block 4 past arithmetic over the `Natural` and the
-`Integer` and decided equality, which phases 20 and 21 build; the value unification
+decisions of block 4 past arithmetic over the `Natural`, the
+`Integer` and fraction types and decided equality, which phase 21 builds; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as

@@ -209,3 +209,40 @@ A, then B, then C, each committed whole, with the suite and clippy
 before each commit. A and B change no program the language accepts.
 C adds programs: goals over parts and rationals, and the values of
 `Part`.
+
+## C2: the reading of fractions, the design as built
+
+One mechanism for `Part` and `Rational`: a **fraction type** `F`, whose
+value is `top(x) / bottom(x)`, `top` of the `Natural` or the `Integer`
+and `bottom` of the `Natural`.
+
+- `Known::Fraction { top, bottom, fraction }` on the former `F`
+  (`part_top`, `part_bottom`, `part_fraction`). Checked: a `type` of no
+  binder, `top: F -> N`, `bottom: F -> Natural`, `fraction: (N, Natural)
+  -> F`.
+- `Known::FractionLaw { law, of }` on each law, checked by reading its
+  type with the reading itself against what the law says of `of`'s
+  companions: `BottomPositive` (`0 < bottom(x)`), `TopPositive` (`0 <
+  top(x)`, so every value is above zero), `KeepsRatio` (`0 < t, 0 < b ->
+  top(fraction(t, b)) * b == t * bottom(fraction(t, b))`), `OneSpelling`
+  (`top(a) * bottom(b) == top(b) * bottom(a) -> a == b`).
+- `Known::FractionFunction { function, of }` on `part_sum`,
+  `part_half`, `part_product` (and the rational ones): checked by the
+  body, at variables, being `fraction(e1, e2)` with `e1`, `e2` read to
+  the cross products the function's rule says.
+- `Known::FractionOrder { strict, of }` on `PartLess`,
+  `PartLessOrEqual`: the body read to the fact of the cross products.
+- The laws are found where a hole reads them, as the member that reads
+  the number of a fixed integer is: `Run::fraction_law(of, law)`, the
+  elaborator stating it among what the block read (`Block::rules`), the
+  kernel answering from those, checked to be stated that law of that
+  former. A reading that has no law reads less.
+
+The reading: an atom of `F` is an unknown of the rational sort, above
+zero where `TopPositive` is read. A function of `F` is its rule over the
+rational unknowns of its operands (sum, half as a new unknown `h` with
+`2h = p`, product a monomial). A closed value is `t/b` from its computed
+top and bottom, a new unknown `c` with `b·c = t`. An order is the strict
+or weak fact of the difference; `Equal` at `F` two facts, and as a goal
+only where `OneSpelling` is read. The negation of a goal over rationals
+is strict where the fact was not, and weak where it was.

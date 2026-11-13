@@ -415,6 +415,32 @@ pub enum Known {
     /// operators whose names the module of its former gives
     /// (`language/values.md`, Operators).
     Part,
+    /// `fraction(t, b)` of a fraction type `of`: a `type` of no binder
+    /// whose value decided arithmetic reads as the rational `top(x) /
+    /// bottom(x)`, `top` of the `Integer` where `signed` and of the
+    /// `Natural` otherwise, `bottom` of the `Natural`, and this member the
+    /// value of the ratio `t / b` (`luminus_kernel`, `reading.rs`). The
+    /// laws, the functions and the orders of the type name this member.
+    Fraction {
+        of: Target,
+        top: Target,
+        bottom: Target,
+        signed: bool,
+    },
+    /// A law of the fraction type of the member `of` (`Known::Fraction`),
+    /// which decided arithmetic reads where a hole states it read it.
+    /// Checked by reading its type.
+    FractionLaw { law: FractionLaw, of: Target },
+    /// A function of the fraction type of the member `of` that decided
+    /// arithmetic reads by its rule: its body is `of` at the cross
+    /// products the rule says.
+    FractionFunction {
+        function: FractionFunction,
+        of: Target,
+    },
+    /// An order of the fraction type of the member `of`: its body is the
+    /// order of the cross products, strict or not.
+    FractionOrder { strict: bool, of: Target },
     /// A function the rules compute in binary on closed numbers.
     Computed(Computed),
     /// A function of numbers that decided arithmetic reads by its rule
@@ -494,8 +520,59 @@ impl Known {
             | Self::Sign
             | Self::Width
             | Self::Part => self,
+            Self::Fraction {
+                of,
+                top,
+                bottom,
+                signed,
+            } => Self::Fraction {
+                of: target(of),
+                top: target(top),
+                bottom: target(bottom),
+                signed,
+            },
+            Self::FractionLaw { law, of } => Self::FractionLaw {
+                law,
+                of: target(of),
+            },
+            Self::FractionFunction { function, of } => Self::FractionFunction {
+                function,
+                of: target(of),
+            },
+            Self::FractionOrder { strict, of } => Self::FractionOrder {
+                strict,
+                of: target(of),
+            },
         }
     }
+}
+
+/// A law of a fraction type, as its type states it of `top`, `bottom`
+/// and `fraction`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FractionLaw {
+    /// `0 < bottom(x)`.
+    BottomPositive,
+    /// `0 < top(x)`: every value is above zero.
+    TopPositive,
+    /// `top(fraction(t, b)) * b == t * bottom(fraction(t, b))` where `0 <
+    /// b`, and where `above` where `0 < t` too.
+    KeepsRatio { above: bool },
+    /// `a == b` where `top(a) * bottom(b) == top(b) * bottom(a)`: each
+    /// ratio has one spelling.
+    OneSpelling,
+}
+
+/// A function of a fraction type read by its rule.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum FractionFunction {
+    /// `x + y`: `fraction(top(x)·bottom(y) + top(y)·bottom(x),
+    /// bottom(x)·bottom(y))`.
+    Sum,
+    /// `x / 2`: `fraction(top(x), 2·bottom(x))`.
+    Half,
+    /// `x · y`: `fraction(top(x)·top(y), bottom(x)·bottom(y))`.
+    Product,
 }
 
 /// A function of the library that the rules compute in binary. A member

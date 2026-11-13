@@ -128,10 +128,15 @@ problem**, below).
   (below) where neither is closed.
 - Over `Part`, a term that computes to a spelling over closed numbers is that
   fraction, and `part_sum`, `part_half` and `part_product` are interpreted.
-  Over `Rational`, `.Zero`, `.Positive(p)`, `.Negative(p)`, `rational_sum`,
-  `rational_difference`, `rational_negation` and `rational_product` are, and
+  Over `Rational`, `.Zero` and a value over closed numbers are their
+  fraction, `.Positive(p)` is the part `p` and `.Negative(p)` its negation,
+  `rational_sum` and `rational_product` are interpreted, and
   `RationalLessOrEqual` and `RationalLess` are goal forms; an atom of type
-  `Rational` is an unknown of the rational sort of either sign.
+  `Rational` is an unknown of the rational sort of either sign. Each rests on
+  the laws of the type the library states (`part_bottom_is_positive`,
+  `part_top_is_positive`, `part_fraction_keeps_ratio`,
+  `parts_of_equal_cross_products_are_equal` and those of the rationals), which
+  the checker checks by their types.
 
 A call of a function named here is read by its rule, whatever its body. Any
 other call is read through its definition where conversion reduces it, one step
@@ -255,9 +260,12 @@ coefficient for each unknown; over the integer sort both are whole.
   `Natural` and `Integer`, `a <= b` is `b - a >= 0`, `a < b` is `b - a - 1 >=
   0`, their negations `a - b - 1 >= 0` and `a - b >= 0`, and `Equal(a, b)` the
   two facts `a - b >= 0` and `b - a >= 0`. `Not(Not(P))` is read as `P`.
-- A fact over parts is multiplied by the least common multiple of its
-  denominators, and by nothing else: `PartLessOrEqual(p, 1/2)` is `1 - 2p >=
-  0`, `PartLess(part_half(p), q)` is `2q - p > 0`.
+- A fact over parts stays whole: a closed part `t/b` is a new unknown `c`
+  with `b·c - t = 0`, and `part_half(p)` a new unknown `h` with `2h - p = 0`.
+  `PartLessOrEqual(p, 1/2)` is `c - p >= 0` with `2c - 1 = 0`, and
+  `PartLess(part_half(p), q)` is `q - h > 0` with `2h - p = 0`. An order of
+  parts or of rationals is read too as what its definition says of the cross
+  products, which says the same.
 - A **difference** `t` means `t != 0`, in either sort: `Not(Equal(a, b))` is `a
   - b`.
 - A **guarded fact**, over integers only, is guards and terms: where every

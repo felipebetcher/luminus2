@@ -46,6 +46,26 @@
 //! `u - v`. A monomial of two unknowns or more is an unknown of its own,
 //! the same for the same factors.
 //!
+//! **A fraction type** (`Known::Fraction`, `Part` and `Rational`) is read
+//! at the rational sort: the value of `x` is `top(x) / bottom(x)`. What
+//! the reading reads of it rests on the laws the block in work states its
+//! holes read (`Run::fraction`, `Run::fraction_law`), each checked by
+//! reading its type (`stated_law`), so a law not stated reads less. With
+//! the bottoms above zero an order of the type is the fact of the
+//! difference, strict for `<`, read also as what its definition says of
+//! the cross products (`Said::Same`), since the two say the same; with
+//! every top above zero each atom is an unknown above zero, and so is a
+//! product of those; with the ratio `fraction` keeps, a function of the
+//! type is its rule over its operands (`FractionFunction`, checked by its
+//! body), the half a new unknown `h` with `2h = x`; a value written with
+//! constructors whose top and bottom compute to closed numbers is a new
+//! unknown `c` with `b·c = t`, and one whose top and bottom are those of
+//! a field of another fraction type, or their negation, is that field,
+//! as `.Negative(p)` is `-p`. An `Equal` of two values is two facts, and
+//! a goal only with their one spelling. The negation of a goal over
+//! rationals is strict where the fact was not, and a guarded fact names
+//! the integer sort alone.
+//!
 //! A value that meets an unknown of whoever runs the rules is not read:
 //! the hypothesis that holds it states nothing (`Unread`), so what is
 //! read never waits.
@@ -59,7 +79,7 @@ use std::collections::HashMap;
 
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{Computed, Interpreted, Known};
+use luminus_terms::{Computed, FractionFunction, FractionLaw, Interpreted, Known};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Conversion, Run, Wrong};
@@ -74,8 +94,12 @@ pub enum StandsFor<U> {
     Above(Value<U>),
     /// The part below zero, `v` of `u - v`.
     Below(Value<U>),
-    /// What a call of `truncated_difference` or of `half` stands for.
+    /// What a call of `truncated_difference` or of `half` stands for, and
+    /// the half and the closed value of a fraction.
     Made,
+    /// An atom of a fraction type, of the rational sort: its value
+    /// `top(x) / bottom(x)`.
+    Fraction(Value<U>),
     /// A product of other unknowns, each once for each time it is a
     /// factor.
     Product(Vec<u32>),
@@ -144,11 +168,58 @@ pub struct FixedRelation<U> {
 /// rules, so the value is not read.
 pub(crate) struct Unread;
 
-/// The two sorts a number is read at.
+/// The sorts a number is read at: the `Natural`, the `Integer`, and a
+/// fraction type, by its place among the fractions the reading met.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sort {
     Natural,
     Integer,
+    Fraction(u32),
+}
+
+/// What kind of law of a fraction type a hole reads: the laws are
+/// `luminus_terms::FractionLaw`, of which `KeepsRatio` says whether it
+/// asks the top above zero.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum LawKind {
+    BottomPositive,
+    TopPositive,
+    KeepsRatio,
+    OneSpelling,
+}
+
+impl LawKind {
+    /// The kind of a law.
+    #[must_use]
+    pub fn of(law: FractionLaw) -> Self {
+        match law {
+            FractionLaw::BottomPositive => Self::BottomPositive,
+            FractionLaw::TopPositive => Self::TopPositive,
+            FractionLaw::KeepsRatio { .. } => Self::KeepsRatio,
+            FractionLaw::OneSpelling => Self::OneSpelling,
+        }
+    }
+}
+
+/// A fraction type a reading met (`Known::Fraction`), and the laws the
+/// block in work states its holes read of it (`Run::fraction_law`).
+#[derive(Clone, Copy, Debug)]
+struct FractionSort {
+    former: Global,
+    /// Its member stated `Fraction`, which its laws, functions and
+    /// orders name.
+    fraction: Global,
+    top: Global,
+    bottom: Global,
+    signed: bool,
+    /// Its order is that of the cross products.
+    bottom_positive: bool,
+    /// Each atom is above zero.
+    top_positive: bool,
+    /// A function of it is read by its rule.
+    functions: bool,
+    /// An `Equal` of two values is read as a goal.
+    one_spelling: bool,
 }
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;
@@ -159,6 +230,8 @@ type Polynomial = HashMap<Vec<u32>, Integer>;
 enum Said {
     /// Each form is at least zero.
     Facts(Vec<Form>),
+    /// Each form, of the rational sort, is above zero.
+    Strict(Vec<Form>),
     /// The form is not zero.
     Difference(Form),
     /// Where the guards are at least zero, so are the terms.
@@ -169,6 +242,10 @@ enum Said {
     Holds,
     /// Each of these holds: the fields of a record of propositions.
     All(Vec<Said>),
+    /// One proposition read two ways, each saying all of it: an order of
+    /// fractions as rationals and as its cross products. As a goal each
+    /// is negated.
+    Same(Vec<Said>),
     /// It says nothing the problem reads.
     Nothing,
 }
@@ -203,6 +280,14 @@ struct Reader<U> {
     /// A member that is not read by its rule: the one whose statement
     /// is checked (`stated_interpreted`).
     excluded: Option<Global>,
+    /// The fraction types met.
+    fractions: Vec<FractionSort>,
+    /// The unknowns of the rational sort above zero: an atom of a
+    /// fraction type whose top is, and a product of those.
+    positive: Vec<u32>,
+    /// The goal is read: an `Equal` of two fractions is read only where
+    /// its one spelling is.
+    goal: bool,
 }
 
 impl<U: Copy> Reader<U> {
@@ -219,6 +304,9 @@ impl<U: Copy> Reader<U> {
             calls: Vec::new(),
             source: Source::Goal,
             excluded,
+            fractions: Vec::new(),
+            positive: Vec::new(),
+            goal: false,
         }
     }
 }
@@ -228,12 +316,43 @@ impl<U: Copy> Reader<U> {
         let unknown = self.problem.unknowns;
         self.problem.unknowns += 1;
         self.unknowns.push(stands_for);
+        self.problem.rational.push(false);
+        unknown
+    }
+
+    /// A new unknown of the rational sort.
+    fn new_rational(&mut self, stands_for: StandsFor<U>) -> u32 {
+        let unknown = self.new_unknown(stands_for);
+        self.problem.rational[unknown as usize] = true;
         unknown
     }
 
     fn fact(&mut self, form: Form) {
         self.problem.facts.push(form);
+        self.problem.strict.push(false);
         self.facts.push(self.source);
+    }
+
+    /// A fact of the rational sort above zero.
+    fn strict_fact(&mut self, form: Form) {
+        self.problem.facts.push(form);
+        self.problem.strict.push(true);
+        self.facts.push(self.source);
+    }
+
+    /// Where a fact of the rational sort does not hold: the opposite,
+    /// above zero where it was at least zero and at least zero where it
+    /// was above. Of the integer sort, `-f - 1 >= 0`.
+    fn negated(&self, form: &Form, strict: bool) -> Said {
+        if self.problem.of_rationals(form) {
+            if strict {
+                Said::Facts(vec![form.negated()])
+            } else {
+                Said::Strict(vec![form.negated()])
+            }
+        } else {
+            Said::Facts(vec![negation(form)])
+        }
     }
 
     /// States what a proposition says. The fields of a record of
@@ -248,13 +367,18 @@ impl<U: Copy> Reader<U> {
                         self.fact(form);
                     }
                 }
+                Said::Strict(forms) => {
+                    for form in forms {
+                        self.strict_fact(form);
+                    }
+                }
                 Said::Difference(form) => {
                     self.problem.differences.push(form);
                     self.differences.push(self.source);
                 }
                 Said::Guarded(guarded) => self.guarded_fact(guarded),
                 Said::Empty => self.fact(Form::constant(Integer::from(-1))),
-                Said::All(each) => work.extend(each.into_iter().rev()),
+                Said::All(each) | Said::Same(each) => work.extend(each.into_iter().rev()),
                 Said::Holds | Said::Nothing => {}
             }
         }
@@ -303,6 +427,23 @@ impl<U: Copy> Reader<U> {
                         None => {
                             let unknown = self.new_unknown(StandsFor::Product(product.clone()));
                             self.problem.products.push((unknown, product.clone()));
+                            // A product of rationals is one, and above
+                            // zero where each factor is.
+                            if product
+                                .iter()
+                                .all(|factor| self.problem.is_rational(*factor))
+                            {
+                                self.problem.rational[unknown as usize] = true;
+                                if product.iter().all(|factor| self.positive.contains(factor)) {
+                                    self.positive.push(unknown);
+                                    let source = std::mem::replace(&mut self.source, Source::Made);
+                                    self.strict_fact(Form::of(
+                                        Integer::ZERO,
+                                        vec![(unknown, Integer::ONE)],
+                                    ));
+                                    self.source = source;
+                                }
+                            }
                             self.products.insert(product, unknown);
                             unknown
                         }
@@ -399,21 +540,53 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             goal = result;
         }
+        reader.goal = true;
         let said = match self.proposition(&mut reader, goal)? {
             Ok(said) => facts_of(said),
             Err(Unread) => return Ok(None),
         };
+        reader.goal = false;
         match said {
             Said::Facts(forms) => match forms.as_slice() {
-                [form] => reader.fact(negation(form)),
+                [form] => {
+                    let negated = reader.negated(form, false);
+                    reader.say(negated);
+                }
                 [one, other] if *other == one.negated() => {
                     reader.say(Said::Difference(one.clone()))
+                }
+                // A guarded fact names the integer sort alone.
+                _ if forms.iter().any(|form| reader.problem.of_rationals(form)) => {
+                    return Ok(None);
                 }
                 _ => reader.say(Said::Guarded(Guarded {
                     guards: forms,
                     terms: vec![Form::constant(Integer::from(-1))],
                 })),
             },
+            Said::Strict(forms) => match forms.as_slice() {
+                [form] => {
+                    let negated = reader.negated(form, true);
+                    reader.say(negated);
+                }
+                _ => return Ok(None),
+            },
+            // Each reading of one proposition is negated.
+            Said::Same(each) => {
+                let mut read = false;
+                for said in each {
+                    let negated = match said {
+                        Said::Facts(forms) if forms.len() == 1 => reader.negated(&forms[0], false),
+                        Said::Strict(forms) if forms.len() == 1 => reader.negated(&forms[0], true),
+                        _ => continue,
+                    };
+                    reader.say(negated);
+                    read = true;
+                }
+                if !read {
+                    return Ok(None);
+                }
+            }
             Said::Empty => {}
             Said::Difference(_) | Said::Guarded(_) | Said::All(_) | Said::Holds | Said::Nothing => {
                 return Ok(None);
@@ -643,6 +816,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             match value {
                 Value::Neutral(neutral) => {
+                    if let Some(said) = self.fraction_order(reader, neutral)? {
+                        return Ok(said);
+                    }
                     if let Some(call) = self.state.computed_call(&self.run, neutral)
                         && matches!(call.computed, Computed::LessOrEqual { .. })
                     {
@@ -735,7 +911,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let sort = match self.known_head(of)? {
             Some(Known::Natural) => Sort::Natural,
             Some(Known::Integer { .. }) => Sort::Integer,
-            _ => return Ok(Ok(Said::Nothing)),
+            // A fraction type: two values of one ratio are one only by
+            // their one spelling.
+            _ => match self.fraction_sort(reader, of)? {
+                Some(sort) if !reader.goal || reader.fractions[sort as usize].one_spelling => {
+                    Sort::Fraction(sort)
+                }
+                _ => return Ok(Ok(Said::Nothing)),
+            },
         };
         let mut left = match self.read_number(reader, equality.left, sort)? {
             Ok(left) => left,
@@ -760,23 +943,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Result<Said, Unread>, Wrong> {
         let mut telescope = self.telescope_of(closure)?;
         let mut guards = Vec::new();
+        let mut strict = Vec::new();
         let mut differences = Vec::new();
         for _ in 0..telescope.count() {
             let binder = self.parameter(&telescope)?;
             match self
                 .nested(|check| check.proposition(reader, binder))?
                 .map(facts_of)
+                .map(crossed)
             {
                 Ok(Said::Facts(forms)) => guards.extend(forms),
+                Ok(Said::Strict(forms)) => strict.extend(forms),
                 Ok(Said::Difference(form)) => differences.push(form),
                 Ok(_) => return Ok(Ok(Said::Nothing)),
                 Err(unread) => return Ok(Err(unread)),
             }
             self.bind(&mut telescope)?;
         }
+        // A strict fact is a guard of nothing: its negation alone is read.
+        if !strict.is_empty() {
+            let result = self.result(&telescope)?;
+            let said = match self.nested(|check| check.proposition(reader, result))? {
+                Ok(said) => facts_of(said),
+                Err(unread) => return Ok(Err(unread)),
+            };
+            return Ok(Ok(match (said, guards.as_slice(), strict.as_slice()) {
+                (Said::Empty, [], [fact]) => reader.negated(fact, true),
+                _ => Said::Nothing,
+            }));
+        }
+        // A guarded fact names the integer sort alone.
+        if guards
+            .iter()
+            .any(|guard| reader.problem.of_rationals(guard))
+        {
+            let result = self.result(&telescope)?;
+            let said = match self.nested(|check| check.proposition(reader, result))? {
+                Ok(said) => facts_of(said),
+                Err(unread) => return Ok(Err(unread)),
+            };
+            return Ok(Ok(match (said, guards.as_slice()) {
+                (Said::Empty, [fact]) => reader.negated(fact, false),
+                (Said::Empty, [one, other]) if *other == one.negated() => {
+                    Said::Difference(one.clone())
+                }
+                _ => Said::Nothing,
+            }));
+        }
         let result = self.result(&telescope)?;
         let said = match self.nested(|check| check.proposition(reader, result))? {
-            Ok(said) => facts_of(said),
+            Ok(said) => crossed(facts_of(said)),
             Err(unread) => return Ok(Err(unread)),
         };
         Ok(Ok(
@@ -796,6 +1012,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     terms: vec![Form::constant(Integer::from(-1))],
                 }),
                 (Said::Facts(terms), [], []) => Said::Facts(terms),
+                // A guarded fact names the integer sort alone.
+                (Said::Facts(terms), _, [])
+                    if terms.iter().any(|term| reader.problem.of_rationals(term)) =>
+                {
+                    Said::Nothing
+                }
                 (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
                 _ => Said::Nothing,
             },
@@ -810,6 +1032,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         reader: &Reader<R::Unknown>,
         neutral: crate::rules::value::Neutral<R::Unknown>,
     ) -> Result<Option<InterpretedCall<R::Unknown>>, Wrong> {
+        let Some((global, operands)) = self.defined_call(reader, neutral)? else {
+            return Ok(None);
+        };
+        let Some(Known::Interpreted { function, .. }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        if operands.len() != sorts(function).len() {
+            return Ok(None);
+        }
+        Ok(Some((function, operands)))
+    }
+
+    /// A call of a definition at its operands, but of the member whose
+    /// statement is checked. O(the operands).
+    #[expect(clippy::type_complexity, reason = "a member and its operands")]
+    fn defined_call(
+        &mut self,
+        reader: &Reader<R::Unknown>,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> Result<Option<(Global, Vec<Value<R::Unknown>>)>, Wrong> {
         let node = self.state.region.neutrals[neutral.0];
         let Some(Elimination::Apply(arguments)) = node.elimination else {
             return Ok(None);
@@ -830,12 +1072,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(None);
         }
-        let Some(Known::Interpreted { function, .. }) = self.known_name(global) else {
-            return Ok(None);
-        };
-        if arguments.count as usize != sorts(function).len() {
-            return Ok(None);
-        }
         let operands = (0..arguments.count)
             .map(|position| {
                 self.state
@@ -844,7 +1080,343 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .ok_or(Wrong::Malformed)
             })
             .collect::<Result<_, _>>()?;
-        Ok(Some((function, operands)))
+        Ok(Some((global, operands)))
+    }
+
+    /// The fraction type a type is, as a sort of the reading: met once,
+    /// with the laws the block in work states its holes read of it
+    /// (`Run::fraction_law`). None for another type. O(the fractions met).
+    fn fraction_sort(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<u32>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let former = node.global();
+        for (place, met) in reader.fractions.iter().enumerate() {
+            if self.state.same_global(met.former, former) {
+                return Ok(Some(place as u32));
+            }
+        }
+        // The member stated `Fraction` of it that the block states it
+        // read.
+        let Some(mention) = self
+            .run
+            .fraction(self.state.block_of(former), former.member)
+        else {
+            return Ok(None);
+        };
+        let Value::Neutral(neutral) =
+            self.evaluate(mention, crate::rules::value::Environment::EMPTY)?
+        else {
+            return Ok(None);
+        };
+        let Head::Definition(mention) = self.state.region.neutrals[neutral.0].head else {
+            return Ok(None);
+        };
+        let fraction = mention.global();
+        let Some((of, top, bottom, signed)) = self.fraction_parts(fraction)? else {
+            return Ok(None);
+        };
+        if !self.state.same_global(of, former) {
+            return Ok(None);
+        }
+        let block = self.state.block_of(fraction);
+        let law = |check: &mut Self, kind| check.run.fraction_law(block, fraction.member, kind);
+        let bottom_positive = law(self, LawKind::BottomPositive).is_some();
+        let top_positive = bottom_positive && law(self, LawKind::TopPositive).is_some();
+        let functions = bottom_positive
+            && match law(self, LawKind::KeepsRatio) {
+                Some(FractionLaw::KeepsRatio { above }) => !above || top_positive,
+                _ => false,
+            };
+        let one_spelling = bottom_positive && law(self, LawKind::OneSpelling).is_some();
+        reader.fractions.push(FractionSort {
+            former,
+            fraction,
+            top,
+            bottom,
+            signed,
+            bottom_positive,
+            top_positive,
+            functions,
+            one_spelling,
+        });
+        Ok(Some((reader.fractions.len() - 1) as u32))
+    }
+
+    /// An order of a fraction type at two values, where its bottoms are
+    /// above zero: the difference of the two, at least or above zero.
+    fn fraction_order(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> Result<Option<Result<Said, Unread>>, Wrong> {
+        let Some((global, operands)) = self.defined_call(reader, neutral)? else {
+            return Ok(None);
+        };
+        let Some(Known::FractionOrder { strict, of }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        let [low, high] = operands[..] else {
+            return Ok(None);
+        };
+        let of = self.companion(global, of)?;
+        let Some((former, ..)) = self.fraction_parts(of)? else {
+            return Ok(None);
+        };
+        let type_ = Value::Rigid(self.state.bare(former)?);
+        let Some(sort) = self.fraction_sort(reader, type_)? else {
+            return Ok(None);
+        };
+        if !self
+            .state
+            .same_global(reader.fractions[sort as usize].fraction, of)
+        {
+            return Ok(None);
+        }
+        if !reader.fractions[sort as usize].bottom_positive {
+            return Ok(None);
+        }
+        let low = match self.read_fraction(reader, low, sort)? {
+            Ok(low) => low,
+            Err(unread) => return Ok(Some(Err(unread))),
+        };
+        let mut high = match self.read_fraction(reader, high, sort)? {
+            Ok(high) => high,
+            Err(unread) => return Ok(Some(Err(unread))),
+        };
+        add(&mut high, low, &Integer::from(-1));
+        let form = reader.form(high);
+        let rational = if strict {
+            Said::Strict(vec![form])
+        } else {
+            Said::Facts(vec![form])
+        };
+        // What its definition says of the cross products, which the
+        // statement of the order shows to say the same.
+        let crossed = match self.opened_value(Value::Neutral(neutral))? {
+            Some(next) => {
+                let next = self.state.force(&self.run, next)?;
+                self.nested(|check| check.proposition(reader, next))?
+            }
+            None => Ok(Said::Nothing),
+        };
+        Ok(Some(Ok(match crossed {
+            Ok(crossed) => Said::Same(vec![rational, facts_of(crossed)]),
+            Err(Unread) => rational,
+        })))
+    }
+
+    /// A value of a fraction type as a polynomial over unknowns of the
+    /// rational sort: a function of it by its rule, where the ratio of
+    /// `fraction` is read; a value written with a constructor whose top
+    /// and bottom compute to closed numbers, their ratio, a new unknown
+    /// `c` with `bottom · c = top`; and an atom otherwise, above zero
+    /// where every top is.
+    fn read_fraction(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+        sort: u32,
+    ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        self.state.step()?;
+        let fraction = reader.fractions[sort as usize];
+        let met = self.state.force(&self.run, value)?;
+        if self.state.flexible(met).is_some() {
+            return Ok(Err(Unread));
+        }
+        if fraction.functions
+            && let Value::Neutral(neutral) = met
+            && let Some((global, operands)) = self.defined_call(reader, neutral)?
+            && let Some(Known::FractionFunction { function, of }) = self.known_name(global)
+            && let of = self.companion(global, of)?
+            && self.state.same_global(of, fraction.fraction)
+            && operands.len() == usize::from(function != FractionFunction::Half) + 1
+        {
+            let mut read = Vec::with_capacity(operands.len());
+            for operand in operands {
+                match self.nested(|check| check.read_fraction(reader, operand, sort))? {
+                    Ok(polynomial) => read.push(polynomial),
+                    Err(unread) => return Ok(Err(unread)),
+                }
+            }
+            return Ok(Ok(match function {
+                FractionFunction::Sum => {
+                    let mut sum = read[0].clone();
+                    add(&mut sum, read[1].clone(), &Integer::ONE);
+                    sum
+                }
+                FractionFunction::Product => multiplied(&read[0], &read[1]),
+                FractionFunction::Half => {
+                    // `h` with `2h = x`.
+                    let half = reader.new_rational(StandsFor::Made);
+                    let mut twice = constant(Integer::ZERO);
+                    add(&mut twice, single(half), &Integer::from(2));
+                    add(&mut twice, read[0].clone(), &Integer::from(-1));
+                    let form = reader.form(twice);
+                    let source = std::mem::replace(&mut reader.source, Source::Made);
+                    reader.fact(form.negated());
+                    reader.fact(form);
+                    reader.source = source;
+                    single(half)
+                }
+            }));
+        }
+        // A value written with a constructor, of a closed ratio.
+        let weak = self.weak_head(met)?;
+        if fraction.bottom_positive
+            && matches!(weak, Value::Rigid(_))
+            && self.state.constructor_of(&self.run, weak)?.is_some()
+        {
+            let number = if fraction.signed {
+                Sort::Integer
+            } else {
+                Sort::Natural
+            };
+            let top = self.member_called(fraction.top, &[weak])?;
+            let bottom = self.member_called(fraction.bottom, &[weak])?;
+            let top = self.nested(|check| check.read_number(reader, top, number))?;
+            let bottom = self.nested(|check| check.read_number(reader, bottom, Sort::Natural))?;
+            if let (Ok(top), Ok(bottom)) = (top, bottom) {
+                if let Some(field) = self.fraction_field(reader, weak, fraction, &top, &bottom)? {
+                    return Ok(Ok(field));
+                }
+                let (top, bottom) = (reader.form(top), reader.form(bottom));
+                if top.is_constant()
+                    && bottom.is_constant()
+                    && !bottom.constant.is_negative()
+                    && !bottom.constant.is_zero()
+                {
+                    let closed = reader.new_rational(StandsFor::Made);
+                    let mut scaled = constant(top.constant.negated());
+                    add(&mut scaled, single(closed), &bottom.constant);
+                    let form = reader.form(scaled);
+                    let source = std::mem::replace(&mut reader.source, Source::Made);
+                    reader.fact(form.negated());
+                    reader.fact(form);
+                    reader.source = source;
+                    return Ok(Ok(single(closed)));
+                }
+            }
+        }
+        // An atom: the value as it was met.
+        for at in 0..reader.atoms.len() {
+            let (atom, of, unknown) = reader.atoms[at];
+            if of != Sort::Fraction(sort) {
+                continue;
+            }
+            match self.atoms_compared(atom, met)? {
+                Conversion::Equal => return Ok(Ok(single(unknown))),
+                Conversion::Stuck(_) => return Ok(Err(Unread)),
+                Conversion::Different => {}
+            }
+        }
+        let unknown = reader.new_rational(StandsFor::Fraction(met));
+        reader.atoms.push((met, Sort::Fraction(sort), unknown));
+        if fraction.top_positive {
+            reader.positive.push(unknown);
+            let source = std::mem::replace(&mut reader.source, Source::Made);
+            reader.strict_fact(Form::of(Integer::ZERO, vec![(unknown, Integer::ONE)]));
+            reader.source = source;
+        }
+        Ok(Ok(single(unknown)))
+    }
+
+    /// A value written with a constructor whose top and bottom computed
+    /// to those of a field of another fraction type, or to their
+    /// negation and those: the value is that field's, or its negation, as
+    /// `.Positive(p)` and `.Negative(p)` of a rational are the part `p`.
+    /// None where no field is so. O(the fields, each read once).
+    fn fraction_field(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+        fraction: FractionSort,
+        top: &Polynomial,
+        bottom: &Polynomial,
+    ) -> Result<Option<Polynomial>, Wrong> {
+        let Some((written, _)) = self.state.constructor_of(&self.run, value)? else {
+            return Ok(None);
+        };
+        let former = self.state.bare(fraction.former)?;
+        let former = self.state.region.rigids[former.0];
+        let (Some(mut telescope), _) = self.fields_of(former, written.mention)? else {
+            return Ok(None);
+        };
+        let given = written
+            .arguments
+            .unwrap_or(crate::rules::value::Arguments::NONE);
+        let (top, bottom) = (reader.form(top.clone()), reader.form(bottom.clone()));
+        for position in telescope.given()..given.count {
+            let field_type = self.parameter(&telescope)?;
+            let field = self
+                .state
+                .region
+                .value(given.start + position)
+                .ok_or(Wrong::Malformed)?;
+            if self.give(&mut telescope, field).is_err() {
+                return Ok(None);
+            }
+            let Some(other) = self.fraction_sort(reader, field_type)? else {
+                continue;
+            };
+            let other_sort = reader.fractions[other as usize];
+            if self.state.same_global(other_sort.former, fraction.former)
+                || !other_sort.bottom_positive
+            {
+                continue;
+            }
+            let number = if other_sort.signed {
+                Sort::Integer
+            } else {
+                Sort::Natural
+            };
+            let field_top = self.member_called(other_sort.top, &[field])?;
+            let field_bottom = self.member_called(other_sort.bottom, &[field])?;
+            let (Ok(field_top), Ok(field_bottom)) = (
+                self.nested(|check| check.read_number(reader, field_top, number))?,
+                self.nested(|check| check.read_number(reader, field_bottom, Sort::Natural))?,
+            ) else {
+                continue;
+            };
+            let (field_top, field_bottom) = (reader.form(field_top), reader.form(field_bottom));
+            if field_bottom != bottom {
+                continue;
+            }
+            let negated = if field_top == top {
+                false
+            } else if field_top.negated() == top {
+                true
+            } else {
+                continue;
+            };
+            let Ok(mut read) = self.nested(|check| check.read_fraction(reader, field, other))?
+            else {
+                return Ok(None);
+            };
+            if negated {
+                let mut negation = constant(Integer::ZERO);
+                add(&mut negation, read, &Integer::from(-1));
+                read = negation;
+            }
+            return Ok(Some(read));
+        }
+        Ok(None)
+    }
+
+    /// A member called at values.
+    fn member_called(
+        &mut self,
+        member: Global,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let function = self.state.defined(member)?;
+        let arguments = self.state.run_of(values);
+        self.state.applied(&self.run, function, arguments)
     }
 
     /// Whether a member computes what a function read by its rule is: at
@@ -941,6 +1513,345 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(true)
     }
 
+    /// What the fraction member `fraction` is stated with: its type, its
+    /// `top`, its `bottom`, and whether its top has a sign.
+    fn fraction_parts(
+        &mut self,
+        fraction: Global,
+    ) -> Result<Option<(Global, Global, Global, bool)>, Wrong> {
+        let Some(Known::Fraction {
+            of,
+            top,
+            bottom,
+            signed,
+        }) = self.known_name(fraction)
+        else {
+            return Ok(None);
+        };
+        Ok(Some((
+            self.companion(fraction, of)?,
+            self.companion(fraction, top)?,
+            self.companion(fraction, bottom)?,
+            signed,
+        )))
+    }
+
+    /// Whether a member states a law of the fraction type `of`, read by
+    /// the reading itself: at new variables for its binders, each binder
+    /// that is a fact and its result say what the law says of the top, the
+    /// bottom and the fraction of `of` (`luminus_terms`, `FractionLaw`).
+    /// O(one reading of its type).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn stated_law(
+        &mut self,
+        global: Global,
+        law: FractionLaw,
+        of: Global,
+    ) -> Result<bool, Wrong> {
+        let fraction = of;
+        let Some((former, top, bottom, signed)) = self.fraction_parts(fraction)? else {
+            return Ok(false);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let of_type = Value::Rigid(self.state.bare(former)?);
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let (mut types, mut values) = (Vec::new(), Vec::new());
+        while telescope.given() < telescope.count() {
+            types.push(self.parameter(&telescope)?);
+            values.push(self.bind(&mut telescope)?);
+        }
+        let result = self.result(&telescope)?;
+        let mut reader = Reader::new(Some(global));
+        let reader = &mut reader;
+        // What a binder or the result says, as facts.
+        let says = |check: &mut Self, reader: &mut Reader<R::Unknown>, value| {
+            Ok::<_, Wrong>(match check.proposition(reader, value)? {
+                Ok(said) => match facts_of(said) {
+                    Said::Facts(forms) => Some(forms),
+                    _ => None,
+                },
+                Err(Unread) => None,
+            })
+        };
+        // The polynomial of a member at values, at a sort.
+        let read = |check: &mut Self,
+                    reader: &mut Reader<R::Unknown>,
+                    member,
+                    at: &[Value<R::Unknown>],
+                    sort| {
+            let value = check.member_called(member, at)?;
+            Ok::<_, Wrong>(check.read_number(reader, value, sort)?.ok())
+        };
+        // `p - 1 >= 0`.
+        let positive = |reader: &mut Reader<R::Unknown>, polynomial: &Polynomial| {
+            let mut fact = polynomial.clone();
+            add(&mut fact, constant(Integer::ONE), &Integer::from(-1));
+            reader.form(fact)
+        };
+        // `left - right` and its negation, as an `Equal` says.
+        let equal = |reader: &mut Reader<R::Unknown>, mut left: Polynomial, right: Polynomial| {
+            add(&mut left, right, &Integer::from(-1));
+            let form = reader.form(left);
+            vec![form.negated(), form]
+        };
+        Ok(match law {
+            FractionLaw::BottomPositive | FractionLaw::TopPositive => {
+                let ([x_type], [x]) = (types.as_slice(), values.as_slice()) else {
+                    return Ok(false);
+                };
+                let (x_type, x) = (*x_type, *x);
+                let (member, sort) = if law == FractionLaw::TopPositive {
+                    (top, number)
+                } else {
+                    (bottom, Sort::Natural)
+                };
+                if !self.converts_as_it_stands(x_type, of_type)? {
+                    return Ok(false);
+                }
+                let Some(read) = read(self, reader, member, &[x], sort)? else {
+                    return Ok(false);
+                };
+                let expected = positive(reader, &read);
+                says(self, reader, result)? == Some(vec![expected])
+            }
+            FractionLaw::KeepsRatio { above } => {
+                if values.len() != 3 + usize::from(above) {
+                    return Ok(false);
+                }
+                let (t, b) = (values[0], values[1]);
+                let (Ok(Some(t_read)), Ok(Some(b_read))) = (
+                    self.read_number(reader, t, number).map(Result::ok),
+                    self.read_number(reader, b, Sort::Natural).map(Result::ok),
+                ) else {
+                    return Ok(false);
+                };
+                let mut facts = Vec::new();
+                if above {
+                    facts.push((types[2], positive(reader, &t_read)));
+                }
+                facts.push((types[types.len() - 1], positive(reader, &b_read)));
+                for (binder, expected) in facts {
+                    if says(self, reader, binder)? != Some(vec![expected]) {
+                        return Ok(false);
+                    }
+                }
+                let made = self.member_called(fraction, &[t, b])?;
+                let (Some(top_made), Some(bottom_made)) = (
+                    read(self, reader, top, &[made], number)?,
+                    read(self, reader, bottom, &[made], Sort::Natural)?,
+                ) else {
+                    return Ok(false);
+                };
+                let expected = equal(
+                    reader,
+                    multiplied(&top_made, &b_read),
+                    multiplied(&t_read, &bottom_made),
+                );
+                says(self, reader, result)? == Some(expected)
+            }
+            FractionLaw::OneSpelling => {
+                let ([a_type, b_type, cross], [a, b, _]) = (types.as_slice(), values.as_slice())
+                else {
+                    return Ok(false);
+                };
+                let (a_type, b_type, cross, a, b) = (*a_type, *b_type, *cross, *a, *b);
+                if !(self.converts_as_it_stands(a_type, of_type)?
+                    && self.converts_as_it_stands(b_type, of_type)?)
+                {
+                    return Ok(false);
+                }
+                let (Some(top_a), Some(bottom_b), Some(top_b), Some(bottom_a)) = (
+                    read(self, reader, top, &[a], number)?,
+                    read(self, reader, bottom, &[b], Sort::Natural)?,
+                    read(self, reader, top, &[b], number)?,
+                    read(self, reader, bottom, &[a], Sort::Natural)?,
+                ) else {
+                    return Ok(false);
+                };
+                let expected = equal(
+                    reader,
+                    multiplied(&top_a, &bottom_b),
+                    multiplied(&top_b, &bottom_a),
+                );
+                if says(self, reader, cross)? != Some(expected) {
+                    return Ok(false);
+                }
+                let Some(equality) = self.equality(result)? else {
+                    return Ok(false);
+                };
+                self.converts_as_it_stands(equality.of, of_type)?
+                    && self.converts_as_it_stands(equality.left, a)?
+                    && self.converts_as_it_stands(equality.right, b)?
+            }
+        })
+    }
+
+    /// The tops and the bottoms of new variables of a fraction type, read
+    /// at their sorts, and the variables: what a function or an order of
+    /// it is checked at.
+    #[expect(clippy::type_complexity, reason = "the parts of each variable")]
+    fn fraction_variables(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        global: Global,
+        of: Global,
+        count: u32,
+    ) -> Result<
+        Option<(
+            Vec<Value<R::Unknown>>,
+            Vec<(Polynomial, Polynomial)>,
+            Value<R::Unknown>,
+        )>,
+        Wrong,
+    > {
+        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
+            return Ok(None);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let of_type = Value::Rigid(self.state.bare(former)?);
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() != count {
+            return Ok(None);
+        }
+        let mut values = Vec::new();
+        let mut parts = Vec::new();
+        for _ in 0..count {
+            let binder = self.parameter(&telescope)?;
+            if !self.converts_as_it_stands(binder, of_type)? {
+                return Ok(None);
+            }
+            let value = self.bind(&mut telescope)?;
+            let top_value = self.member_called(top, &[value])?;
+            let bottom_value = self.member_called(bottom, &[value])?;
+            let (Ok(top_read), Ok(bottom_read)) = (
+                self.read_number(reader, top_value, number)?,
+                self.read_number(reader, bottom_value, Sort::Natural)?,
+            ) else {
+                return Ok(None);
+            };
+            values.push(value);
+            parts.push((top_read, bottom_read));
+        }
+        let call = self.member_called(global, &values)?;
+        // The body at the variables, one step opened.
+        let Some(opened) = self.opened_value(call)? else {
+            return Ok(None);
+        };
+        let opened = self.state.force(&self.run, opened)?;
+        Ok(Some((values, parts, opened)))
+    }
+
+    /// Whether a member is the function of a fraction type its rule says:
+    /// its body, at new variables, is `fraction` of the cross products of
+    /// the rule (`luminus_terms`, `FractionFunction`). O(one reading of
+    /// its body).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn stated_fraction_function(
+        &mut self,
+        global: Global,
+        function: FractionFunction,
+        of: Global,
+    ) -> Result<bool, Wrong> {
+        let fraction = of;
+        let Some((_, _, _, signed)) = self.fraction_parts(fraction)? else {
+            return Ok(false);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let mut reader = Reader::new(Some(global));
+        let count = if function == FractionFunction::Half {
+            1
+        } else {
+            2
+        };
+        let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, count)?
+        else {
+            return Ok(false);
+        };
+        let Value::Neutral(neutral) = opened else {
+            return Ok(false);
+        };
+        let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
+            return Ok(false);
+        };
+        let [made_top, made_bottom] = operands[..] else {
+            return Ok(false);
+        };
+        if !self.state.same_global(called, fraction) {
+            return Ok(false);
+        }
+        let (Ok(made_top), Ok(made_bottom)) = (
+            self.read_number(&mut reader, made_top, number)?,
+            self.read_number(&mut reader, made_bottom, Sort::Natural)?,
+        ) else {
+            return Ok(false);
+        };
+        let (expected_top, expected_bottom) = match function {
+            FractionFunction::Sum => {
+                let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
+                let mut top = multiplied(top_x, bottom_y);
+                add(&mut top, multiplied(top_y, bottom_x), &Integer::ONE);
+                (top, multiplied(bottom_x, bottom_y))
+            }
+            FractionFunction::Half => {
+                let (top_x, bottom_x) = &parts[0];
+                let mut bottom = constant(Integer::ZERO);
+                add(&mut bottom, bottom_x.clone(), &Integer::from(2));
+                (top_x.clone(), bottom)
+            }
+            FractionFunction::Product => {
+                let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
+                (multiplied(top_x, top_y), multiplied(bottom_x, bottom_y))
+            }
+        };
+        Ok(reader.form(made_top) == reader.form(expected_top)
+            && reader.form(made_bottom) == reader.form(expected_bottom))
+    }
+
+    /// Whether a member is an order of a fraction type: its body, at two
+    /// new variables, says the cross products are in that order
+    /// (`luminus_terms`, `Known::FractionOrder`). O(one reading of its
+    /// body).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn stated_fraction_order(
+        &mut self,
+        global: Global,
+        strict: bool,
+        of: Global,
+    ) -> Result<bool, Wrong> {
+        let mut reader = Reader::new(Some(global));
+        let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
+            return Ok(false);
+        };
+        let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
+        let mut fact = multiplied(top_y, bottom_x);
+        add(&mut fact, multiplied(top_x, bottom_y), &Integer::from(-1));
+        if strict {
+            add(&mut fact, constant(Integer::ONE), &Integer::from(-1));
+        }
+        let expected = reader.form(fact);
+        Ok(match self.proposition(&mut reader, opened)? {
+            Ok(said) => matches!(facts_of(said), Said::Facts(found) if found == [expected]),
+            Err(Unread) => false,
+        })
+    }
+
     /// The polynomial of a number of a sort.
     fn read_number(
         &mut self,
@@ -948,6 +1859,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         value: Value<R::Unknown>,
         sort: Sort,
     ) -> Result<Result<Polynomial, Unread>, Wrong> {
+        if let Sort::Fraction(fraction) = sort {
+            return self.read_fraction(reader, value, fraction);
+        }
         let met = self.state.force(&self.run, value)?;
         let mut value = met;
         loop {
@@ -1125,7 +2039,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Some(first) => first,
             None => {
                 let first = match sort {
-                    Sort::Natural => reader.new_unknown(StandsFor::Natural(met)),
+                    Sort::Natural | Sort::Fraction(_) => {
+                        reader.new_unknown(StandsFor::Natural(met))
+                    }
                     Sort::Integer => {
                         let above = reader.new_unknown(StandsFor::Above(met));
                         reader.new_unknown(StandsFor::Below(met));
@@ -1137,13 +2053,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         };
         Ok(Ok(match sort {
-            Sort::Natural => single(first),
+            Sort::Natural | Sort::Fraction(_) => single(first),
             Sort::Integer => {
                 let mut difference = single(first);
                 add(&mut difference, single(first + 1), &Integer::from(-1));
                 difference
             }
         }))
+    }
+}
+
+/// One proposition read two ways as the last of them, what its definition
+/// says; any other as it is.
+fn crossed(said: Said) -> Said {
+    match said {
+        Said::Same(mut each) => each.pop().unwrap_or(Said::Nothing),
+        other => other,
     }
 }
 

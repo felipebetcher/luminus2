@@ -448,7 +448,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   holds changes no reading. A member stated `Interpreted` is read by its
   rule; its statement is checked by the reading itself at each run of
   constructors of its operands, of the `Integer` or the `Natural`
-  (`stated_interpreted`). A reading lists the calls it read as a
+  (`stated_interpreted`). A fraction type is read at the rational sort,
+  by the laws the block states its holes read (`Run::fraction`,
+  `Run::fraction_law`, from `Block::rules`), each checked by reading its
+  type (`stated_law`), and its functions and orders by their bodies
+  (`stated_fraction_function`, `stated_fraction_order`). A reading lists the calls it read as a
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
 - `certificate.rs` checks a certificate against a problem by adding and
@@ -698,6 +702,10 @@ The built-in facts of the fixed
 integers and the hypotheses the checker makes of their equalities are
 hypotheses it writes into the term, calls of lemmas, which the rule
 types as any other. The hypotheses the checker makes by the closure of decided equality are
-proofs it writes into the term, typed as any other. Not there yet: the
-rational sort.
+proofs it writes into the term, typed as any other. Decided
+arithmetic over a fraction type, `Part` and `Rational`, is there: its
+atoms, orders, equations, the functions of it stated, closed values and
+values over a field of another fraction type. Not there yet: the facts
+of products over the rational sort, and `rational_negation` and
+`rational_difference`.
 Not there yet: floats, addresses and arrays, with their rows.

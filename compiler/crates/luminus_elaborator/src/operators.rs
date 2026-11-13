@@ -864,6 +864,17 @@ enum Sum {
 /// as the operators nest, on the stack that grows.
 fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
     let statement = check.run().statement;
+    // `m/n` of two numbers written as they stand is one leaf, walked
+    // where the type it meets in is known: it may be a part.
+    if let Expression::Operation { operands, .. } = statement.expression(node) {
+        let parts: Vec<_> = operands.collect();
+        if let [(None, top), (Some(TokenKind::Slash), bottom)] = parts[..]
+            && matches!(statement.expression(top), Expression::Number(_))
+            && matches!(statement.expression(bottom), Expression::Number(_))
+        {
+            return Ok(Sum::Leaf(Operand::Node(node)));
+        }
+    }
     match statement.expression(node) {
         Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
             let mut parts = Vec::new();
@@ -880,6 +891,13 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
 /// in: each leaf read at that type, then each operator from the left.
 fn folded(check: &mut Ck<'_>, sum: Sum, meet: Domain, of: Expected<Unknown>) -> Elab<Operand> {
     match sum {
+        // A leaf of parts is a part, or is walked against the type of
+        // parts, as `m/n` is.
+        Sum::Leaf(Operand::Node(node)) if matches!(meet, Domain::Part(_)) => {
+            let part = check.walked_apart(|check| check_against(check, node, of))?;
+            Ok(Operand::Walked { node, part })
+        }
+        Sum::Leaf(leaf) if matches!(meet, Domain::Part(_)) => Ok(leaf),
         Sum::Leaf(leaf) => {
             let node = leaf.node();
             met(check, node, form(TokenKind::Plus), leaf, meet, of)
@@ -1045,9 +1063,18 @@ fn comparison<'s>(
         || arithmetic.contains(&true)
         || two_types;
     let untyped = kinds.iter().all(Option::is_none);
-    // Two parts are compared as parts; a part meets no other number.
+    // Two parts are compared as parts; a part meets no other number. A
+    // leaf of an operator of arithmetic says so too.
     let mut part = None;
-    for operand in &operands {
+    let mut work: Vec<&Operand> = operands.iter().collect();
+    let mut chains: Vec<&Sum> = sums.iter().flatten().collect();
+    while let Some(sum) = chains.pop() {
+        match sum {
+            Sum::Chain(_, parts) => chains.extend(parts.iter().map(|(_, part)| part)),
+            Sum::Leaf(leaf) => work.push(leaf),
+        }
+    }
+    for operand in work {
         if let (Some(Numeric::Part), Operand::Walked { part: walked, .. }) =
             (numeric_of(check, operand)?, operand)
         {
@@ -1097,6 +1124,18 @@ fn comparison<'s>(
         });
     };
     // The operands of a proposition over numbers meet in one of them.
+    // Sums of parts are written at the type of parts.
+    if let Some(meet @ Domain::Part(_)) = domain
+        && sums.iter().any(Option::is_some)
+    {
+        let of = library_in(check, node, Name::Part, spelling.form(), meet)?;
+        let of = check.as_expected(&of)?;
+        for position in 0..2 {
+            if let Some(sum) = sums[position].take() {
+                operands[position] = folded(check, sum, meet, of)?;
+            }
+        }
+    }
     if let Some(meet @ (Domain::Natural | Domain::Integer)) = domain {
         let written = if meet == Domain::Natural {
             Name::Natural

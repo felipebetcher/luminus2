@@ -1,0 +1,33 @@
+// Decided arithmetic over parts and rationals: a value of a fraction type is
+// the rational `top / bottom`, read by the laws `std.memory` and
+// `std.rationals` state, and its functions and orders by their rules.
+(Part, part_half) = std.memory;
+(Rational, rational_sum, rational_product, RationalLess, RationalLessOrEqual) = std.rationals;
+
+// A part is above zero, so a sum grows.
+grows = function (p: Part, q: Part) -> p < p + q { _ };
+halves = function (p: Part) -> part_half(p) < p { _ };
+two_halves = function (p: Part) -> part_half(p) + part_half(p) == p { _ };
+
+// Orders and equations of parts.
+transitive = function (a: Part, b: Part, c: Part, ab: a < b, bc: b <= c) -> a < c { _ };
+both_ways = function (p: Part, q: Part, below: p <= q, above: q <= p) -> p == q { _ };
+commutes = function (p: Part, q: Part) -> p + q == q + p { _ };
+
+// A literal is the ratio its spelling computes to.
+closed = function () -> 1/2 < 1 { _ };
+quarters = function () -> 1/4 + 1/4 == 1/2 { _ };
+with_a_literal = function (p: Part) -> p < p + 1/2 { _ };
+
+// A rational has either sign, and the order of `.Zero` is read too.
+grows_by_positive = function (x: Rational, y: Rational, positive: RationalLess(.Zero, y))
+    -> RationalLess(x, rational_sum(x, y)) { _ };
+
+// A rational written over a part is that part, or its negation.
+positive_part = function (p: Part) -> RationalLess(.Zero, .Positive(p)) { _ };
+signs = function (p: Part, q: Part) -> RationalLess(.Negative(p), .Positive(q)) { _ };
+summed = function (p: Part, q: Part)
+    -> RationalLess(.Positive(p), rational_sum(.Positive(p), .Positive(q))) { _ };
+
+// What does not follow is refused.
+not_ordered = function (p: Part, q: Part) -> p < q { _ }; //~ ERROR LUS3001

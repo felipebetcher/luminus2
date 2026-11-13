@@ -233,6 +233,29 @@ pub trait Run<'s>: Sized {
         None
     }
 
+    /// Asked for the member stated `Fraction` of the former `former` of
+    /// the block `of`, none for the block in work, that a hole reads
+    /// (`reading.rs`): its mention, which the block in work states among
+    /// what it read. None where it states none, and a value of the type
+    /// is then no fraction to the reading.
+    fn fraction(&mut self, _of: Option<&'s Arc<Block>>, _former: Member) -> Option<Term> {
+        None
+    }
+
+    /// Asked for the law of a fraction type a hole reads (`reading.rs`):
+    /// the member the block in work states it read, stated that law of
+    /// the fraction member `fraction` of the block `of`, none for the
+    /// block in work. None where it states none, and the reading then
+    /// reads less.
+    fn fraction_law(
+        &mut self,
+        _of: Option<&'s Arc<Block>>,
+        _fraction: Member,
+        _kind: crate::rules::reading::LawKind,
+    ) -> Option<luminus_terms::FractionLaw> {
+        None
+    }
+
     /// Asked whether `lower + steps <= upper` holds between two levels,
     /// none being the lowest level (`level.rs`). The kernel looks the fact
     /// up in what the block states; whoever records the levels of a block
