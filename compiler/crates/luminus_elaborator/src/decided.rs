@@ -16,12 +16,22 @@
 //! where the
 //! search spends its budget, LUS9002.
 //!
-//! A hypothesis whose type holds an unknown not solved yet says nothing,
-//! so a goal that does not hold then is no answer yet: the hole keeps the
-//! hypotheses of its scope and where it stood, and waits on the unknown
-//! as a comparison does (`Kept`, `Waits::Decision`). A comparison may be
-//! kept to the end of the definition, as one of two calls of a
-//! definition, so the unknown may be solved only then.
+//! **A hole that waits.** What holds an unknown not solved yet is no
+//! answer yet, and the hole keeps the hypotheses of its scope and where it
+//! stood, and waits on the unknown as a comparison does (`Kept`,
+//! `Waits::Decision`): it is decided again, back where it stood, once the
+//! unknown is solved, or when the definition ends. So it waits where its
+//! goal is not read yet, where it does not hold and a hypothesis was not
+//! read, and where the certificate uses a proof that holds an unknown the
+//! hole may stand in the solution of, as the name of a statement reserved
+//! in front of the call the hole is an argument of (`danger`): once that
+//! name is the call, the proof holds the hole, and the hole is decided
+//! without it. A comparison may be kept to the end of the definition, as
+//! one of two calls of a definition, so the unknown may be solved only
+//! then.
+//!
+//! A local whose value holds an unknown not solved yet stands for itself
+//! in the term, a binder, as one with no value does.
 //!
 //! Time: the reading of the goal and of every hypothesis in scope, the
 //! search, then the reading and the search again over what was used.
@@ -123,6 +133,18 @@ fn decided_in(
         return Ok(decided);
     }
     if !check.is_decided_goal(goal)? {
+        // A goal that waits on an unknown may be one once it is solved:
+        // it is decided then, from the hypotheses of its scope.
+        if asked == Asked::Waiting
+            && let Some(on) = check.unknown_held(goal)?
+            && on != unknown
+        {
+            let hypotheses = match kept {
+                Some(kept) => kept.to_vec(),
+                None => crate::unify::hypotheses_in_scope(check)?,
+            };
+            wait_on(check, unknown, &hypotheses, at, on);
+        }
         return Ok(Decided::NotAGoal);
     }
     let hypotheses = match kept {
@@ -131,14 +153,21 @@ fn decided_in(
     };
     match decided_from(check, unknown, goal, at, asked, &hypotheses)? {
         // A hypothesis whose proof holds this very hole, as the name a
-        // statement binds to it, cannot stand in its term: the hole is
-        // decided again with those set aside. A proof that holds another
-        // unknown stays: once the hole is solved, that unknown cannot be
-        // solved to a value that holds the hole, which would hold itself.
+        // statement binds to it, cannot stand in its term, and neither can
+        // one whose proof holds an unknown that may be solved to a value
+        // that holds it: one in whose scope the hole is, as the name of a
+        // statement reserved in front of the call the hole is an argument
+        // of. The hole is decided again with those set aside. A proof that
+        // holds an unknown of a scope the hole is not in stays.
         Err(Escape::Occurs) => {
             let mut kept = Vec::with_capacity(hypotheses.len());
             for (value, type_) in hypotheses {
-                if !check.holds_this_unknown(value, unknown)? {
+                let kept_here = match danger(check, value, unknown)? {
+                    Danger::Holds => false,
+                    Danger::May(_) => asked == Asked::Waiting,
+                    Danger::None => true,
+                };
+                if kept_here {
                     kept.push((value, type_));
                 }
             }
@@ -273,6 +302,14 @@ fn decided_from(
     hypotheses.extend(of_values);
     let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
     let Some(reading) = check.read_hole(&types, goal)? else {
+        // A goal read nothing of where it meets an unknown: it is read
+        // once the unknown is solved, from the hypotheses of its scope.
+        if asked == Asked::Waiting
+            && let Some(on) = check.unknown_held(goal)?
+            && on != unknown
+        {
+            wait_on(check, unknown, scope, at, on);
+        }
         return Ok(Ok(Decided::NotAGoal));
     };
     // The facts the checker states of the atoms read, after those of the
@@ -292,6 +329,26 @@ fn decided_from(
     match decide(&reading.problem, PIVOTS) {
         Answer::Refuted(certificate) => {
             let used = used(&reading, &certificate);
+            // A proof the certificate uses that holds the hole would make
+            // the term hold itself: decided again without it
+            // (`decided_in`). One that holds an unknown the hole may stand
+            // in the solution of may come to: the hole waits until it is
+            // solved, and where nothing will be, it is set aside too.
+            let mut waits_on = None;
+            for &place in &used {
+                match danger(check, hypotheses[place].0, unknown)? {
+                    Danger::Holds => return Ok(Err(Escape::Occurs)),
+                    Danger::May(on) => waits_on = waits_on.or(Some(on)),
+                    Danger::None => {}
+                }
+            }
+            if let Some(on) = waits_on {
+                if asked != Asked::Waiting {
+                    return Ok(Err(Escape::Occurs));
+                }
+                wait_on(check, unknown, scope, at, on);
+                return Ok(Ok(Decided::NotAGoal));
+            }
             let values: Vec<Value<Unknown>> =
                 used.iter().map(|&place| hypotheses[place].0).collect();
             let types: Vec<Value<Unknown>> =
@@ -349,6 +406,31 @@ fn decided_from(
     }
 }
 
+/// What a proof is to the term of a hole it would stand in.
+enum Danger {
+    /// It holds the hole: the term would hold itself.
+    Holds,
+    /// It holds an unknown not solved yet whose scope goes on from the
+    /// hole's, so that the hole may stand in its solution, as the name of
+    /// a statement reserved in front of the call the hole is an argument
+    /// of: known once that unknown is solved.
+    May(Unknown),
+    None,
+}
+
+/// What a proof is to the term of a hole. O(the proof).
+fn danger(check: &mut Ck<'_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Danger> {
+    let held = check.unknowns_held(proof)?;
+    if held.contains(&hole) {
+        return Ok(Danger::Holds);
+    }
+    let run = check.run();
+    Ok(match held.iter().find(|&&met| run.within(hole, met)) {
+        Some(&on) => Danger::May(on),
+        None => Danger::None,
+    })
+}
+
 /// Whether a hole that does not hold waits, and makes it wait where it
 /// does: where the type of a hypothesis of its scope holds an unknown not
 /// solved yet, which the reading reads nothing of, the hole keeps those
@@ -373,6 +455,19 @@ fn waits(
     let Some(on) = on else {
         return Ok(false);
     };
+    wait_on(check, hole, hypotheses, at, on);
+    Ok(true)
+}
+
+/// Makes a hole wait on an unknown, with the hypotheses of its scope and
+/// where it stands, kept where it waited before.
+fn wait_on(
+    check: &mut Ck<'_>,
+    hole: Unknown,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    at: At,
+    on: Unknown,
+) {
     let run = check.run_mut();
     if !run.kept_decisions.contains_key(&hole) {
         let kept = Kept {
@@ -395,7 +490,6 @@ fn waits(
     });
     let kept = run.waiting.len() as u32 - 1;
     run.wait(on, kept);
-    Ok(true)
 }
 
 /// The built-in facts of the numbers of fixed integers a reading met as
@@ -577,8 +671,12 @@ fn read_locals(
             taken[position] = true;
             let local = scope[position];
             work.push(check.local_type(local));
+            // A value that holds an unknown not solved yet, as the name
+            // of a statement reserved in front, is no value yet: the local
+            // stands for itself, a binder, as one with no value does.
             if let Some(defined) = check.local_value(local)
                 && !proofs.contains(&local)
+                && !check.holds_unknown(defined)?
             {
                 written[position] = Some(defined);
                 work.push(defined);

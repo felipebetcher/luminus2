@@ -226,13 +226,15 @@ the first reading met as atoms, each a call of the lemma of
 `fixed_integers.lus` at the atom's own arguments, `built_in`), closed over the locals
 with no value they and the goal read, and read where the unknown
 stands as the kernel reads it (`Check::solve_decided`). A hypothesis whose proof holds the hole itself,
-as the name a statement binds to it, is set aside, and no other: a proof
-that holds another unknown stays. A goal that holds under the values
-found, where the type of a hypothesis holds an unknown not solved yet,
-which the reading reads nothing of, keeps the hypotheses of its scope and
-waits on that unknown (`Asked::Waiting`, `Waits::Decision`): it is
-decided again with them, back where it stood, once the unknown is solved
-or when the definition ends. Otherwise it is LUS3001 with those values. It is LUS3008 where
+as the name a statement binds to it, is set aside. A hole whose goal is
+not read yet, or that does not hold where a hypothesis was not read,
+each for an unknown not solved yet, or whose certificate uses a proof
+that holds an unknown the hole may stand in the solution of, keeps the
+hypotheses of its scope and waits on that unknown (`Asked::Waiting`,
+`Waits::Decision`): it is decided again with them, back where it stood,
+once the unknown is solved or when the definition ends, and a proof
+found then to hold the hole is set aside. A goal that holds under the
+values found is otherwise LUS3001 with those values. It is LUS3008 where
 those values give a product of unknowns another value than its factors'.
 The budget of pivots is LUS9002. A goal whose type still waits on an
 unknown is decided at the end of the definition. A type written under

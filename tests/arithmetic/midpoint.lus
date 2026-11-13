@@ -1,0 +1,59 @@
+// The midpoint of two words, the step of a binary search: each operation
+// of the machine owes that it fits, decided from the equations of the
+// operations before it and the hypotheses where it stands.
+
+// The gap, its half, and the sum: the sum fits, since the half of the gap
+// is no more than the gap.
+midpoint = function (lower: u64, upper: u64, below: lower < upper) -> u64 {
+    lower + { upper - lower } / 2
+};
+
+// The same with each step named.
+named = function (lower: u64, upper: u64, below: lower < upper) -> u64 {
+    gap = upper - lower;
+    lower + gap / 2
+};
+
+// Under the test that leaves a loop, in the rest of the block after it.
+after_a_test = function (lower: u64, upper: u64) -> u64 {
+    .Yes = lower < upper else { .No { lower } };
+    lower + { upper - lower } / 2
+};
+
+// The search itself.
+search = function (count: u64, key: u64) -> u64 {
+    lower: u64 = 0;
+    upper = count;
+    loop again {
+        .Yes = lower < upper else { .No { lower } };
+        mid = lower + { upper - lower } / 2;
+        match mid < key {
+            .Yes {
+                mutable lower = mid + 1;
+                again()
+            }
+            .No {
+                mutable upper = mid;
+                again()
+            }
+        }
+    }
+};
+
+// A result owes the facts its type states, of a sum named where its
+// statement stands: `natural(bigger)` is the number of the sum.
+doubled = function (capacity: u64, needed: u64, above: natural(capacity) < natural(needed) = _)
+    -> (bigger: u64, more: natural(capacity) < natural(bigger) = _, enough: natural(needed) <= natural(bigger) = _) {
+    .Ok(value = (sum = double)) = checked_sum(a = capacity, b = capacity) else { .Error { (bigger = needed) } };
+    match needed < double + 1 {
+        .Yes { (bigger = double + 1) }
+        .No { (bigger = needed) }
+    }
+};
+
+// A sum may not read its own equation to show that it fits: the two may
+// pass the highest word.
+overflows = function (lower: u64, upper: u64) -> u64 {
+    .Yes = lower < upper else { .No { lower } };
+    lower + upper //~ ERROR LUS3001
+};

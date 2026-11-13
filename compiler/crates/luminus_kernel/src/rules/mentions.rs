@@ -183,21 +183,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
-    /// Whether a value holds `unknown`, with no solution, at any depth,
-    /// as written: through the solutions of the unknowns it holds, which
-    /// the walk reads in their place.
+    /// The unknowns with no solution a value holds, at any depth, as
+    /// written: through the solutions of those solved, which the walk
+    /// reads in their place. O(the value), as `mentions`.
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn holds_this_unknown(
-        &mut self,
-        value: Value<R::Unknown>,
-        unknown: R::Unknown,
-    ) -> Result<bool, Wrong> {
-        let mut held = false;
+    pub fn unknowns_held(&mut self, value: Value<R::Unknown>) -> Result<Vec<R::Unknown>, Wrong> {
+        let mut held = Vec::new();
         let mut sought = |found: Met<R::Unknown>| {
-            held |= matches!(found, Met::Unknown(met) if met == unknown);
+            if let Met::Unknown(met) = found
+                && !held.contains(&met)
+            {
+                held.push(met);
+            }
             false
         };
         let mut walk = Walk::new(&mut sought);
