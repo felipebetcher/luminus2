@@ -265,3 +265,63 @@ fuel is then the structural list) and `loops.rs`.
 monomials of four factors from `scaled`, `left` and `right`; that it is
 not decided says a hypothesis is read otherwise than it should be, not
 that a product is missing. Not looked at further.
+
+## Second session: the plan
+
+Four items, in this order.
+
+**1. One place keeps a step.** A neutral's cell is written by evaluation
+in four places (`Pending::Opened`, `Unfolded`, `Through`, `Operand`, and
+the end of `Opening`), each comparing `Region::dependent` with the mark
+taken when its opening began. The mark becomes a type, `Since`, made
+only by the region; the one way evaluation writes a cell is
+`Region::keep_step(neutral, value, since)` or `keep_weak_head(...)`,
+which compare it themselves and say whether they kept. The plain writer
+is private to `value.rs`; what the collection and `stepped` write back,
+which read nothing, has its own named method. A new variant of `Pending`
+that keeps a step cannot write a cell without a `Since`.
+
+**2. The inferred measure (LUS5005).** For a `loop` that is not
+`unbounded` and a function written in a body that calls itself: the
+cases `values.md`, How it ends, gives to the inferred measure.
+
+- One walk, no walk again. The join point gets one more binder, last:
+  `fuel: ghost Accessible(Natural, NaturalLess, ?m)`, `?m` an unknown
+  `Natural` of the scope of its other binders. Whether its calls are
+  structural is known only once its body is walked, and walking it a
+  second time with a fuel would count and bind every part twice (the
+  earlier compiler walked again; `walk.rs` says why this one does not).
+- Each call of the join point in its body leaves the fuel out: it is an
+  unknown of a role of its own, which no stage of the end of a statement
+  fills, kept with where the call stands (`Surroundings`, the refinement)
+  as a walk is.
+- When the body is walked: where the binders have a list, `?m` is `0` and
+  each call passes `fuel` as it is; nothing changes of what the loop
+  computes or how it unfolds, since the list does not name the fuel.
+  Otherwise each candidate of `values.md` is tried in order, under an
+  attempt: `?m` is the candidate, and at each call, back where it stood
+  with the hypotheses there, the hole `m' < m` is decided quietly; the
+  fuel is `fuel.below(y = m', smaller = hole)`. The first under which
+  every call is decided is kept, and the list is the fuel. None: LUS5005
+  at the loop, naming what was tried and the counterexample of the
+  candidate that went down at the most calls.
+- The entry passes `every_natural_is_accessible(n = m)` at the values it
+  calls with. A run whose library has no `Accessible` gives no fuel, as
+  now.
+- Candidates: `truncated_difference(b, a)` for each test `a < b` with a
+  side that leaves (through `natural` at an unsigned type), `natural(x)`,
+  `x` and `length(x)` for each written variable or binder of an unsigned
+  type, of `Natural`, of a `List`; then `nodes(x)` for one of another
+  inductive type, which needs the reading to know `nodes` of a value
+  written with a constructor (`prelude.lus` 1692, an `external`). Last
+  in this item; left with its reason if it does not fit.
+- Not in this item: an order of measures (`Lexicographic`). Its first
+  fuel, `lexicographic_pairs_are_accessible`, owes two `Objective` holes,
+  which phase 21 decides (`prelude.lus` 1812 is the same block).
+
+**3. `rationals.lus` 862 (LUS3008).** Find what is read wrong.
+
+**4. `fixed_integers.lus` 848.** `{ b + borrow }` is a block, so it is a
+leaf of the proposition over numbers, a sum of two words that can
+overflow. Written as `difference + b + borrow == ...`, each word is a
+leaf read by `natural`, which is what the statement says.
