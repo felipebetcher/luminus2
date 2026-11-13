@@ -718,3 +718,8 @@ public Lexicographic = ghost type (
     public LexicographicFirst(smaller: less_a(small.first, big.first)),
     public LexicographicSecond(same: small.first == big.first, smaller: less_b(small.second, big.second)),
 };
+
+public Result = type (T: Type, E: Type) {
+    public Ok(value: T),
+    public Error(reason: E),
+};

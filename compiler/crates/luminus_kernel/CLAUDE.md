@@ -189,9 +189,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   kernel is shown the part as written and computes it again.
 - `equation.rs` is a declared function computed by the equation of its
   result: where the result is an integer of a fixed type and an
-  equation of its number at a closed number, the call is that integer
-  and a new variable for the proof. It is read by the shape of the type
-  alone. A step that opens a neutral by comparing, a cast, a `match` on
+  equation of its number, or of that number modulo the size of the
+  range as `pattern` reads a signed value, at a closed number, the call
+  is that integer and a new variable for the proof. A result of two
+  constructors of one field each, a `Decision` or a checked form's
+  `Result`, is the first side whose field computes: a record so named,
+  or a proposition proved on closed numbers alone, with a new variable
+  for its proof. It is read by the shape of the type alone, of a call
+  used whole (a rigid value) as of one under a projection or a `match`,
+  and a call at its keys and then at the rest is one call. A step that opens a neutral by comparing, a cast, a `match` on
   a proof and this, is in one list, `compared_step`, which
   `Check::weak_head` and conversion both ask.
 - `join.rs` is the join point: a function bound by a statement of a
@@ -649,6 +655,4 @@ hypotheses it writes into the term, calls of lemmas, which the rule
 types as any other. Not there yet: a guard multiplied by a factor, the
 rational sort, and the hypotheses the checker makes by the closure of
 decided equality (phase 19).
-Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
-form and an equation read through `pattern` at a signed type, which
-stay stuck; floats, addresses and arrays, with their rows.
+Not there yet: floats, addresses and arrays, with their rows.

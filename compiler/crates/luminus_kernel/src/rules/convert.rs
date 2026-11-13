@@ -925,13 +925,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
-        if !matches!(value, Value::Rigid(_)) {
+        let Value::Rigid(rigid) = value else {
             return Ok(None);
+        };
+        if let crate::rules::computation::Reading::Read(read) = self.rule_step(value)? {
+            return Ok(Some(read));
         }
-        Ok(match self.rule_step(value)? {
-            crate::rules::computation::Reading::Read(read) => Some(read),
-            _ => None,
-        })
+        // A call used whole whose result names its value, or is one side
+        // of a decision (`equation.rs`).
+        self.nested(|check| check.declared_value(rigid))
     }
 
     /// The steps that open a neutral by comparing, in their one order:

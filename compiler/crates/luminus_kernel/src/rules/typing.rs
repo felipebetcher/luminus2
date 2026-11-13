@@ -482,8 +482,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A cast at the head, a `match` on a proof and a call of a
             // declared function whose result names its value are opened
             // by rules that compare (`Check::compared_step`).
-            let Value::Neutral(neutral) = value else {
-                return Ok(value);
+            let neutral = match value {
+                Value::Neutral(neutral) => neutral,
+                // A call of a declared function used whole is a rigid
+                // value, opened by the same rule.
+                Value::Rigid(rigid) => match self.nested(|check| check.declared_value(rigid))? {
+                    Some(computed) => {
+                        from = computed;
+                        continue;
+                    }
+                    None => return Ok(value),
+                },
+                _ => return Ok(value),
             };
             // A neutral found to open by nothing is told so again while
             // no variable was defined and no unknown solved

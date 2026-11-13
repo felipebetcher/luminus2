@@ -21,14 +21,23 @@
 //! The arguments are read through the equation: where one is no
 //! literal, `n` is not closed and the call stays as it is. So a sum, a
 //! difference, a product, a quotient, a remainder and a conversion of
-//! the fixed integers compute on literals, and an operation of bits on
-//! a signed type, whose equation reads its result through `pattern`,
-//! does not.
+//! the fixed integers compute on literals. An equation that reads the
+//! number modulo the size of the range of the type, as `pattern` reads
+//! a signed value, names one value within the range too.
+//!
+//! **One side.** A result of two constructors of one field each, a
+//! `Decision` or a checked form's `Result`, is the first side whose field
+//! computes: a record whose equation names its value, or a proposition
+//! the reading proves on closed numbers alone (or that computes to
+//! `Unit`), its field then a new variable of the proposition. `Not(P)`
+//! is proved where `P` is refuted, so on literals a decision is one side
+//! or the other, with no rule of its own.
 //!
 //! **Where it is read.** A rule that compares reads it, as a rule of
 //! computation is read (`computation.rs`): `Check::weak_head` asks it of
-//! a value that waits on such a call, through the projections and the
-//! `match` on it, and evaluation alone does not.
+//! a call used whole, a rigid value, and of a value that waits on such a
+//! call, through the projections and the `match` on it, and evaluation
+//! alone does not. A call at its keys and then at the rest is one call.
 //!
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
@@ -38,7 +47,7 @@ use luminus_terms::{Computed, Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::typing::Numeric;
-use crate::rules::value::{Elimination, Head, LiteralNode, Neutral, Value};
+use crate::rules::value::{Elimination, Global, Head, LiteralNode, Neutral, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value that waits on a call of a declared function whose result
@@ -78,6 +87,56 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         };
         let member = self.state.region.rigids[rigid.0];
+        // A call at its keys and then at the rest is one call: the runs
+        // of arguments that follow are taken while they are applications.
+        let mut runs = vec![arguments];
+        let computed = loop {
+            if let Some(computed) = self.called_value(member, &runs)? {
+                break computed;
+            }
+            match eliminations.last() {
+                Some(Elimination::Apply(more)) => {
+                    runs.push(*more);
+                    eliminations.pop();
+                }
+                _ => return Ok(None),
+            }
+        };
+        let mut value = computed;
+        while let Some(elimination) = eliminations.pop() {
+            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        }
+        Ok(Some(value))
+    }
+
+    /// What a call of a declared function at its arguments is, where its
+    /// result names its value (`named_by_equation`) or is one side of a
+    /// decision or a checked form (`one_side`): a rigid value, as a call
+    /// used whole is, or the bottom of a spine. None where it is no
+    /// declared function, the arguments are not one for each binder, or
+    /// the result names nothing.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn declared_value(
+        &mut self,
+        rigid: crate::rules::value::Rigid,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let member = self.state.region.rigids[rigid.0];
+        let Some(arguments) = member.arguments else {
+            return Ok(None);
+        };
+        self.called_value(member, &[arguments])
+    }
+
+    /// A declared member called on runs of arguments, computed as
+    /// `declared_value` says.
+    fn called_value(
+        &mut self,
+        member: crate::rules::value::RigidNode,
+        runs: &[crate::rules::value::Arguments],
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         if !matches!(
             self.state.declaration(&self.run, member.global, Part::Kind),
             Some(Declaration::External { .. })
@@ -91,27 +150,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
-        if telescope.count() != arguments.count {
+        let given: u32 = runs.iter().map(|run| run.count).sum();
+        if given != telescope.count() {
             return Ok(None);
         }
-        for position in 0..arguments.count {
-            let argument = self
-                .state
-                .region
-                .value(arguments.start + position)
-                .ok_or(Wrong::Malformed)?;
-            self.give(&mut telescope, argument)?;
+        for run in runs {
+            for position in 0..run.count {
+                let argument = self
+                    .state
+                    .region
+                    .value(run.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                self.give(&mut telescope, argument)?;
+            }
         }
         let result = self.result(&telescope)?;
-        let named = self.named_by_equation(result);
-        let Some(computed) = named? else {
-            return Ok(None);
-        };
-        let mut value = computed;
-        while let Some(elimination) = eliminations.pop() {
-            value = self.state.eliminate_value(&self.run, value, elimination)?;
+        match self.named_by_equation(result)? {
+            Some(computed) => Ok(Some(computed)),
+            None => self.one_side(result),
         }
-        Ok(Some(value))
     }
 
     /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`
@@ -148,14 +205,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let (left, right) = (equal.left, equal.right);
-        let number = if self.reads_number_of(left, variable)? {
-            right
-        } else if self.reads_number_of(right, variable)? {
-            left
-        } else {
-            return Ok(None);
+        let (read, number) = match self.number_side(left, variable, bits)? {
+            Some(read) => (read, right),
+            None => match self.number_side(right, variable, bits)? {
+                Some(read) => (read, left),
+                None => return Ok(None),
+            },
         };
-        let Some((negative, magnitude)) = self.closed_integer(number)? else {
+        let Some((mut negative, mut magnitude)) = self.closed_integer(number)? else {
             // A number that waits on an unknown may be closed once it is
             // solved: a comparison that asked waits on it.
             if let Some(unknown) = self.unknown_held(number)? {
@@ -163,6 +220,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             return Ok(None);
         };
+        // The number modulo the size of the range: within the range one
+        // value has it, the number itself below half the size and that
+        // less the size above.
+        if read == Side::Modulo {
+            use luminus_structures::natural;
+            let size = natural::shifted_left(&[1], u64::from(bits));
+            let half = natural::shifted_left(&[1], u64::from(bits - 1));
+            if negative || !natural::compare(&magnitude, &size).is_lt() {
+                return Ok(None);
+            }
+            if !natural::compare(&magnitude, &half).is_lt() {
+                magnitude = natural::difference(&size, &magnitude).ok_or(Wrong::Malformed)?;
+                negative = true;
+            }
+        }
         if !fits(signed, bits, negative, &magnitude) {
             return Ok(None);
         }
@@ -179,6 +251,161 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let proof = self.state.region.local(proof_type);
         let fields = self.state.run_of(&[word, proof]);
         Ok(Some(self.state.region.tuple(fields)))
+    }
+
+    /// The value of a result type of two constructors of one field each,
+    /// `Decision(P)` or a checked form's `Result(T, E)`: the first whose
+    /// field computes, a record whose equation names its value
+    /// (`named_by_equation`), or a proposition proved on closed numbers
+    /// alone (`proved_closed`), with its field that value or a new
+    /// variable of the proposition, a proof nothing reads. `Not(P)` is
+    /// proved where `P` is refuted, so a decision on literals is one side
+    /// or the other. O(the fields, each a reading with no hypothesis).
+    fn one_side(&mut self, result: Value<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Value::Rigid(of) = self.weak_head(result)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[of.0];
+        let constructors = self.state.constructors(&self.run, former.global).to_vec();
+        if constructors.len() != 2 {
+            return Ok(None);
+        }
+        let parameters = self.state.parameters(&self.run, former.global)?;
+        for (number, member) in constructors.into_iter().enumerate() {
+            let constructor = Global {
+                source: former.global.source,
+                member,
+            };
+            let (Some(telescope), _) = self.fields_of(former, constructor)? else {
+                return Ok(None);
+            };
+            if telescope.count() != parameters + 1 {
+                return Ok(None);
+            }
+            let field = self.parameter(&telescope)?;
+            let value = match self.named_by_equation(field)? {
+                Some(value) => value,
+                None => {
+                    if !self.proved_closed(field)? {
+                        continue;
+                    }
+                    self.state.region.local(field)
+                }
+            };
+            let given = former
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let mut arguments = Vec::with_capacity(parameters as usize + 1);
+            for position in 0..parameters {
+                arguments.push(
+                    self.state
+                        .region
+                        .value(given.start + position)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+            arguments.push(value);
+            let arguments = self.state.run_of(&arguments);
+            return Ok(Some(
+                self.state.constructed(&self.run, of, number, arguments)?,
+            ));
+        }
+        Ok(None)
+    }
+
+    /// Whether a proposition holds on closed numbers alone: it computes
+    /// to `Unit`, or the reading of it with no hypothesis has no unknown
+    /// and what it says, negated, cannot hold. A proposition that reads a
+    /// number not closed is not proved here.
+    fn proved_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
+        if let Value::Rigid(rigid) = self.weak_head(proposition)? {
+            let node = self.state.region.rigids[rigid.0];
+            if matches!(self.known_name(node.global), Some(Known::Unit)) {
+                return Ok(true);
+            }
+        }
+        let Some(reading) = self.read_hole(&[], proposition)? else {
+            return Ok(false);
+        };
+        Ok(reading.problem.unknowns == 0 && !reading.problem.holds(&[]))
+    }
+
+    /// How one side of an equation reads the number of a variable of a
+    /// fixed integer type of `bits` bits: as it is (`natural` or
+    /// `integer` of it), or modulo the size of the range of the type, as
+    /// `pattern` reads a signed value. Each step the side opens to is
+    /// looked at, so `pattern(r)` is read through its definition. None
+    /// for a side that reads it neither way. O(the steps opened).
+    fn number_side(
+        &mut self,
+        side: Value<R::Unknown>,
+        variable: Value<R::Unknown>,
+        bits: u32,
+    ) -> Result<Option<Side>, Wrong> {
+        let mut at = side;
+        loop {
+            self.state.step()?;
+            if self.reads_number_of(at, variable)? {
+                return Ok(Some(Side::Number));
+            }
+            if self.modulo_of_number(at, variable, bits)? {
+                return Ok(Some(Side::Modulo));
+            }
+            let forced = self.state.force(&self.run, at)?;
+            match self.opened_value(forced)? {
+                Some(next) => at = next,
+                None => return Ok(None),
+            }
+        }
+    }
+
+    /// Whether a value is `modulo` of the number of a variable by the
+    /// size of the range of its type, two to the `bits`: a call of the
+    /// member stated to be `Modulo`.
+    fn modulo_of_number(
+        &mut self,
+        value: Value<R::Unknown>,
+        variable: Value<R::Unknown>,
+        bits: u32,
+    ) -> Result<bool, Wrong> {
+        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let (Head::Definition { global, .. }, Some(of), Some(Elimination::Apply(arguments))) =
+            (node.head, node.of, node.elimination)
+        else {
+            return Ok(false);
+        };
+        let below = self.state.region.neutrals[of.0];
+        if below.of.is_some() || below.elimination.is_some() || arguments.count != 2 {
+            return Ok(false);
+        }
+        if !matches!(
+            self.known_name(global),
+            Some(Known::Interpreted {
+                function: luminus_terms::Interpreted::Modulo,
+                ..
+            })
+        ) {
+            return Ok(false);
+        }
+        let operand = |check: &Self, at: u32| {
+            check
+                .state
+                .region
+                .value(arguments.start + at)
+                .ok_or(Wrong::Malformed)
+        };
+        let (read, by) = (operand(self, 0)?, operand(self, 1)?);
+        if !self.reads_number_of(read, variable)? {
+            return Ok(false);
+        }
+        let size = luminus_structures::natural::shifted_left(&[1], u64::from(bits));
+        Ok(matches!(
+            self.closed_integer(by)?,
+            Some((false, magnitude)) if luminus_structures::natural::compare(&magnitude, &size).is_eq()
+        ))
     }
 
     /// Whether a value is the number of a variable of a fixed integer
@@ -228,4 +455,13 @@ fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
         (_, false) => natural::compare(magnitude, &limit).is_lt(),
         (true, true) => natural::compare(magnitude, &limit).is_le(),
     }
+}
+
+/// How an equation reads the number of the value it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// As it is.
+    Number,
+    /// Modulo the size of the range of its type.
+    Modulo,
 }

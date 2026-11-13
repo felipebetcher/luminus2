@@ -115,11 +115,6 @@ by the kernel and the elaborator, and how a test runs.
       checker writes, whose calls owe `m' < m`, a decided hole. The call
       at `library/prelude.lus` 1703 is LUS5001: `self` inside the lambda
       there is read against the lambda's binders.
-    - A decision of the fixed integers on literals (`3 < 4` is `.Yes`), a
-      checked form, and an equation read through `pattern` at a signed
-      type, which stay stuck (`equation.rs`). A comparison of two
-      literals in the source never reaches `equation_step`: the head of
-      its spine is a local (`phase-18.md`).
     - Of the facts of products, a guard times a factor and a fact times a
       divisor of two factors or more (`proofs.md`, The facts of
       products); the search multiplies facts by single factors and the

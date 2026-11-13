@@ -1,0 +1,57 @@
+// A comparison of two literals of a fixed integer type is decided by the
+// checker: on literals a declared function that gives a `Decision` is one
+// side or the other (fixed_integers.lus, The checked forms), so a `match`
+// on it needs no branch for the other.
+
+yes = function () -> u8 {
+    three: u8 = 3;
+    match three < 4 {
+        .Yes { 1 }
+    }
+};
+
+no = function () -> u8 {
+    five: u8 = 5;
+    match five <= 4 {
+        .No { 0 }
+    }
+};
+
+signed = function () -> i8 {
+    low: i8 = -3;
+    match low < 2 {
+        .Yes { 1 }
+    }
+};
+
+// Where the operands are not literals, both sides stand.
+open = function (a: u8) -> u8 {
+    match a < 4 { //~ ERROR LUS2014
+        .Yes { 1 }
+    }
+};
+
+// A checked form on literals is the side its result is on.
+fits = function () -> u8 {
+    one: u8 = 1;
+    match checked_sum(one, 2) {
+        .Ok(sum) { sum.sum }
+    }
+};
+
+overflows = function () -> u8 {
+    top: u8 = 255;
+    match checked_sum(top, 1) {
+        .Error(missed) { 0 }
+    }
+};
+
+// A wrapping sum on a signed type names its value through `pattern`: the
+// number modulo the size of the range, one value within it.
+wrapped = function () -> Unit {
+    hundred: i8 = 100;
+    total = wrapping_sum(hundred, hundred);
+    expected: i8 = -56;
+    same: total.sum == expected = .Reflexivity;
+    .()
+};

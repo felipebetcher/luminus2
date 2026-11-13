@@ -158,17 +158,11 @@ that conversion is not transitive through a number more than a value, was
 wrong: `natural_sum` recurses on its first operand, so `v + 1` is rightly
 not `.Successor(v)` by definition.
 
-**A comparison of literals does not reach the equation step.** `three:
-u8 = 3; three < 4` is a term (it converts with
-`decide_fixed_integer_less(.Unsigned, .Bits8, three, 4)`), but comparing
-it with `.Yes` never calls `equation_step` with a call of four
-binders: the spines that reach it have a local for their head. A rule
-was written and taken back (`one_side`: of a type of two constructors of
-one field each, the first whose field computes, a record its equation
-names or a proposition the reading proves with no unknown, or one that
-computes to `Unit`), with the fix that a call at its keys and then at
-the rest is one call. It waits for the reason the comparison does not
-reach it.
+**A call used whole never reached the equation step** (fixed). A call of
+a declared function is a rigid value; only under a projection or a
+`match` is it a neutral, which is how a sum of fixed integers reached
+`equation_step`. A `Decision` used whole never did. `Check::weak_head`
+and conversion now ask the same rule of a rigid call.
 
 ## What parts A to C built
 

@@ -641,3 +641,26 @@ public decidable_order_of_fixed_integer = function (sign: constant Sign, width: 
         decide = function (a, b) { decide_order_of_fixed_integer(a, b) },
     )
 };
+
+// ---- The checked forms -----------------------------------------------------
+// When no proof is at hand, a checked form decides when the program runs what
+// its operator owes. Its `.Error` carries the refutation, so a program that
+// gives up knows why, and on literals the checker reduces it to one side or
+// the other with no rule of its own.
+
+public external checked_sum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> Result((sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b)), Misses(.Sum, a, b));
+
+public external wrapping_sum: function (
+    sign: constant Sign = _,
+    width: constant Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+) -> (
+    sum: FixedInteger(sign, width),
+    same: pattern(sum) == natural_total_remainder(pattern(a) + pattern(b), power_of_two(bits(width))),
+);
