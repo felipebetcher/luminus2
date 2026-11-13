@@ -389,6 +389,11 @@ const DECIDERS: &[Decider] = &[
                 "a fit tried and given up: whether a fact of function type holds at a part, \
                  its binders the unknowns the fit solves",
             ),
+            (
+                "luminus_elaborator/src/judgment.rs free bound_at",
+                "a fit tried and given up: whether a fact of function type bounds the depth \
+                 of a part, its binders the unknowns the fit solves",
+            ),
         ],
     ),
     (".has_type(", "luminus_elaborator/", &[]),

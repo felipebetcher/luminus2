@@ -32,3 +32,7 @@ bounded = function (T: Type, thread: ThreadId, deep: depth(T) <= 6) -> depth(Pai
 // A `type` met again at a field made in place of one made before.
 Tagged = type (n: Natural) { End, Cons(m: Natural, rest: Self(m)) };
 tagged: depth(Tagged(0)) == 0 = _;
+
+// A part nothing computes is bounded by a fact of function type at it.
+family = function (F: function (n: Natural) -> Type, shallow: function (n: Natural) -> depth(F(n)) < 3, k: Natural) -> depth(Pair(F(k), Natural)) < 3 { _ };
+successor = function (F: function (T: Type) -> Type, T: Type, shallow: function (T: Type) -> depth(F(T)) <= depth(T), deep: depth(T) < 2) -> depth(F(T)) < 2 { _ };

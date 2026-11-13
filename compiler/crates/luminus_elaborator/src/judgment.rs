@@ -210,3 +210,127 @@ fn fails(check: &mut Ck<'_>, judgment: Judgment, at: At) -> Stop {
     };
     check.run_mut().error(code, at, Message::new(message))
 }
+
+/// The facts of function type of the scope that bound the `depth` of a
+/// part the reading met as an atom (`language/proofs.md`, Depth): a fact
+/// that ends in `depth(P) <= e` or `depth(P) < e`, its binders new
+/// unknowns that `P`, compared with the part, fixes, at the values found.
+/// Each is a hypothesis the term holds, read by the arithmetic as it
+/// stands. O(the atoms of `depth` times the facts of function type).
+pub(crate) fn depth_bounds(
+    check: &mut Ck<'_>,
+    own: &Own,
+    reading: &luminus_kernel::Reading<Unknown>,
+) -> Elab<Vec<Held>> {
+    let mut parts = Vec::new();
+    for stands in &reading.unknowns {
+        let luminus_kernel::StandsFor::Natural(atom) = stands else {
+            continue;
+        };
+        if let Some(part) = depth_of(check, *atom)? {
+            parts.push(part);
+        }
+    }
+    if parts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let facts = crate::unify::function_facts(check, own)?;
+    let mut found = Vec::new();
+    for part in parts {
+        for &(value, type_) in &facts {
+            if let Some(instance) = bound_at(check, value, type_, part)? {
+                found.push(instance);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The type `P` of a value `depth(P)`; none for any other value.
+fn depth_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let weak = check.weak_head(value)?;
+    let (luminus_kernel::Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if !matches!(
+        check.known_head(weak)?,
+        Some(luminus_terms::Known::Depth { .. })
+    ) || arguments.count() != 1
+    {
+        return Ok(None);
+    }
+    Ok(Some(check.argument_at(arguments, 0)?))
+}
+
+/// A fact of function type at new unknowns for its binders, where its
+/// result bounds `depth(P)` on the left and `P` compared with `part`
+/// fixes every binder: the instance and its type.
+fn bound_at(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    type_: Value<Unknown>,
+    part: Value<Unknown>,
+) -> Result<Option<Held>, Refusal<Unknown>> {
+    let trial = crate::elaboration::attempt(check);
+    let found = (|| {
+        let mut telescope = check.telescope(type_)?;
+        let mut holes = Vec::new();
+        while telescope.given() < telescope.count() {
+            let binder = check.parameter(&telescope)?;
+            let (hole, typed) = check.hole_of(binder)?;
+            let hole_value = check.value(&typed)?;
+            check.give(&mut telescope, hole_value)?;
+            holes.push((hole, hole_value));
+        }
+        let result = check.result(&telescope)?;
+        // The bounded side, the first operand of the order.
+        let (luminus_kernel::Shape::Neutral(neutral), _) = check.shape(result)? else {
+            return Ok(None);
+        };
+        let Some(luminus_kernel::EliminationShape::Apply(arguments)) =
+            check.neutral(neutral).elimination
+        else {
+            return Ok(None);
+        };
+        if arguments.count() == 0 {
+            return Ok(None);
+        }
+        let left = check.argument_at(arguments, 0)?;
+        let Some(bounded) = depth_of(check, left).map_err(stopped)? else {
+            return Ok(None);
+        };
+        match check.fits(bounded, part) {
+            Ok(()) => {}
+            Err(Refusal::Wrong(luminus_kernel::Wrong::Bound)) => {
+                return Err(luminus_kernel::Wrong::Bound.into());
+            }
+            Err(_) => return Ok(None),
+        }
+        if holes
+            .iter()
+            .any(|&(hole, _)| check.run().writer.solution(hole).is_none())
+        {
+            return Ok(None);
+        }
+        let values: Vec<Value<Unknown>> = holes.iter().map(|&(_, value)| value).collect();
+        let instance = check.instance(value, &values)?;
+        Ok(Some((instance, result)))
+    })();
+    if let Ok(Some(found)) = found {
+        crate::elaboration::keep(check, trial);
+        return Ok(Some(found));
+    }
+    crate::elaboration::give_up(check, trial);
+    match found {
+        Ok(_) | Err(Refusal::Stuck(_)) => Ok(None),
+        Err(wrong) => Err(wrong),
+    }
+}
+
+/// A stop of the walk as a refusal, for a step that reads no source.
+fn stopped(stop: Stop) -> Refusal<Unknown> {
+    match stop {
+        Stop::Refusal(refusal) => refusal,
+        _ => Refusal::Wrong(luminus_kernel::Wrong::Malformed),
+    }
+}

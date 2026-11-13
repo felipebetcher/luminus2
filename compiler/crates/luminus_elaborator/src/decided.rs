@@ -324,7 +324,8 @@ fn decided_from(
     };
     // The facts the checker states of the atoms read, after those of the
     // scope, and the problem read again with them.
-    let made = built_in(check, &reading)?;
+    let mut made = built_in(check, &reading)?;
+    made.extend(crate::judgment::depth_bounds(check, own, &reading)?);
     let reading = if made.is_empty() {
         reading
     } else {

@@ -102,7 +102,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   fixed point, with LUS5003 where code had to end (`holds_of_part`).
 - `decided`: the stage that decides a goal of arithmetic, at the end of
   a statement, from every hypothesis in scope; LUS3006 where the goal
-  reads a `depth`.
+  reads a `depth`. A fact of function type that bounds `depth(P)` is
+  matched at each part the reading met as `depth` of an atom, its
+  instance one more hypothesis (`judgment.rs`, `depth_bounds`).
 - `judgment`: the stage that decides `Objective`, `Splits` and
   `Capturable` by the kernel's walk of the type (`luminus_kernel`,
   `judgment.rs`), answering at each part from the facts of the scope: a
@@ -380,9 +382,7 @@ nothing where nothing runs or at the top level, a write to a local,
 and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
-there yet: a token a call leaves out, which waits for the search; a
-fact of function type that bounds the `depth` of a part, which is not
-matched (a plain fact is read by the arithmetic); the value unification
+there yet: a token a call leaves out, which waits for the search; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as

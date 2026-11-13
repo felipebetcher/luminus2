@@ -800,6 +800,38 @@ pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -
         .collect())
 }
 
+/// The facts in scope of function type, innermost first: each value and
+/// type. A function type to a proposition is kept with no head, beside
+/// the facts that may compute to any type. O(the facts with no head and
+/// those of function type).
+pub(crate) fn function_facts(
+    check: &mut Ck<'_>,
+    own: &Own,
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    enter_hypotheses(check, own)?;
+    let run = check.run();
+    let indexed = &run.hypotheses.indexed;
+    let stands = |found: &Hypothesis| indexed.get(found.position as usize) == Some(&found.binder);
+    let mut found: Vec<Hypothesis> = run
+        .hypotheses
+        .by_head
+        .get(&None)
+        .into_iter()
+        .flatten()
+        .chain(run.hypotheses.by_result_head.values().flatten())
+        .filter(|fact| stands(fact))
+        .copied()
+        .collect();
+    found.sort_by_key(|fact| std::cmp::Reverse(fact.position));
+    let mut facts = Vec::with_capacity(found.len());
+    for fact in found {
+        if matches!(check.weak_head(fact.type_)?, Value::FunctionType(_)) {
+            facts.push((fact.value, fact.type_));
+        }
+    }
+    Ok(facts)
+}
+
 /// Every hypothesis in scope, outermost first: its value and its type.
 /// O(the hypotheses in scope), beside entering those not entered yet.
 pub(crate) fn hypotheses_in_scope(
