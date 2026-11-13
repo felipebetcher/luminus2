@@ -39,3 +39,31 @@ at_depth = function (n: Natural, deep: Deep(n)) -> Natural { needs(n) };
 of_another = function (n: Natural, m: Natural, facts: Facts(m)) -> Natural {
     needs(n) //~ ERROR LUS2002
 };
+
+// A part that is handed a value used once, a body several rows take, a
+// loop or the rest of a block after a binding with `else`, is handed each
+// hypothesis whose type names that value too, with a name or with none:
+// it holds of the value the part reads.
+Way = free type { Here, There };
+external way: Way;
+external Token: linear Type;
+external spend: function (token: Token, other: ghost Token, same: Equal(token, other) = _) -> Unit;
+
+rows = function (token: Token, other: ghost Token, same: Equal(token, other)) -> Unit {
+    match way { .Here | .There { spend(token, other) } }
+};
+
+hidden = function (token: Token, other: ghost Token, same: Equal(token, other)) -> Unit {
+    same: Natural = .Zero;
+    match way { .Here | .There { spend(token, other) } }
+};
+
+looped = function (token: Token, other: ghost Token, same: Equal(token, other)) -> Unit {
+    spent = loop turn { turn.break(spend(token, other)) };
+    spent
+};
+
+rest = function (token: Token, other: ghost Token, same: Equal(token, other)) -> Unit {
+    .Here = way else { .There { spend(token, other) } };
+    spend(token, other)
+};

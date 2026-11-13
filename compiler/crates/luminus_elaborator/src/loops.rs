@@ -13,8 +13,10 @@
 //!
 //! **A loop** is a join point (`luminus_kernel`, `join.rs`) bound in front
 //! of its statement and called where it is written. Its binders are its
-//! written variables, the values used once around it that its body names,
-//! which it carries, and its invariants; its result is the tuple of the
+//! written variables, what it carries, and its invariants: it carries the
+//! values used once around it that its body names and each local whose
+//! type names one of those, a hypothesis among them, each found by the
+//! local it stands for and not by its name (`Handed`); its result is the tuple of the
 //! written variables, its value and what it carries, which the statement
 //! in front opens. A loop at an end of another, where nothing follows it
 //! in that one's body, gives that one's result.
@@ -53,7 +55,7 @@ pub(crate) struct Ends<'s> {
     /// The names its ends give the current values of, written then
     /// carried, before and after the value.
     written: Vec<&'s str>,
-    carried: Vec<&'s str>,
+    carried: Vec<Handed<'s>>,
     /// The type of its value.
     value: Value<Unknown>,
     /// Where it is a label's entry: the label, which each end that
@@ -75,7 +77,7 @@ pub(crate) struct InWork<'s> {
     /// The part whose result it gives, among `Elaboration::ends`.
     ends: usize,
     written: Vec<&'s str>,
-    carried: Vec<&'s str>,
+    carried: Vec<Handed<'s>>,
 }
 
 /// Of the names a part writes, those read after it: written in what
@@ -127,9 +129,9 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
     let handed_on = |name: &str| {
         run.ends
             .iter()
-            .any(|ends| ends.written.contains(&name) || ends.carried.contains(&name))
+            .any(|ends| ends.written.contains(&name) || carries(&ends.carried, name))
             || run.loops.iter().any(|in_work| {
-                (in_work.written.contains(&name) || in_work.carried.contains(&name))
+                (in_work.written.contains(&name) || carries(&in_work.carried, name))
                     && follows(in_work.name)
             })
     };
@@ -138,6 +140,75 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
         .copied()
         .filter(|name| follows(name) || handed_on(name))
         .collect()
+}
+
+/// Whether a local handed on is read by a name.
+fn carries(carried: &[Handed<'_>], name: &str) -> bool {
+    carried.iter().any(|handed| handed.name == Some(name))
+}
+
+/// Of what a loop carries, what it hands out: each local read after it
+/// by its name (`read_after`), and each local not used once whose type
+/// names one handed out, so that a fact of the scope after the loop
+/// reads the value handed out. In the order of the scope.
+fn handed_out<'s>(check: &mut Ck<'s>, node: Node, carried: &[Handed<'s>]) -> Elab<Vec<Handed<'s>>> {
+    let named: Vec<&'s str> = carried.iter().filter_map(|handed| handed.name).collect();
+    let read = read_after(check, node, &named);
+    let mut out = Vec::new();
+    let mut locals = Vec::new();
+    for &handed in carried {
+        let local = standing(check, handed)?;
+        let taken = match handed.name {
+            Some(name) if read.contains(&name) => true,
+            _ => {
+                !used_once(check, local) && {
+                    let type_ = check.local_type(local);
+                    check.names_any(type_, &locals)?
+                }
+            }
+        };
+        if taken {
+            out.push(handed);
+            locals.push(local);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether a local of the scope holds a value used once.
+fn used_once(check: &mut Ck<'_>, local: luminus_kernel::Local<Unknown>) -> bool {
+    let mark = check.run().mark_of_local(local);
+    let type_ = check.local_type(local);
+    matches!(
+        check.held(mark, type_, Held::Linear),
+        Ok(Held::Linear | Held::Tracked)
+    )
+}
+
+/// The local that stands for one handed on where the walk is.
+pub(crate) fn standing(check: &Ck<'_>, handed: Handed<'_>) -> Elab<luminus_kernel::Local<Unknown>> {
+    standing_for(check, handed.origin)
+}
+
+/// The local that stands for an origin where the walk is.
+fn standing_for(
+    check: &Ck<'_>,
+    origin: luminus_kernel::Local<Unknown>,
+) -> Elab<luminus_kernel::Local<Unknown>> {
+    match check.run().standing_for(origin) {
+        Some((_, local)) => Ok(local),
+        None => Err(luminus_kernel::Wrong::Malformed.into()),
+    }
+}
+
+/// The value of a local handed on where the walk stands, typed apart,
+/// for a rule that places it.
+pub(crate) fn current_standing<'s>(
+    check: &mut Ck<'s>,
+    origin: luminus_kernel::Local<Unknown>,
+) -> Elab<luminus_kernel::Walked<Unknown>> {
+    let local = standing_for(check, origin)?;
+    Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
 /// Where each name is written in a statement, by the place of its token,
@@ -202,17 +273,24 @@ struct Rebinding {
 }
 
 impl Rebinding {
-    /// The locals the names are bound to where the walk stands; none
-    /// for a binder that stands for no local.
-    fn of(check: &Ck<'_>, names: &[Option<&str>]) -> Self {
-        let locals = names
+    /// The locals the names written are bound to where the walk
+    /// stands, then none for the value where `value`, then those that
+    /// stand for what is carried.
+    fn of(check: &Ck<'_>, written: &[&str], value: bool, carried: &[Handed<'_>]) -> Elab<Self> {
+        let mut locals: Vec<Option<luminus_kernel::Local<Unknown>>> = written
             .iter()
-            .map(|name| match name.and_then(|name| local_of(check, name)) {
+            .map(|name| match local_of(check, name) {
                 Some((Value::Local(local), _)) => Some(local),
                 _ => None,
             })
             .collect();
-        Self { locals }
+        if value {
+            locals.push(None);
+        }
+        for &handed in carried {
+            locals.push(Some(standing(check, handed)?));
+        }
+        Ok(Self { locals })
     }
 
     /// A type of the scope outside, written where the first `open`
@@ -277,7 +355,7 @@ pub(crate) fn type_of(check: &Ck<'_>, name: &str) -> Elab<Value<Unknown>> {
 fn result_type<'s>(
     check: &mut Ck<'s>,
     written: &[&'s str],
-    carried: &[&'s str],
+    carried: &[Handed<'s>],
     value: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let mut fields = Vec::with_capacity(written.len() + carried.len() + 1);
@@ -285,16 +363,12 @@ fn result_type<'s>(
         fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
     }
     fields.push((Some("value"), value, None));
-    for name in carried {
-        fields.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
+    for &handed in carried {
+        let local = standing(check, handed)?;
+        let mark = check.run().mark_of_local(local);
+        fields.push((handed.name, check.local_type(local), mark));
     }
-    let names: Vec<Option<&str>> = written
-        .iter()
-        .map(|name| Some(*name))
-        .chain([None])
-        .chain(carried.iter().map(|name| Some(*name)))
-        .collect();
-    let rebinding = Rebinding::of(check, &names);
+    let rebinding = Rebinding::of(check, written, true, carried)?;
     let depth = check.run().scope.len();
     let typed = check.tuple_type(
         Fresh::NEW,
@@ -405,12 +479,12 @@ fn exit<'s>(
             }
         };
         operands.push((None, Operand::Walked { node, part }));
-        for name in &carried {
+        for handed in &carried {
             operands.push((
                 None,
                 Operand::Walked {
                     node,
-                    part: current(check, name)?,
+                    part: current_standing(check, handed.origin)?,
                 },
             ));
         }
@@ -434,7 +508,7 @@ fn exit<'s>(
                 };
                 check.variable(Fresh::NEW, local)?
             } else {
-                current(check, carried[position - written.len() - 1])?.part()
+                current_standing(check, carried[position - written.len() - 1].origin)?.part()
             };
             crate::expression::checked(check, node, part, parameter.expected)
         },
@@ -566,11 +640,7 @@ fn call_loop<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let statement = check.run().statement;
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
-    for name in written.iter().chain(&carried) {
-        let part = current(check, name)?;
-        operands.push((Some(*name), Operand::Walked { node, part }));
-    }
+    let mut operands = handed_operands(check, node, &written, &carried)?;
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
         let Some(name) = entry.name else {
@@ -611,7 +681,7 @@ pub(crate) fn loop_<'s>(
     // What the loop hands out is what is read after it.
     let handed = (
         read_after(check, node, &written),
-        read_after(check, node, &carried),
+        handed_out(check, node, &carried)?,
     );
     // At an end of another part the loop gives that part's result.
     let inherited = ends_of(check, expected);
@@ -674,7 +744,7 @@ fn join_point<'s>(
     check: &mut Ck<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
-    (written, carried): (&[&'s str], &[&'s str]),
+    (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: Option<Children<'s>>,
     unbounded: bool,
     body: Node,
@@ -709,7 +779,7 @@ fn join_in<'s>(
     writing: &mut crate::expression::Writing<'s>,
     node: Node,
     (name, ends): (&'s str, usize),
-    (written, carried): (&[&'s str], &[&'s str]),
+    (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: Option<Children<'s>>,
     unbounded: bool,
     body: Node,
@@ -769,10 +839,10 @@ fn join_in<'s>(
     let expected = binding.expected();
     let names: Vec<Option<&'s str>> = written
         .iter()
-        .chain(carried)
         .map(|name| Some(*name))
+        .chain(carried.iter().map(|handed| handed.name))
         .collect();
-    let rebinding = Rebinding::of(check, &names);
+    let rebinding = Rebinding::of(check, written, false, carried)?;
     let function = check.function(
         Fresh::NEW,
         expected,
@@ -787,7 +857,15 @@ fn join_in<'s>(
             Ok::<_, Stop>(Binds::Stated { name })
         },
         |check, position, local, mark| match names.get(position) {
-            Some(name) => check.run_mut().enter_marked(*name, local, mark),
+            Some(name) => match position.checked_sub(written.len()) {
+                Some(at) => {
+                    let origin = carried[at].origin;
+                    check
+                        .run_mut()
+                        .enter_standing_for(*name, local, mark, origin);
+                }
+                None => check.run_mut().enter_marked(*name, local, mark),
+            },
             None if position == fuel_at => {
                 crate::measure::binder_entered(check, local);
                 check.run_mut().enter_marked(None, local, mark);
@@ -870,18 +948,25 @@ fn join_in<'s>(
 fn signature<'s>(
     check: &mut Ck<'s>,
     (kind, node): (luminus_terms::Kind, Node),
-    (written, carried): (&[&'s str], &[&'s str]),
+    (written, carried): (&[&'s str], &[Handed<'s>]),
     invariants: &[Item],
     result: Value<Unknown>,
     mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<Typed<Unknown>> {
-    let given: Vec<(&'s str, Value<Unknown>, Option<luminus_terms::Class>)> = written
-        .iter()
-        .chain(carried)
-        .map(|name| Ok((*name, type_of(check, name)?, mark_of(check, name))))
-        .collect::<Elab<_>>()?;
-    let names: Vec<Option<&str>> = given.iter().map(|(name, _, _)| Some(*name)).collect();
-    let rebinding = Rebinding::of(check, &names);
+    let mut given: Vec<(
+        Option<&'s str>,
+        Value<Unknown>,
+        Option<luminus_terms::Class>,
+    )> = Vec::with_capacity(written.len() + carried.len());
+    for name in written {
+        given.push((Some(*name), type_of(check, name)?, mark_of(check, name)));
+    }
+    for &handed in carried {
+        let local = standing(check, handed)?;
+        let mark = check.run().mark_of_local(local);
+        given.push((handed.name, check.local_type(local), mark));
+    }
+    let rebinding = Rebinding::of(check, written, false, carried)?;
     let depth = check.run().scope.len();
     let source = SourceBinders::new(check, invariants);
     let fuel_at = given.len() + invariants.len();
@@ -896,9 +981,10 @@ fn signature<'s>(
                 // A constant the loop writes is a binder of its join
                 // point, which the kernel refuses as written on a path it
                 // does not decide (LUS2034).
-                let constant = matches!(local_of(check, name), Some((Value::Local(local), _))
-                    if position < written.len() && check.is_constant(local));
-                let name = Some(check.run_mut().writer.name(name));
+                let constant = position < written.len()
+                    && matches!(name.and_then(|name| local_of(check, name)),
+                        Some((Value::Local(local), _)) if check.is_constant(local));
+                let name = name.map(|name| check.run_mut().writer.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -942,7 +1028,7 @@ fn signature<'s>(
             ),
         },
         |check, position, local| match given.get(position) {
-            Some(&(name, _, mark)) => check.run_mut().enter_marked(Some(name), local, mark),
+            Some(&(name, _, mark)) => check.run_mut().enter_marked(name, local, mark),
             None if position == fuel_at => check.run_mut().enter_marked(None, local, None),
             None => source.bound(check, position - given.len(), local),
         },
@@ -970,6 +1056,26 @@ fn invariant_erased(check: &mut Ck<'_>, part: &BinderPart<Unknown>, item: Item) 
     }
 }
 
+/// The current values of the written variables and of what is carried,
+/// the first binders of a loop's join point, by their places.
+fn handed_operands<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    written: &[&'s str],
+    carried: &[Handed<'s>],
+) -> Elab<Vec<(Option<&'s str>, Operand)>> {
+    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    for name in written {
+        let part = current(check, name)?;
+        operands.push((None, Operand::Walked { node, part }));
+    }
+    for handed in carried {
+        let part = current_standing(check, handed.origin)?;
+        operands.push((None, Operand::Walked { node, part }));
+    }
+    Ok(operands)
+}
+
 /// The call of a loop where it is written: its written variables and what
 /// it carries as they are before it.
 fn call_loop_at_entry<'s>(
@@ -977,16 +1083,12 @@ fn call_loop_at_entry<'s>(
     node: Node,
     join: InWork<'s>,
     written: &[&'s str],
-    carried: &[&'s str],
+    carried: &[Handed<'s>],
 ) -> Elab<Typed<Unknown>> {
     let Value::Local(local) = join.join else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
-    for name in written.iter().chain(carried) {
-        let part = current(check, name)?;
-        operands.push((Some(*name), Operand::Walked { node, part }));
-    }
+    let operands = handed_operands(check, node, written, carried)?;
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, local)?;
     call_with(check, node, function, subject, operands)
@@ -999,7 +1101,7 @@ pub(crate) fn carried<'s>(
     check: &mut Ck<'s>,
     body: Node,
     written: &[&'s str],
-) -> Elab<Vec<&'s str>> {
+) -> Elab<Vec<Handed<'s>>> {
     let statement = check.run().statement;
     let mut named = Vec::new();
     crate::blocks::walk_from(
@@ -1014,57 +1116,159 @@ pub(crate) fn carried<'s>(
             false
         },
     );
-    handed_locals(check, named, written)
+    handed_locals(check, named, &[], written)
 }
 
-/// What a join point, a label or a loop is handed of the locals `read`,
-/// but those `bound`: each value used once, since its body reads no
-/// value used once from before it (`luminus_kernel`, `join.rs`), and
-/// each other local read whose type names one handed, as its binder
-/// does. Its types are written over the binders before it
-/// (`Rebinding`), so a local left outside would keep a type over the
-/// local outside, which no longer converts with the binder's. In the
-/// order of the scope, so that a type names only binders before it.
-/// O(the locals read, times those handed).
+/// A local a part in work hands on, as a binder of its join point or
+/// its label and as a field of its result: the local it stands for,
+/// which finds what stands for it where the walk is
+/// (`Run::standing_for`), and the name the source reads it by, where one
+/// does. A local with no name, or whose name a later binder hides, is
+/// handed as any other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Handed<'s> {
+    pub(crate) origin: luminus_kernel::Local<Unknown>,
+    pub(crate) name: Option<&'s str>,
+}
+
+/// What a join point, a label or a loop is handed of the locals around
+/// it, given the names its body reads but those `bound`, and `also`:
+/// each value used once it reads, since its body reads no value used
+/// once from before it (`luminus_kernel`, `join.rs`), and each local of
+/// the scope whose type names one handed, read or not, with a name or
+/// with none, but a value used once it does not read, which handing
+/// would use. Its types are written over the
+/// binders before it (`Rebinding`), so a local left outside would keep
+/// a type over the local outside, which no longer converts with the
+/// binder's: a fact of the scope would not be found for the binder. In
+/// the order of the scope, so that a type names only binders before it.
+/// O(the names read and the dependents of those handed, by
+/// `Dependents`).
 fn handed_locals<'s>(
     check: &mut Ck<'s>,
     read: Vec<&'s str>,
+    also: &[Handed<'s>],
     bound: &[&'s str],
-) -> Elab<Vec<&'s str>> {
-    let mut handed: Vec<(usize, &'s str, luminus_kernel::Local<Unknown>)> = Vec::new();
-    let mut others = Vec::new();
+) -> Elab<Vec<Handed<'s>>> {
+    let mut read_locals = Vec::new();
+    let mut handed: Vec<(usize, Handed<'s>, luminus_kernel::Local<Unknown>)> = Vec::new();
+    for &also in also {
+        if let Some((position, local)) = check.run().standing_for(also.origin) {
+            read_locals.push(local);
+            handed.push((position, also, local));
+        }
+    }
     for name in read {
         if bound.contains(&name) {
             continue;
         }
-        let Some((Value::Local(local), depth)) = local_of(check, name) else {
+        let Some((Value::Local(local), position)) = local_of(check, name) else {
             continue;
         };
-        let type_ = check.local_type(local);
-        match check.held(mark_of(check, name), type_, Held::Linear) {
-            Ok(Held::Linear | Held::Tracked) => handed.push((depth, name, local)),
-            _ => others.push((depth, name, local)),
+        read_locals.push(local);
+        if used_once(check, local) && !handed.iter().any(|&(_, _, at)| at == local) {
+            let origin = check.run().origin_of(local);
+            let name = Some(name);
+            handed.push((position, Handed { origin, name }, local));
         }
     }
-    // A local whose type names one handed is handed too, and so on.
-    let mut grown = !handed.is_empty();
-    while grown {
-        grown = false;
-        let locals: Vec<luminus_kernel::Local<Unknown>> =
-            handed.iter().map(|&(_, _, local)| local).collect();
-        let mut at = 0;
-        while at < others.len() {
-            let type_ = check.local_type(others[at].2);
-            if check.names_any(type_, &locals)? {
-                handed.push(others.swap_remove(at));
-                grown = true;
-            } else {
-                at += 1;
+    // The dependents of each handed, and theirs.
+    let mut next = 0;
+    while let Some(&(_, _, of)) = handed.get(next) {
+        next += 1;
+        for (position, dependent) in dependents_of(check, of)? {
+            if handed.iter().any(|&(_, _, local)| local == dependent)
+                || (!read_locals.contains(&dependent) && used_once(check, dependent))
+            {
+                continue;
             }
+            let run = check.run();
+            let name = run.scope[position]
+                .name
+                .filter(|name| run.find_depth(name) == Some(position));
+            if name.is_some_and(|name| bound.contains(&name)) {
+                continue;
+            }
+            let origin = run.origin_of(dependent);
+            handed.push((position, Handed { origin, name }, dependent));
         }
     }
-    handed.sort_by_key(|&(depth, _, _)| depth);
-    Ok(handed.into_iter().map(|(_, name, _)| name).collect())
+    handed.sort_by_key(|&(position, _, _)| position);
+    Ok(handed.into_iter().map(|(_, handed, _)| handed).collect())
+}
+
+/// The locals of the scope by the locals their types name, so that what
+/// a part in work is handed costs the dependents of what it hands and not
+/// the scope (`handed_locals`). Entered when first asked for, each binder
+/// of the scope once, as `Hypotheses` is (`unify.rs`): `indexed` is the
+/// binders entered, a prefix of the scope as long as each stands where it
+/// stood, and a dependent whose binder left the scope is dropped where
+/// it is met.
+///
+/// Time: O(the types of the binders that entered the scope since the
+/// last question) to enter, then O(the dependents of one local) for a
+/// question. Space: one entry for each local a type of the scope names.
+#[derive(Default)]
+pub(crate) struct Dependents {
+    indexed: Vec<u32>,
+    of: std::collections::HashMap<
+        luminus_kernel::Local<Unknown>,
+        Vec<Dependent>,
+        luminus_structures::WordBuildHasher,
+    >,
+}
+
+/// A local whose type names another: its binder and its place in the
+/// scope.
+#[derive(Clone, Copy)]
+struct Dependent {
+    position: u32,
+    binder: u32,
+    local: luminus_kernel::Local<Unknown>,
+}
+
+/// The locals in scope whose types name `local`, each with its place in
+/// the scope (`Dependents`).
+fn dependents_of(
+    check: &mut Ck<'_>,
+    local: luminus_kernel::Local<Unknown>,
+) -> Elab<Vec<(usize, luminus_kernel::Local<Unknown>)>> {
+    let run = check.run_mut();
+    let kept = run.indexed_standing(&run.dependents.indexed);
+    run.dependents.indexed.truncate(kept);
+    for position in kept..check.run().scope.len() {
+        let entry = &check.run().scope[position];
+        let (value, binder) = (entry.local, entry.binder);
+        check.run_mut().dependents.indexed.push(binder);
+        let Value::Local(dependent) = value else {
+            continue;
+        };
+        let type_ = check.local_type(dependent);
+        for named in check.locals_named(type_)? {
+            let found = Dependent {
+                position: position as u32,
+                binder,
+                local: dependent,
+            };
+            check
+                .run_mut()
+                .dependents
+                .of
+                .entry(named)
+                .or_default()
+                .push(found);
+        }
+    }
+    let run = check.run_mut();
+    let indexed = &run.dependents.indexed;
+    let Some(found) = run.dependents.of.get_mut(&local) else {
+        return Ok(Vec::new());
+    };
+    found.retain(|found| indexed.get(found.position as usize) == Some(&found.binder));
+    Ok(found
+        .iter()
+        .map(|found| (found.position as usize, found.local))
+        .collect())
 }
 
 /// What a label whose body is the rest of the block of a statement is
@@ -1075,7 +1279,7 @@ pub(crate) fn used_once_in_rest<'s>(
     check: &mut Ck<'s>,
     node: Node,
     bound: &[&'s str],
-) -> Elab<Vec<&'s str>> {
+) -> Elab<Vec<Handed<'s>>> {
     let run = check.run_mut();
     let statement = run.statement;
     let (places, parents) = run.name_places.get_or_insert_with(|| places_of(statement));
@@ -1102,7 +1306,7 @@ pub(crate) fn used_once_in_rest<'s>(
         .map(|(name, _)| *name)
         .collect();
     read.sort_unstable();
-    handed_locals(check, read, bound)
+    handed_locals(check, read, &[], bound)
 }
 
 /// The result of a part opened in front of the statement in work: each
@@ -1114,7 +1318,7 @@ fn opened<'s>(
     subject: &Subject,
     result: Typed<Unknown>,
     written: &[&'s str],
-    carried: &[&'s str],
+    carried: &[Handed<'s>],
 ) -> Elab<Typed<Unknown>> {
     let began = subject.began();
     // The tuple is a name in front, and the statement opens the name:
@@ -1136,7 +1340,7 @@ fn opened<'s>(
     writing.reserve(check, written.len() + 1 + carried.len());
     let mut names: Vec<Option<&'s str>> = written.iter().map(|name| Some(*name)).collect();
     names.push(None);
-    names.extend(carried.iter().map(|name| Some(*name)));
+    names.extend(carried.iter().map(|handed| handed.name));
     let interned: Vec<Option<luminus_terms::Name>> = names
         .iter()
         .map(|name| name.map(|name| check.run_mut().writer.name(name)))
@@ -1160,8 +1364,13 @@ fn opened<'s>(
         )?)
     });
     let value = bindings.get(written.len()).copied();
-    for (binding, name) in bindings.iter().zip(&names) {
-        writing.entered(check, *name, *binding);
+    for (field, (binding, name)) in bindings.iter().zip(&names).enumerate() {
+        match field.checked_sub(written.len() + 1) {
+            Some(at) => writing.entered_standing_for(check, *name, *binding, carried[at].origin),
+            None => {
+                writing.entered(check, *name, *binding);
+            }
+        }
     }
     front::put(check, writing);
     outcome?;
@@ -1217,7 +1426,7 @@ pub(crate) fn calls_a_loop(check: &Ck<'_>, node: Node) -> bool {
 /// (`luminus_kernel`, `join.rs`). Such a name is the loop's, so every
 /// end of the loop hands it on. O(the forms around the part, and the log
 /// of the places of each name).
-fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Vec<&'s str>)> {
+fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Vec<Handed<'s>>)> {
     let mut written = Vec::new();
     for name in written_by(check, node) {
         if local_of(check, name).is_some() {
@@ -1227,14 +1436,14 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
     let written = read_after(check, node, &written);
     let run = check.run_mut();
     let statement = run.statement;
-    let Some((until, handed)) = run.loops.last().map(|in_work| {
-        let handed: Vec<&'s str> = in_work
-            .written
-            .iter()
-            .chain(&in_work.carried)
-            .copied()
-            .collect();
-        (in_work.node, handed)
+    // A call of the loop in work after the part passes all it writes
+    // and carries.
+    let Some((until, handed, also)) = run.loops.last().map(|in_work| {
+        (
+            in_work.node,
+            in_work.written.clone(),
+            in_work.carried.clone(),
+        )
     }) else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
@@ -1253,7 +1462,7 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
         .collect();
     after.sort_unstable();
     after.dedup();
-    let carried = handed_locals(check, after, &written)?;
+    let carried = handed_locals(check, after, &also, &written)?;
     Ok((written, carried))
 }
 
@@ -1307,7 +1516,7 @@ pub(crate) fn label<'s>(
         .iter()
         .map(|name| Some(*name))
         .chain([None])
-        .chain(carried.iter().map(|name| Some(*name)))
+        .chain(carried.iter().map(|handed| handed.name))
         .collect();
     let mut bound = Vec::with_capacity(names.len());
     let mark = check.began().raised();
@@ -1351,8 +1560,13 @@ pub(crate) fn label<'s>(
         )?;
         Ok::<_, Stop>(())
     });
-    for (name, local) in &bound {
-        writing.entered(check, *name, *local);
+    for (field, (name, local)) in bound.iter().enumerate() {
+        match field.checked_sub(written.len() + 1) {
+            Some(at) => writing.entered_standing_for(check, *name, *local, carried[at].origin),
+            None => {
+                writing.entered(check, *name, *local);
+            }
+        }
     }
     // The entry gives the value of the sequence: what its calls give
     // that is a new value, the sequence gives, and not the statement in
@@ -1376,7 +1590,7 @@ pub(crate) fn label<'s>(
 fn label_signature<'s>(
     check: &mut Ck<'s>,
     kind: luminus_terms::Kind,
-    (written, carried): (&[&'s str], &[&'s str]),
+    (written, carried): (&[&'s str], &[Handed<'s>]),
     value: Value<Unknown>,
     result: Value<Unknown>,
 ) -> Elab<Typed<Unknown>> {
@@ -1385,11 +1599,11 @@ fn label_signature<'s>(
         given.push((Some(*name), type_of(check, name)?));
     }
     given.push((None, value));
-    for name in carried {
-        given.push((Some(*name), type_of(check, name)?));
+    for &handed in carried {
+        let local = standing(check, handed)?;
+        given.push((handed.name, check.local_type(local)));
     }
-    let names: Vec<Option<&str>> = given.iter().map(|(name, _)| *name).collect();
-    let rebinding = Rebinding::of(check, &names);
+    let rebinding = Rebinding::of(check, written, true, carried)?;
     let depth = check.run().scope.len();
     let typed = check.function_type(
         Fresh::NEW,

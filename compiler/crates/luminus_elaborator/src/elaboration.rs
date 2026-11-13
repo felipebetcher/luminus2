@@ -10,6 +10,13 @@
 //! a tree, of which the stack is one path, and a scope is named by its
 //! innermost binder in O(1).
 //!
+//! **Origins.** A binder of a join point, a loop or a label that is
+//! handed a local around it stands for that local: its origin is the
+//! local's, and each binder is an origin of its own otherwise. A second
+//! map, from an origin to its innermost entry, finds what stands for a
+//! local where the walk is, whatever its name, and a local with none:
+//! O(1), as a name is.
+//!
 //! **Going back to a scope.** A walk that waited is taken up in the scope
 //! it stood in (`walk.rs`), which may have closed. `move_to` leaves the
 //! binders down to the first that both scopes share and enters again
@@ -167,6 +174,8 @@ pub(crate) struct ScopeEntry<'s> {
     pub(crate) binder: u32,
     /// The entry of the same name this one hides.
     hidden: Option<usize>,
+    /// The entry of the same origin this one hides.
+    hidden_origin: Option<usize>,
 }
 
 /// When a binder was in scope, and where.
@@ -180,6 +189,8 @@ pub(crate) struct BinderRecord<'s> {
     /// The binder outside it.
     pub(crate) parent: Option<u32>,
     pub(crate) local: Value<Unknown>,
+    /// The local it stands for (`Run::origin_of`).
+    origin: Option<Local<Unknown>>,
     pub(crate) opened: u64,
     pub(crate) closed: Option<u64>,
     /// The last span it was open before this one, where it was entered
@@ -351,6 +362,8 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
     innermost: HashMap<&'s str, usize>,
+    /// The innermost entry of each origin in scope.
+    innermost_of: HashMap<Local<Unknown>, usize, WordBuildHasher>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
     spans: Vec<Span>,
     /// The statements of blocks whose value is being walked, innermost
@@ -471,6 +484,9 @@ pub(crate) struct Elaboration<'s> {
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `hypothesis`).
     pub(crate) hypotheses: crate::unify::Hypotheses,
+    /// The locals of the scope by the locals their types name
+    /// (`loops.rs`, `Dependents`).
+    pub(crate) dependents: crate::loops::Dependents,
     /// The unknowns that stand for a kind which is the least so far: it
     /// reads a `type` of the block that lacks constructors, and is
     /// final when the block ends.
@@ -538,6 +554,7 @@ impl<'s> Elaboration<'s> {
             fields: HashMap::new(),
             scope: Vec::new(),
             innermost: HashMap::new(),
+            innermost_of: HashMap::default(),
             binders: Vec::new(),
             spans: Vec::new(),
             statements_open: Vec::new(),
@@ -584,6 +601,7 @@ impl<'s> Elaboration<'s> {
             fuels: Vec::new(),
             fueled: Vec::new(),
             hypotheses: crate::unify::Hypotheses::default(),
+            dependents: crate::loops::Dependents::default(),
             kinds_least: std::collections::HashSet::default(),
             forming: None,
             formers_owed: Vec::new(),
@@ -671,6 +689,29 @@ impl<'s> Elaboration<'s> {
         local: Value<Unknown>,
         mark: Option<Class>,
     ) {
+        self.enter_for(name, local, mark, None);
+    }
+
+    /// Brings into scope a binder that stands for `origin`, a local
+    /// handed to a join point, a loop or a label (`loops.rs`, `Handed`):
+    /// it is found for that local from here on. O(1).
+    pub(crate) fn enter_standing_for(
+        &mut self,
+        name: Option<&'s str>,
+        local: Value<Unknown>,
+        mark: Option<Class>,
+        origin: Local<Unknown>,
+    ) {
+        self.enter_for(name, local, mark, Some(origin));
+    }
+
+    fn enter_for(
+        &mut self,
+        name: Option<&'s str>,
+        local: Value<Unknown>,
+        mark: Option<Class>,
+        origin: Option<Local<Unknown>>,
+    ) {
         if let Value::Local(local) = local {
             assert!(
                 self.locals
@@ -687,6 +728,7 @@ impl<'s> Elaboration<'s> {
             mark,
             parent: self.scope.last().map(|entry| entry.binder),
             local,
+            origin,
             opened,
             closed: None,
             earlier: None,
@@ -694,13 +736,62 @@ impl<'s> Elaboration<'s> {
         if let Value::Local(local) = local {
             self.locals.insert(local, binder);
         }
-        let hidden = name.and_then(|name| self.innermost.insert(name, self.scope.len()));
+        self.push_entry(name, local, binder);
+    }
+
+    /// Pushes the entry of a binder, under its name and its origin.
+    fn push_entry(&mut self, name: Option<&'s str>, local: Value<Unknown>, binder: u32) {
+        let at = self.scope.len();
+        let hidden = name.and_then(|name| self.innermost.insert(name, at));
+        let hidden_origin = match local {
+            Value::Local(local) => self.innermost_of.insert(self.origin_of(local), at),
+            _ => None,
+        };
         self.scope.push(ScopeEntry {
             name,
             local,
             binder,
             hidden,
+            hidden_origin,
         });
+    }
+
+    /// The local a local stands for: itself, or the origin of what the
+    /// binder it is handed stands for. O(1).
+    pub(crate) fn origin_of(&self, local: Local<Unknown>) -> Local<Unknown> {
+        self.locals
+            .get(&local)
+            .and_then(|&binder| self.binders[binder as usize].origin)
+            .unwrap_or(local)
+    }
+
+    /// How many of the binders `indexed`, entered by an index of the
+    /// scope outermost first, still stand where they stood: a binder
+    /// stands on the ones below it, so the first that is where it was
+    /// says the rest are. O(the binders that left).
+    pub(crate) fn indexed_standing(&self, indexed: &[u32]) -> usize {
+        let mut kept = indexed.len().min(self.scope.len());
+        while kept > 0 && self.scope[kept - 1].binder != indexed[kept - 1] {
+            kept -= 1;
+        }
+        kept
+    }
+
+    /// The innermost local in scope that stands for an origin, with its
+    /// place in the scope. O(1).
+    pub(crate) fn standing_for(&self, origin: Local<Unknown>) -> Option<(usize, Local<Unknown>)> {
+        let at = *self.innermost_of.get(&origin)?;
+        match self.scope[at].local {
+            Value::Local(local) => Some((at, local)),
+            _ => None,
+        }
+    }
+
+    /// The mark the binder of a local writes, where it is in scope.
+    pub(crate) fn mark_of_local(&self, local: Local<Unknown>) -> Option<Class> {
+        self.locals
+            .get(&local)
+            .and_then(|&binder| self.binders[binder as usize].mark)
     }
 
     /// Takes out of scope every binder past the outermost `depth`. O(1)
@@ -714,6 +805,13 @@ impl<'s> Elaboration<'s> {
                 match entry.hidden {
                     Some(hidden) => self.innermost.insert(name, hidden),
                     None => self.innermost.remove(name),
+                };
+            }
+            if let Value::Local(local) = entry.local {
+                let origin = self.origin_of(local);
+                match entry.hidden_origin {
+                    Some(hidden) => self.innermost_of.insert(origin, hidden),
+                    None => self.innermost_of.remove(&origin),
                 };
             }
         }
@@ -769,13 +867,7 @@ impl<'s> Elaboration<'s> {
             }
             record.opened = opened;
             let (name, local) = (record.name, record.local);
-            let hidden = name.and_then(|name| self.innermost.insert(name, self.scope.len()));
-            self.scope.push(ScopeEntry {
-                name,
-                local,
-                binder,
-                hidden,
-            });
+            self.push_entry(name, local, binder);
         }
     }
 

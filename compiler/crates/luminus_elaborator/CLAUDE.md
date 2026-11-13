@@ -171,7 +171,11 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   invariants. Its types, and what its parts in work are checked
   against while its body is walked, are written over its binders in
   place of the locals they stand for, as its body reads them
-  (`Rebinding`). An end of a part is a block checked against that part's
+  (`Rebinding`). A join point, a loop and a label are handed the values
+  used once that their body reads and every local whose type names one
+  handed, with a name or with none, each found by the local it stands
+  for (`Handed`, `Run::standing_for`), the dependents by an index of the
+  scope (`Dependents`). An end of a part is a block checked against that part's
   tuple type, where a jump stands; a jump anywhere else in code that
   runs is LUS5002. A function in a body whose body names `self` or its
   label is a join point called with its binders. A join point of a loop

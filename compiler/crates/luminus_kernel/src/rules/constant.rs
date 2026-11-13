@@ -300,6 +300,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 | crate::rules::mentions::Mentions::UnderConstructors
         ))
     }
+
+    /// The variables a value names, as written, each once, in the order
+    /// they are met. O(the value, each part once, and each variable met
+    /// against those named before it).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn locals_named(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Vec<crate::rules::value::Local<R::Unknown>>, Wrong> {
+        let mut named = Vec::new();
+        let mut sought = |found: crate::rules::mentions::Met<R::Unknown>| {
+            if let crate::rules::mentions::Met::Local(local) = found
+                && !named.contains(&local)
+            {
+                named.push(local);
+            }
+            false
+        };
+        let mut walk = crate::rules::mentions::Walk::new(&mut sought);
+        self.mentions(&mut walk, value, false)?;
+        Ok(named)
+    }
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {

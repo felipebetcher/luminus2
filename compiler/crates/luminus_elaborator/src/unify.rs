@@ -634,13 +634,8 @@ pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
 /// Enters the hypotheses of the binders of the scope that are not
 /// entered yet.
 fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
-    // The binders entered that still stand: a binder stands on the ones
-    // below it, so the first that is where it was says the rest are.
     let run = check.run_mut();
-    let mut kept = run.hypotheses.indexed.len().min(run.scope.len());
-    while kept > 0 && run.scope[kept - 1].binder != run.hypotheses.indexed[kept - 1] {
-        kept -= 1;
-    }
+    let kept = run.indexed_standing(&run.hypotheses.indexed);
     run.hypotheses.indexed.truncate(kept);
     for position in kept..check.run().scope.len() {
         let entry = &check.run().scope[position];

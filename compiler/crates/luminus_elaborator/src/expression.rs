@@ -2626,6 +2626,20 @@ impl<'s> Writing<'s> {
         level
     }
 
+    /// Enters a binding of the sequence that stands for a local handed
+    /// on (`loops.rs`, `Handed`).
+    pub(crate) fn entered_standing_for(
+        &mut self,
+        check: &mut Ck<'s>,
+        written: Option<&'s str>,
+        binding: Value<Unknown>,
+        origin: luminus_kernel::Local<Unknown>,
+    ) {
+        check
+            .run_mut()
+            .enter_standing_for(written, binding, None, origin);
+    }
+
     /// The sequence of the statements over a result, and the scope as it
     /// was at `depth`.
     pub(crate) fn finish(

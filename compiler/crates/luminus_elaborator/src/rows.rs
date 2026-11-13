@@ -80,6 +80,7 @@ use crate::expression::{
     unknown_constructor,
 };
 use crate::front::{self, Front};
+use crate::loops::Handed;
 use crate::names::Constructor;
 
 /// A value a pattern may look at.
@@ -155,13 +156,13 @@ pub(crate) struct Rows {
 }
 
 /// The join point of a body that several leaves take: its name, the
-/// names of the row in the order of its binders, then the values used
-/// once around it that the body names, which it is given at each call,
-/// and the type it gives.
+/// names of the row in the order of its binders, then the locals around
+/// it it is handed, by what each stands for (`loops.rs`, `Handed`),
+/// which it is given at each call, and the type it gives.
 struct Join {
     local: Value<Unknown>,
     names: Vec<String>,
-    carried: Vec<String>,
+    carried: Vec<luminus_kernel::Local<Unknown>>,
     gives: Value<Unknown>,
 }
 
@@ -170,12 +171,12 @@ struct Join {
 type Named = (Token, Value<Unknown>, Value<Unknown>);
 
 /// What the binders of the join point of a body are: the names of its
-/// row with their texts, the values used once around it that it names,
-/// and the facts of its paths.
+/// row with their texts, the locals around it it is handed, and the
+/// facts of its paths.
 type JoinBinders<'a, 's> = (
     &'a [Named],
     &'a [&'s str],
-    &'a [&'s str],
+    &'a [Handed<'s>],
     &'a [Value<Unknown>],
 );
 
@@ -1075,7 +1076,7 @@ impl Rows {
         check: &mut Ck<'s>,
         row: &Row,
         body: Node,
-        (local, names, carried): (Value<Unknown>, &[String], &[String]),
+        (local, names, carried): (Value<Unknown>, &[String], &[luminus_kernel::Local<Unknown>]),
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
@@ -1091,8 +1092,8 @@ impl Rows {
             let part = check.walked_apart(|check| self.placed(check, place))?;
             operands.push((None, Operand::Walked { node: body, part }));
         }
-        for name in carried {
-            let part = crate::loops::current(check, name)?;
+        for &origin in carried {
+            let part = crate::loops::current_standing(check, origin)?;
             operands.push((None, Operand::Walked { node: body, part }));
         }
         stand_at(check, at_node(body));
@@ -1218,7 +1219,7 @@ impl Rows {
         Ok(Join {
             local,
             names: texts.iter().map(|text| (*text).to_owned()).collect(),
-            carried: carried.iter().map(|text| (*text).to_owned()).collect(),
+            carried: carried.iter().map(|handed| handed.origin).collect(),
             gives: expected.type_(),
         })
     }
@@ -1234,7 +1235,11 @@ impl Rows {
             luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
             _ => luminus_terms::Kind::Runs,
         };
-        let all: Vec<&'s str> = texts.iter().chain(carried).copied().collect();
+        let all: Vec<Option<&'s str>> = texts
+            .iter()
+            .map(|text| Some(*text))
+            .chain(carried.iter().map(|handed| handed.name))
+            .collect();
         writing.reserve(check, 1);
         let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
             Self::join_signature(check, kind, body, (names, carried, facts), (expected, true))
@@ -1249,13 +1254,24 @@ impl Rows {
             |check, position, _, _| {
                 let name = all
                     .get(position)
+                    .copied()
+                    .flatten()
                     .map(|name| check.run_mut().writer.name(name));
                 Ok::<_, Stop>(luminus_kernel::Binds::Stated { name })
             },
             |check, position, local, mark| {
-                check
-                    .run_mut()
-                    .enter_marked(all.get(position).copied(), local, mark);
+                let name = all.get(position).copied().flatten();
+                match position
+                    .checked_sub(texts.len())
+                    .and_then(|at| carried.get(at))
+                {
+                    Some(handed) => {
+                        check
+                            .run_mut()
+                            .enter_standing_for(name, local, mark, handed.origin);
+                    }
+                    None => check.run_mut().enter_marked(name, local, mark),
+                }
             },
             |check, _, asked| front::body(check, asked, |check| check_against(check, body, asked)),
         );
@@ -1277,31 +1293,30 @@ impl Rows {
         check: &mut Ck<'s>,
         kind: luminus_terms::Kind,
         body: Node,
-        (names, carried, facts): (&[Named], &[&'s str], &[Value<Unknown>]),
+        (names, carried, facts): (&[Named], &[Handed<'s>], &[Value<Unknown>]),
         (expected, over_binders): (Expected<Unknown>, bool),
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
         // Each binder stands for the local of a name's place, or of a
         // value carried: a type is written over the binders before it.
         let mut stands_for: Vec<Option<luminus_kernel::Local<Unknown>>> = Vec::new();
-        let mut given: Vec<(&'s str, Value<Unknown>, Option<luminus_terms::Class>)> = Vec::new();
+        let mut given: Vec<(
+            Option<&'s str>,
+            Value<Unknown>,
+            Option<luminus_terms::Class>,
+        )> = Vec::new();
         for &(name, type_, value) in names {
             stands_for.push(match value {
                 Value::Local(local) => Some(local),
                 _ => None,
             });
-            given.push((statement.token_text(name), type_, None));
+            given.push((Some(statement.token_text(name)), type_, None));
         }
-        for name in carried {
-            stands_for.push(match crate::loops::local_of(check, name) {
-                Some((Value::Local(local), _)) => Some(local),
-                _ => None,
-            });
-            given.push((
-                name,
-                crate::loops::type_of(check, name)?,
-                crate::loops::mark_of(check, name),
-            ));
+        for &handed in carried {
+            let local = crate::loops::standing(check, handed)?;
+            stands_for.push(Some(local));
+            let mark = check.run().mark_of_local(local);
+            given.push((handed.name, check.local_type(local), mark));
         }
         let depth = check.run().scope.len();
         let naming = |open: usize| -> Vec<(luminus_kernel::Local<Unknown>, u32)> {
@@ -1338,7 +1353,7 @@ impl Rows {
                 let type_ = check
                     .written_typed_naming(type_, &naming(position))
                     .map_err(|_| paths_disagree(check, body))?;
-                let name = Some(check.run_mut().writer.name(name));
+                let name = name.map(|name| check.run_mut().writer.name(name));
                 Ok::<_, Stop>(BinderPart {
                     name,
                     mark,
@@ -1353,7 +1368,7 @@ impl Rows {
                 })
             },
             |check, position, local| {
-                let name = given.get(position).map(|(name, _, _)| *name);
+                let name = given.get(position).and_then(|(name, _, _)| *name);
                 check.run_mut().enter(name, local);
             },
             // A join point gives its type over its binders; a label gives
@@ -1590,7 +1605,11 @@ impl Rows {
             .map(|(name, _, _)| statement.token_text(*name))
             .collect();
         let carried = crate::loops::used_once_in_rest(check, self.node, &texts)?;
-        let all: Vec<&'s str> = texts.iter().chain(&carried).copied().collect();
+        let all: Vec<Option<&'s str>> = texts
+            .iter()
+            .map(|text| Some(*text))
+            .chain(carried.iter().map(|handed| handed.name))
+            .collect();
         let kind = match check.standing() {
             luminus_kernel::Standing::Erased => luminus_terms::Kind::Erased,
             _ => luminus_terms::Kind::Runs,
@@ -1618,7 +1637,7 @@ impl Rows {
             self.rest = Some(Join {
                 local: binding.name(),
                 names: texts.iter().map(|text| (*text).to_owned()).collect(),
-                carried: carried.iter().map(|text| (*text).to_owned()).collect(),
+                carried: carried.iter().map(|handed| handed.origin).collect(),
                 gives: expected.type_(),
             });
             let entry = front::body(check, expected, |check| self.tree(check, rows, expected));
@@ -1629,15 +1648,20 @@ impl Rows {
                 entry?,
                 |check, position, local| {
                     bound.push((all[position], local));
-                    Some(check.run_mut().writer.name(all[position]))
+                    all[position].map(|name| check.run_mut().writer.name(name))
                 },
             )?;
             Ok::<_, Stop>(())
         });
         made?;
         // The parameters are names of the sequence from here on.
-        for (name, local) in bound {
-            writing.entered(check, Some(name), local);
+        for (position, (name, local)) in bound.into_iter().enumerate() {
+            match position.checked_sub(texts.len()) {
+                Some(at) => writing.entered_standing_for(check, name, local, carried[at].origin),
+                None => {
+                    writing.entered(check, name, local);
+                }
+            }
         }
         let verdict = check.verdict_since(mark);
         let members = check.undecided_since(mark).to_vec();
