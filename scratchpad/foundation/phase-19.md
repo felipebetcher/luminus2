@@ -242,3 +242,55 @@ of `rationals.lus` 630 and of seven `.Nan` branches of `rounding.lus`.
 `rounding.lus` 3274 waits on its lemma at 2591, which the kernel refuses
 (LUS7001, FieldCount, before this phase). `logical.lus` 2147 is a
 hand-written chain now reached because the statements before it pass.
+
+## What is left, with its design
+
+Three items of the phase are not built. Each is ready to build; the
+first is a change of the term and of the kernel's rule of a `match`.
+
+**The hypotheses of the default branch** (`phases.md`, owed; README Open,
+what phase 11b left). The kernel cannot make the type `function (fields,
+Equal(s, .C(fields))) -> Empty` as a value, so it is stated in the term
+and checked by reading, as the hypotheses of a branch are today:
+
+- `Hypothesis` (`matching.rs`) gains a second kind beside the equation:
+  the constructor `C` excluded, the scrutinee and its type. The driver
+  answers the stated type. The elaborator writes it through the rule of
+  a function type, its binders the fields of `C` at the parameters, then
+  the `Equal`, then `Empty`. The kernel's driver reads it off the term.
+- The rule checks it by reading: a function type of as many binders as
+  `C` has fields plus one, each field's type converting with the field
+  of `C` given the ones before, the last the known `Equal` of the
+  scrutinee and `C` at those fields, the result the known `Empty`.
+- `default_branch` binds one erased variable for each constructor with
+  a branch of its own, in an environment frame as `bind_hypotheses`
+  does, and offers them; the term writes them with `branch_with`.
+- Every place that opens a default branch gives it those variables:
+  `evaluate.rs` (509, 2558), `convert.rs` (2049), `positive.rs` (538),
+  `class.rs` (709), `shape.rs` and `quote.rs` (590, 1007), and the count
+  of uses, whose replay binds them as it binds the hypotheses of a
+  branch.
+- `rows.rs` enters them in the scope of the default branch; the closure
+  reads such a type as an excluded constructor: a class that holds a
+  node of `C` is a contradiction, the hypothesis applied to that node's
+  fields and the proof that it is the scrutinee. With no field it is
+  the difference it is today.
+- The fact of a row reached on two paths (`syntax.md`, Rows) is then a
+  function the elaborator writes from those on its path; `syntax.md`
+  loses "The branch of every other constructor, `_ { }`, has none".
+
+**Cases** (`proofs.md`, Decided equality, Cases): a refutation that
+waits on a `match` stuck on a value `s` of a `type` with no index, split
+once per constructor. It needs the refinement of `s` under each
+constructor while the branch's proof is searched, which the elaborator
+has for the rows of a `match` (`Check::probe`, `refine_to`); the proof
+is a `match` on `s` with the refutation of each branch, written as a
+part of the proof (`ProofPart`) the writer does not have yet. The number
+of splits is a bound that only refuses.
+
+**Group 2, last kind** (`proofs.md`, Hypotheses the checker makes): a
+call read by a literal, a product, a quotient or a remainder, one of
+whose arguments the closure proves equal to a closed number, gives the
+equation of the call with that number in its place. Products and
+quotients are no atoms of a reading, so this walks the goal and the
+hypotheses for those calls; `of_atoms` is where it goes.
