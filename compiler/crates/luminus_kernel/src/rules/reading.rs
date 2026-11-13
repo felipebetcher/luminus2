@@ -75,6 +75,14 @@
 //! rationals is strict where the fact was not, and a guarded fact names
 //! the integer sort alone.
 //!
+//! **`depth(P)`** (`Known::Depth`) is the largest of the bounds of a mask
+//! `P` reaches (`judgment.rs`, `reach`), each read as a number and a part
+//! that nothing computes as `depth` of it, an atom, folded as
+//! `natural_maximum`: `b + (a - b)`, the difference truncated. A goal
+//! `depth(P) < level` is then refuted case by case, each bound below the
+//! level. Where `P` reaches only itself, a mask at `.Top`, or a bound that
+//! names a binder inside `P`, it is an atom.
+//!
 //! A value that meets an unknown of whoever runs the rules is not read:
 //! the hypothesis that holds it states nothing (`Unread`), so what is
 //! read never waits.
@@ -91,6 +99,7 @@ use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Computed, FractionFunction, FractionLaw, Interpreted, Known};
 
 use crate::rules::check::Check;
+use crate::rules::judgment::Bound;
 use crate::rules::run::{Conversion, Run, Wrong};
 use crate::rules::value::{Elimination, Global, Head, Value};
 
@@ -138,6 +147,8 @@ pub struct Reading<U> {
     /// was met: what a literal in the place of an operand reads linearly
     /// (`language/proofs.md`, Hypotheses the checker makes, group 2).
     pub calls: Vec<Value<U>>,
+    /// Whether the goal reads the `depth` of a type.
+    pub depth: bool,
 }
 
 /// A call of the number of an integer of a fixed type: whether it is
@@ -298,6 +309,8 @@ struct Reader<U> {
     /// The goal is read: an `Equal` of two fractions is read only where
     /// its one spelling is.
     goal: bool,
+    /// Whether the goal read the `depth` of a type.
+    depth: bool,
 }
 
 impl<U: Copy> Reader<U> {
@@ -317,6 +330,7 @@ impl<U: Copy> Reader<U> {
             fractions: Vec::new(),
             positive: Vec::new(),
             goal: false,
+            depth: false,
         }
     }
 }
@@ -635,6 +649,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             guarded: reader.guarded,
             unknowns: reader.unknowns,
             calls: reader.calls,
+            depth: reader.depth,
         }))
     }
 
@@ -2207,6 +2222,76 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The polynomial of a number of a sort.
+    /// `depth(P)` (`language/proofs.md`, Depth): the largest of the
+    /// bounds `P` reaches, read as nested `natural_maximum`, `0` where it
+    /// reaches none; each bound a part reaches is `depth` of that part,
+    /// an atom. None where the value is no `depth`, or where it is one
+    /// that stays an atom: `P` reaches only itself, a mask at `.Top`, or a
+    /// bound that names a binder inside `P`.
+    fn read_depth(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
+        let Value::Rigid(rigid) = value else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let (Some(Known::Depth { .. }), Some(arguments)) =
+            (self.known_name(node.global()), node.arguments)
+        else {
+            return Ok(None);
+        };
+        if arguments.count != 1 {
+            return Ok(None);
+        }
+        let of = self
+            .state
+            .region
+            .value(arguments.start)
+            .ok_or(Wrong::Malformed)?;
+        let bounds = match self.reach(of) {
+            Ok(Some(bounds)) => bounds,
+            Ok(None) => return Ok(None),
+            Err(crate::rules::run::Refusal::Stuck(_)) => return Ok(Some(Err(Unread))),
+            Err(crate::rules::run::Refusal::Wrong(wrong)) => return Err(wrong),
+        };
+        reader.depth = true;
+        let mut largest: Option<Form> = None;
+        for bound in bounds {
+            let read = match bound {
+                Bound::Top => return Ok(None),
+                Bound::Number(number) => {
+                    self.nested(|check| check.read_number(reader, number, Sort::Natural))?
+                }
+                Bound::Part(part) => {
+                    let one = self.state.region.value(arguments.start);
+                    if bounds_itself(self, one, part)? {
+                        return Ok(None);
+                    }
+                    let run = self.values(&[part]);
+                    let part_depth = self.state.region.rigid(crate::rules::value::RigidNode {
+                        arguments: Some(run),
+                        ..node
+                    });
+                    self.nested(|check| check.read_number(reader, part_depth, Sort::Natural))?
+                }
+            };
+            let read = match read {
+                Ok(read) => reader.form(read),
+                Err(unread) => return Ok(Some(Err(unread))),
+            };
+            largest = Some(match largest {
+                None => read,
+                Some(before) => natural_extreme(reader, false, before, read),
+            });
+        }
+        Ok(Some(Ok(match largest {
+            None => Polynomial::new(),
+            Some(largest) => polynomial_of(reader, &largest),
+        })))
+    }
+
     fn read_number(
         &mut self,
         reader: &mut Reader<R::Unknown>,
@@ -2368,6 +2453,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 return Ok(Ok(interpret(reader, function, read)));
             }
+            if let Some(read) = self.read_depth(reader, value)? {
+                return Ok(read);
+            }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
                 None => break,
@@ -2415,6 +2503,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }))
     }
+}
+
+/// Whether a part `P` reaches is `P` itself, so that `depth(P)` is an
+/// atom.
+fn bounds_itself<'s, R: Run<'s>>(
+    check: &mut Check<'s, R>,
+    of: Option<Value<R::Unknown>>,
+    part: Value<R::Unknown>,
+) -> Result<bool, Wrong> {
+    let of = of.ok_or(Wrong::Malformed)?;
+    let of = check.weak_head(of)?;
+    check.converts_as_it_stands(of, part)
 }
 
 /// `x / y` where `y` is not zero: by a number its inverse times `x`, and

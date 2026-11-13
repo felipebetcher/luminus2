@@ -18,7 +18,7 @@ pub use rules::count::{
 pub use rules::evaluate::Arm;
 pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
-pub use rules::judgment::{JudgedFacts, Judgment};
+pub use rules::judgment::{Bound as Reached, JudgedFacts, Judgment};
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
     BranchPart, Exclusion, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Stated, Taking,

@@ -108,6 +108,8 @@ fn judgment_head(
         Judgment::Objective => crate::library::Name::Objective,
         Judgment::Splits => crate::library::Name::Splits,
         Judgment::Capturable => crate::library::Name::Capturable,
+        // No goal: what decided arithmetic reads of `depth`.
+        Judgment::Depth => return Ok(None),
     };
     let run = check.run_mut();
     let Some((block, member)) = run.library_member(name, None) else {
@@ -200,6 +202,10 @@ fn fails(check: &mut Ck<'_>, judgment: Judgment, at: At) -> Stop {
         Judgment::Capturable => (
             Code::ObjectiveFails,
             "a lambda captures a part that depends on what a thread has seen, as an `In`, or one nothing in scope says is capturable",
+        ),
+        Judgment::Depth => (
+            Code::DepthNotBelowLevel,
+            "the type reaches a mask whose bound is not below the level",
         ),
         Judgment::Splits => (
             Code::AccessNotWhole,

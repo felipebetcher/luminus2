@@ -771,6 +771,7 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
 /// `Objective`).
 fn judged_former(name: Name) -> Known {
     use luminus_terms::Judged::{Always, At, ByClass, Never};
+    use luminus_terms::Reach;
     let (objective, splits) = match name {
         Name::Stake | Name::Allocation => (Always, Always),
         Name::At
@@ -782,9 +783,21 @@ fn judged_former(name: Name) -> Known {
         Name::Frozen | Name::In | Name::Acquires | Name::Releases => (Never, ByClass),
         Name::Array => (At(0), At(0)),
         Name::Seen | Name::Shell => (ByClass, Always),
-        _ => (ByClass, At(0)),
+        Name::Access => (ByClass, At(0)),
+        _ => (ByClass, ByClass),
     };
-    Known::Former { objective, splits }
+    // `Mask(thread, bound)`, `Trade(Give, Get, bound)`, `Invariant`.
+    let depth = match name {
+        Name::Mask => Reach::Mask(1),
+        Name::Trade => Reach::Trade(2),
+        Name::Invariant => Reach::Nothing,
+        _ => Reach::Parameters,
+    };
+    Known::Former {
+        objective,
+        splits,
+        depth,
+    }
 }
 
 /// The member `fraction` of the fraction type a name of it is of.
@@ -836,6 +849,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::Objective => Some(Known::Objective),
         Name::Splits => Some(Known::Splits),
         Name::Capturable => Some(Known::Capturable),
+        Name::Depth => companion(Name::Natural).map(|natural| Known::Depth { natural }),
         Name::At
         | Name::Stake
         | Name::Own
@@ -851,7 +865,10 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Array
         | Name::Seen
         | Name::Shell
-        | Name::Access => Some(judged_former(name)),
+        | Name::Access
+        | Name::Mask
+        | Name::Trade
+        | Name::Invariant => Some(judged_former(name)),
         Name::Natural => Some(Known::Natural),
         Name::List => Some(Known::List),
         Name::Sign => Some(Known::Sign),

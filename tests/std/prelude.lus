@@ -404,6 +404,14 @@ public decide_not = function (P: ghost Type, decided: Decision(P), objective: Ob
     }
 };
 
+// depth(P) is the largest bound of a Mask that the type P reaches, and 0 when
+// it reaches none (lang.md 3.6). The checker computes it by looking at P, as it
+// decides Splits, and on a type variable it is an atom of the
+// arithmetic. It is declared here, after Natural, which it gives. A Trade says with
+// it how deep the part it keeps may be (trade.lus).
+
+public external depth: function (P: Type) -> Natural;
+
 // Whether one number is at most another, and below it. Recursion is on both:
 // a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
 decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(a <= b) {

@@ -584,3 +584,5 @@ parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cr
     );
     transitivity(symmetry(part_fraction_rebuilds_part()), transitivity(same, part_fraction_rebuilds_part()))
 };
+
+public external Pointer: function (T: Type) -> free Type;

@@ -60,6 +60,7 @@ names! {
     Objective = "Objective",
     Splits = "Splits",
     Capturable = "Capturable",
+    Depth = "depth",
     Computes = "Computes",
     Natural = "Natural",
     Integer = "Integer",
@@ -107,6 +108,9 @@ names! {
     Seen = "Seen",
     Shell = "Shell",
     Access = "Access",
+    Mask = "Mask",
+    Trade = "Trade",
+    Invariant = "Invariant",
     // The facts the checker states of the number of a fixed integer.
     UnsignedValueIsBelowPowerOfTwo = "unsigned_value_is_below_power_of_two",
     IntegerRangeLow = "integer_range_low",

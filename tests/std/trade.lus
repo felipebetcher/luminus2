@@ -1,0 +1,5 @@
+// The trade of `library/trade.lus` the compiler reads today, as it is
+// written there.
+
+public external Trade: function (Give: tracked Type, Get: tracked Type, bound: Natural = 0)
+    -> tracked Type;

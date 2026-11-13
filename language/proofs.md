@@ -32,9 +32,9 @@ reads and nothing else of the scope.
 - **The hypotheses** are those the evidence reads, in the order
   [Decided arithmetic](#decided-arithmetic) gives them: for a certificate of
   [Decided arithmetic](#decided-arithmetic), those that stated a fact or a
-  difference one of its steps names; for several certificates or a depth
-  ([Depth](#depth)), those any names, each certificate being of its goal under
-  the whole list; for a judgment read off a type ([`Valid`](#valid),
+  difference one of its steps names; for several certificates, those any
+  names, each certificate being of its goal under the whole list; for a
+  judgment read off a type ([`Valid`](#valid),
   [`Splits`](#splits), [`Objective`](#objective), `NoMask`), the facts of its
   form in scope.
 - A fact of the form of `NoSize`, `Splits`, `Objective` or `NoMask` is `J(X)` or
@@ -883,14 +883,13 @@ checker computes it from `P`:
 - an `Invariant` and a `proposition` reach nothing (rule 4 of
   [Rules](theory.md#rules)), nor does any other type.
 
-`NaturalLess(depth(P), level)`, what the level of an invariant owes, is a goal
-form: one `NaturalLess(bound, level)` per bound `P` reaches, in the order of
-the type, each by [Decided arithmetic](#decided-arithmetic), or
-`NaturalLess(0, level)` where there is none. Elsewhere in a goal of
-[Decided arithmetic](#decided-arithmetic), `depth(P)` is one unknown, the
-largest of its bounds, read as nested `natural_maximum`; whoever checks the
-certificate computes the bounds again. A bound that is a binder inside `P`
-leaves `depth(P)` an atom.
+In a goal or a hypothesis of [Decided arithmetic](#decided-arithmetic),
+`depth(P)` is the largest of the bounds `P` reaches, in the order of the type,
+read as nested `natural_maximum`, and `0` where it reaches none; whoever
+checks the certificate computes the bounds again. So
+`NaturalLess(depth(P), level)`, what the level of an invariant owes, holds
+where each bound is below the level, by one certificate. A bound that is a
+binder inside `P`, or a `Mask` at `.Top`, leaves `depth(P)` an atom.
 
 A part of `P` that nothing computes, a type variable, an application of a
 variable, a call that does not reduce, is one more bound, `depth` of that part,

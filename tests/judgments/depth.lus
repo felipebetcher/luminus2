@@ -1,0 +1,30 @@
+// `depth` read by looking at the type (`proofs.md`, Depth).
+
+(ThreadId, Bound, Mask, Kind, Invariant) = std.invariant;
+(Trade) = std.trade;
+(Name) = std.logical;
+
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
+
+// A type that reaches no mask is of depth 0.
+nothing: depth(Tree(Natural)) < 1 = _;
+zero: depth(Pair(Natural, Natural)) == 0 = _;
+
+// A mask at a bound reaches it, through a field and a tuple.
+masked = function (thread: ThreadId) -> depth(Tree(Mask(thread, .At(3)))) < 4 { _ };
+two = function (thread: ThreadId) -> depth(Pair(Mask(thread, .At(2)), Mask(thread, .At(5)))) < 6 { _ };
+largest = function (thread: ThreadId) -> 5 <= depth(Pair(Mask(thread, .At(2)), Mask(thread, .At(5)))) { _ };
+
+// An invariant reaches nothing; a trade its two sides and its bound.
+invariant = function (name: Name, thread: ThreadId) -> depth(Invariant(name, Mask(thread, .At(7)), .Atomic, 8)) == 0 { _ };
+traded = function (thread: ThreadId) -> depth(Trade(Mask(thread, .At(1)), Mask(thread, .At(2)), bound = 4)) < 5 { _ };
+
+// A function type that runs reaches nothing; an erased one its binders and
+// its result.
+runs: depth((make: function (n: Natural) -> Natural)) == 0 = _;
+erased = function (thread: ThreadId) -> depth((make: ghost function (n: Natural) -> Mask(thread, .At(2)))) < 3 { _ };
+
+// A type variable is an atom, which a fact in scope bounds.
+generic = function (T: Type, deep: depth(T) < 3) -> depth(Pair(T, Natural)) < 3 { _ };
+bounded = function (T: Type, thread: ThreadId, deep: depth(T) <= 6) -> depth(Pair(T, Mask(thread, .At(4)))) < 7 { _ };

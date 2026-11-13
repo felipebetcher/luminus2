@@ -456,11 +456,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   by the laws the block states its holes read (`Run::fraction`,
   `Run::fraction_law`, from `Block::rules`), each checked by reading its
   type (`stated_law`), and its functions and orders by their bodies
-  (`stated_fraction_function`, `stated_fraction_order`). A reading lists the calls it read as a
+  (`stated_fraction_function`, `stated_fraction_order`). `depth(P)`
+  (`Known::Depth`) is the nested maximum of the bounds `P` reaches
+  (`judgment.rs`, `reach`), and an atom where `P` reaches only itself, a
+  mask at `.Top` or a bound under a binder of `P`. A reading lists the calls it read as a
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
 - `judgment.rs` is a judgment read off a type, `Objective`, `Splits` and
-  `Capturable`: one walk, which an elaborator runs to search and the
+  `Capturable`, and the bounds of a mask a type reaches, which `depth` is
+  the largest of (`reach`): one walk, which an elaborator runs to search and the
   rule of a decided term to check, asking whoever runs it at each part
   whether a fact holds there (`JudgedFacts`). A `type` met again inside
   its reading holds (coinduction), and so does one met at other type

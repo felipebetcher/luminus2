@@ -1,0 +1,4 @@
+// The names of `library/logical.lus` the compiler reads today, as they are
+// written there.
+
+public external Name: ghost Type;

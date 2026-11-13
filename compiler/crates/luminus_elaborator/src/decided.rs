@@ -434,7 +434,12 @@ fn decided_from(
         Answer::Holds(values) => {
             let undecided = products_broken(&reading, &values);
             let shown = shown(check, &reading, &values);
-            let (code, message) = if undecided {
+            let (code, message) = if reading.depth && !undecided {
+                (
+                    Code::DepthNotBelowLevel,
+                    "the type reaches a mask whose bound is not below the level, or one nothing in scope bounds{shown}",
+                )
+            } else if undecided {
                 (
                     Code::ArithmeticHoleNotDecided,
                     "a product of numbers that are not closed is in play: the goal read with each product as a number of its own fails{shown}, even with the facts of products, but only where a product is not the product of its factors",

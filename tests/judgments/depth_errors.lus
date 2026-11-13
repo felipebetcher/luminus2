@@ -1,0 +1,9 @@
+// What a goal of `depth` refuses (LUS3006).
+
+(ThreadId, Bound, Mask) = std.invariant;
+
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+
+above = function (thread: ThreadId) -> depth(Pair(Mask(thread, .At(2)), Mask(thread, .At(5)))) < 5 { _ }; //~ ERROR LUS3006
+top = function (thread: ThreadId) -> depth(Mask(thread, .Top)) < 9 { _ }; //~ ERROR LUS3006
+open = function (T: Type) -> depth(Pair(T, Natural)) < 3 { _ }; //~ ERROR LUS3006

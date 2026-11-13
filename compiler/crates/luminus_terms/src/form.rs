@@ -396,10 +396,19 @@ pub enum Known {
     /// `Capturable(P)`, a declared former of one type, decided as
     /// `Objective` is but for a declared type of class `tracked`.
     Capturable,
-    /// A declared former of the library whose reading by a judgment is
-    /// not that of its class (`language/proofs.md`, `Splits`,
-    /// `Objective`): the trust boundary its declaration already is.
-    Former { objective: Judged, splits: Judged },
+    /// `depth(P)`, a declared function of one type to the `Natural`: the
+    /// largest bound of a mask the type reaches (`language/proofs.md`,
+    /// Depth), which decided arithmetic reads by reading `P`.
+    Depth { natural: Target },
+    /// A declared former of the library whose reading by a judgment, or
+    /// by `depth`, is not that of its class or of its parameters
+    /// (`language/proofs.md`, Depth, `Splits`, `Objective`): the trust
+    /// boundary its declaration already is.
+    Former {
+        objective: Judged,
+        splits: Judged,
+        depth: Reach,
+    },
     /// `Computes(T, from, to)`, a definition whose body is `equal` at
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
@@ -480,6 +489,22 @@ pub enum Judged {
     At(u8),
 }
 
+/// What a declared former reaches, for `depth` (`Known::Former`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Reach {
+    /// What its arguments that are types reach.
+    Parameters,
+    /// Nothing: an `Invariant`, whose content stands at its own level.
+    Nothing,
+    /// A `Mask`: the bound at this position, a value of a type of two
+    /// constructors, the first of no field, above every level, and the
+    /// second of one `Natural`, the bound it reaches.
+    Mask(u8),
+    /// A `Trade`: what its arguments that are types reach, and the
+    /// `Natural` at this position.
+    Trade(u8),
+}
+
 /// A function of the `Natural` or the `Integer` that decided arithmetic
 /// reads by its rule. A member stated to be one is checked to compute, at
 /// each run of constructors of its operands, what the rule says
@@ -534,6 +559,9 @@ impl Known {
             },
             Self::Computes { equal } => Self::Computes {
                 equal: target(equal),
+            },
+            Self::Depth { natural } => Self::Depth {
+                natural: target(natural),
             },
             Self::Integer { natural } => Self::Integer {
                 natural: target(natural),

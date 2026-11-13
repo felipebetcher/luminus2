@@ -16,7 +16,7 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use luminus_terms::{Class, Computed, Declaration, Judged, Known, Member, Read, Target};
+use luminus_terms::{Class, Computed, Declaration, Judged, Known, Member, Reach, Read, Target};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -133,8 +133,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::Objective | Known::Splits | Known::Capturable => {
                 self.reads_a_property(global)?
             }
-            Known::Former { objective, splits } => {
-                self.is_judged_former(global, [objective, splits])?
+            Known::Former {
+                objective,
+                splits,
+                depth,
+            } => self.is_judged_former(global, [objective, splits], depth)?,
+            Known::Depth { natural } => {
+                let natural = self.companion(global, natural)?;
+                self.is_known(natural, |known| known == Known::Natural)
+                    && self.is_depth(global, natural)?
             }
             Known::Computes { equal } => {
                 let equal = self.companion(global, equal)?;
@@ -972,7 +979,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A declared former of one type.
     /// Whether a member is a declared former that a judgment reads, each
     /// position it names a binder of a sort. O(the binders).
-    fn is_judged_former(&mut self, global: Global, judged: [Judged; 2]) -> Rule<'s, bool, R> {
+    fn is_judged_former(
+        &mut self,
+        global: Global,
+        judged: [Judged; 2],
+        depth: Reach,
+    ) -> Rule<'s, bool, R> {
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::External { .. })
@@ -1002,7 +1014,75 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
             }
         }
-        Ok(true)
+        match depth {
+            Reach::Parameters | Reach::Nothing => Ok(true),
+            Reach::Mask(position) => match binders.get(usize::from(position)) {
+                Some(&binder) => self.is_bound(binder),
+                None => Ok(false),
+            },
+            Reach::Trade(position) => match binders.get(usize::from(position)) {
+                Some(&binder) => Ok(self.known_head(binder)? == Some(Known::Natural)),
+                None => Ok(false),
+            },
+        }
+    }
+
+    /// Whether a type is a `type` of two constructors, the first of no
+    /// field and the second of one `Natural`: the bound of a mask.
+    fn is_bound(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.state.declaration(&self.run, node.global(), Part::Kind),
+            Some(Declaration::Former { .. })
+        ) {
+            return Ok(false);
+        }
+        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        let [above, at] = constructors[..] else {
+            return Ok(false);
+        };
+        let (above, _) = self.fields_of(node, above)?;
+        if above.is_some_and(|telescope| telescope.given() < telescope.count()) {
+            return Ok(false);
+        }
+        let (Some(mut at), _) = self.fields_of(node, at)? else {
+            return Ok(false);
+        };
+        if at.count() - at.given() != 1 {
+            return Ok(false);
+        }
+        let field = self.parameter(&at)?;
+        let natural = self.known_head(field)? == Some(Known::Natural);
+        self.bind(&mut at)?;
+        Ok(natural)
+    }
+
+    /// Whether a member is a declared function of one type to `natural`.
+    /// O(1).
+    fn is_depth(&mut self, global: Global, natural: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(types[0])?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        Ok(match self.weak_head(result)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                node.arguments.is_none() && self.state.same_global(node.global(), natural)
+            }
+            _ => false,
+        })
     }
 
     /// Whether a member is a declared former of one type to a sort, as
