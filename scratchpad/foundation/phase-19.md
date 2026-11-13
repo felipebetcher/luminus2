@@ -201,3 +201,44 @@ closure.**
   branch; casts through constructors.
 - `tests/arithmetic/`: goals that hold only with group 2.
 - The library: the count above, each one left and what it waits for.
+
+## The coordinator's answer
+
+Build A to C in this session. Write a program for each of the two casts
+README Open holds, and build it or say why the language refuses it.
+Weigh the cycle `x == .Successor(x)` against Agda's unifier, which
+refutes it.
+
+## What is built
+
+- **The closure** (`7ade845`): `luminus_decide/closure.rs`, the reading
+  and the proof in `luminus_elaborator/equality.rs`, the proof writer in
+  `luminus_kernel/writer/proof.rs`. Goals `Equal` at any type, `Empty`
+  and `Not(Equal)`; constructors taken apart and disjoint; differences;
+  numbers inside calls asked of the arithmetic.
+- **The cycle is a contradiction.** The kernel's unification already
+  refutes `x == .C(.. x ..)` (the cycle rule of Cockx, Devriese and
+  Piessens), so the closure only finds the cycle and writes `x == t[x]`,
+  refuted by `match` inside a function of `x`, where `x` is a variable.
+  It is no new trust and makes writable what a program could only state
+  by a lemma proved by induction. `proofs.md` says so.
+- **Group 2 of the hypotheses the checker makes** (`67e5e55`), asked
+  only where the problem is not refuted without it: it only adds facts,
+  so it changes no answer, and the library run keeps its time.
+- **Congruence where a proposition reads an argument that differs**,
+  over the tuple of the arguments and the propositions; tuples and
+  records read as constructors at their fields; a field of a value that
+  waits a head of its own.
+- **Equal types and quotients** (`0103c7b`): the cast decides the
+  equation of a pair of any type; `respected` takes the decided hole.
+  The cast on a constructor of an indexed type keeps waiting: the same
+  computation is written through a `match` on the proof
+  (`tests/equality/casts_open.lus`). The waiting cast between function
+  types is compared by calling both, which a program now shows.
+
+The library: 184 errors before the phase, 156 after, in the same time
+(40 s). Every equality hole of `logical.lus` passes, and the refutations
+of `rationals.lus` 630 and of seven `.Nan` branches of `rounding.lus`.
+`rounding.lus` 3274 waits on its lemma at 2591, which the kernel refuses
+(LUS7001, FieldCount, before this phase). `logical.lus` 2147 is a
+hand-written chain now reached because the statements before it pass.
