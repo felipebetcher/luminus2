@@ -336,11 +336,9 @@ pub(crate) struct Record {
     /// parameters given; none for a constructor with no binder.
     pub(crate) telescope: Option<Telescope>,
     pub(crate) parameters: u32,
-    /// The constructor as the mention of the type reads it, at the
-    /// instance and the site of the former it was found from and at its
-    /// parameters; none for a tuple type. A record found through the row
-    /// of an `Equal` is of the type the row stands for, so its
-    /// constructor is never read where the `Equal` was mentioned.
+    /// The constructor, read where the former it was found from is
+    /// (`State::constructor_mentions`), at its parameters; none for a
+    /// tuple type.
     pub(crate) constructor: Option<RigidNode>,
 }
 
@@ -588,7 +586,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         // A class of a quotient is no record: only a `match` reads its
         // value.
-        if self.is_known(former.global, |known| {
+        if self.is_known(former.global(), |known| {
             matches!(known, luminus_terms::Known::Quotient { .. })
         }) {
             return Ok(None);
@@ -611,7 +609,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, former.global, Part::Kind)
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
@@ -620,17 +619,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if former.arguments.map_or(0, |given| given.count) != parameters {
             return Ok(None);
         }
-        let [constructor] = self.state.constructors(&self.run, former.global)[..] else {
+        let [mention] = self.state.constructor_mentions(&self.run, former.mention)[..] else {
             return Ok(None);
         };
         let constructor = RigidNode {
-            global: Global {
-                source: former.global.source,
-                member: constructor,
-            },
-            ..former
+            mention,
+            arguments: former.arguments,
         };
-        let (telescope, _) = self.fields_of(former, constructor.global)?;
+        let (telescope, _) = self.fields_of(former, mention)?;
         Ok(Some(Record {
             telescope,
             parameters,
@@ -687,14 +683,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn side_telescope(
         &mut self,
         type_: Value<R::Unknown>,
-        constructor: Option<Global>,
+        constructor: Option<u32>,
     ) -> Result<(Telescope, u32), Wrong> {
         match (self.weak_head(type_)?, constructor) {
             (Value::FunctionType(closure) | Value::TupleType(closure), None) => {
                 Ok((self.telescope_of(closure)?, 0))
             }
-            (Value::Rigid(rigid), Some(constructor)) => {
+            (Value::Rigid(rigid), Some(number)) => {
                 let node = self.state.region.rigids[rigid.0];
+                let constructor = self
+                    .state
+                    .constructor_mention(&self.run, node.mention, number as usize)
+                    .ok_or(Wrong::Malformed)?;
                 let telescope = self.fields_of(node, constructor)?.0;
                 let telescope = telescope.ok_or(Wrong::Malformed)?;
                 Ok((telescope, telescope.given))
@@ -1042,8 +1042,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         site: Option<Site>,
     ) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
-        let global = self.state.resolve(&self.run, root, target);
-        let type_ = self.state.declared_type(&self.run, global, root, site)?;
+        let mention = self.state.mention_of(&self.run, root, target, site)?;
+        let global = mention.global();
+        let type_ = self.state.declared_type(&self.run, mention)?;
         if self.count.erased == 0
             && let Value::FunctionType(closure) = self.weak_head(type_)?
         {
@@ -1287,14 +1288,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
             return Ok(None);
         };
-        let global = self.state.region.rigids[rigid.0].global;
+        let global = self.state.region.rigids[rigid.0].global();
         Ok(
             match self.state.declaration(&self.run, global, Part::Kind) {
-                Some(Declaration::Constructor { former, .. }) => {
-                    let former = Global {
-                        source: global.source,
-                        member: former,
-                    };
+                Some(Declaration::Constructor { .. }) => {
+                    let former = self
+                        .state
+                        .former_of(&self.run, global)
+                        .ok_or(Wrong::Malformed)?;
                     let parameters = self.state.parameters(&self.run, former)?;
                     Some(Builds::Constructor { parameters })
                 }
@@ -1522,13 +1523,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         let arguments = node.arguments.unwrap_or(Arguments::NONE);
-        Ok(match self.known_name(node.global) {
+        Ok(match self.known_name(node.global()) {
             Some(Known::Natural) => Numeric::Natural,
             Some(Known::Integer { .. }) => Numeric::Integer,
             Some(Known::FixedInteger { sign, width }) if arguments.count == 2 => {
                 let mut numbers = [None; 2];
                 for (position, of) in [(0, sign), (1, width)] {
-                    let of = self.companion(node.global, of)?;
+                    let of = self.companion(node.global(), of)?;
                     let argument = self
                         .state
                         .region
@@ -1537,16 +1538,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let argument = self.weak_head(argument)?;
                     if let Value::Rigid(written) = argument {
                         let written = self.state.region.rigids[written.0];
-                        if let Some(Declaration::Constructor { former, number, .. }) = self
+                        if let Some(Declaration::Constructor { number, .. }) = self
                             .state
-                            .declaration(&self.run, written.global, Part::Kind)
-                            && self.state.same_global(
-                                Global {
-                                    source: written.global.source,
-                                    member: former,
-                                },
-                                of,
-                            )
+                            .declaration(&self.run, written.global(), Part::Kind)
+                            && let Some(former) = self.state.former_of(&self.run, written.global())
+                            && self.state.same_global(former, of)
                         {
                             numbers[position as usize] = Some(number);
                         }
@@ -1573,7 +1569,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         if !matches!(
-            self.known_name(node.global),
+            self.known_name(node.global()),
             Some(Known::FixedInteger { .. })
         ) {
             return Ok(None);
@@ -1693,23 +1689,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             other => return Err(self.refuse(other, Wrong::ListUnexpected).into()),
         };
         let (Some(Known::List), Some(parameters)) =
-            (self.known_name(rigid.global), rigid.arguments)
+            (self.known_name(rigid.global()), rigid.arguments)
         else {
             return Err(self.refuse(head, Wrong::ListUnexpected).into());
         };
-        let prepend = *self
+        let prepend = self
             .state
-            .constructors(&self.run, rigid.global)
-            .get(1)
+            .constructor_mention(&self.run, rigid.mention, 1)
             .ok_or(Wrong::Malformed)
             .map_err(refusal)?;
-        let prepend = Global {
-            source: rigid.global.source,
-            member: prepend,
-        };
         let declared = self
             .state
-            .declared_type(&self.run, prepend, rigid.at, rigid.site)
+            .declared_type(&self.run, prepend)
             .map_err(refusal)?;
         let mut telescope = self.telescope(declared)?;
         let of = self
@@ -1847,11 +1838,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(constructor) = record.constructor {
             if inside
                 .iter()
-                .any(|other| self.state.same_global(*other, constructor.global))
+                .any(|other| self.state.same_global(*other, constructor.global()))
             {
                 return Ok(None);
             }
-            inside.push(constructor.global);
+            inside.push(constructor.global());
         }
         let mut whole = true;
         for _ in 0..record.fields() {

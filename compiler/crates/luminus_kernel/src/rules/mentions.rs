@@ -266,7 +266,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::Rigid(rigid) => {
                 let rigid = check.state.region.rigids[rigid.0];
-                if (walk.sought)(Met::Global(rigid.global)) {
+                if (walk.sought)(Met::Global(rigid.global())) {
                     return Ok(found(under_constructors));
                 }
                 let Some(arguments) = rigid.arguments else {
@@ -277,13 +277,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let (from, fields_from) =
                     match check
                         .state
-                        .declaration(&check.run, rigid.global, Part::Kind)
+                        .declaration(&check.run, rigid.global(), Part::Kind)
                     {
-                        Some(Declaration::Constructor { former, .. }) => {
-                            let former = Global {
-                                source: rigid.global.source,
-                                member: former,
-                            };
+                        Some(Declaration::Constructor { .. }) => {
+                            let former = check
+                                .state
+                                .former_of(&check.run, rigid.global())
+                                .ok_or(Wrong::Malformed)?;
                             let parameters = check.state.parameters(&check.run, former)?;
                             (if walk.values_only { parameters } else { 0 }, parameters)
                         }
@@ -346,8 +346,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             (walk.sought)(Met::Unknown(unknown));
                             Mentions::Waits(unknown)
                         }
-                        Head::Definition { global, .. } => {
-                            if (walk.sought)(Met::Global(global)) {
+                        Head::Definition(mention) => {
+                            if (walk.sought)(Met::Global(mention.global())) {
                                 Mentions::Somewhere
                             } else {
                                 Mentions::No

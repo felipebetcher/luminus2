@@ -94,18 +94,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         continue;
                     };
                     let (telescope, parameters) =
-                        match self.state.declaration(&self.run, node.global, Part::Kind) {
-                            Some(Declaration::Constructor { former, .. }) => {
-                                let type_ = self.state.declared_type(
-                                    &self.run,
-                                    node.global,
-                                    node.at,
-                                    node.site,
-                                )?;
-                                let former = crate::rules::value::Global {
-                                    source: node.global.source,
-                                    member: former,
-                                };
+                        match self.state.declaration(&self.run, node.global(), Part::Kind) {
+                            Some(Declaration::Constructor { .. }) => {
+                                let type_ = self.state.declared_type(&self.run, node.mention)?;
+                                let former = self
+                                    .state
+                                    .former_of(&self.run, node.global())
+                                    .ok_or(Wrong::Malformed)?;
                                 let parameters =
                                     match self.state.declaration(&self.run, former, Part::Kind) {
                                         Some(Declaration::Former { parameters, .. }) => parameters,
@@ -117,8 +112,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             // equation there: what it gives is not known.
                             Some(Declaration::External { .. }) if !self.gives_a_type(node)? => {
                                 return Ok(Some(StuckAt::Member {
-                                    own: self.state.block_of(node.global).is_none(),
-                                    member: node.global.member,
+                                    own: self.state.block_of(node.global()).is_none(),
+                                    member: node.global().member,
                                 }));
                             }
                             // A type is compared by its arguments.
@@ -155,14 +150,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 }));
                             }
                         }
-                        (Head::Definition { global, .. }, Some(_)) => {
+                        (Head::Definition(mention), Some(_)) => {
+                            let global = mention.global();
                             return Ok(Some(StuckAt::Member {
                                 own: self.state.block_of(global).is_none(),
                                 member: global.member,
                             }));
                         }
                         (Head::Member(rigid), _) => {
-                            let global = self.state.region.rigids[rigid.0].global;
+                            let global = self.state.region.rigids[rigid.0].global();
                             return Ok(Some(StuckAt::Member {
                                 own: self.state.block_of(global).is_none(),
                                 member: global.member,
@@ -223,9 +219,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a declared member gives a type: the result of its type,
     /// under a variable for each binder, is a sort. O(the binders).
     fn gives_a_type(&mut self, node: crate::rules::value::RigidNode) -> Rule<'s, bool, R> {
-        let type_ = self
-            .state
-            .declared_type(&self.run, node.global, node.at, node.site)?;
+        let type_ = self.state.declared_type(&self.run, node.mention)?;
         Ok(self.chosen_at_compile_time(type_)?
             && matches!(self.weak_head(type_)?, Value::FunctionType(_)))
     }

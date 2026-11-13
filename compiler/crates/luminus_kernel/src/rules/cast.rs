@@ -169,22 +169,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         to_type: Value<R::Unknown>,
         value: Value<R::Unknown>,
     ) -> Answer<Option<Value<R::Unknown>>> {
-        if !self.state.same_global(from.global, to.global) {
+        if !self.state.same_global(from.global(), to.global()) {
             return Ok(None);
         }
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, from.global, Part::Kind)
+            self.state.declaration(&self.run, from.global(), Part::Kind)
         else {
             return Ok(None);
         };
         let value = self.weak_head(value)?;
-        let Some((written, _)) = self.state.constructor_of(&self.run, value)? else {
+        let Some((written, number)) = self.state.constructor_of(&self.run, value)? else {
             return Ok(None);
         };
         let given = written.arguments.unwrap_or(Arguments::NONE);
         let seen_at = to.arguments.unwrap_or(Arguments::NONE);
-        let (source, _) = self.fields_of(from, written.global)?;
-        let (target, _) = self.fields_of(to, written.global)?;
+        let number = number as usize;
+        let (Some(at_from), Some(at_to)) = (
+            self.state
+                .constructor_mention(&self.run, from.mention, number),
+            self.state
+                .constructor_mention(&self.run, to.mention, number),
+        ) else {
+            return Err(Wrong::Malformed);
+        };
+        let (source, _) = self.fields_of(from, at_from)?;
+        let (target, _) = self.fields_of(to, at_to)?;
         let arguments = self.state.region.reserve(given.count as usize);
         for parameter in 0..parameters {
             let of_type = self.state.region.value(seen_at.start + parameter);
@@ -214,10 +223,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if seen_at.count > parameters {
             let gives = match result {
                 Some(result) => result,
-                None => {
-                    self.state
-                        .declared_type(&self.run, written.global, written.at, written.site)?
-                }
+                None => self.state.declared_type(&self.run, written.mention)?,
             };
             if !self.converts_as_it_stands(gives, to_type)? {
                 return Ok(None);

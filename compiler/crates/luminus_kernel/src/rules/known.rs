@@ -39,7 +39,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                Ok(self.known_name(node.global) == Some(Known::Unit))
+                Ok(self.known_name(node.global()) == Some(Known::Unit))
             }
             other => match self.state.flexible(other) {
                 Some(unknown) => Err(Refusal::Stuck(unknown)),
@@ -58,7 +58,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(match self.weak_head(type_)? {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                self.known_name(node.global)
+                self.known_name(node.global())
             }
             _ => None,
         })
@@ -76,14 +76,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A known former alone, as a value: the mention of it by a rule,
-    /// read where `at` reads.
-    pub(crate) fn known_value(&mut self, global: Global, at: Instance) -> Value<R::Unknown> {
-        self.state.region.rigid(RigidNode {
-            global,
-            at,
-            site: None,
+    /// read under the reading `at` (`State::unsited`).
+    pub(crate) fn known_value(
+        &mut self,
+        global: Global,
+        at: Instance,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let mention = self.state.unsited(global, at)?;
+        Ok(self.state.region.rigid(RigidNode {
+            mention,
             arguments: None,
-        })
+        }))
     }
 
     /// Checks that a member of the block in work has the shape of the
@@ -165,8 +168,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `.Zero` and `.Successor` (`numbers.rs`), each compared on
     /// variables by conversion while nothing is computed in binary.
     fn stated_computed(&mut self, global: Global, computed: Computed) -> Rule<'s, bool, R> {
-        let root = self.state.root;
-        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let type_ = self.state.type_by_rule(&self.run, global)?;
         if let Computed::NaturalOf { fixed, .. } | Computed::IntegerOf { fixed, .. } = computed {
             // Declared, from an integer of a fixed type to its number.
             let (result, of) = match computed {
@@ -222,13 +224,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(false);
                     }
                     // The first constructor of the sign, with no argument.
-                    let Some(&unsigned) = self.state.constructors(&self.run, sign).first() else {
+                    let sign = self.state.by_rule(sign)?;
+                    let Some(unsigned) = self.state.constructor_mention(&self.run, sign, 0) else {
                         return Ok(false);
                     };
-                    let unsigned = self.state.bare(Global {
-                        source: sign.source,
-                        member: unsigned,
+                    let unsigned = self.state.region.rigid(RigidNode {
+                        mention: unsigned,
+                        arguments: None,
                     });
+                    let Value::Rigid(unsigned) = unsigned else {
+                        return Err(Wrong::Malformed.into());
+                    };
                     [Value::Rigid(unsigned), variables[0]]
                 }
             };
@@ -271,9 +277,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let of = check.companion(sum, of)?;
             Ok(check.state.same_global(of, natural).then_some(sum))
         };
-        let of = self.state.bare(natural);
+        let of = self.state.bare(natural)?;
         let type_ = Value::Rigid(of);
-        let function = self.state.defined(global);
+        let function = self.state.defined(global)?;
         let zero = self.state.constructed(&self.run, of, 0, Arguments::NONE)?;
         let next = |check: &mut Self, value| {
             let arguments = check.state.run_of(&[value]);
@@ -325,7 +331,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
-                let sum = self.state.defined(sum);
+                let sum = self.state.defined(sum)?;
                 equations.push((at(self, function, &[zero, b])?, zero));
                 let inner = at(self, function, &[a, b])?;
                 equations.push((
@@ -340,7 +346,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if !self.is_bare(result, natural)? {
                     return Ok(false);
                 }
-                let sum = self.state.defined(sum);
+                let sum = self.state.defined(sum)?;
                 equations.push((at(self, function, &[zero])?, next(self, zero)?));
                 let inner = at(self, function, &[a])?;
                 equations.push((
@@ -391,7 +397,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 {
                     return Ok(false);
                 }
-                let (unit, empty) = (self.bare_type(unit), self.bare_type(empty));
+                let (unit, empty) = (self.bare_type(unit)?, self.bare_type(empty)?);
                 equations.push((at(self, function, &[zero, b])?, unit));
                 equations.push((at(self, function, &[after_a, zero])?, empty));
                 equations.push((
@@ -413,7 +419,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 {
                     return Ok(false);
                 }
-                let integer = self.state.bare(integer);
+                let integer = self.state.bare(integer)?;
                 let signed = |check: &mut Self, constructor, value| {
                     let arguments = check.state.run_of(&[value]);
                     check
@@ -438,7 +444,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A `type` of no binder as a value, mentioned by a rule.
-    fn bare_type(&mut self, global: Global) -> Value<R::Unknown> {
+    fn bare_type(&mut self, global: Global) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
         self.known_value(global, root)
     }
@@ -556,8 +562,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(false);
         }
-        let root = self.state.root;
-        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let type_ = self.state.type_by_rule(&self.run, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 2)? else {
             return Ok(false);
         };
@@ -576,8 +581,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(None);
         };
-        let root = self.state.root;
-        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let type_ = self.state.type_by_rule(&self.run, global)?;
         Ok(Some((type_, parameters)))
     }
 
@@ -593,17 +597,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     fn constructor_types(&mut self, former: Global) -> Rule<'s, Vec<Value<R::Unknown>>, R> {
-        let root = self.state.root;
         let mut types = Vec::new();
-        for member in self.state.constructors(&self.run, former) {
-            let constructor = Global {
-                source: former.source,
-                member,
-            };
-            types.push(
-                self.state
-                    .declared_type(&self.run, constructor, root, None)?,
-            );
+        for constructor in self.state.constructor_globals(&self.run, former) {
+            types.push(self.state.type_by_rule(&self.run, constructor)?);
         }
         Ok(types)
     }
@@ -639,8 +635,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(false);
         };
-        let root = self.state.root;
-        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let type_ = self.state.type_by_rule(&self.run, global)?;
         let Some((_, variables, result)) = self.opened_binders(type_, 3)? else {
             return Ok(false);
         };
@@ -715,7 +710,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let given = rigid
             .arguments
             .unwrap_or(crate::rules::value::Arguments::NONE);
-        if !self.state.same_global(rigid.global, former) || given.count() != arguments.len() {
+        if !self.state.same_global(rigid.global(), former) || given.count() != arguments.len() {
             return Ok(false);
         }
         for (position, argument) in arguments.iter().enumerate() {
@@ -874,10 +869,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // The `objective` of the two formers is of one type, since a row
         // of `Equal` hands the one to the other.
-        let root = self.state.root;
-        let of_equivalent = self
-            .state
-            .declared_type(&self.run, equivalent, root, None)?;
+        let of_equivalent = self.state.type_by_rule(&self.run, equivalent)?;
         let mut telescope = self.telescope(of_equivalent)?;
         self.give(&mut telescope, variables[0])?;
         self.give(&mut telescope, variables[1])?;
@@ -905,8 +897,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(false);
         }
-        let root = self.state.root;
-        let type_ = self.state.declared_type(&self.run, global, root, None)?;
+        let type_ = self.state.type_by_rule(&self.run, global)?;
         let Some((types, _, result)) = self.opened_binders(type_, 1)? else {
             return Ok(false);
         };

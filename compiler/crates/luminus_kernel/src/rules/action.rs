@@ -136,8 +136,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 {
                     return Ok(Some(*known));
                 }
-                let root = self.state.root;
-                let type_ = self.state.declared_type(&self.run, global, root, None)?;
+                let type_ = self.state.type_by_rule(&self.run, global)?;
                 let acts = match self.weak_head(type_)? {
                     Value::FunctionType(_) => self.takes_or_gives_used_once(type_)?,
                     _ => false,
@@ -260,7 +259,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 },
                 Value::Neutral(neutral) => {
                     let node = self.state.region.neutrals[neutral.0];
-                    if let (Head::Definition { global, .. }, None) = (node.head, node.elimination) {
+                    if let (Head::Definition(mention), None) = (node.head, node.elimination) {
+                        let global = mention.global();
                         return Ok(match self.acts_of(global)? {
                             Some(true) => Verdict::NoTerm,
                             Some(false) => Verdict::Term,
@@ -473,7 +473,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 let Some(Declaration::Former { parameters, .. }) =
-                    self.state.declaration(&self.run, node.global, Part::Kind)
+                    self.state.declaration(&self.run, node.global(), Part::Kind)
                 else {
                     return Ok(false);
                 };
@@ -483,26 +483,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     else {
                         continue;
                     };
-                    if self.state.same_global(global, node.global) {
+                    if self.state.same_global(global, node.global()) {
                         return Ok(!self.same_arguments(arguments, node.arguments, parameters)?);
                     }
                 }
                 self.codes_inside.push(crate::rules::class::Inside::Former(
-                    node.global,
+                    node.global(),
                     node.arguments,
                 ));
-                let constructors = self.state.constructors(&self.run, node.global);
+                let constructors = self.state.constructor_mentions(&self.run, node.mention);
                 let parameters = node
                     .arguments
                     .unwrap_or(crate::rules::value::Arguments::NONE);
                 for constructor in constructors {
-                    let constructor = Global {
-                        source: node.global.source,
-                        member: constructor,
-                    };
-                    let declared =
-                        self.state
-                            .declared_type(&self.run, constructor, node.at, node.site)?;
+                    let declared = self.state.declared_type(&self.run, constructor)?;
                     let Value::FunctionType(closure) = self.weak_head(declared)? else {
                         continue;
                     };

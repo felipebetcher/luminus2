@@ -315,6 +315,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   level, as the type of an unknown. A comparison that is tried and may be
   given up marks the facts kept (`Run::facts_mark`) and gives them back
   (`facts_undo`) with the pairs found equal since.
+- A value of a mention, a rigid or the head of a definition, holds a
+  `Mention`: the member and the reading of its block, the instance its
+  type and its body are read at (`value.rs`). The block is said once, by
+  the reading. A mention is made from a term (`State::mention_of`), by a
+  rule at no site (`by_rule`, `unsited`), or from a mention of the same
+  block and a member its declarations name (`constructor_mentions`,
+  `former_mention`), so no member is held beside the reading of another
+  block. Quote writes the site of a mention from its reading alone
+  (`written_site`). A `Global` pairs a member with its block only where
+  a target is resolved or a declaration of the block names it
+  (`luminus_cli/tests/structure.rs`).
 - `facts.rs` is what the kernel's run does with a fact: it keeps it, by
   the paths of its ends, and what it kept is what the block states once
   it is typed (`Kernel::admit`). The facts are derived; the ranks are

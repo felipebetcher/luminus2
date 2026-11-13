@@ -22,18 +22,18 @@ use crate::rules::evaluate::Arm;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typing::{Names, Telescope};
 use crate::rules::value::{
-    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Global, Head, Instance,
-    Literal, LiteralNode, Local, Neutral, Value,
+    Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, Head, Instance, Literal,
+    LiteralNode, Local, Neutral, Value,
 };
 
-/// A member mentioned at a site of a reading of a block.
+/// A member as a mention reads it: its block and the reading of that
+/// block (`value.rs`, `Mention`).
 #[derive(Clone, Copy, Debug)]
 pub struct Mentioned<'s> {
     /// The block of the member; none for the block in work.
     pub block: Option<&'s Arc<Block>>,
     pub member: Member,
-    pub at: Instance,
-    pub site: Option<Site>,
+    pub reading: Instance,
 }
 
 /// The body of a branch, and the variables of its hypotheses.
@@ -282,12 +282,11 @@ pub enum DefaultShape<U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
-    fn mentioned(&self, global: Global, at: Instance, site: Option<Site>) -> Mentioned<'s> {
+    fn mentioned(&self, mention: crate::rules::value::Mention) -> Mentioned<'s> {
         Mentioned {
-            block: self.state.block_of(global),
-            member: global.member,
-            at,
-            site,
+            block: self.state.block_of(mention.global()),
+            member: mention.global().member,
+            reading: mention.reading(),
         }
     }
 
@@ -323,10 +322,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Tuple(tuple) => Shape::Tuple(self.state.region.tuples[tuple.0].fields),
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
-                Shape::Rigid(
-                    self.mentioned(node.global, node.at, node.site),
-                    node.arguments,
-                )
+                Shape::Rigid(self.mentioned(node.mention), node.arguments)
             }
             Value::Local(local) => Shape::Local(local),
             Value::Unknown(flexible) => {
@@ -386,9 +382,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         environment,
                     }
                 }
-                Head::Definition { global, at, site } => {
-                    HeadShape::Definition(self.mentioned(global, at, site))
-                }
+                Head::Definition(mention) => HeadShape::Definition(self.mentioned(mention)),
                 Head::Cast(cast) => {
                     let cast = self.state.region.casts[cast.0];
                     HeadShape::Cast {
@@ -614,7 +608,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn declared_type_of(&mut self, target: Target) -> Result<Value<R::Unknown>, Wrong> {
         let root = self.state.root;
         let global = self.state.resolve(&self.run, root, target);
-        self.state.declared_type(&self.run, global, root, None)
+        self.state.type_by_rule(&self.run, global)
     }
 
     /// What each binder of a telescope, given or not, writes beside its
@@ -1310,15 +1304,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Some(type_) => match self.weak_head(type_)? {
                         Value::Rigid(former) => {
                             let former = self.state.region.rigids[former.0];
-                            let constructors = self.state.constructors(&self.run, former.global);
-                            match constructors.get(constructor as usize) {
-                                Some(&member) => {
-                                    let global = Global {
-                                        source: former.global.source,
-                                        member,
-                                    };
-                                    self.fields_of(former, global)?.0
-                                }
+                            match self.state.constructor_mention(
+                                &self.run,
+                                former.mention,
+                                constructor as usize,
+                            ) {
+                                Some(mention) => self.fields_of(former, mention)?.0,
                                 None => None,
                             }
                         }

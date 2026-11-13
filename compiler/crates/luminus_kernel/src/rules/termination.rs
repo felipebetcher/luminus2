@@ -466,10 +466,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let node = self.state.region.neutrals[neutral.0];
-        let (Head::Definition { global, .. }, None, None) = (node.head, node.of, node.elimination)
+        let (Head::Definition(definition), None, None) = (node.head, node.of, node.elimination)
         else {
             return Ok(None);
         };
+        let global = definition.global();
         let of_mention = self.state.block_of(global).is_none()
             && self.recursion.mentions[mention].callee == global.member;
         Ok(of_mention.then_some(mention))

@@ -32,7 +32,7 @@ use luminus_terms::{Computed, Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::numbers::Layer;
 use crate::rules::run::{Conversion, Part, Run, Wrong};
-use crate::rules::value::{Global, LiteralNode, Value};
+use crate::rules::value::{LiteralNode, Value};
 
 /// An integer: a magnitude, and whether it is below zero. Zero is never
 /// negative.
@@ -224,15 +224,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return None;
         };
         let node = self.state.region.rigids[rigid.0];
-        let Declaration::Constructor { former, number, .. } =
-            self.state.declaration(&self.run, node.global, Part::Kind)?
+        let Declaration::Constructor { number, .. } =
+            self.state
+                .declaration(&self.run, node.global(), Part::Kind)?
         else {
             return None;
         };
-        let former = Global {
-            source: node.global.source,
-            member: former,
-        };
+        let former = self.state.former_of(&self.run, node.global())?;
         if !matches!(self.known_name(former), Some(Known::Integer { .. })) {
             return None;
         }

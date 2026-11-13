@@ -47,7 +47,7 @@ use luminus_terms::{Computed, Declaration, Known};
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Run, Wrong};
 use crate::rules::typing::Numeric;
-use crate::rules::value::{Elimination, Global, Head, LiteralNode, Neutral, Value};
+use crate::rules::value::{Elimination, Head, LiteralNode, Neutral, Value};
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// A value that waits on a call of a declared function whose result
@@ -138,14 +138,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         runs: &[crate::rules::value::Arguments],
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         if !matches!(
-            self.state.declaration(&self.run, member.global, Part::Kind),
+            self.state
+                .declaration(&self.run, member.global(), Part::Kind),
             Some(Declaration::External { .. })
         ) {
             return Ok(None);
         }
-        let type_ = self
-            .state
-            .declared_type(&self.run, member.global, member.at, member.site)?;
+        let type_ = self.state.declared_type(&self.run, member.mention)?;
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };
@@ -266,16 +265,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let former = self.state.region.rigids[of.0];
-        let constructors = self.state.constructors(&self.run, former.global).to_vec();
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         if constructors.len() != 2 {
             return Ok(None);
         }
-        let parameters = self.state.parameters(&self.run, former.global)?;
-        for (number, member) in constructors.into_iter().enumerate() {
-            let constructor = Global {
-                source: former.global.source,
-                member,
-            };
+        let parameters = self.state.parameters(&self.run, former.global())?;
+        for (number, constructor) in constructors.into_iter().enumerate() {
             let (Some(telescope), _) = self.fields_of(former, constructor)? else {
                 return Ok(None);
             };
@@ -320,7 +315,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn proved_closed(&mut self, proposition: Value<R::Unknown>) -> Result<bool, Wrong> {
         if let Value::Rigid(rigid) = self.weak_head(proposition)? {
             let node = self.state.region.rigids[rigid.0];
-            if matches!(self.known_name(node.global), Some(Known::Unit)) {
+            if matches!(self.known_name(node.global()), Some(Known::Unit)) {
                 return Ok(true);
             }
         }
@@ -372,11 +367,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         let node = self.state.region.neutrals[neutral.0];
-        let (Head::Definition { global, .. }, Some(of), Some(Elimination::Apply(arguments))) =
+        let (Head::Definition(mention), Some(of), Some(Elimination::Apply(arguments))) =
             (node.head, node.of, node.elimination)
         else {
             return Ok(false);
         };
+        let global = mention.global();
         let below = self.state.region.neutrals[of.0];
         if below.of.is_some() || below.elimination.is_some() || arguments.count != 2 {
             return Ok(false);
@@ -424,7 +420,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         else {
             return Ok(false);
         };
-        let global = self.state.region.rigids[rigid.0].global;
+        let global = self.state.region.rigids[rigid.0].global();
         if !matches!(
             self.known_name(global),
             Some(Known::Computed(

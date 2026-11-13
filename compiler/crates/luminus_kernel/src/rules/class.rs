@@ -388,7 +388,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let node = self.state.region.rigids[rigid.0];
                 match self.stated_class(node)? {
                     Some(class) => Ok(TypeClass {
-                        token: class == Class::Tracked && self.is_token_former(node.global)?,
+                        token: class == Class::Tracked && self.is_token_former(node.global())?,
                         ..TypeClass::stated(class)
                     }),
                     None => self.class_by_fields(node),
@@ -430,8 +430,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(false);
         }
-        let root = self.state.root;
-        let declared = self.state.declared_type(&self.run, global, root, None)?;
+        let declared = self.state.type_by_rule(&self.run, global)?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
         }
@@ -464,9 +463,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
     fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
-        let declared = self
-            .state
-            .declared_type(&self.run, node.global, node.at, node.site)?;
+        let declared = self.state.declared_type(&self.run, node.mention)?;
         let result = match node.arguments {
             None => declared,
             Some(arguments) => {
@@ -486,9 +483,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the fields of a `type` give it, at its arguments.
     fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
-        let own = self.state.own(node.global);
+        let own = self.state.own(node.global());
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, node.global, Part::Kind)
+            self.state.declaration(&self.run, node.global(), Part::Kind)
         else {
             // A declared type that writes bare `Type` is refused where it
             // is declared; until then nothing is known of it. A `type`
@@ -502,13 +499,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         // The constructors so far give a class that the later ones may
         // raise.
-        self.class_unwhole |= own && !self.run.former_whole(node.global.member);
+        self.class_unwhole |= own && !self.run.former_whole(node.global().member);
         for at in 0..self.classes_inside.len() {
             let Inside::Former(global, arguments) = self.classes_inside[at] else {
                 continue;
             };
             // The fields of a `type` see its parameters and no index.
-            if self.state.same_global(global, node.global)
+            if self.state.same_global(global, node.global())
                 && self.same_instance(arguments, node.arguments, parameters)?
             {
                 self.class_met_again = self.class_met_again.min(at);
@@ -517,7 +514,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let depth = self.classes_inside.len();
         self.classes_inside
-            .push(Inside::Former(node.global, node.arguments));
+            .push(Inside::Former(node.global(), node.arguments));
         let class = self.constructors_class(node);
         self.classes_inside.truncate(depth);
         if self.class_met_again >= depth {
@@ -527,18 +524,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     fn constructors_class(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
-        let constructors = self.state.constructors(&self.run, node.global);
+        let constructors = self.state.constructor_mentions(&self.run, node.mention);
         let mut class = TypeClass::GHOST;
         for &constructor in &constructors {
-            let constructor = Global {
-                source: node.global.source,
-                member: constructor,
-            };
             if let (Some(telescope), _) = self.fields_of(node, constructor)? {
                 class = self.fields_class(telescope, class)?;
             }
         }
-        if self.needs_tag(node.global)? {
+        if self.needs_tag(node.global())? {
             class.in_program = class.in_program.max(class.used_once);
         }
         Ok(class)
@@ -688,15 +681,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         former: RigidNode,
         closure: ClosureNode,
     ) -> Rule<'s, Option<TypeClass>, R> {
-        let constructors = self.state.constructors(&self.run, former.global);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let (written, default) = self.state.match_branches(&self.run, closure)?;
         let mut shared: Option<TypeClass> = None;
         let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
         for (number, _) in written {
-            let constructor = Global {
-                source: former.global.source,
-                member: *constructors.get(number as usize).ok_or(Wrong::Malformed)?,
-            };
+            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
             let constructed = self.constructed(former, constructor, closure.environment)?;
             let bound = constructed
                 .fields
@@ -733,14 +723,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         former: Global,
         parameters: Option<&crate::rules::typing::Telescope>,
     ) -> Rule<'s, bool, R> {
-        let root = self.state.root;
+        let mention = self.state.by_rule(former)?;
         let arguments = parameters.map(|telescope| self.given(telescope));
-        let class = self.class_by_fields(RigidNode {
-            global: former,
-            at: root,
-            site: None,
-            arguments,
-        })?;
+        let class = self.class_by_fields(RigidNode { mention, arguments })?;
         Ok(class.used_once != Answer::No)
     }
 
@@ -752,7 +737,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let node = self.state.region.rigids[rigid.0];
             if self.stated_class(node)? == Some(Class::Ghost)
                 && let Some(Declaration::Former { .. }) =
-                    self.state.declaration(&self.run, node.global, Part::Kind)
+                    self.state.declaration(&self.run, node.global(), Part::Kind)
             {
                 return self.nested(|check| check.class_by_fields(node));
             }
@@ -798,9 +783,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut type_ = self.weak_head(type_)?;
         if let Value::Rigid(rigid) = type_ {
             let former = self.state.region.rigids[rigid.0];
-            let declared =
-                self.state
-                    .declared_type(&self.run, former.global, former.at, former.site)?;
+            let declared = self.state.declared_type(&self.run, former.mention)?;
             if let Value::FunctionType(closure) = self.weak_head(declared)? {
                 let mut telescope = self.telescope_of(closure)?;
                 while telescope.given() < telescope.count() {

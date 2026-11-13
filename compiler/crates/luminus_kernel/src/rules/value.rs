@@ -17,7 +17,7 @@
 //! |---|---|---|
 //! | sort | | its class and the level it stands at |
 //! | function, function type | closure | the instance, the term, the environment |
-//! | rigid | rigid | a former, a constructor or a declared member, its site, its arguments |
+//! | rigid | rigid | a former, a constructor or a declared member as its mention reads it, its arguments |
 //! | tuple type | closure | the instance, the term, the environment |
 //! | tuple | tuple | its fields |
 //! | local | | a variable of the check; its type, and its value where it is bound, are in the table of locals |
@@ -99,7 +99,7 @@
 use std::collections::HashMap;
 
 use luminus_structures::{Id, Memo, Table, WordBuildHasher};
-use luminus_terms::{Class, Member, Site, Term};
+use luminus_terms::{Class, Member, Read as _, Site, Term};
 
 use crate::rules::action::Ran;
 
@@ -255,6 +255,181 @@ pub(crate) struct Global {
     pub(crate) member: Member,
 }
 
+/// A member as a mention reads it: the member, and the reading of its
+/// block, the instance its type and its body are read at. The block is
+/// said once, by the reading: a mention is made from a term
+/// (`State::mention_of`), by a rule at no site (`State::by_rule`), or
+/// from a mention of the same block and a member its declarations name
+/// (`State::constructor_mentions`, `former_mention`). No caller holds a
+/// member of one block beside the reading of another, so none can pair
+/// them. O(1) to read, 12 bytes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mention {
+    global: Global,
+    reading: Instance,
+}
+
+impl Mention {
+    /// The member mentioned.
+    pub(crate) fn global(self) -> Global {
+        self.global
+    }
+
+    /// The reading of the member's block: the block in work, a block
+    /// read under a mention, or the reading itself for a member of the
+    /// block it reads.
+    pub(crate) fn reading(self) -> Instance {
+        self.reading
+    }
+}
+
+impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>
+    crate::rules::evaluate::State<'s, U>
+{
+    /// The mention a term writes: the member its target names in the
+    /// block of `at`, read under the mention at `site`. O(1) amortized,
+    /// and for a site that is a path one lookup for each level of it.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the site names another block.
+    pub(crate) fn mention_of<R: crate::rules::run::Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        at: Instance,
+        target: luminus_terms::Target,
+        site: Option<Site>,
+    ) -> Result<Mention, crate::rules::run::Wrong> {
+        let global = self.resolve(run, at, target);
+        let reading = self.instance_of(run, global, at, site)?;
+        Ok(Mention { global, reading })
+    }
+
+    /// A member mentioned by a rule, at no site: read where the block in
+    /// work reads its block with no level raised (`unsited`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reading found is of another block.
+    pub(crate) fn by_rule(&mut self, global: Global) -> Result<Mention, crate::rules::run::Wrong> {
+        let root = self.root;
+        self.unsited(global, root)
+    }
+
+    /// A member mentioned by a rule at no site under the reading `at`:
+    /// that reading for a member of its block, and the reading of the
+    /// member's block under `at` with no site otherwise. The reading is
+    /// found from the member's own block. O(1) amortized.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reading found is of another block.
+    pub(crate) fn unsited(
+        &mut self,
+        global: Global,
+        at: Instance,
+    ) -> Result<Mention, crate::rules::run::Wrong> {
+        let reading = if self.same_block(global.source, self.region.instances[at.0].source) {
+            at
+        } else {
+            self.instance_under(at, None, global.source)?
+        };
+        Ok(Mention { global, reading })
+    }
+
+    /// The constructors of the former a mention names, each read where
+    /// the former is. O(the constructors).
+    pub(crate) fn constructor_mentions<R: crate::rules::run::Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        former: Mention,
+    ) -> Vec<Mention> {
+        let sibling = |member: &Member| Mention {
+            global: Global {
+                source: former.global.source,
+                member: *member,
+            },
+            reading: former.reading,
+        };
+        match self.block_of(former.global) {
+            None => run
+                .root()
+                .constructors(former.global.member)
+                .iter()
+                .map(sibling)
+                .collect(),
+            Some(block) => {
+                run.read(
+                    block,
+                    former.global.member,
+                    crate::rules::run::Part::Constructors,
+                );
+                block
+                    .constructors(former.global.member)
+                    .iter()
+                    .map(sibling)
+                    .collect()
+            }
+        }
+    }
+
+    /// The constructor of that number of the former a mention names,
+    /// read where the former is. O(1).
+    pub(crate) fn constructor_mention<R: crate::rules::run::Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        former: Mention,
+        number: usize,
+    ) -> Option<Mention> {
+        let member = match self.block_of(former.global) {
+            None => run
+                .root()
+                .constructors(former.global.member)
+                .get(number)
+                .copied(),
+            Some(block) => {
+                run.read(
+                    block,
+                    former.global.member,
+                    crate::rules::run::Part::Constructors,
+                );
+                block
+                    .constructors(former.global.member)
+                    .get(number)
+                    .copied()
+            }
+        }?;
+        Some(Mention {
+            global: Global {
+                source: former.global.source,
+                member,
+            },
+            reading: former.reading,
+        })
+    }
+
+    /// The former of the constructor a mention names, read where the
+    /// constructor is; none for a member that is no constructor. O(1).
+    pub(crate) fn former_mention<R: crate::rules::run::Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        constructor: Mention,
+    ) -> Option<Mention> {
+        let Some(luminus_terms::Declaration::Constructor { former, .. }) =
+            self.declaration(run, constructor.global, crate::rules::run::Part::Kind)
+        else {
+            return None;
+        };
+        Some(Mention {
+            global: Global {
+                source: constructor.global.source,
+                member: former,
+            },
+            reading: constructor.reading,
+        })
+    }
+}
+
 /// A run of values of the region: the arguments of a call.
 #[derive(Clone, Copy, Debug)]
 pub struct Arguments {
@@ -281,12 +456,16 @@ pub(crate) struct ClosureNode {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RigidNode {
-    pub(crate) global: Global,
-    /// The instance and the site of the mention.
-    pub(crate) at: Instance,
-    pub(crate) site: Option<Site>,
+    pub(crate) mention: Mention,
     /// None for the member alone, as a function not called yet is.
     pub(crate) arguments: Option<Arguments>,
+}
+
+impl RigidNode {
+    /// The member mentioned.
+    pub(crate) fn global(&self) -> Global {
+        self.mention.global()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -416,12 +595,8 @@ impl<U: Copy> Origin<U> {
 pub(crate) enum Head<U> {
     Local(Local<U>),
     Unknown(Flexible<U>),
-    /// A definition mentioned at a site of an instance.
-    Definition {
-        global: Global,
-        at: Instance,
-        site: Option<Site>,
-    },
+    /// A definition mentioned.
+    Definition(Mention),
     /// A `cast`, which computes by the heads of its two types
     /// (`cast.rs`).
     Cast(Cast<U>),
@@ -482,7 +657,8 @@ pub(crate) enum RowNode<U> {
         sort: Value<U>,
         left: Value<U>,
         right: Value<U>,
-        constructor: Option<Global>,
+        /// The number of the constructor, read at each side's former.
+        constructor: Option<u32>,
         upto: u32,
     },
 }

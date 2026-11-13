@@ -487,7 +487,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let node = self.state.region.rigids[rigid.0];
-        Ok(matches!(self.known_name(node.global), Some(Known::Empty)).then_some(binder))
+        Ok(matches!(self.known_name(node.global()), Some(Known::Empty)).then_some(binder))
     }
 
     /// An `Equal` of two values of a fixed integer type.
@@ -500,7 +500,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         let (Some(Known::Equal { .. }), Some(arguments)) =
-            (self.known_name(node.global), node.arguments)
+            (self.known_name(node.global()), node.arguments)
         else {
             return Ok(None);
         };
@@ -520,7 +520,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         let (Some(Known::FixedInteger { .. }), Some(keys)) =
-            (self.known_name(former.global), former.arguments)
+            (self.known_name(former.global()), former.arguments)
         else {
             return Ok(None);
         };
@@ -622,7 +622,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Value::Rigid(rigid) = value {
             let node = self.state.region.rigids[rigid.0];
             return Ok(matches!(
-                self.known_name(node.global),
+                self.known_name(node.global()),
                 Some(Known::Equal { .. } | Known::Empty)
             ));
         }
@@ -676,7 +676,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Value::Rigid(rigid) => {
                     let node = self.state.region.rigids[rigid.0];
-                    match self.known_name(node.global) {
+                    match self.known_name(node.global()) {
                         Some(Known::Empty) => return Ok(Ok(Said::Empty)),
                         Some(Known::Unit) => return Ok(Ok(Said::Holds)),
                         Some(Known::Equal { .. }) => return self.equation(reader, value),
@@ -815,12 +815,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let global = match (node.head, node.of) {
-            (Head::Definition { global, .. }, Some(of)) => {
+            (Head::Definition(mention), Some(of)) => {
                 let below = self.state.region.neutrals[of.0];
                 if below.of.is_some() || below.elimination.is_some() {
                     return Ok(None);
                 }
-                global
+                mention.global()
             }
             _ => return Ok(None),
         };
@@ -879,8 +879,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             _ => return Ok(false),
         };
-        let integer = self.state.bare(integer);
-        let natural = self.state.bare(natural);
+        let integer = self.state.bare(integer)?;
+        let natural = self.state.bare(natural)?;
         for case in 0..1u32 << sorts.len() {
             let mut reader = Reader::new(Some(global));
             let mut values = Vec::with_capacity(sorts.len());
@@ -908,7 +908,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 values.push(value);
             }
-            let member = self.state.defined(global);
+            let member = self.state.defined(global)?;
             let arguments = self.state.run_of(&values);
             let call = self.state.applied(&self.run, member, arguments)?;
             let holds = match function {

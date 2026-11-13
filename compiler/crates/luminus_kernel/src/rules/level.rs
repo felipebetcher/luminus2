@@ -55,7 +55,7 @@ use luminus_terms::{
 use crate::rules::check::Check;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::value::{Global, Instance, InstanceNode, Region, Source, Value};
+use crate::rules::value::{Global, Instance, InstanceNode, Mention, Region, Source, Value};
 
 /// A sort of a block read under an instance.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -493,15 +493,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// everywhere.
     pub(crate) fn mentions_one(
         &mut self,
-        global: Global,
-        left: (Instance, Option<Site>),
-        right: (Instance, Option<Site>),
+        left: Mention,
+        right: Mention,
         kind: OneKind,
     ) -> Result<bool, Wrong> {
-        let left = self.state.instance_of(&self.run, global, left.0, left.1)?;
-        let right = self
-            .state
-            .instance_of(&self.run, global, right.0, right.1)?;
+        let global = left.global();
+        let (left, right) = (left.reading(), right.reading());
         if left == right || !self.state.has_levels(global) || self.state.levels_aside > 0 {
             return Ok(true);
         }

@@ -50,12 +50,11 @@ use std::sync::Arc;
 
 use crate::rules::check::Check;
 use crate::rules::convert::Mode;
-use luminus_terms::Site;
 
 use crate::rules::rules_in_force::{Key, Node, Rule, Symbol};
 use crate::rules::run::{Conversion, Part, Run, Wrong};
 use crate::rules::value::{
-    Arguments, Elimination, Environment, Global, Head, Instance, Neutral, Value,
+    Arguments, Elimination, Environment, Global, Head, Instance, Mention, Neutral, Value,
 };
 
 /// What a rule makes of a value.
@@ -112,7 +111,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match value {
             Value::Local(_) | Value::Neutral(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 self.state.has_no_body(&self.run, global)
             }
             _ => false,
@@ -123,10 +122,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn head_call(&mut self, value: Value<R::Unknown>) -> Option<(Call<R::Unknown>, &'s Node)> {
         let rigid_call = |check: &mut Self, rigid: crate::rules::value::Rigid, eliminations| {
             let node = check.state.region.rigids[rigid.0];
-            let tree = check.has_rules(node.global)?;
+            let tree = check.has_rules(node.global())?;
             Some((
                 Call {
-                    global: node.global,
+                    global: node.global(),
                     arguments: node.arguments?,
                     call: Value::Rigid(rigid),
                     eliminations,
@@ -141,9 +140,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let head = self.state.region.neutrals[neutral.0].head;
         let tree = match head {
-            Head::Definition { global, .. } => self.has_rules(global)?,
+            Head::Definition(mention) => self.has_rules(mention.global())?,
             Head::Member(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 self.has_rules(global)?
             }
             _ => return None,
@@ -157,7 +156,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     eliminations.reverse();
                     return rigid_call(self, rigid, eliminations);
                 }
-                (Some(of), Some(elimination), Head::Definition { global, .. }) => {
+                (Some(of), Some(elimination), Head::Definition(mention)) => {
+                    let global = mention.global();
                     let below = self.state.region.neutrals[of.0];
                     if let (None, Elimination::Apply(arguments)) = (below.of, elimination)
                         && below.elimination.is_none()
@@ -201,20 +201,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 Written::Applied(
-                    self.symbol(node.global),
+                    self.symbol(node.global()),
                     node.arguments.unwrap_or(Arguments::NONE),
                 )
             }
             Value::Neutral(neutral) => {
                 let node = self.state.region.neutrals[neutral.0];
-                let (
-                    Some(of),
-                    Some(Elimination::Apply(arguments)),
-                    Head::Definition { global, .. },
-                ) = (node.of, node.elimination, node.head)
+                let (Some(of), Some(Elimination::Apply(arguments)), Head::Definition(mention)) =
+                    (node.of, node.elimination, node.head)
                 else {
                     return Written::Other;
                 };
+                let global = mention.global();
                 let below = self.state.region.neutrals[of.0];
                 if below.of.is_none() && below.elimination.is_none() {
                     Written::Applied(self.symbol(global), arguments)
@@ -372,15 +370,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The lemma of a rule as the block in work mentions it: the
-    /// member, the mention, and the reading of its block under the
-    /// mention, which the two sides are read in. None where the block in
-    /// work does not state the rule.
-    #[expect(clippy::type_complexity, reason = "the parts of one mention")]
-    pub(crate) fn rule_lemma(
-        &mut self,
-        rule: &'s Arc<Rule>,
-    ) -> Result<Option<(Global, Instance, Option<Site>, Instance)>, Wrong> {
+    /// The lemma of a rule as the block in work mentions it, whose
+    /// reading the two sides are read in. None where the block in work
+    /// does not state the rule.
+    pub(crate) fn rule_lemma(&mut self, rule: &'s Arc<Rule>) -> Result<Option<Mention>, Wrong> {
         let Some(mention) = self.run.rule_read(rule) else {
             return Ok(None);
         };
@@ -388,10 +381,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Neutral(neutral) = lemma else {
             return Err(Wrong::NoRule);
         };
-        let Head::Definition { global, at, site } = self.state.region.neutrals[neutral.0].head
-        else {
+        let Head::Definition(lemma) = self.state.region.neutrals[neutral.0].head else {
             return Err(Wrong::NoRule);
         };
+        let global = lemma.global();
         let same = self
             .state
             .block_of(global)
@@ -400,8 +393,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !same {
             return Err(Wrong::NoRule);
         }
-        let instance = self.state.instance_of(&self.run, global, at, site)?;
-        Ok(Some((global, at, site, instance)))
+        Ok(Some(lemma))
     }
 
     /// The environment of a closed term under these values, the first
@@ -427,9 +419,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         rule: &'s Arc<Rule>,
         bound: &[Value<R::Unknown>],
     ) -> Result<Option<(Instance, Environment)>, Wrong> {
-        let Some((_, _, _, instance)) = self.rule_lemma(rule)? else {
+        let Some(lemma) = self.rule_lemma(rule)? else {
             return Ok(None);
         };
+        let instance = lemma.reading();
         let mut values = vec![None; rule.binders as usize];
         let parameters = rule.keys.iter().filter_map(|key| match key {
             Key::Parameter(parameter) => Some(*parameter),
@@ -490,7 +483,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 else {
                     return Ok(Conversion::Different);
                 };
-                if !self.state.same_global(left.global, right.global) {
+                if !self.state.same_global(left.global(), right.global()) {
                     return Ok(Conversion::Different);
                 }
                 let answer = self.compare_arguments(
@@ -584,8 +577,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let head = self.state.region.neutrals[neutral.0].head;
         let global = match head {
-            Head::Definition { global, .. } => global,
-            Head::Member(rigid) => self.state.region.rigids[rigid.0].global,
+            Head::Definition(mention) => mention.global(),
+            Head::Member(rigid) => self.state.region.rigids[rigid.0].global(),
             _ => return Ok(None),
         };
         if self.has_rules(global).is_none() {

@@ -66,6 +66,51 @@ type Decider = (
 );
 
 const DECIDERS: &[Decider] = &[
+    // A member is paired with its block where a mention is resolved, or
+    // where a declaration of the block names it: no caller holds a member
+    // beside the block of another.
+    (
+        "Global {",
+        "luminus_kernel/",
+        &[
+            (
+                "luminus_kernel/src/rules/evaluate.rs method resolve_in",
+                "the member a target of a block names",
+            ),
+            (
+                "luminus_kernel/src/rules/numbers.rs method companion",
+                "the member a known name names in its own block",
+            ),
+            (
+                "luminus_kernel/src/rules/evaluate.rs method constructor_globals",
+                "the constructors a former's declaration names",
+            ),
+            (
+                "luminus_kernel/src/rules/evaluate.rs method former_of",
+                "the former a constructor's declaration names",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs method constructor_mentions",
+                "the constructors a former's declaration names, at its reading",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs method constructor_mention",
+                "the constructor a former's declaration names, at its reading",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs method former_mention",
+                "the former a constructor's declaration names, at its reading",
+            ),
+            (
+                "luminus_kernel/src/rules/evaluate.rs the module",
+                "the result type of a function, no member paired",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs the module",
+                "the type itself and the result type of a function",
+            ),
+        ],
+    ),
     (
         ".known_field(",
         "luminus_elaborator/",
@@ -93,8 +138,8 @@ const DECIDERS: &[Decider] = &[
                 "the one answer: whether a value is written with a constructor, for a cast and a row of Equal",
             ),
             (
-                "luminus_kernel/src/rules/evaluate.rs method field",
-                "a field of a record: the parameters of the constructor's former stand before its fields",
+                "luminus_kernel/src/rules/evaluate.rs method former_of",
+                "the one answer: the former of a constructor, a member of its block",
             ),
             (
                 "luminus_kernel/src/rules/unify.rs method unify_step",
@@ -107,6 +152,10 @@ const DECIDERS: &[Decider] = &[
             (
                 "luminus_kernel/src/rules/numbers.rs method natural_constructor",
                 "a value of the Natural the rules know, by its former",
+            ),
+            (
+                "luminus_kernel/src/rules/value.rs method former_mention",
+                "the former of a constructor as a mention, read where the constructor is",
             ),
             (
                 "luminus_kernel/src/rules/typing.rs method numeric",

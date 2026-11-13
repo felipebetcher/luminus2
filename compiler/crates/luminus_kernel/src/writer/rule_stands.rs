@@ -578,10 +578,11 @@ type Asked<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// A rule at a new variable for each parameter of its lemma.
     fn rule_opened(&mut self, rule: &'s Arc<Rule>) -> Asked<'s, Opened<R::Unknown>, R> {
-        let (global, at, site, instance) = self.rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
+        let lemma = self.rule_lemma(rule)?.ok_or(Wrong::NoRule)?;
+        let instance = lemma.reading();
         let mut variables = Vec::new();
         if rule.binders > 0 {
-            let type_ = self.state.declared_type(&self.run, global, at, site)?;
+            let type_ = self.state.declared_type(&self.run, lemma)?;
             let mut telescope = self.telescope(type_)?;
             if telescope.count() != rule.binders {
                 return Err(Wrong::NoRule.into());
@@ -847,18 +848,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let former = self.state.region.rigids[former.0];
         if !matches!(
             self.state
-                .declaration(&self.run, former.global, crate::rules::run::Part::Kind),
+                .declaration(&self.run, former.global(), crate::rules::run::Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(false);
         }
         split[parameter] = true;
         let mut joins = true;
-        for member in self.state.constructors(&self.run, former.global) {
-            let constructor = crate::rules::value::Global {
-                source: former.global.source,
-                member,
-            };
+        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
             let before = self.state.region.refined();
             let fits = self.fit::<Refusal<R::Unknown>>(
                 former,

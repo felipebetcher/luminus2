@@ -136,18 +136,15 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     ///
     /// What reading the declared type refuses.
     pub fn head_type(&mut self, value: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
-        let (global, at, site) = match self.state.force(&self.run, value)? {
-            Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
-                (node.global, node.at, node.site)
-            }
+        let mention = match self.state.force(&self.run, value)? {
+            Value::Rigid(rigid) => self.state.region.rigids[rigid.0].mention,
             Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
-                crate::rules::value::Head::Definition { global, at, site } => (global, at, site),
+                crate::rules::value::Head::Definition(mention) => mention,
                 _ => return Ok(None),
             },
             _ => return Ok(None),
         };
-        Ok(Some(self.state.declared_type(&self.run, global, at, site)?))
+        Ok(Some(self.state.declared_type(&self.run, mention)?))
     }
 
     /// A new variable that only names a binder a proof writes whose type

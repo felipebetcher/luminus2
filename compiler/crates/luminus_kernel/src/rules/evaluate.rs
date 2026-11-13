@@ -89,8 +89,8 @@ use crate::rules::collect::Visitor;
 use crate::rules::run::{Collection, Limits, Part, Run, Shortcuts, Wrong};
 use crate::rules::value::{
     Arguments, Closure, ClosureNode, Elimination, Environment, Flexible, FlexibleNode, Frame,
-    Global, Head, Instance, InstanceNode, LiteralNode, Neutral, Region, RigidNode, Since, Source,
-    Suspended, SuspensionNode, Value,
+    Global, Head, Instance, InstanceNode, LiteralNode, Mention, Neutral, Region, RigidNode, Since,
+    Source, Suspended, SuspensionNode, Value,
 };
 
 struct SourceNode<'s> {
@@ -886,6 +886,38 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// The constructors of a former, each a member of its block.
+    /// O(the constructors).
+    pub(crate) fn constructor_globals<R: Run<'s, Unknown = U>>(
+        &self,
+        run: &R,
+        former: Global,
+    ) -> Vec<Global> {
+        self.constructors(run, former)
+            .into_iter()
+            .map(|member| Global {
+                source: former.source,
+                member,
+            })
+            .collect()
+    }
+
+    /// The former of a constructor, a member of its block; none for a
+    /// member that is no constructor. O(1).
+    pub(crate) fn former_of<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        constructor: Global,
+    ) -> Option<Global> {
+        match self.declaration(run, constructor, Part::Kind)? {
+            Declaration::Constructor { former, .. } => Some(Global {
+                source: constructor.source,
+                member: former,
+            }),
+            _ => None,
+        }
+    }
+
     pub(crate) fn height<R: Run<'s, Unknown = U>>(&self, run: &R, global: Global) -> u32 {
         match self.sources[global.source.0 as usize].block {
             None => run.root().height(global.member),
@@ -893,19 +925,32 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
-    /// The declared type of a member mentioned at a site of an instance.
+    /// The declared type of a member as a mention reads it.
     pub(crate) fn declared_type<R: Run<'s, Unknown = U>>(
         &mut self,
         run: &R,
-        global: Global,
-        at: Instance,
-        site: Option<Site>,
+        mention: Mention,
     ) -> Result<Value<U>, Wrong> {
         let declaration = self
-            .declaration(run, global, Part::Type)
+            .declaration(run, mention.global(), Part::Type)
             .ok_or(Wrong::Undeclared)?;
-        let instance = self.instance_of(run, global, at, site)?;
-        self.evaluate(run, instance, declaration.type_(), Environment::EMPTY)
+        self.evaluate(
+            run,
+            mention.reading(),
+            declaration.type_(),
+            Environment::EMPTY,
+        )
+    }
+
+    /// The declared type of a member a rule mentions at no site
+    /// (`by_rule`).
+    pub(crate) fn type_by_rule<R: Run<'s, Unknown = U>>(
+        &mut self,
+        run: &R,
+        global: Global,
+    ) -> Result<Value<U>, Wrong> {
+        let mention = self.by_rule(global)?;
+        self.declared_type(run, mention)
     }
 
     pub(crate) fn lookup(
@@ -1182,16 +1227,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let natural = match self.form(run, instance, type_) {
                     Form::Mention(target, site) => {
                         let global = self.resolve(run, instance, target);
-                        (self.known(run, global) == Some(Known::Natural)).then_some((global, site))
+                        (self.known(run, global) == Some(Known::Natural)).then_some((target, site))
                     }
                     _ => None,
                 };
                 match natural {
-                    Some((global, site)) => {
+                    Some((target, site)) => {
+                        let mention = self.mention_of(run, instance, target, site)?;
                         let Value::Rigid(of) = self.region.rigid(RigidNode {
-                            global,
-                            at: instance,
-                            site,
+                            mention,
                             arguments: None,
                         }) else {
                             return Err(Wrong::Malformed);
@@ -1216,10 +1260,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 if self.known(run, global) != Some(Known::Natural) {
                     return Err(Wrong::Malformed);
                 }
+                let mention = self.mention_of(run, instance, target, site)?;
                 let Value::Rigid(of) = self.region.rigid(RigidNode {
-                    global,
-                    at: instance,
-                    site,
+                    mention,
                     arguments: None,
                 }) else {
                     return Err(Wrong::Malformed);
@@ -1250,10 +1293,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     let value = self.argument(run, instance, argument, environment)?;
                     self.region.give(parameters.start + position as u32, value);
                 }
+                let mention = self.mention_of(run, instance, target, site)?;
                 let Value::Rigid(of) = self.region.rigid(RigidNode {
-                    global,
-                    at: instance,
-                    site,
+                    mention,
                     arguments: Some(parameters),
                 }) else {
                     return Err(Wrong::Malformed);
@@ -1906,19 +1948,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 if let Some(neutral) = self.region.mentions.get(key) {
                     return Ok(Value::Neutral(neutral));
                 }
-                let head = Head::Definition { global, at, site };
+                let head = Head::Definition(self.mention_of(run, at, target, site)?);
                 let value = self.region.neutral(head, None, None);
                 if let Value::Neutral(neutral) = value {
                     self.region.mentions.insert(key, neutral);
                 }
                 Ok(value)
             }
-            _ => Ok(self.region.rigid(RigidNode {
-                global,
-                at,
-                site,
-                arguments: None,
-            })),
+            _ => {
+                let mention = self.mention_of(run, at, target, site)?;
+                Ok(self.region.rigid(RigidNode {
+                    mention,
+                    arguments: None,
+                }))
+            }
         }
     }
 
@@ -1963,7 +2006,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 let node = self.region.rigids[rigid.0];
                 if node.arguments.is_some() {
                     // What a declared function gave is called.
-                    if !self.has_no_body(run, node.global) {
+                    if !self.has_no_body(run, node.global()) {
                         return Err(Wrong::Malformed);
                     }
                     let called = Elimination::Apply(arguments);
@@ -1972,7 +2015,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 // The number of an integer of a fixed type computes on
                 // a literal, so its call is a neutral that may open.
                 if matches!(
-                    self.known(run, node.global),
+                    self.known(run, node.global()),
                     Some(Known::Computed(
                         Computed::NaturalOf { .. } | Computed::IntegerOf { .. }
                     ))
@@ -2037,18 +2080,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Value::Tuple(tuple) => (self.region.tuples[tuple.0].fields, 0),
             Value::Rigid(handle) => {
                 let rigid = self.region.rigids[handle.0];
-                let Some(Declaration::Constructor { former, .. }) =
-                    self.declaration(run, rigid.global, Part::Kind)
-                else {
+                let Some(former) = self.former_of(run, rigid.global()) else {
                     // A field of what a declared function gives waits.
-                    if !self.has_no_body(run, rigid.global) {
+                    if !self.has_no_body(run, rigid.global()) {
                         return Err(Wrong::Malformed);
                     }
                     return self.eliminated(value, Elimination::Project(field));
-                };
-                let former = Global {
-                    source: rigid.global.source,
-                    member: former,
                 };
                 let parameters = self.parameters(run, former)?;
                 (rigid.arguments.unwrap_or(Arguments::NONE), parameters)
@@ -2092,11 +2129,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return Ok(self.constructor_parts(value));
         };
         let rigid = self.region.rigids[handle.0];
-        match self.declaration(run, rigid.global, Part::Kind) {
+        match self.declaration(run, rigid.global(), Part::Kind) {
             Some(Declaration::Constructor { number, .. }) => {
                 Ok(Some((number, rigid.arguments.unwrap_or(Arguments::NONE))))
             }
-            _ if self.has_no_body(run, rigid.global) => Ok(None),
+            _ if self.has_no_body(run, rigid.global()) => Ok(None),
             _ => Err(Wrong::Malformed),
         }
     }
@@ -2115,7 +2152,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return Ok(None);
         };
         let rigid = self.region.rigids[handle.0];
-        Ok(match self.declaration(run, rigid.global, Part::Kind) {
+        Ok(match self.declaration(run, rigid.global(), Part::Kind) {
             Some(Declaration::Constructor { number, .. }) => Some((rigid, number)),
             _ => None,
         })
@@ -2354,31 +2391,31 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
             }
             // A call of an action never reduces.
-            (None, Head::Definition { global, .. }) if self.is_action(run, global) => {
+            (None, Head::Definition(mention)) if self.is_action(run, mention.global()) => {
                 Control::Kept(neutral)
             }
             // Nor does a definition that may not end.
-            (None, Head::Definition { global, .. }) if self.not_ending(run, global) => {
+            (None, Head::Definition(mention)) if self.not_ending(run, mention.global()) => {
                 Control::Kept(neutral)
             }
             // Nor does a lemma: what uses it depends on its type alone.
-            (None, Head::Definition { global, .. }) if self.gives_proof(run, global) => {
+            (None, Head::Definition(mention)) if self.gives_proof(run, mention.global()) => {
                 Control::Kept(neutral)
             }
             // Nor does a definition of the block in work whose cycle of
             // calls is not whole: it is not known to end yet.
-            (None, Head::Definition { global, .. })
-                if self.block_of(global).is_none() && !run.whole(global.member) =>
+            (None, Head::Definition(mention))
+                if self.block_of(mention.global()).is_none()
+                    && !run.whole(mention.global().member) =>
             {
                 Control::Kept(neutral)
             }
-            (None, Head::Definition { global, at, site }) => {
-                match self.declaration(run, global, Part::Body) {
+            (None, Head::Definition(mention)) => {
+                match self.declaration(run, mention.global(), Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {
-                        let instance = self.instance_of(run, global, at, site)?;
                         self.pending.push(Pending::Opened { neutral, since });
                         Control::Enter(ClosureNode {
-                            instance,
+                            instance: mention.reading(),
                             term: body,
                             environment: Environment::EMPTY,
                         })
@@ -2490,7 +2527,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             None
         };
         Ok(match head {
-            Head::Definition { global, .. } => {
+            Head::Definition(mention) => {
+                let global = mention.global();
                 let termination = match self.block_of(global) {
                     None => run.root().termination(global.member),
                     Some(block) => block.termination(global.member),

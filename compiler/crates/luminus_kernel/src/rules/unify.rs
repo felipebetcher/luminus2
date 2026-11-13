@@ -60,7 +60,7 @@ use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typing::Telescope;
 
-use crate::rules::value::{Arguments, Global, Local, Value};
+use crate::rules::value::{Arguments, Local, Value};
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, Debug)]
@@ -223,31 +223,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.rigids[one.0],
                     self.state.region.rigids[other.0],
                 );
-                let constructor = |check: &Self, global| match check.state.declaration(
+                let constructor = |check: &mut Self, global| match check.state.declaration(
                     &check.run,
                     global,
                     Part::Kind,
                 ) {
-                    Some(Declaration::Constructor { former, .. }) => Some(former),
+                    Some(Declaration::Constructor { .. }) => {
+                        check.state.former_of(&check.run, global)
+                    }
                     _ => None,
                 };
                 let (Some(former), Some(_)) = (
-                    constructor(self, one.global),
-                    constructor(self, other.global),
+                    constructor(self, one.global()),
+                    constructor(self, other.global()),
                 ) else {
                     return Ok(Step::Waits);
                 };
-                if !self.state.same_global(one.global, other.global) {
+                if !self.state.same_global(one.global(), other.global()) {
                     return Ok(Step::Never);
                 }
-                let former = Global {
-                    source: one.global.source,
-                    member: former,
-                };
                 let parameters = self.state.parameters(&self.run, former)?;
-                let declared = self
-                    .state
-                    .declared_type(&self.run, one.global, one.at, one.site)?;
+                let declared = self.state.declared_type(&self.run, one.mention)?;
                 let telescope = match self.weak_head(declared)? {
                     Value::FunctionType(closure) => Some(self.telescope_of(closure)?),
                     _ => None,

@@ -218,7 +218,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && match result {
                 Value::Rigid(rigid) => {
                     let node = self.state.region.rigids[rigid.0];
-                    self.known_name(node.global) == Some(luminus_terms::Known::Empty)
+                    self.known_name(node.global()) == Some(luminus_terms::Known::Empty)
                 }
                 _ => false,
             };
@@ -369,7 +369,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let root = self.state.root;
         let former = self.state.resolve(&self.run, root, Target::Own(former));
         let stated = self.state.parameters(&self.run, former)?;
-        let former_type = self.state.declared_type(&self.run, former, root, None)?;
+        let former_type = self.state.type_by_rule(&self.run, former)?;
         let type_ = self.evaluate(type_, Environment::EMPTY)?;
         let mut parameters = Vec::new();
         let mut of_former = match self.weak_head(former_type)? {
@@ -435,7 +435,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (start, count) = rigid
             .arguments
             .map_or((0, 0), |given| (given.start, given.count));
-        if !self.state.same_global(rigid.global, former) || count != binders {
+        if !self.state.same_global(rigid.global(), former) || count != binders {
             return Ok(false);
         }
         for (position, parameter) in parameters.iter().enumerate() {

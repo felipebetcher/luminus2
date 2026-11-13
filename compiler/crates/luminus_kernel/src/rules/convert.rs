@@ -244,7 +244,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let waits = match forced {
             Value::Neutral(_) | Value::Local(_) => true,
             Value::Rigid(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 self.state.has_no_body(&self.run, global)
             }
             _ => false,
@@ -490,7 +490,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     self.state.region.rigids[left.0],
                     self.state.region.rigids[right.0],
                 );
-                if !self.state.same_global(left.global, right.global) {
+                if !self.state.same_global(left.global(), right.global()) {
                     return Ok(Next::Answer(Conversion::Different));
                 }
                 let (Some(left_given), Some(right_given)) = (left.arguments, right.arguments)
@@ -503,13 +503,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // The arguments first: two mentions are one where their
                 // arguments are. Where the mentions read one instance
                 // nothing is asked, and the last pair is left to the loop.
-                let (left_at, right_at) = (
-                    self.state
-                        .instance_of(&self.run, left.global, left.at, left.site)?,
-                    self.state
-                        .instance_of(&self.run, right.global, right.at, right.site)?,
-                );
-                let skipped = self.skipped_positions(left.global, left_given.count)?;
+                let (left_at, right_at) = (left.mention.reading(), right.mention.reading());
+                let skipped = self.skipped_positions(left.global(), left_given.count)?;
                 if left_at == right_at {
                     return self.compare_calls(left_given, right_given, mode, skipped);
                 }
@@ -654,7 +649,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 node.head
             }
             Value::Rigid(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 return Ok(self.state.gives_proof(&self.run, global));
             }
             _ => return Ok(false),
@@ -664,9 +659,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let type_ = self.state.region.locals[local.0].type_;
                 self.single_type(type_)
             }
-            Head::Definition { global, .. } => Ok(self.state.gives_proof(&self.run, global)),
+            Head::Definition(mention) => Ok(self.state.gives_proof(&self.run, mention.global())),
             Head::Member(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 Ok(self.state.gives_proof(&self.run, global))
             }
             Head::Ap(_) | Head::Decided(_) => Ok(true),
@@ -697,8 +692,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok((any && length == count).then_some(start));
         }
-        let root = self.state.root;
-        let declared = self.state.declared_type(&self.run, global, root, None)?;
+        let declared = self.state.type_by_rule(&self.run, global)?;
         let mut positions = Vec::new();
         if let Value::FunctionType(closure) = self.weak_head(declared)? {
             let mut telescope = self.telescope_of(closure)?;
@@ -751,7 +745,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let trial = self.trial();
             let mut written = equal_if(
                 self.state
-                    .same_global(one.former.global, other.former.global),
+                    .same_global(one.former.global(), other.former.global()),
             );
             for (one, other) in [
                 (one.of, other.of),
@@ -860,7 +854,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         fit: bool,
     ) -> Answer<bool> {
         let former = matches!(
-            self.state.declaration(&self.run, left.global, Part::Kind),
+            self.state.declaration(&self.run, left.global(), Part::Kind),
             Some(Declaration::Former { .. })
         );
         let kind = if fit && former {
@@ -868,12 +862,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             OneKind::Mentions
         };
-        self.mentions_one(
-            left.global,
-            (left.at, left.site),
-            (right.at, right.site),
-            kind,
-        )
+        self.mentions_one(left.mention, right.mention, kind)
     }
 
     /// Whether a value that waits is a call of its head.
@@ -904,14 +893,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if written != Conversion::Equal {
             return Ok(written);
         }
-        let (
-            Some(Head::Definition { global, at, site }),
-            Some(Head::Definition {
-                at: right_at,
-                site: right_site,
-                ..
-            }),
-        ) = (self.head(left), self.head(right))
+        let (Some(Head::Definition(left_mention)), Some(Head::Definition(right_mention))) =
+            (self.head(left), self.head(right))
         else {
             return Ok(written);
         };
@@ -921,9 +904,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             OneKind::Mentions
         };
         Ok(equal_if(self.mentions_one(
-            global,
-            (at, site),
-            (right_at, right_site),
+            left_mention,
+            right_mention,
             kind,
         )?))
     }
@@ -1105,7 +1087,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Local(local) => self.state.region.locals[local.0]
                 .value
                 .map(|_| (1, local.0.index() as u32)),
-            Head::Definition { global, .. } => Some((0, self.state.height(&self.run, global))),
+            Head::Definition(mention) => Some((0, self.state.height(&self.run, mention.global()))),
             // A cast is tried before anything around it is opened.
             Head::Cast(_) => Some((2, 0)),
             // A join point opens as a binding of its scope does.
@@ -1127,8 +1109,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let same = match (left_head, right_head) {
             (Head::Local(left), Head::Local(right)) => left == right,
-            (Head::Definition { global: left, .. }, Head::Definition { global: right, .. }) => {
-                self.state.same_global(left, right)
+            (Head::Definition(left), Head::Definition(right)) => {
+                self.state.same_global(left.global(), right.global())
             }
             // Two casts are compared by their parts, and two proofs the
             // checker wrote are one.
@@ -1358,7 +1340,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     return Ok(Next::Answer(Conversion::Different));
                 };
                 let same = record.constructor.is_some_and(|constructor| {
-                    self.state.same_global(constructor.global, rigid.global)
+                    self.state.same_global(constructor.global(), rigid.global())
                 });
                 let fields = rigid.arguments.unwrap_or(Arguments::NONE);
                 if !same || fields.count != record.parameters + record.fields() {
@@ -1476,7 +1458,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(mut record) = self.record(type_)? else {
             return Ok(false);
         };
-        let constructor = record.constructor.map(|constructor| constructor.global);
+        let constructor = record.constructor.map(|constructor| constructor.global());
         if let Some(constructor) = constructor
             && inside
                 .iter()
@@ -1513,9 +1495,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         rigid: crate::rules::value::Rigid,
     ) -> Answer<Option<Value<R::Unknown>>> {
         let member = self.state.region.rigids[rigid.0];
-        let declared =
-            self.state
-                .declared_type(&self.run, member.global, member.at, member.site)?;
+        let declared = self.state.declared_type(&self.run, member.mention)?;
         let Some(given) = member.arguments else {
             return Ok(Some(declared));
         };
@@ -1547,7 +1527,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid)
                 if self
                     .state
-                    .has_no_body(&self.run, self.state.region.rigids[rigid.0].global) =>
+                    .has_no_body(&self.run, self.state.region.rigids[rigid.0].global()) =>
             {
                 return self.member_gives(rigid);
             }
@@ -1576,8 +1556,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Head::Local(local) => {
                         (self.state.region.locals[local.0].type_, Value::Local(local))
                     }
-                    Head::Definition { global, at, site } => (
-                        self.state.declared_type(&self.run, global, at, site)?,
+                    Head::Definition(mention) => (
+                        self.state.declared_type(&self.run, mention)?,
                         Value::Neutral(neutral),
                     ),
                     Head::Cast(cast) => {
@@ -1752,10 +1732,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // The arguments a definition is called on first are at
                 // the binders it declares.
                 let skipped = match (left.head, left.of) {
-                    (Head::Definition { global, .. }, Some(of))
+                    (Head::Definition(mention), Some(of))
                         if self.state.region.neutrals[of.0].of.is_none() =>
                     {
-                        self.skipped_positions(global, given.count)?
+                        self.skipped_positions(mention.global(), given.count)?
                     }
                     _ => None,
                 };
@@ -1974,7 +1954,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Conversion::Different);
         };
         let former = self.state.region.rigids[former.0];
-        let constructors = self.state.constructors(&self.run, former.global);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let mut arms = vec![constructor];
         arms.extend(&others);
         // The default stands for every other constructor alike: one is
@@ -1987,12 +1967,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut answer = Conversion::Equal;
         for number in arms {
-            let Some(&member) = constructors.get(number as usize) else {
+            let Some(&constructor) = constructors.get(number as usize) else {
                 return Err(Wrong::Malformed);
-            };
-            let constructor = Global {
-                source: former.global.source,
-                member,
             };
             let built = self.constructed(former, constructor, Environment::EMPTY)?;
             let one = self.state.eliminate_value(
@@ -2033,16 +2009,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(Conversion::Different);
         };
         let former = self.state.region.rigids[former.0];
-        let constructors = self.state.constructors(&self.run, former.global);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let scrutinee = self.state.region.local(type_);
         let mut arms = vec![(Arm::Motive, vec![scrutinee])];
         for (number, fields) in branches {
-            let Some(&member) = constructors.get(number as usize) else {
+            let Some(&constructor) = constructors.get(number as usize) else {
                 return Err(Wrong::Malformed);
-            };
-            let constructor = Global {
-                source: former.global.source,
-                member,
             };
             let mut variables = Vec::new();
             if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {

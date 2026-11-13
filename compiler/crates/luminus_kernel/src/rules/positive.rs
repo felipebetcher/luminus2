@@ -68,7 +68,7 @@ use crate::rules::evaluate::Arm;
 use crate::rules::mentions::{Mentions, Met, Walk};
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::value::{
-    Arguments, ClosureNode, Elimination, Environment, Global, Head, Instance, Local, Neutral,
+    Arguments, ClosureNode, Elimination, Environment, Global, Head, Local, Mention, Neutral,
     RigidNode, Value,
 };
 
@@ -127,20 +127,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let root = self.state.root;
         for &former in formers {
-            let global = self.state.resolve(&self.run, root, Target::Own(former));
-            let (node, parameters) = self.at_variables(global, root)?;
-            for constructor in self.state.constructors(&self.run, global) {
-                let of = Global {
-                    source: global.source,
-                    member: constructor,
-                };
+            let mention = self
+                .state
+                .mention_of(&self.run, root, Target::Own(former), None)?;
+            let (node, parameters) = self.at_variables(mention)?;
+            for of in self.state.constructor_mentions(&self.run, mention) {
                 let (mut telescope, declared) = self.fields_of(node, of)?;
                 if let Some(telescope) = &mut telescope {
                     let mut field = parameters.len() as u32;
                     while telescope.given() < telescope.count() {
                         let type_ = self.parameter(telescope)?;
                         if !self.strictly(&mut reading, type_)? {
-                            return Ok(Some((constructor, Some(field))));
+                            return Ok(Some((of.global().member, Some(field))));
                         }
                         self.bind(telescope)?;
                         field += 1;
@@ -159,7 +157,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 for index in parameters.len() as u32..given.count {
                     let index = self.state.region.value(given.start + index);
                     if self.occurs(&reading, index.ok_or(Wrong::Malformed)?, false)? {
-                        return Ok(Some((constructor, None)));
+                        return Ok(Some((of.global().member, None)));
                     }
                 }
             }
@@ -171,11 +169,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[expect(clippy::type_complexity, reason = "a former applied and its variables")]
     fn at_variables(
         &mut self,
-        former: Global,
-        at: Instance,
+        former: Mention,
     ) -> Rule<'s, (RigidNode, Vec<Local<R::Unknown>>), R> {
-        let parameters = self.state.parameters(&self.run, former)?;
-        let declared = self.state.declared_type(&self.run, former, at, None)?;
+        let parameters = self.state.parameters(&self.run, former.global())?;
+        let declared = self.state.declared_type(&self.run, former)?;
         let mut variables = Vec::with_capacity(parameters as usize);
         let arguments = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
@@ -190,9 +187,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => None,
         };
         let node = RigidNode {
-            global: former,
-            at,
-            site: None,
+            mention: former,
             arguments,
         };
         Ok((node, variables))
@@ -313,15 +308,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .value(given.start + position)
                 .ok_or(Wrong::Malformed)
         };
-        match self.state.declaration(&self.run, node.global, Part::Kind) {
+        match self.state.declaration(&self.run, node.global(), Part::Kind) {
             Some(Declaration::Former { parameters, .. }) => {
                 let of_block = matches!(reading.sought, Sought::Block)
-                    && node.global.source.0 == 0
-                    && reading.block.contains(&node.global.member);
+                    && node.global().source.0 == 0
+                    && reading.block.contains(&node.global().member);
                 let positive = if of_block {
                     Vec::new()
                 } else {
-                    self.positive_parameters(reading, node.global, node.at)?
+                    self.positive_parameters(reading, node.mention)?
                 };
                 for position in 0..given.count {
                     let value = argument(self, position)?;
@@ -339,9 +334,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(true)
             }
             Some(Declaration::External { .. }) => {
-                let declared =
-                    self.state
-                        .declared_type(&self.run, node.global, node.at, node.site)?;
+                let declared = self.state.declared_type(&self.run, node.mention)?;
                 let Value::FunctionType(closure) = self.weak_head(declared)? else {
                     return Ok(true);
                 };
@@ -350,7 +343,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // boundary. One the rules know to read a property of the
                 // type, and no value of it, is positive in none.
                 let reads_a_property =
-                    self.known_name(node.global) == Some(luminus_terms::Known::Objective);
+                    self.known_name(node.global()) == Some(luminus_terms::Known::Objective);
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..given.count {
                     let value = argument(self, position)?;
@@ -396,7 +389,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Head::Unknown(flexible) => Err(Refusal::Stuck(
                 self.state.region.flexibles[flexible.0].unknown,
             )),
-            Head::Definition { global, at, .. } => {
+            Head::Definition(mention) => {
+                let global = mention.global();
                 let inside = reading
                     .opened
                     .iter()
@@ -408,11 +402,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         _ => return Ok(!self.occurs(reading, whole, false)?),
                     };
                     if matches!(reading.sought, Sought::Block)
-                        && !self.body_stands(reading, global, at)?
+                        && !self.body_stands(reading, mention)?
                     {
                         return Ok(false);
                     }
-                    let positive = self.positive_parameters(reading, global, at)?;
+                    let positive = self.positive_parameters(reading, mention)?;
                     for position in 0..arguments.count {
                         let value = self.state.region.value(arguments.start + position);
                         let value = value.ok_or(Wrong::Malformed)?;
@@ -518,14 +512,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(former) = former.filter(|_| !chooses && !again) else {
             return Ok(!self.occurs(reading, whole, false)?);
         };
-        let constructors = self.state.constructors(&self.run, former.global);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let (written, default) = self.state.match_branches(&self.run, node)?;
         let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
         for (number, _) in written {
-            let constructor = Global {
-                source: former.global.source,
-                member: *constructors.get(number as usize).ok_or(Wrong::Malformed)?,
-            };
+            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
             let constructed = self.constructed(former, constructor, node.environment)?;
             let fields = constructed
                 .fields
@@ -560,9 +551,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn positive_parameters(
         &mut self,
         reading: &mut Reading<R::Unknown>,
-        global: Global,
-        at: Instance,
+        mention: Mention,
     ) -> Rule<'s, Vec<bool>, R> {
+        let global = mention.global();
         let key = (global.source.0, global.member);
         if let Some(known) = reading.positive.get(&key) {
             return Ok(known.clone());
@@ -579,10 +570,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let (read, variables) = match self.state.declaration(&self.run, global, Part::Kind) {
             Some(Declaration::Former { .. }) => {
-                let (node, variables) = self.at_variables(global, at)?;
+                let (node, variables) = self.at_variables(mention)?;
                 (Read::Fields(node), variables)
             }
-            _ => match self.body_at_variables(global, at)? {
+            _ => match self.body_at_variables(mention)? {
                 Some((body, variables)) => (Read::Body(body), variables),
                 None => return Ok(Vec::new()),
             },
@@ -642,11 +633,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         reading: &mut Reading<R::Unknown>,
         node: RigidNode,
     ) -> Rule<'s, bool, R> {
-        for constructor in self.state.constructors(&self.run, node.global) {
-            let constructor = Global {
-                source: node.global.source,
-                member: constructor,
-            };
+        for constructor in self.state.constructor_mentions(&self.run, node.mention) {
             let (Some(mut telescope), _) = self.fields_of(node, constructor)? else {
                 continue;
             };
@@ -666,18 +653,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     #[expect(clippy::type_complexity, reason = "a body and its variables")]
     fn body_at_variables(
         &mut self,
-        global: Global,
-        at: Instance,
+        mention: Mention,
     ) -> Rule<'s, Option<(Value<R::Unknown>, Vec<Local<R::Unknown>>)>, R> {
         let Some(Declaration::Definition { body, .. }) =
-            self.state.declaration(&self.run, global, Part::Body)
+            self.state
+                .declaration(&self.run, mention.global(), Part::Body)
         else {
             return Ok(None);
         };
-        let instance = self.state.instance_of(&self.run, global, at, None)?;
-        let function = self
-            .state
-            .evaluate(&self.run, instance, body, Environment::EMPTY)?;
+        let function =
+            self.state
+                .evaluate(&self.run, mention.reading(), body, Environment::EMPTY)?;
         let Value::Function(closure) = self.weak_head(function)? else {
             return Ok(None);
         };
@@ -696,16 +682,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn body_stands(
         &mut self,
         reading: &mut Reading<R::Unknown>,
-        global: Global,
-        at: Instance,
+        mention: Mention,
     ) -> Rule<'s, bool, R> {
+        let global = mention.global();
         let key = (global.source.0, global.member);
         if let Some(known) = reading.bodies.get(&key) {
             return Ok(*known);
         }
         // A call of it met while its body is read adds nothing.
         reading.bodies.insert(key, true);
-        let Some((body, _)) = self.body_at_variables(global, at)? else {
+        let Some((body, _)) = self.body_at_variables(mention)? else {
             return Ok(true);
         };
         let opened = std::mem::replace(&mut reading.opened, vec![global]);

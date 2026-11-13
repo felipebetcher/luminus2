@@ -147,29 +147,22 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         }
     }
 
-    /// A member alone as a value, mentioned by a rule.
-    pub(crate) fn bare(&mut self, global: Global) -> Rigid {
-        let root = self.root;
+    /// A member alone as a value, mentioned by a rule (`by_rule`).
+    pub(crate) fn bare(&mut self, global: Global) -> Result<Rigid, Wrong> {
+        let mention = self.by_rule(global)?;
         let Value::Rigid(rigid) = self.region.rigid(RigidNode {
-            global,
-            at: root,
-            site: None,
+            mention,
             arguments: None,
         }) else {
             unreachable!("a rigid is made")
         };
-        rigid
+        Ok(rigid)
     }
 
-    /// A definition alone as a value, mentioned by a rule.
-    pub(crate) fn defined(&mut self, global: Global) -> Value<U> {
-        let root = self.root;
-        let head = Head::Definition {
-            global,
-            at: root,
-            site: None,
-        };
-        self.region.neutral(head, None, None)
+    /// A definition alone as a value, mentioned by a rule (`by_rule`).
+    pub(crate) fn defined(&mut self, global: Global) -> Result<Value<U>, Wrong> {
+        let head = Head::Definition(self.by_rule(global)?);
+        Ok(self.region.neutral(head, None, None))
     }
 
     /// The constructor of that number of the type a rigid value is,
@@ -182,17 +175,11 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         arguments: Arguments,
     ) -> Result<Value<U>, Wrong> {
         let former = self.region.rigids[of.0];
-        let member = *self
-            .constructors(run, former.global)
-            .get(number)
+        let mention = self
+            .constructor_mention(run, former.mention, number)
             .ok_or(Wrong::Malformed)?;
         Ok(self.region.rigid(RigidNode {
-            global: Global {
-                source: former.global.source,
-                member,
-            },
-            at: former.at,
-            site: former.site,
+            mention,
             arguments: Some(arguments),
         }))
     }
@@ -279,22 +266,17 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         run: &R,
         rigid: RigidNode,
     ) -> Option<(u32, Rigid)> {
-        let Declaration::Constructor { former, number, .. } =
-            self.declaration(run, rigid.global, Part::Kind)?
+        let Declaration::Constructor { number, .. } =
+            self.declaration(run, rigid.global(), Part::Kind)?
         else {
             return None;
         };
-        let former = Global {
-            source: rigid.global.source,
-            member: former,
-        };
-        if self.known(run, former) != Some(Known::Natural) {
+        let former = self.former_mention(run, rigid.mention)?;
+        if self.known(run, former.global()) != Some(Known::Natural) {
             return None;
         }
         let Value::Rigid(of) = self.region.rigid(RigidNode {
-            global: former,
-            at: rigid.at,
-            site: rigid.site,
+            mention: former,
             arguments: None,
         }) else {
             unreachable!("a rigid is made")
@@ -454,19 +436,19 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             return None;
         };
         let (global, function) = match (node.head, node.of) {
-            (Head::Definition { global, .. }, Some(of)) => {
+            (Head::Definition(mention), Some(of)) => {
                 let below = self.region.neutrals[of.0];
                 if below.of.is_some() || below.elimination.is_some() {
                     return None;
                 }
-                (global, Some(of))
+                (mention.global(), Some(of))
             }
             (Head::Member(rigid), None) => {
                 let rigid = self.region.rigids[rigid.0];
                 if rigid.arguments.is_some() {
                     return None;
                 }
-                (rigid.global, None)
+                (rigid.global(), None)
             }
             _ => return None,
         };
@@ -602,7 +584,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
             Some(of) => of,
             None => {
                 let natural = self.companion(run, call.global, natural)?;
-                self.bare(natural)
+                self.bare(natural)?
             }
         };
         Ok(match call.computed {
@@ -640,13 +622,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     }
                     Computed::LessOrEqual { unit, .. } if left.is_zero() => {
                         let unit = self.companion(run, call.global, unit)?;
-                        Some(Value::Rigid(self.bare(unit)))
+                        Some(Value::Rigid(self.bare(unit)?))
                     }
                     Computed::LessOrEqual { empty, .. }
                         if right.is_zero() && left.is_positive() =>
                     {
                         let empty = self.companion(run, call.global, empty)?;
-                        Some(Value::Rigid(self.bare(empty)))
+                        Some(Value::Rigid(self.bare(empty)?))
                     }
                     Computed::SignedDifference { integer, .. } if right.is_zero() => {
                         let value = self.rebuilt(left, of);
@@ -756,7 +738,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
         value: Value<U>,
     ) -> Result<Value<U>, Wrong> {
         let integer = self.companion(run, call.global, integer)?;
-        let of = self.bare(integer);
+        let of = self.bare(integer)?;
         let arguments = self.run_of(&[value]);
         self.constructed(run, of, constructor, arguments)
     }
@@ -784,7 +766,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     return Err(Wrong::Malformed);
                 }
                 let natural = self.companion(run, call.global, natural)?;
-                let of = self.bare(natural);
+                let of = self.bare(natural)?;
                 Ok(Some(self.number(of, &words)))
             }
             Computed::IntegerOf { integer, .. } => {
@@ -793,7 +775,7 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
                     return Err(Wrong::Malformed);
                 };
                 let natural = self.companion(run, former, natural)?;
-                let of = self.bare(natural);
+                let of = self.bare(natural)?;
                 let (constructor, field) =
                     integer_spelling(negative, &words).ok_or(Wrong::Malformed)?;
                 let value = self.number(of, &field);

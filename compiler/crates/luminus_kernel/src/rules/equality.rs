@@ -258,12 +258,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     fn row_by_head(&mut self, equality: Equality<R::Unknown>) -> Answer<Option<Row<R::Unknown>>> {
-        let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global) else {
+        let Some(Known::Equal { unit, empty }) = self.known_name(equality.former.global()) else {
             return Err(Wrong::Malformed);
         };
         let known = |check: &mut Self, target| -> Answer<Value<R::Unknown>> {
-            let global = check.companion(equality.former.global, target)?;
-            Ok(check.known_value(global, equality.former.at))
+            let global = check.companion(equality.former.global(), target)?;
+            check.known_value(global, equality.former.mention.reading())
         };
         let of = self.weak_head(equality.of)?;
         if self.is_proposition(of)? {
@@ -311,7 +311,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // Two closed numbers, and two integers of a fixed type
                 // written out, are equal or not at once: nothing is
                 // taken apart a `.Successor` at a time.
-                let closed = match self.known_name(node.global) {
+                let closed = match self.known_name(node.global()) {
                     Some(Known::Natural) => {
                         let left = self.natural_form(equality.left)?;
                         let right = self.natural_form(equality.right)?;
@@ -372,7 +372,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         );
         // Each part: the constructor whose fields it is of, and how many
         // binders stand before it.
-        let mut parts: Vec<(Option<Global>, u32)> = Vec::new();
+        let mut parts: Vec<(Option<u32>, u32)> = Vec::new();
         match (left, right) {
             (Value::FunctionType(closure), Value::FunctionType(_)) => {
                 let count = self.telescope_of(closure)?.count();
@@ -385,21 +385,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Value::Rigid(rigid), Value::Rigid(_)) => {
                 let node = self.state.region.rigids[rigid.0];
                 if !matches!(
-                    self.state.declaration(&self.run, node.global, Part::Kind),
+                    self.state.declaration(&self.run, node.global(), Part::Kind),
                     Some(Declaration::Former { .. })
                 ) {
                     return Ok(None);
                 }
-                for member in self.state.constructors(&self.run, node.global) {
-                    let constructor = Global {
-                        source: node.global.source,
-                        member,
-                    };
+                let constructors = self.state.constructor_mentions(&self.run, node.mention);
+                for (number, constructor) in (0..).zip(constructors) {
                     let Some(fields) = self.fields_of(node, constructor)?.0 else {
                         continue;
                     };
                     let count = fields.count() - fields.given();
-                    parts.extend((0..count).map(|upto| (Some(constructor), upto)));
+                    parts.extend((0..count).map(|upto| (Some(number), upto)));
                 }
             }
             _ => return Ok(None),
@@ -453,30 +450,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         empty: luminus_terms::Target,
     ) -> Answer<Option<Row<R::Unknown>>> {
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, type_.global, Part::Kind)
+            self.state
+                .declaration(&self.run, type_.global(), Part::Kind)
         else {
             return Ok(None);
         };
-        let written = |check: &mut Self, side| -> Answer<Option<(Global, Arguments)>> {
+        let written = |check: &mut Self, side| -> Answer<Option<(u32, Arguments)>> {
             let side = check.weak_head(side)?;
             Ok(check
                 .state
                 .constructor_of(&check.run, side)?
-                .map(|(node, _)| (node.global, node.arguments.unwrap_or(Arguments::NONE))))
+                .map(|(node, number)| (number, node.arguments.unwrap_or(Arguments::NONE))))
         };
         let (left, right) = (
             written(self, equality.left)?,
             written(self, equality.right)?,
         );
-        let constructors = self.state.constructors(&self.run, type_.global);
+        let constructors = self.state.constructor_mentions(&self.run, type_.mention);
         // Two classes of a quotient are equal where their values are
         // equivalent; a class is no record, so nothing else is read of
         // one.
-        if let Some(Known::Quotient { equivalent }) = self.known_name(type_.global) {
+        if let Some(Known::Quotient { equivalent }) = self.known_name(type_.global()) {
             let (Some((_, left)), Some((_, right))) = (left, right) else {
                 return Ok(None);
             };
-            let equivalent = self.companion(type_.global, equivalent)?;
+            let equivalent = self.companion(type_.global(), equivalent)?;
             let given = type_.arguments.unwrap_or(Arguments::NONE);
             let value = |check: &Self, arguments: Arguments, position| {
                 check
@@ -493,19 +491,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 value(self, right, parameters)?,
             ];
             let arguments = self.values(&arguments);
+            let mention = self
+                .state
+                .unsited(equivalent, equality.former.mention.reading())?;
             return Ok(Some(Row::Type(self.state.region.rigid(RigidNode {
-                global: equivalent,
-                at: equality.former.at,
-                site: None,
+                mention,
                 arguments: Some(arguments),
             }))));
         }
         let constructor = match (left, right) {
             (Some((left, _)), Some((right, _))) => {
-                if !self.state.same_global(left, right) {
+                if left != right {
                     return Ok(Some(Row::Type(known(self, empty)?)));
                 }
-                left
+                *constructors.get(left as usize).ok_or(Wrong::Malformed)?
             }
             (one, other) => {
                 let [only] = constructors[..] else {
@@ -513,23 +512,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 // Neither side written: the row of a type that reaches
                 // itself would open for ever.
-                if one.is_none() && other.is_none() && self.reaches_itself(type_.global)? {
+                if one.is_none() && other.is_none() && self.reaches_itself(type_.global())? {
                     return Ok(None);
                 }
-                Global {
-                    source: type_.global.source,
-                    member: only,
-                }
+                only
             }
         };
-        let side = |written: Option<(Global, Arguments)>, value| match written {
+        let side = |written: Option<(u32, Arguments)>, value| match written {
             Some((_, arguments)) => Side::Written(arguments, parameters),
             None => Side::Fields(value, 0),
         };
         let sides = [side(left, equality.left), side(right, equality.right)];
         let Some(count) = self.fields_of(type_, constructor)?.0.map(|all| all.count()) else {
             // A constructor with no field: the two sides are one.
-            let Some(Known::Equal { unit, .. }) = self.known_name(equality.former.global) else {
+            let Some(Known::Equal { unit, .. }) = self.known_name(equality.former.global()) else {
                 return Err(Wrong::Malformed);
             };
             return Ok(Some(Row::Type(known(self, unit)?)));
@@ -623,7 +619,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(TypeHead::Tuple(self.state.shape(&self.run, node)?.1))
             }
             Value::Rigid(rigid) => {
-                let global = self.state.region.rigids[rigid.0].global;
+                let global = self.state.region.rigids[rigid.0].global();
                 let block = self
                     .state
                     .block_of(global)
@@ -651,7 +647,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let node = self.state.region.rigids[rigid.0];
-        let Some(fixed) = self.state.block_of(node.global) else {
+        let Some(fixed) = self.state.block_of(node.global()) else {
             return Ok(None);
         };
         let signed = match self.numeric(of) {
@@ -662,18 +658,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(_) | Err(Refusal::Stuck(_)) => true,
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
-        let Some(mention) = self.run.number_read(fixed, node.global.member, signed) else {
+        let Some(mention) = self.run.number_read(fixed, node.global().member, signed) else {
             return Ok(None);
         };
         let reads = self.evaluate(mention, Environment::EMPTY)?;
         let read = match reads {
-            Value::Rigid(read) => self.state.region.rigids[read.0].global,
+            Value::Rigid(read) => self.state.region.rigids[read.0].global(),
             Value::Neutral(read) => match self.state.region.neutrals[read.0] {
                 crate::rules::value::NeutralNode {
                     head: crate::rules::value::Head::Member(read),
                     elimination: None,
                     ..
-                } => self.state.region.rigids[read.0].global,
+                } => self.state.region.rigids[read.0].global(),
                 _ => return Err(Wrong::NoRule),
             },
             _ => return Err(Wrong::NoRule),
@@ -688,11 +684,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             _ => return Err(Wrong::NoRule),
         };
         let stated = self.companion(read, stated)?;
-        if !self.state.same_global(stated, node.global) {
+        if !self.state.same_global(stated, node.global()) {
             return Err(Wrong::NoRule);
         }
         let to = self.companion(read, to)?;
-        let to = self.known_value(to, equality.former.at);
+        let to = self.known_value(to, equality.former.mention.reading())?;
         // `natural(width, x)` and `integer(sign, width, x)`: the
         // arguments of the type, the sign aside where it is unsigned.
         let given = node.arguments.ok_or(Wrong::Malformed)?;
@@ -739,15 +735,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut work = vec![former];
         while let Some(at) = work.pop() {
             self.state.step()?;
-            let root = self.state.root;
-            for member in self.state.constructors(&self.run, at) {
-                let constructor = Global {
-                    source: at.source,
-                    member,
-                };
-                let declared = self
-                    .state
-                    .declared_type(&self.run, constructor, root, None)?;
+            for constructor in self.state.constructor_globals(&self.run, at) {
+                let declared = self.state.type_by_rule(&self.run, constructor)?;
                 let mut met = Vec::new();
                 self.mentioned_globals(declared, &mut met)?;
                 for global in met {
@@ -781,10 +770,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether the type of a field of a constructor mentions a member.
     fn field_mentions(&mut self, constructor: Global, sought: Global) -> Answer<bool> {
-        let root = self.state.root;
-        let declared = self
-            .state
-            .declared_type(&self.run, constructor, root, None)?;
+        let declared = self.state.type_by_rule(&self.run, constructor)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(false);
         };
@@ -874,7 +860,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Rigid(rigid) = type_ else {
             return Ok(false);
         };
-        let global = self.state.region.rigids[rigid.0].global;
+        let global = self.state.region.rigids[rigid.0].global();
         Ok(class == crate::rules::class::TypeClass::GHOST
             && matches!(
                 self.state.declaration(&self.run, global, Part::Kind),
@@ -927,7 +913,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A former at its arguments as an `Equal`.
     pub(crate) fn equality_of(&self, node: RigidNode) -> Option<Equality<R::Unknown>> {
         let arguments = node.arguments.filter(|given| given.count == 3)?;
-        if !self.is_known(node.global, |known| matches!(known, Known::Equal { .. })) {
+        if !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. })) {
             return None;
         }
         let value = |position| self.state.region.value(arguments.start + position);
@@ -959,7 +945,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let node = self.state.region.rigids[rigid.0];
         if node.arguments.is_some()
-            || !self.is_known(node.global, |known| matches!(known, Known::Equal { .. }))
+            || !self.is_known(node.global(), |known| matches!(known, Known::Equal { .. }))
         {
             return Ok(None);
         }

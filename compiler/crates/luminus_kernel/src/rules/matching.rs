@@ -75,7 +75,7 @@ use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
 use crate::rules::typed::{Expected, Over, Typed, Writing};
 use crate::rules::typing::Telescope;
 use crate::rules::unify::{Equation, Fit};
-use crate::rules::value::{Arguments, Environment, Global, Refinement, RigidNode, Value};
+use crate::rules::value::{Arguments, Environment, Global, Mention, Refinement, RigidNode, Value};
 
 /// A branch a rule asks its driver to check.
 #[derive(Debug)]
@@ -194,7 +194,7 @@ pub enum Stated<'a, U> {
 /// of their own, by number, of the former the scrutinee is of.
 struct Excluded<'a, U> {
     former: RigidNode,
-    constructors: &'a [luminus_terms::Member],
+    constructors: &'a [Mention],
     numbers: &'a [u32],
     scrutinee: Value<U>,
     scrutinee_type: Value<U>,
@@ -206,7 +206,7 @@ struct Excluded<'a, U> {
 #[derive(Clone, Copy, Debug)]
 pub struct Exclusion<U> {
     former: RigidNode,
-    constructor: Global,
+    constructor: Mention,
     pub scrutinee: Value<U>,
     pub scrutinee_type: Value<U>,
 }
@@ -413,10 +413,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         for number in numbers {
             let has_branch = own.binary_search(&number).is_ok();
-            let global = Global {
-                source: former.global.source,
-                member: constructors[number as usize],
-            };
+            let global = constructors[number as usize];
             let subject = (scrutinee_type, scrutinee, taken);
             let entered = match self.enter_constructor(
                 former,
@@ -477,13 +474,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.branches_end();
         self.subject_fits(taken, fitting as u32);
         let respecting = if owes {
-            let class = Global {
-                source: former.global.source,
-                member: *constructors
-                    .first()
-                    .ok_or(Wrong::Malformed)
-                    .map_err(refusal)?,
-            };
+            let class = *constructors
+                .first()
+                .ok_or(Wrong::Malformed)
+                .map_err(refusal)?;
             let first = written.first().map(|(_, branch)| *branch);
             self.respects(
                 node,
@@ -599,7 +593,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn enter_constructor<E: From<Refusal<R::Unknown>>>(
         &mut self,
         former: RigidNode,
-        (constructor, number): (Global, u32),
+        (constructor, number): (Mention, u32),
         has_branch: bool,
         (scrutinee_type, scrutinee, taken): (Value<R::Unknown>, Value<R::Unknown>, Option<u32>),
         environment: Environment,
@@ -762,7 +756,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } = excluded;
         let parameters = self
             .state
-            .parameters(&self.run, former.global)
+            .parameters(&self.run, former.global())
             .map_err(refusal)?;
         if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
             return Ok((environment, Vec::new()));
@@ -773,13 +767,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for (position, &number) in numbers.iter().enumerate() {
             let exclusion = Exclusion {
                 former,
-                constructor: Global {
-                    source: former.global.source,
-                    member: *constructors
-                        .get(number as usize)
-                        .ok_or(Wrong::BranchCount)
-                        .map_err(refusal)?,
-                },
+                constructor: *constructors
+                    .get(number as usize)
+                    .ok_or(Wrong::BranchCount)
+                    .map_err(refusal)?,
                 scrutinee,
                 scrutinee_type,
             };
@@ -912,7 +903,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Rigid(rigid) => {
                 let rigid = self.state.region.rigids[rigid.0];
                 rigid.arguments.is_none()
-                    && self.is_known(rigid.global, |known| known == Known::Empty)
+                    && self.is_known(rigid.global(), |known| known == Known::Empty)
             }
             _ => false,
         };
@@ -951,9 +942,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         arguments.extend_from_slice(fields);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
         Ok(self.state.region.rigid(RigidNode {
-            global: exclusion.constructor,
+            mention: exclusion.constructor,
             arguments,
-            ..exclusion.former
         }))
     }
 
@@ -963,7 +953,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         exclusion: &Exclusion<R::Unknown>,
     ) -> Result<[Vec<Value<R::Unknown>>; 2], Wrong> {
-        let parameters = self.state.parameters(&self.run, exclusion.former.global)?;
+        let parameters = self
+            .state
+            .parameters(&self.run, exclusion.former.global())?;
         let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
         let mut arguments = Vec::with_capacity(given.count as usize);
         for position in 0..given.count {
@@ -993,9 +985,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let former = exclusion.former;
-        let declared =
-            self.state
-                .declared_type(&self.run, former.global, former.at, former.site)?;
+        let declared = self.state.declared_type(&self.run, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::Malformed);
         };
@@ -1038,7 +1028,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         exclusion: &Exclusion<R::Unknown>,
         fields: &[Value<R::Unknown>],
     ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
-        let parameters = self.state.parameters(&self.run, exclusion.former.global)?;
+        let parameters = self
+            .state
+            .parameters(&self.run, exclusion.former.global())?;
         let (telescope, declared) = self.fields_of(exclusion.former, exclusion.constructor)?;
         let result = match telescope {
             Some(mut telescope) => {
@@ -1086,7 +1078,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         former: RigidNode,
-        class: Global,
+        class: Mention,
         environment: Environment,
         written: Option<Branch>,
         motive: &mut impl FnMut(&mut Self, Value<R::Unknown>) -> Result<Value<R::Unknown>, E>,
@@ -1134,9 +1126,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 arguments.push(value);
                 let arguments = self.values(&arguments);
                 let at_class = self.state.region.rigid(RigidNode {
-                    global: class,
+                    mention: class,
                     arguments: Some(arguments),
-                    ..former
                 });
                 let type_ = motive(self, at_class)?;
                 // The branch is the one written, where the rule wrote it,
@@ -1308,21 +1299,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     fn taken_apart<E: From<Refusal<R::Unknown>>>(
         &mut self,
         type_: Value<R::Unknown>,
-    ) -> Result<(RigidNode, Vec<luminus_terms::Member>), E> {
+    ) -> Result<(RigidNode, Vec<Mention>), E> {
         let former = match self.weak_head(type_).map_err(refusal)? {
             Value::Rigid(rigid) => self.state.region.rigids[rigid.0],
             other => return Err(self.refuse(other, Wrong::NotAnInductive).into()),
         };
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, former.global, Part::Kind)
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind)
         else {
             return Err(refusal(Wrong::NotAnInductive));
         };
-        let constructors = self.state.constructors(&self.run, former.global);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
         let given = former.arguments.map_or(0, |given| given.count);
         // A record is read by its fields. A class of a quotient is no
         // record: a `match` alone reads its value.
-        let quotient = self.is_known(former.global, |known| {
+        let quotient = self.is_known(former.global(), |known| {
             matches!(known, luminus_terms::Known::Quotient { .. })
         });
         if constructors.len() == 1 && given == parameters && !quotient {
@@ -1345,11 +1337,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[rigid.0];
         let mut fitting = 0;
-        for member in self.state.constructors(&self.run, former.global) {
-            let constructor = Global {
-                source: former.global.source,
-                member,
-            };
+        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
             let before = self.state.region.refined();
             let scrutinee = self.state.region.local(type_);
             let fits =
@@ -1385,16 +1373,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::NotAnInductive.into());
         };
         let former = self.state.region.rigids[rigid.0];
-        let Some(&member) = self
-            .state
-            .constructors(&self.run, former.global)
-            .get(number as usize)
+        let Some(constructor) =
+            self.state
+                .constructor_mention(&self.run, former.mention, number as usize)
         else {
             return Err(Wrong::BranchCount.into());
-        };
-        let constructor = Global {
-            source: former.global.source,
-            member,
         };
         let before = self.state.region.refined();
         match self.fit::<Refusal<R::Unknown>>(former, constructor, type_, value, environment) {
@@ -1429,7 +1412,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn fit<E: From<Refusal<R::Unknown>>>(
         &mut self,
         former: RigidNode,
-        constructor: Global,
+        constructor: Mention,
         scrutinee_type: Value<R::Unknown>,
         scrutinee: Value<R::Unknown>,
         environment: Environment,
@@ -1486,7 +1469,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         former: RigidNode,
         constructed_type: Value<R::Unknown>,
     ) -> Result<Vec<Equation<R::Unknown>>, Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global)?;
+        let parameters = self.state.parameters(&self.run, former.global())?;
         let given = former.arguments.unwrap_or(Arguments::NONE);
         if given.count == parameters {
             return Ok(Vec::new());
@@ -1500,9 +1483,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if other.count != given.count {
             return Err(Wrong::ConstructorResult);
         }
-        let declared =
-            self.state
-                .declared_type(&self.run, former.global, former.at, former.site)?;
+        let declared = self.state.declared_type(&self.run, former.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Err(Wrong::FormerType);
         };
@@ -1542,8 +1523,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// constructors by the head of their first index would ask only the
     /// pairs that share one. Kept for each former of a check.
     pub(crate) fn needs_tag(&mut self, former: Global) -> Result<bool, Refusal<R::Unknown>> {
-        let constructors = self.state.constructors(&self.run, former);
-        if constructors.len() < 2 {
+        if self.state.constructors(&self.run, former).len() < 2 {
             return Ok(false);
         }
         let key = (former.source.0, former.member);
@@ -1552,9 +1532,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(*known);
         }
-        let root = self.state.root;
+        let mention = self.state.by_rule(former)?;
         let parameters = self.state.parameters(&self.run, former)?;
-        let declared = self.state.declared_type(&self.run, former, root, None)?;
+        let declared = self.state.declared_type(&self.run, mention)?;
         let indexed = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1571,23 +1551,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(true);
         };
         let node = RigidNode {
-            global: former,
-            at: root,
-            site: None,
+            mention,
             arguments: Some(arguments),
         };
-        let global = |member| Global {
-            source: former.source,
-            member,
-        };
+        let constructors = self.state.constructor_mentions(&self.run, mention);
         let mut meet = false;
         'pairs: for (number, &one) in constructors.iter().enumerate() {
             for &other in &constructors[number + 1..] {
                 let before = self.state.region.refined();
-                let one =
-                    self.constructed(node, global(one), crate::rules::value::Environment::EMPTY)?;
+                let one = self.constructed(node, one, crate::rules::value::Environment::EMPTY)?;
                 let other =
-                    self.constructed(node, global(other), crate::rules::value::Environment::EMPTY)?;
+                    self.constructed(node, other, crate::rules::value::Environment::EMPTY)?;
                 let Value::Rigid(left) = self.weak_head(one.type_)? else {
                     return Err(Wrong::ConstructorResult.into());
                 };
@@ -1620,7 +1594,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         Ok(matches!(
-            self.state.declaration(&self.run, former.global, Part::Kind),
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ))
     }
@@ -1642,18 +1617,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, former.global, Part::Kind)
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
         if former.arguments.map_or(0, |given| given.count) != parameters
-            || self.is_known(former.global, |known| {
+            || self.is_known(former.global(), |known| {
                 matches!(known, luminus_terms::Known::Quotient { .. })
             })
         {
             return Ok(None);
         }
-        let count = self.state.constructors(&self.run, former.global).len();
+        let count = self.state.constructors(&self.run, former.global()).len();
         Ok((count != 1).then_some(count))
     }
 
@@ -1676,17 +1652,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         let Some(Declaration::Former { .. }) =
-            self.state.declaration(&self.run, former.global, Part::Kind)
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind)
         else {
             return Ok(None);
         };
-        let constructors = self.state.constructors(&self.run, former.global);
-        let Some(&member) = constructors.get(number as usize) else {
+        let Some(constructor) =
+            self.state
+                .constructor_mention(&self.run, former.mention, number as usize)
+        else {
             return Ok(None);
-        };
-        let constructor = Global {
-            source: former.global.source,
-            member,
         };
         Ok(self.fields_of(former, constructor)?.0)
     }
@@ -1697,16 +1672,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn fields_of(
         &mut self,
         former: RigidNode,
-        constructor: Global,
+        constructor: Mention,
     ) -> Result<(Option<Telescope>, Value<R::Unknown>), Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global)?;
+        let parameters = self.state.parameters(&self.run, former.global())?;
         let given = former.arguments.unwrap_or(Arguments::NONE);
         if given.count < parameters {
             return Err(Wrong::FieldCount);
         }
-        let declared = self
-            .state
-            .declared_type(&self.run, constructor, former.at, former.site)?;
+        let declared = self.state.declared_type(&self.run, constructor)?;
         let telescope = match self.weak_head(declared)? {
             Value::FunctionType(closure) => {
                 let mut telescope = self.telescope_of(closure)?;
@@ -1728,10 +1701,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn constructed(
         &mut self,
         former: RigidNode,
-        constructor: Global,
+        constructor: Mention,
         environment: Environment,
     ) -> Result<Constructed<R::Unknown>, Wrong> {
-        let parameters = self.state.parameters(&self.run, former.global)?;
+        let parameters = self.state.parameters(&self.run, former.global())?;
         let of_type = former.arguments.unwrap_or(Arguments::NONE);
         let (mut telescope, declared) = self.fields_of(former, constructor)?;
         let fields = telescope.map_or(0, |telescope| telescope.count() - parameters);
@@ -1762,9 +1735,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             None => declared,
         };
         let value = self.state.region.rigid(RigidNode {
-            global: constructor,
+            mention: constructor,
             arguments: (given.count > 0).then_some(given),
-            ..former
         });
         Ok(Constructed {
             value,
@@ -1886,10 +1858,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         } else {
             (0..constructors.len() as u32).collect()
         };
-        let global = |number: u32| Global {
-            source: former.global.source,
-            member: constructors[number as usize],
-        };
+        let global = |number: u32| constructors[number as usize];
         let subject = (value_type, value, taken);
         for number in numbers {
             if number == constructor {

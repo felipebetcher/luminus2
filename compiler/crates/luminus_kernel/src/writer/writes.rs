@@ -482,15 +482,13 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             return Ok(None);
         };
         let former = self.state.region.rigids[rigid.0];
-        let constructors = self.state.constructors(&self.run, former.global).to_vec();
-        let Some(&member) = constructors.get(number) else {
+        let Some(constructor) = self
+            .state
+            .constructor_mention(&self.run, former.mention, number)
+        else {
             return Ok(None);
         };
-        let constructor = crate::rules::value::Global {
-            source: former.global.source,
-            member,
-        };
-        let parameters = self.state.parameters(&self.run, former.global)?;
+        let parameters = self.state.parameters(&self.run, former.global())?;
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
             // A constructor with no binder is its value.
             let given = former
@@ -498,9 +496,8 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 .unwrap_or(crate::rules::value::Arguments::NONE);
             let value = fields.is_empty().then(|| {
                 self.state.region.rigid(crate::rules::value::RigidNode {
-                    global: constructor,
+                    mention: constructor,
                     arguments: (given.count > 0).then_some(given),
-                    ..former
                 })
             });
             return Ok(Some(ConstructorAt {

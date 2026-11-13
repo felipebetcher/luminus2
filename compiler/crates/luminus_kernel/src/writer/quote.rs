@@ -751,32 +751,29 @@ impl Quote {
         Ok(Self::builder(check).application(head, &terms))
     }
 
-    /// The site of a mention read in a reading of a block: as written in
-    /// the block in work, and under another block the path of the reading
-    /// and the site.
-    fn site<'s, R: Writes<'s>>(
+    /// The site a mention is written at, from the reading of its block
+    /// alone: none for the block in work; the site of the mention the
+    /// reading stands under where that mention is written in the block in
+    /// work; the written site of the reading above it and that site
+    /// otherwise, one level for each mention on the way. None where a
+    /// mention on the way has no site: a reading under it is of a block
+    /// with no level, which mentions nothing at a site, and the path of
+    /// another mention would name another block. O(the depth of the
+    /// reading).
+    fn written_site<'s, R: Writes<'s>>(
         check: &mut Check<'s, R>,
-        at: Instance,
-        site: Option<Site>,
+        reading: Instance,
     ) -> Option<Site> {
-        if check.is_root(at) {
-            return site;
-        }
-        // A reading under a mention with no site is of a block with no
-        // level, which mentions nothing at a site: no mention read through
-        // it has one. The path of the mention it stands under would name
-        // the block read there, another.
-        let (parent, Some(parent_site)) = check.under_mention(at)? else {
+        let (parent, Some(site)) = check.under_mention(reading)? else {
             return None;
         };
-        // One level for each mention the reading stands under.
+        if check.is_root(parent) {
+            return Some(site);
+        }
         let path = check
-            .nested(|check| Ok::<_, Wrong>(Self::site(check, parent, Some(parent_site))))
+            .nested(|check| Ok::<_, Wrong>(Self::written_site(check, parent)))
             .ok()??;
-        Some(match site {
-            Some(site) => Self::builder(check).path(path, site),
-            None => path,
-        })
+        Some(Self::builder(check).path(path, site))
     }
 
     fn mention<'s, R: Writes<'s>>(
@@ -784,16 +781,7 @@ impl Quote {
         check: &mut Check<'s, R>,
         mentioned: Mentioned<'s>,
     ) -> Term {
-        // A mention with no site stands at the levels of its reading
-        // where it is of the block read, and reads no level otherwise.
-        let own = mentioned
-            .block
-            .is_some_and(|block| check.reads(mentioned.at, block));
-        let site = if mentioned.site.is_some() || own {
-            Self::site(check, mentioned.at, mentioned.site)
-        } else {
-            None
-        };
+        let site = Self::written_site(check, mentioned.reading);
         let target = match mentioned.block {
             None => {
                 check.recursion.own_written += 1;

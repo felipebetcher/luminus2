@@ -54,7 +54,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let root = self.state.root;
         let global = self.state.resolve(&self.run, root, Target::Own(former));
-        let declared = self.state.declared_type(&self.run, global, root, None)?;
+        let declared = self.state.type_by_rule(&self.run, global)?;
         let mut sort = self.weak_head(declared)?;
         if let Value::FunctionType(_) = sort {
             let mut telescope = self.telescope(declared)?;
@@ -70,11 +70,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) {
             return Ok(());
         }
-        for member in self.state.constructors(&self.run, global) {
-            let constructor = Global {
-                source: global.source,
-                member,
-            };
+        for constructor in self.state.constructor_globals(&self.run, global) {
             if !self.fields_of_a_proof(constructor, parameters, None)? {
                 return Err(Wrong::Fault(FaultKind::FieldNotObjective).into());
             }
@@ -93,10 +89,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         parameters: u32,
         itself: Option<Global>,
     ) -> Rule<'s, bool, R> {
-        let root = self.state.root;
-        let declared = self
-            .state
-            .declared_type(&self.run, constructor, root, None)?;
+        let declared = self.state.type_by_rule(&self.run, constructor)?;
         if !matches!(self.weak_head(declared)?, Value::FunctionType(_)) {
             return Ok(true);
         }
@@ -175,9 +168,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let Value::Rigid(rigid) = self.weak_head(of)? else {
                 continue;
             };
-            let RigidNode {
-                global, arguments, ..
-            } = self.state.region.rigids[rigid.0];
+            let node = self.state.region.rigids[rigid.0];
+            let (global, arguments) = (node.global(), node.arguments);
             let (true, Some(given)) = (
                 self.is_known(global, |known| known == Known::Objective),
                 arguments,
@@ -211,7 +203,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.is_proposition(motive)? {
             return Ok(false);
         }
-        if self.is_known(former.global, |known| {
+        if self.is_known(former.global(), |known| {
             matches!(known, Known::Quotient { .. })
         }) {
             return Ok(true);
@@ -219,16 +211,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if !self.is_proposition(scrutinee_type)? {
             return Ok(false);
         }
-        let parameters = self.state.parameters(&self.run, former.global)?;
-        let constructors = self.state.constructors(&self.run, former.global);
+        let parameters = self.state.parameters(&self.run, former.global())?;
+        let constructors = self.state.constructor_globals(&self.run, former.global());
         let stands = match constructors[..] {
             [] => true,
-            [member] => {
-                let constructor = Global {
-                    source: former.global.source,
-                    member,
-                };
-                self.fields_of_a_proof(constructor, parameters, Some(former.global))?
+            [constructor] => {
+                self.fields_of_a_proof(constructor, parameters, Some(former.global()))?
             }
             _ => false,
         };
@@ -285,17 +273,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let former = self.state.region.rigids[former.0];
         if !matches!(
-            self.state.declaration(&self.run, former.global, Part::Kind),
+            self.state
+                .declaration(&self.run, former.global(), Part::Kind),
             Some(Declaration::Former { .. })
         ) {
             return Ok(None);
         }
-        let [member] = self.state.constructors(&self.run, former.global)[..] else {
+        let [constructor] = self.state.constructor_mentions(&self.run, former.mention)[..] else {
             return Ok(None);
-        };
-        let constructor = Global {
-            source: former.global.source,
-            member,
         };
         let proof = self.is_proposition(type_)?;
         let (telescope, declared) = self.fields_of(former, constructor)?;
