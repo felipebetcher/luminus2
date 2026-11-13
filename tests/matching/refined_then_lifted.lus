@@ -1,0 +1,57 @@
+// What a value opened to under one refinement is not kept past it: a hole
+// decided in the `.Zero` branch of `match w` opens the type of `step` with
+// `w` zero, and the `.Successor` branch reads that type again with `w` one
+// more than `v` (syntax.md, Refinement).
+
+leading_zeros = function (w: Natural, n: Natural) -> Natural {
+    match n {
+        .Zero { w }
+        .Successor(_) {
+            match w {
+                .Zero { .Zero }
+                .Successor(w1) {
+                    match natural_total_quotient(n, power_of_two(w1)) {
+                        .Zero { .Successor(self(w1, n)) }
+                        .Successor(_) { .Zero }
+                    }
+                }
+            }
+        }
+    }
+};
+
+take = function (v: Natural, m: Natural, s: leading_zeros(.Successor(.Successor(v)), .Successor(m)) == .Successor(leading_zeros(.Successor(v), .Successor(m)))) -> Unit { .() };
+
+copy = function (w: Natural, n: Natural, some: n != 0, b: function (v: Natural) -> leading_zeros(v, n) < v)
+    -> Unit {
+    match n {
+        .Zero { .() }
+        .Successor(m) {
+            match natural_total_quotient(n, power_of_two(w)) {
+                .Zero {
+                    quotient: natural_total_quotient(n, power_of_two(w)) == Natural.Zero = _;
+                    step: leading_zeros(.Successor(w), n) == .Successor(leading_zeros(w, n)) = congruence(
+                        function (d: Natural) -> Natural {
+                            match d {
+                                .Zero { Natural.Successor(leading_zeros(w, n)) }
+                                .Successor(_) { Natural.Zero }
+                            }
+                        },
+                        quotient,
+                    );
+                    match w {
+                        .Zero {
+                            decided: leading_zeros(.Successor(w), n) <= .Successor(leading_zeros(w, n)) = _;
+                            .()
+                        }
+                        .Successor(v) {
+                            used = take(v, m, step);
+                            .()
+                        }
+                    }
+                }
+                .Successor(k) { .() }
+            }
+        }
+    }
+};

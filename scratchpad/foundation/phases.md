@@ -124,8 +124,6 @@ by the kernel and the elaborator, and how a test runs.
       divisor of two factors or more (`proofs.md`, The facts of
       products); the search multiplies facts by single factors and the
       bounds of two factors.
-    - Conversion is not transitive through a number more than a value:
-      `prelude.lus` 557 is LUS2001 (`phase-18.md`, Defects met).
     - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
       goal fails, and it is the library's: `b + borrow` can overflow at
       `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008: it

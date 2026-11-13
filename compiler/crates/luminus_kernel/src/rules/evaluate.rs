@@ -222,8 +222,10 @@ enum Pending<U> {
     /// Keeps the value in the cell of an unknown, as its solution there.
     Solved(Flexible<U>),
     /// The value is what the neutral eliminates, with its head opened:
-    /// the neutral's own elimination is run on it.
-    Opened(Neutral<U>),
+    /// the neutral's own elimination is run on it. It is kept in the
+    /// neutral's cell where nothing read since `seen` rests on a
+    /// refinement.
+    Opened { neutral: Neutral<U>, seen: u32 },
     /// The value is the weak head of what the neutral eliminates: the
     /// neutral's own elimination is run on it, unless nothing opened.
     /// `seen` is `Region::dependent` when the opening began.
@@ -232,8 +234,9 @@ enum Pending<U> {
     /// cell where it is a value that is no neutral and nothing read
     /// since `seen` rests on a refinement, and as an answer otherwise.
     Through { neutral: Neutral<U>, seen: u32 },
-    /// Keeps the value in the cell of a neutral, as the neutral opened.
-    Unfolded(Neutral<U>),
+    /// Keeps the value in the cell of a neutral, as the neutral opened,
+    /// where nothing read since `seen` rests on a refinement.
+    Unfolded { neutral: Neutral<U>, seen: u32 },
     /// Opens the value until its head is none. `first` is the first
     /// neutral opened, and `seen` is `Region::dependent` when the
     /// opening began: where it ends at a value that is no neutral, with
@@ -304,8 +307,8 @@ impl<U> Pending<U> {
             }
             Self::Forced(suspended) => visitor.suspended(suspended),
             Self::Solved(flexible) => visitor.flexible(flexible),
-            Self::Opened(neutral)
-            | Self::Unfolded(neutral)
+            Self::Opened { neutral, .. }
+            | Self::Unfolded { neutral, .. }
             | Self::Weak { neutral, .. }
             | Self::Through { neutral, .. }
             | Self::Piece { neutral, .. } => visitor.neutral(neutral),
@@ -331,10 +334,10 @@ impl<U> Pending<U> {
             Self::Statement { reads, .. } => *reads,
             Self::Forced(_)
             | Self::Solved(_)
-            | Self::Opened(_)
+            | Self::Opened { .. }
             | Self::Weak { .. }
             | Self::Through { .. }
-            | Self::Unfolded(_)
+            | Self::Unfolded { .. }
             | Self::Piece { .. }
             | Self::Operand { .. } => false,
         }
@@ -1077,7 +1080,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         return Ok(Value::Neutral(neutral));
                     }
                     match self.pending.pop().ok_or(Wrong::Malformed)? {
-                        Pending::Opened(outer) => Control::Kept(outer),
+                        Pending::Opened { neutral: outer, .. } => Control::Kept(outer),
                         Pending::Opening { .. } => Control::Deliver(Value::Neutral(neutral)),
                         top => self.resume(run, top, Value::Neutral(neutral))?,
                     }
@@ -1386,7 +1389,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 self.region.solve(flexible, value);
                 Control::Return(value)
             }
-            Pending::Opened(neutral) => self.opened(neutral, value),
+            Pending::Opened { neutral, seen } => self.opened(neutral, value, seen),
             Pending::Weak { neutral, seen } => {
                 let node = self.region.neutrals[neutral.0];
                 match node.elimination {
@@ -1415,8 +1418,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 }
                 Control::Return(value)
             }
-            Pending::Unfolded(neutral) => {
-                self.region.unfold(neutral, value);
+            Pending::Unfolded { neutral, seen } => {
+                // What the opening read of a refinement it rests on: it is
+                // then no cell, which outlives the refinement.
+                if self.region.dependent == seen {
+                    self.region.unfold(neutral, value);
+                }
                 Control::Return(value)
             }
             Pending::Opening { first, seen } => match value {
@@ -2216,6 +2223,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         measure: u32,
         computed: bool,
     ) -> Result<Control<U>, Wrong> {
+        // What is read from here on says whether the step is kept.
+        let seen = self.region.dependent;
         let node = self.region.neutrals[neutral.0];
         if let Some(unfolded) = node.unfolded {
             // A cell that a rule which compares filled, or that read a
@@ -2256,7 +2265,8 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         {
             // What the label's rest gives is the value of the call itself:
             // nothing of the call is left to run on it.
-            self.pending.push(Pending::Unfolded(neutral));
+            let seen = self.region.dependent;
+            self.pending.push(Pending::Unfolded { neutral, seen });
             return self.label_called(run, sequence, cursor, of, arguments);
         }
         if let (Some(of), Some(Elimination::Apply(arguments))) = (node.of, node.elimination)
@@ -2277,15 +2287,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
         Ok(match (node.of, node.head) {
             (Some(of), _) => {
-                self.pending.push(Pending::Opened(neutral));
+                self.pending.push(Pending::Opened { neutral, seen });
                 Control::Unfold(of)
             }
             (None, Head::Local(local)) => match self.opened_local(local) {
-                Some(opened) => self.opened(neutral, opened),
+                Some(opened) => self.opened(neutral, opened, seen),
                 None => Control::Kept(neutral),
             },
             (None, Head::Unknown(flexible)) => {
-                self.pending.push(Pending::Opened(neutral));
+                self.pending.push(Pending::Opened { neutral, seen });
                 match self.solving(run, flexible) {
                     Some(control) => control,
                     None => {
@@ -2308,7 +2318,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                         let frame = self.region.frame(node.environment, 1);
                         let start = self.region.frames[frame.0].start;
                         self.region.give(start, Value::Neutral(neutral));
-                        self.pending.push(Pending::Opened(neutral));
+                        self.pending.push(Pending::Opened { neutral, seen });
                         Control::Enter(ClosureNode {
                             instance: node.instance,
                             term: value,
@@ -2342,7 +2352,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 match self.declaration(run, global, Part::Body) {
                     Some(Declaration::Definition { body, .. }) => {
                         let instance = self.instance_of(run, global, at, site)?;
-                        self.pending.push(Pending::Opened(neutral));
+                        self.pending.push(Pending::Opened { neutral, seen });
                         Control::Enter(ClosureNode {
                             instance,
                             term: body,
@@ -2417,11 +2427,15 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
     /// What a neutral eliminates is opened to a value: the neutral's own
     /// elimination runs on it, and what that gives is kept as the
     /// neutral opened.
-    fn opened(&mut self, neutral: Neutral<U>, value: Value<U>) -> Control<U> {
+    fn opened(&mut self, neutral: Neutral<U>, value: Value<U>, seen: u32) -> Control<U> {
         match self.region.neutrals[neutral.0].elimination {
-            None => self.region.unfold(neutral, value),
+            None => {
+                if self.region.dependent == seen {
+                    self.region.unfold(neutral, value);
+                }
+            }
             Some(elimination) => {
-                self.pending.push(Pending::Unfolded(neutral));
+                self.pending.push(Pending::Unfolded { neutral, seen });
                 self.pending.push(Pending::Eliminate(elimination));
             }
         }

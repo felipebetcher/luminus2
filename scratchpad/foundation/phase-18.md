@@ -146,27 +146,17 @@ reads only in part today.
 
 ## Defects met
 
-**Conversion is not transitive through a number more than a value.**
-Found where a closed `decided` term wrote a refined local as its value
-(`prelude.lus` 557 is LUS2001 since part A reads quotients). With no hole
-at all:
-
-```
-g = function (b: Natural) -> Natural { match b { .Zero { 0 } .Successor(d) { d } } };
-p2 = function (w: Natural) -> Natural { match w { .Zero { 1 } .Successor(w1) { self(w1) + self(w1) } } };
-e = function (v: Natural) -> Unit {
-    r1: g(p2(v + 1)) == g(natural_sum(p2(v), p2(v))) = .Reflexivity;   // LUS2001
-    .()
-};
-```
-
-`g(p2(v + 1))` converts with `g(p2(.Successor(v)))`, and that with
-`g(p2(v) + p2(v))`, but not with `g(natural_sum(p2(v), p2(v)))`. The two
-stuck `match`es compared are of term #11 in two different `Block`
-allocations (`compare_matches`, `same_term` false: `same_block` compares
-`Arc` pointers), so they are compared as two terms and differ. The check
-holds two allocations of one block, reached through two import slots of
-the block in work. Not fixed in part A.
+**A cell kept past its refinement** (fixed). `prelude.lus` 557 was
+LUS2001: a hole decided in the `.Zero` branch of `match w` opened the type
+of `step` with `w` zero, and one step of a call evaluated its body
+through `power_of_two(w)`, reading the refinement; `Pending::Opened` kept
+that in the neutral's cell, which outlived the refinement, and the
+`.Successor` branch read it. Opening a neutral now keeps a step only where
+nothing it read rests on a refinement, as `Pending::Through` did
+(`tests/matching/refined_then_lifted.lus`). What was first written here,
+that conversion is not transitive through a number more than a value, was
+wrong: `natural_sum` recurses on its first operand, so `v + 1` is rightly
+not `.Successor(v)` by definition.
 
 **A comparison of literals does not reach the equation step.** `three:
 u8 = 3; three < 4` is a term (it converts with

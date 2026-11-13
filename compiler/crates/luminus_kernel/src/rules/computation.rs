@@ -564,7 +564,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (None, None) => None,
                     }
                 }
-                Value::Local(local) => self.state.region.locals[local.0].value,
+                // A value a refinement gave is read as one: what is found
+                // through it rests on the refinements in force.
+                Value::Local(local) => self.state.opened_local(local),
                 _ => None,
             };
             match next {
