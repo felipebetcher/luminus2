@@ -58,8 +58,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
   `replicate`. Where a `Part` is expected, `1` and `m/n` are
   `part_fraction(m, n)` of the module of `Part`, LUS2039 at a zero; `m/n`
-  where nothing is expected is the quotient of two `Natural`, and does
-  not yet wait to be a part.
+  where nothing runs and nothing gives its type waits as a number does: a
+  part where anything ties it to one by the end of its definition, the
+  quotient of two `Natural` otherwise.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a

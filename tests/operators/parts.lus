@@ -1,7 +1,7 @@
 // The values of a `Part`: `1` and `m/n` are its literals, `+` and `*` its
 // operations, `<` and `<=` its orders, each the member of `std.memory`
 // that the table gives a part.
-(Part) = std.memory;
+(Part, part_half) = std.memory;
 
 whole: Part = 1;
 half: Part = 1/2;
@@ -16,6 +16,14 @@ strictly = function (p: Part, q: Part) -> Type { p < q };
 
 // The order of parts is that of their cross products.
 weakened = function (p: Part, q: Part, below: p < q) -> p <= q { _ };
+
+// Where nothing runs and nothing gives its type, `m/n` waits: a part where
+// anything ties it to one, the quotient of two `Natural` otherwise.
+tied = ghost function () -> Part { half = 1/2; half };
+quotient = ghost function () -> Natural { two = 4/2; two };
+untied = ghost function () -> Natural { left = 4/2; 2 };
+tied_by_an_equation = ghost function ()
+    -> Equal(left = { half = 1/2; half }, right = part_half(1), T = Part) { _ };
 
 // The table gives a part nothing else.
 difference = function (p: Part, q: Part) -> Part { p - q }; //~ ERROR LUS2001

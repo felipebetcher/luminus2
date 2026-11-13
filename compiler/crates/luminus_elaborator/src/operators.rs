@@ -588,6 +588,22 @@ fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
     }
 }
 
+/// `m/n` of two numbers written as they stand: the two numbers, where a
+/// node is one.
+pub(crate) fn written_fraction(check: &Ck<'_>, node: Node) -> Option<(Node, Node)> {
+    let statement = check.run().statement;
+    let Expression::Operation { operands, .. } = statement.expression(node) else {
+        return None;
+    };
+    let parts: Vec<_> = operands.collect();
+    let [(None, top), (Some(TokenKind::Slash), bottom)] = parts[..] else {
+        return None;
+    };
+    (matches!(statement.expression(top), Expression::Number(_))
+        && matches!(statement.expression(bottom), Expression::Number(_)))
+    .then_some((top, bottom))
+}
+
 /// The node of a number written as it stands, where an operand is one.
 fn literal_node(check: &Ck<'_>, operand: &Operand) -> Option<Node> {
     let Operand::Node(node) = operand else {
@@ -638,6 +654,26 @@ pub(crate) fn operation<'s>(
     asked: Option<Expected<Unknown>>,
     read: Read,
 ) -> Elab<Typed<Unknown>> {
+    // `m/n` where nothing runs and nothing gives its type waits: a part
+    // where anything ties it to one by the end of its definition, and the
+    // quotient of two `Natural` otherwise (`language/values.md`,
+    // Literals, Parts).
+    if written_fraction(check, node).is_some() && matches!(check.standing(), Standing::Erased) {
+        let waits = match asked {
+            Some(asked) => check.waits_on(asked.type_())?.map(|on| (asked, on)),
+            None => {
+                let asked = crate::expression::unknown_expected(check, node)?;
+                check.waits_on(asked.type_())?.map(|on| (asked, on))
+            }
+        };
+        if let Some((asked, on)) = waits {
+            let step = crate::walk::Step::Check {
+                node,
+                expected: asked,
+            };
+            return crate::walk::postpone(check, step, Some(asked), on, at_node(node));
+        }
+    }
     let expected = asked.map(|asked| asked.type_());
     let mut operands = operands.peekable();
     let Some((_, first)) = operands.next() else {
@@ -866,14 +902,8 @@ fn leaves(check: &mut Ck<'_>, node: Node) -> Elab<Sum> {
     let statement = check.run().statement;
     // `m/n` of two numbers written as they stand is one leaf, walked
     // where the type it meets in is known: it may be a part.
-    if let Expression::Operation { operands, .. } = statement.expression(node) {
-        let parts: Vec<_> = operands.collect();
-        if let [(None, top), (Some(TokenKind::Slash), bottom)] = parts[..]
-            && matches!(statement.expression(top), Expression::Number(_))
-            && matches!(statement.expression(bottom), Expression::Number(_))
-        {
-            return Ok(Sum::Leaf(Operand::Node(node)));
-        }
+    if written_fraction(check, node).is_some() {
+        return Ok(Sum::Leaf(Operand::Node(node)));
     }
     match statement.expression(node) {
         Expression::Operation { operands, level } if level != luminus_syntax::Level::Comparison => {
