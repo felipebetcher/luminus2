@@ -326,8 +326,23 @@ Then two more, from the coordinator's answer:
   1/2` holds. The library: the same 146 errors, 903.6 G instructions
   (0.7% more, rational arithmetic in every polynomial).
 
-What is left: nothing that the phase or the coordinator gave it, but the
-answer on how a part is written.
+Then the user chose how a part is written (`6851809`), in place of the
+`m/n` literal, its waiting rule and LUS2058, which are reverted: a number
+takes the type expected of it, so `3` is a part where one is expected and
+`-3` a rational; `/` at `Part` is the exact quotient (`part_quotient`),
+total, and at `Rational` the exact quotient that owes a divisor not zero
+(`rational_divided`); `Natural / Natural` is never a part, which is
+written `part(n) / part(m)` or `rational(a) / rational(b)`, and a
+`Natural` where a part is expected is LUS2001 naming the conversion.
+`Rational` is a number of the table (`Known::Rational`). A quotient of
+parts is read by rule; `p * 1/2` is `(p * 1) / 2`, which is `p/2`. The
+library: 146 errors, 903.3 G instructions.
+
+What is left: a quotient of rationals is not read by rule. Its body,
+`rational_quotient`, goes through `rational_inverse`, by cases whose
+fractions are put in lowest terms, so no check by the cross products
+fits; it would need the inverse as a function of its own, read as `d`
+with `d · y = 1` where `y` is not zero.
 
 Defects met, and what in the structure let them be written:
 
