@@ -82,3 +82,16 @@ by_fields = function (p: Pair, q: Pair, same: Equal(p, q)) -> Equal(p.second, q.
 
 // Two types of two heads: `Empty`.
 two_types = function (wrong: Equal(Natural, Other)) -> Empty { wrong };
+
+// The row of two sides of one constructor with no field is a type of one
+// value, which fills a hole of it; in a branch that learned the side, the
+// value is of the type the row stands for, not of `Equal`.
+learned = function (n: Natural) -> Natural {
+    match n {
+        .Zero {
+            same: Equal(n, Natural.Zero) = _;
+            n
+        }
+        .Successor(m) { n }
+    }
+};

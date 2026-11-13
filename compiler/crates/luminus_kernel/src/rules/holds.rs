@@ -461,7 +461,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let count = record.fields();
-        let declared = match record.constructor {
+        let declared = match record.constructor.map(|constructor| constructor.global) {
             Some(constructor) => match self.state.declaration(&self.run, constructor, Part::Kind) {
                 Some(Declaration::Constructor { type_, .. }) => Some((constructor, type_)),
                 _ => return Ok(None),

@@ -1348,9 +1348,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let Some(record) = self.record_of(waiting)? else {
                     return Ok(Next::Answer(Conversion::Different));
                 };
-                let same = record
-                    .constructor
-                    .is_some_and(|constructor| self.state.same_global(constructor, rigid.global));
+                let same = record.constructor.is_some_and(|constructor| {
+                    self.state.same_global(constructor.global, rigid.global)
+                });
                 let fields = rigid.arguments.unwrap_or(Arguments::NONE);
                 if !same || fields.count != record.parameters + record.fields() {
                     return Ok(Next::Answer(Conversion::Different));
@@ -1467,7 +1467,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(mut record) = self.record(type_)? else {
             return Ok(false);
         };
-        if let Some(constructor) = record.constructor
+        let constructor = record.constructor.map(|constructor| constructor.global);
+        if let Some(constructor) = constructor
             && inside
                 .iter()
                 .flatten()
@@ -1475,7 +1476,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Ok(false);
         }
-        inside.push(record.constructor);
+        inside.push(constructor);
         let mut one = true;
         for _ in 0..record.fields() {
             let Some(telescope) = &mut record.telescope else {

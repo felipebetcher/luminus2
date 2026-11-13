@@ -336,8 +336,12 @@ pub(crate) struct Record {
     /// parameters given; none for a constructor with no binder.
     pub(crate) telescope: Option<Telescope>,
     pub(crate) parameters: u32,
-    /// The constructor; none for a tuple type.
-    pub(crate) constructor: Option<Global>,
+    /// The constructor as the mention of the type reads it, at the
+    /// instance and the site of the former it was found from and at its
+    /// parameters; none for a tuple type. A record found through the row
+    /// of an `Equal` is of the type the row stands for, so its
+    /// constructor is never read where the `Equal` was mentioned.
+    pub(crate) constructor: Option<RigidNode>,
 }
 
 impl Record {
@@ -618,11 +622,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let [constructor] = self.state.constructors(&self.run, former.global)[..] else {
             return Ok(None);
         };
-        let constructor = Global {
-            source: former.global.source,
-            member: constructor,
+        let constructor = RigidNode {
+            global: Global {
+                source: former.global.source,
+                member: constructor,
+            },
+            ..former
         };
-        let (telescope, _) = self.fields_of(former, constructor)?;
+        let (telescope, _) = self.fields_of(former, constructor.global)?;
         Ok(Some(Record {
             telescope,
             parameters,
@@ -1839,11 +1846,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if let Some(constructor) = record.constructor {
             if inside
                 .iter()
-                .any(|other| self.state.same_global(*other, constructor))
+                .any(|other| self.state.same_global(*other, constructor.global))
             {
                 return Ok(None);
             }
-            inside.push(constructor);
+            inside.push(constructor.global);
         }
         let mut whole = true;
         for _ in 0..record.fields() {
@@ -1867,16 +1874,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         }
         let given = record.telescope.map(|telescope| self.given(&telescope));
-        Ok(Some(match (record.constructor, type_) {
-            (Some(constructor), Value::Rigid(rigid)) => {
-                let former = self.state.region.rigids[rigid.0];
-                self.state.region.rigid(RigidNode {
-                    global: constructor,
-                    arguments: given.filter(|given| given.count > 0),
-                    ..former
-                })
-            }
-            _ => self.state.region.tuple(given.unwrap_or(Arguments::NONE)),
+        Ok(Some(match record.constructor {
+            Some(constructor) => self.state.region.rigid(RigidNode {
+                arguments: given.filter(|given| given.count > 0),
+                ..constructor
+            }),
+            None => self.state.region.tuple(given.unwrap_or(Arguments::NONE)),
         }))
     }
 
