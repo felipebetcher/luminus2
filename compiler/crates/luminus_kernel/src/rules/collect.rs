@@ -411,7 +411,7 @@ impl<U: Copy + Eq + std::hash::Hash> Marker<'_, U> {
         }
         for index in 0..self.way.len() {
             let neutral = self.way[index];
-            self.region.unfold_whole(neutral, weak);
+            self.region.give_weak_head(neutral, weak);
         }
         self.value(&mut weak);
     }

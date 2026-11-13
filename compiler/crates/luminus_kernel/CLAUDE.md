@@ -585,8 +585,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   value that is no neutral with nothing read that rests on a refinement,
   that value (`NeutralNode::whole`). A step whose evaluation read what a
   refinement gave is no cell at all, since a cell outlives the
-  refinement (`Region::dependent`, `Pending::Opened`, `Unfolded`). A cell a rule that compares filled
-  (`unfold_compared`) is never opened through for that. Conversion asks
+  refinement. An opening takes a `Since` where it begins, and evaluation
+  writes a cell only through `Region::keep_step` and `keep_weak_head`,
+  which take it and ask what was read since: a new step of the machine
+  cannot keep a cell without that question. A cell a rule that compares
+  filled (`unfold_compared`) is never opened through for that. Conversion asks
   `State::stepped` for the step, which makes it again where the cell
   holds the weak head.
 - A rule refuses with a `Wrong`, and never panics on a term: a term that

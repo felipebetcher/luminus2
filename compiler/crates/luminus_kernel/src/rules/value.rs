@@ -617,6 +617,13 @@ pub(crate) enum Cell<U> {
 /// scrutinee of a `match` is passed over.
 pub(crate) type ReadsOf = (u32, Term, bool);
 
+/// Where an opening began, among the reads that may rest on a
+/// refinement (`Region::since`). Only the region makes one, and a cell
+/// is written by evaluation only with one (`Region::keep_step`,
+/// `keep_weak_head`), so no step is kept without asking what it read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Since(u32);
+
 /// The storage of the values of one check. It is handed from one check to
 /// the next, cleared, so that its memory is asked for once.
 pub struct Region<U> {
@@ -730,8 +737,8 @@ pub struct Region<U> {
     /// How many times an opening read what may rest on a refinement: a
     /// variable a refinement defined, a cell a rule that compares
     /// filled, an answer kept under a refinement (`evaluate.rs`,
-    /// `Pending::Opening`).
-    pub(crate) dependent: u32,
+    /// `Pending::Opening`). Read only through `since` and `keeps`.
+    dependent: u32,
     /// Every refinement made, each under the one it was made under.
     refinements: Table<RefinementNode<U>>,
     /// Those in force, outermost first.
@@ -949,25 +956,72 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.checkpoints > 0 || !self.in_force.is_empty()
     }
 
-    /// Keeps a neutral opened one step.
-    pub(crate) fn unfold(&mut self, neutral: Neutral<U>, value: Value<U>) {
-        self.neutrals[neutral.0].unfolded = Some(value);
-        self.neutrals[neutral.0].whole = false;
-        self.wrote(Cell::Unfolded(neutral), neutral.0.index());
+    /// Where an opening begins: what it reads from here on says whether
+    /// what it finds is kept in a cell (`keep_step`, `keep_weak_head`).
+    pub(crate) fn since(&self) -> Since {
+        Since(self.dependent)
     }
 
-    /// Keeps what a rule that compares opened a neutral to.
+    /// Notes that an opening read what may rest on a refinement: a
+    /// variable a refinement defined, a cell a rule that compares filled,
+    /// an answer kept under a refinement. No opening that began before
+    /// keeps what it finds.
+    pub(crate) fn read_refined(&mut self) {
+        self.dependent = self.dependent.wrapping_add(1);
+    }
+
+    /// Whether nothing read since `since` rests on a refinement: what
+    /// was found then holds under every refinement, and a cell, which
+    /// outlives the refinement in force, may keep it.
+    fn keeps(&self, since: Since) -> bool {
+        self.dependent == since.0
+    }
+
+    /// Keeps a neutral opened one step, found since `since`, where
+    /// nothing read since rests on a refinement. Whether it was kept.
+    /// The one way evaluation writes the step of a cell.
+    pub(crate) fn keep_step(&mut self, neutral: Neutral<U>, value: Value<U>, since: Since) -> bool {
+        let keeps = self.keeps(since);
+        if keeps {
+            self.write_cell(neutral, value, false);
+        }
+        keeps
+    }
+
+    /// Keeps the weak head of a neutral in place of its one step, found
+    /// since `since`: a value that is no neutral, with nothing read
+    /// since that rests on a refinement. Whether it was kept. The one
+    /// way evaluation writes a weak head into a cell.
+    pub(crate) fn keep_weak_head(
+        &mut self,
+        neutral: Neutral<U>,
+        value: Value<U>,
+        since: Since,
+    ) -> bool {
+        let keeps = crate::rules::evaluate::is_whole(value) && self.keeps(since);
+        if keeps && self.neutrals[neutral.0].unfolded != Some(value) {
+            self.write_cell(neutral, value, true);
+        }
+        keeps
+    }
+
+    /// Keeps what a rule that compares opened a neutral to: a cell that
+    /// rests on the refinements in force wherever it is read.
     pub(crate) fn unfold_compared(&mut self, neutral: Neutral<U>, value: Value<U>) {
-        self.unfold(neutral, value);
+        self.write_cell(neutral, value, false);
         self.neutrals[neutral.0].compared = true;
     }
 
-    /// Keeps the weak head of a neutral in place of its one step: a
-    /// value that is no neutral, found with nothing read that a
-    /// refinement gave.
-    pub(crate) fn unfold_whole(&mut self, neutral: Neutral<U>, value: Value<U>) {
+    /// Gives a cell the weak head another cell on its way already holds,
+    /// or gives back the one it held: nothing is read, so nothing rests
+    /// on a refinement that the cell it came from did not.
+    pub(crate) fn give_weak_head(&mut self, neutral: Neutral<U>, value: Value<U>) {
+        self.write_cell(neutral, value, true);
+    }
+
+    fn write_cell(&mut self, neutral: Neutral<U>, value: Value<U>, whole: bool) {
         self.neutrals[neutral.0].unfolded = Some(value);
-        self.neutrals[neutral.0].whole = true;
+        self.neutrals[neutral.0].whole = whole;
         self.wrote(Cell::Unfolded(neutral), neutral.0.index());
     }
 
