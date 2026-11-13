@@ -299,7 +299,10 @@ those values give a product of unknowns another value than its factors'.
 The budget of pivots is LUS9002. A goal whose type still waits on an
 unknown is decided at the end of the definition. A type written under
 binders that close before their statement ends, and the value of a
-block, are answered while their scope stands. A later phase gives its
+block, are answered while their scope stands. The signature of a function
+written with its body, compared first with the type expected of the
+function, and the written type of a binding, are each ended so before
+what they type is read (`expression.rs`, `Before`). A later phase gives its
 answer at its stage, and adds no other pass.
 
 Visibility is two lookups and nothing else. A name of another module

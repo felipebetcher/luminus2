@@ -57,3 +57,12 @@ no_field = function (sized: Sized(one)) -> Sized(_) { sized }; //~ ERROR LUS2002
 no_parameter = function (word: Word) -> (other) { (other = word) }; //~ ERROR LUS2036
 not_listed: user = function () { zero }; //~ ERROR LUS2008
 too_many: user = function (first, second) { zero }; //~ ERROR LUS2008
+
+// The signature of a function written with its body is a statement of its
+// own, ended before the body: a default it takes is its own, whatever the
+// body gives, in a body as at the top level.
+Listed = function (T: Type = Natural) -> Type { List(T) };
+nested = function (x: Natural) -> Natural {
+    inner = function (y: List(Natural)) -> Listed() { [y] }; //~ ERROR LUS2001
+    x
+};

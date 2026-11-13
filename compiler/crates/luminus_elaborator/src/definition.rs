@@ -1318,7 +1318,14 @@ fn definition_of<'s>(
         check.signature_first();
         let subject = check.subject();
         let written = check
-            .definition_walked(|check| function(check, form, kind, Some(&mut declare)))
+            .definition_walked(|check| {
+                function(
+                    check,
+                    form,
+                    kind,
+                    crate::expression::Before::Declare(&mut declare),
+                )
+            })
             .and_then(|written| {
                 check.defined(&subject, &written.typed);
                 finish(check, first).map(|()| written)

@@ -257,7 +257,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
     match statement.expression(node) {
         Expression::Marked { .. } => match marking(statement, node) {
             Marking::Kind(kind, function_node) => {
-                function(check, function_node, Some(kind), None).map(|written| written.typed)
+                function(check, function_node, Some(kind), Before::Nothing).map(|written| written.typed)
             }
             Marking::Constant(operand) => computed(check, node, operand, None),
             Marking::Holding { .. } | Marking::Type(..) => Err(check.run_mut().error(
@@ -281,7 +281,7 @@ fn infer_other<'s>(check: &mut Ck<'s>, node: Node) -> Elab<Typed<Unknown>> {
             "`self` outside the function of a definition",
         )),
         Expression::Function { .. } => {
-            function(check, node, None, None).map(|written| written.typed)
+            function(check, node, None, Before::Nothing).map(|written| written.typed)
         }
         Expression::Match {
             scrutinee,
@@ -398,7 +398,7 @@ fn check_form<'s>(
             ..
         } => {
             let kind = expected_kind(check, expected)?;
-            let written = function(check, node, kind, None)?;
+            let written = function(check, node, kind, Before::Expected(expected.type_()))?;
             checked(check, node, written.typed, expected)
         }
         Expression::Constructor { name } => {
@@ -890,7 +890,12 @@ fn lifted_function(
             None if writes_result => expected_kind(check, expected)?,
             kind => kind,
         };
-        let written = function(check, function_node, kind, None)?;
+        let written = function(
+            check,
+            function_node,
+            kind,
+            Before::Expected(expected.type_()),
+        )?;
         let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok((signature, written.type_, written.typed))
     })
@@ -3137,11 +3142,15 @@ fn bind<'s>(
             check.standing(),
             Standing::Erased | Standing::Constant { .. }
         );
+    // The declared type is filled as at the end of a statement before
+    // the value is read against it, as a signature is.
+    let since = Since::begin(check);
     let binding = check.bind_type(Fresh::NEW, mark, constant, |check, _| match declared {
         Some(Declared::Written(type_node)) => Ok::<_, Stop>(Some(written_type(check, type_node)?)),
         Some(Declared::Of(type_, _)) => Ok(Some(check.written_typed(type_)?)),
         None => Ok(None),
     })?;
+    settle_statement(check, since)?;
     let run = check.run_mut();
     run.statements_made += 1;
     run.statements_open.push(run.statements_made);
@@ -3196,6 +3205,21 @@ fn block_type(check: &mut Ck<'_>, writing: &mut Writing<'_>) -> Elab<()> {
 /// What is told the type of a function before its body is read.
 pub(crate) type Declare<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>, &Typed<Unknown>) -> Elab<()>;
 
+/// What a function written with its signature meets before its body is
+/// read. The signature is the declared type of the function: compared
+/// with the type expected of it, and then what it leaves open is filled
+/// as at the end of a statement, before the body reads it. A join point
+/// of the body takes its types, and a call of it asks their class.
+pub(crate) enum Before<'a, 's> {
+    /// Nothing is known of its type but what it writes.
+    Nothing,
+    /// The type expected of the function.
+    Expected(Value<Unknown>),
+    /// The member it is the whole value of, told its type, which ends
+    /// the walk of the signature itself (`definition.rs`).
+    Declare(Declare<'a, 's>),
+}
+
 /// What a `function` of the source gives.
 pub(crate) struct Written {
     /// The function, or the function type where it has no body.
@@ -3207,28 +3231,27 @@ pub(crate) struct Written {
 
 /// A `function` with its binders and its result written: a function type
 /// where it has no body, and otherwise a function, whose type is the one
-/// its binders and its result write. `declare` is told that type before
-/// the body is read, so that the body may mention the function.
+/// its binders and its result write, read before the body (`Before`).
 pub(crate) fn function<'s>(
     check: &mut Ck<'s>,
     node: Node,
     kind: Option<Kind>,
-    declare: Option<Declare<'_, 's>>,
+    before: Before<'_, 's>,
 ) -> Elab<Written> {
-    function_with(check, node, kind, declare, Vec::new())
+    function_with(check, node, kind, before, Vec::new())
 }
 
 /// A function written in a body that is a member of its own, whose
 /// first binders stand for the locals it closes over (`local.rs`).
 pub(crate) fn function_over(check: &mut Ck<'_>, node: Node, closed: Vec<Item>) -> Elab<Written> {
-    function_with(check, node, None, None, closed)
+    function_with(check, node, None, Before::Nothing, closed)
 }
 
 fn function_with<'s>(
     check: &mut Ck<'s>,
     node: Node,
     kind: Option<Kind>,
-    declare: Option<Declare<'_, 's>>,
+    before: Before<'_, 's>,
     closed: Vec<Item>,
 ) -> Elab<Written> {
     let statement = check.run().statement;
@@ -3247,6 +3270,7 @@ fn function_with<'s>(
     let mut binders_of = closed;
     binders_of.extend(of_signature(check, &binders));
     let binders = binders_of;
+    let since = Since::begin(check);
     let (signature, _) = binders_to(check, stated, false, &binders, |check| match result {
         Some(result) => {
             // A result that is no tuple has no field to add.
@@ -3282,10 +3306,16 @@ fn function_with<'s>(
     // `self` inside a function written in a body is no name of the
     // definition around it, and names it again once the function ends.
     let outer_self = check.run().self_value;
-    let declare_none = declare.is_none();
-    if let Some(declare) = declare {
-        declare(check, &signature)?;
-    } else if check.run().self_function != Some(node) {
+    let declare_none = !matches!(before, Before::Declare(_));
+    match before {
+        Before::Declare(declare) => declare(check, &signature)?,
+        Before::Expected(expected) => {
+            compared_ahead(check, type_, expected)?;
+            settle_statement(check, since)?;
+        }
+        Before::Nothing => settle_statement(check, since)?,
+    }
+    if declare_none && check.run().self_function != Some(node) {
         check.run_mut().self_value = None;
     }
     // A function written in a body that calls itself, by `self` or by
@@ -3342,6 +3372,29 @@ fn function_with<'s>(
         type_,
         signature: Some(signature),
     })
+}
+
+/// Compares the type a function's signature writes with the type
+/// expected of the function, before its body is read, so that what the
+/// expected type fixes is filled by it and not by a later stage. Where
+/// the two differ nothing is kept: the rule of the function, once its
+/// body is read, says so.
+fn compared_ahead(
+    check: &mut Ck<'_>,
+    written: Value<Unknown>,
+    expected: Value<Unknown>,
+) -> Elab<()> {
+    let trial = crate::elaboration::attempt(check);
+    match crate::unify::fits_or_waits(check, written, expected) {
+        Ok(()) => {
+            crate::elaboration::keep(check, trial);
+            crate::unify::drain(check)
+        }
+        Err(_) => {
+            crate::elaboration::give_up(check, trial);
+            Ok(())
+        }
+    }
 }
 
 /// A lambda: the rule of a function against the type expected, which

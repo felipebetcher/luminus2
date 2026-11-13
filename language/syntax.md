@@ -400,9 +400,14 @@ A.home(.())`, and the default of `instance` is read at the `A` of the call. A
 default is put in where nothing in the call's statement fixes the binder, once
 the tokens and hypotheses of the statement are found, and a later statement
 never changes what a call took: with `mk = function (n: Natural = 0) -> Is(n)`,
-`w = mk();` has the type `Is(0)`. A recursive call takes defaults as any call
-does ([Termination](#termination)). The same holds for constructor fields,
-tuple fields, lambda binders and the invariants of a loop.
+`w = mk();` has the type `Is(0)`. The written type of a binding, and the
+signature of a function written with its body, are each a statement of their
+own that ends before the value or the body is read, as when the function is
+declared ahead: what they leave out is found from them and from the type
+expected of the function, and only a `_` no stage fills is left for what
+follows. A recursive call takes defaults as any call does
+([Termination](#termination)). The same holds for constructor fields, tuple
+fields, lambda binders and the invariants of a loop.
 
 `= _` on a binder of a function whose result is no type, where no later binder
 and no result mentions the binder, the binder is no key, and its type is no
