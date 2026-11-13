@@ -924,6 +924,46 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         }
     }
 
+    /// An environment with the value at `index` replaced: the frames from
+    /// the innermost to the one that holds it are copied, and the frames
+    /// outside it are shared. O(the values of the frames copied).
+    pub(crate) fn replaced(
+        &mut self,
+        environment: Environment,
+        index: u32,
+        value: Value<U>,
+    ) -> Result<Environment, Wrong> {
+        // The environments down to the one whose frame holds the index,
+        // each with the position it replaces, if it is that one.
+        let mut copied = Vec::new();
+        let (mut at, mut index) = (environment, index);
+        loop {
+            let frame = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0];
+            if index < at.visible {
+                copied.push((at, Some(at.visible - 1 - index)));
+                break;
+            }
+            copied.push((at, None));
+            index -= at.visible;
+            at = frame.parent;
+        }
+        let mut parent = self.region.frames[at.frame.ok_or(Wrong::Malformed)?.0].parent;
+        for (environment, position) in copied.into_iter().rev() {
+            let old = self.region.frames[environment.frame.ok_or(Wrong::Malformed)?.0].start;
+            let frame = self.region.frame(parent, environment.visible as usize);
+            let start = self.region.frames[frame.0].start;
+            for offset in 0..environment.visible {
+                let kept = match position {
+                    Some(position) if position == offset => value,
+                    _ => self.region.value(old + offset).ok_or(Wrong::Malformed)?,
+                };
+                self.region.give(start + offset, kept);
+            }
+            parent = Environment::of(parent, frame, environment.visible);
+        }
+        Ok(parent)
+    }
+
     /// An environment without its `under` innermost values. O(1) for each
     /// frame it leaves. Where it takes every visible value of a frame the
     /// answer is the environment outside that frame, which is the same

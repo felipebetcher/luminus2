@@ -18,16 +18,28 @@
 //! replaced by its value at each mention: the quote of a sequence costs
 //! its statements.
 //!
+//! A value is written as the term that was checked. A `match` was typed
+//! with its scrutinee where the term has it, and where that is a variable
+//! the rule refined it in each branch, which a branch may lean on by
+//! conversion. Where a computation has since given that variable a value
+//! that waits, the `match` is written over a variable again, as the
+//! function of it called on the value (`match_over_variable`); its
+//! environment is copied down to that variable, which costs the values
+//! of the frames copied. A statement that takes such a variable apart is
+//! not written: the function of the variable would have the type of the
+//! rest of its sequence, which a sequence that stopped does not hold.
+//!
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
 //! stands at the depth of the unknown's scope and each variable is checked
 //! against that scope in O(1) (`elaboration.rs`).
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
-//! each unknown O(1). Space: the term. Nothing costs in the scope.
+//! each unknown O(1); a `match` written over its variable again adds the
+//! values of the frames copied. Space: the term.
 
 use luminus_terms::{
-    Binder, Bound, Default, JoinEnds, Site, Target as Mention, Term, TermBuilder, Unknown,
+    Binder, Bound, Default, JoinEnds, Kind, Site, Target as Mention, Term, TermBuilder, Unknown,
 };
 
 use crate::rules::check::Check;
@@ -37,7 +49,7 @@ use crate::rules::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
-use crate::rules::value::{Arguments, Environment, Instance, Local, Neutral, Value};
+use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Value};
 use crate::writer::writes::Writes;
 
 /// Where the term of a quote stands.
@@ -529,7 +541,20 @@ impl Quote {
         let bound = self.bound.len();
         let (mut statements, mut names) = (Vec::new(), Vec::new());
         let mut other = None;
-        while let Some(statement) = check.next_statement(&mut reader)? {
+        loop {
+            // A statement that takes apart a variable that now stands for
+            // a value: the rule refined the variable where it typed the
+            // statement, and the rest may lean on that. Written over the
+            // value, the statement would owe hypotheses it does not
+            // state; the function of the variable it was typed in has the
+            // type of the rest, which a sequence that stopped does not
+            // say. It is not written.
+            if check.taken_variable_at(&reader)? {
+                return Err(Escape::OutOfScope);
+            }
+            let Some(statement) = check.next_statement(&mut reader)? else {
+                break;
+            };
             let (written, bindings) = match statement {
                 StatementShape::Bind {
                     name,
@@ -879,6 +904,16 @@ impl Quote {
         neutral: Neutral<Unknown>,
     ) -> Result<Term, Escape> {
         let shape = check.neutral(neutral);
+        // A `match` on a variable that now stands for a value is written
+        // over the variable, before anything of the value is written.
+        if let Some(EliminationShape::Match(closure)) = shape.elimination
+            && let Some(index) = check.taken_variable(closure)?
+        {
+            let taken = check.state.region.neutrals[neutral.0]
+                .eliminated()
+                .ok_or(Wrong::Malformed)?;
+            return self.match_over_variable(check, (index, taken), closure);
+        }
         let inner = match shape.of {
             Some(of) => check.nested(|check| self.of_neutral(check, of))?,
             None => match shape.head {
@@ -976,59 +1011,7 @@ impl Quote {
             Some(EliminationShape::Project(field)) => {
                 Ok(Self::builder(check).projection(inner, field))
             }
-            Some(EliminationShape::Match(closure)) => {
-                let bound = self.bound.len();
-                let (local, bound_variable) = self.variable(check);
-                let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
-                let motive = self.body(check, motive)?;
-                self.bound.truncate(bound);
-                let motive = check
-                    .run
-                    .writing()
-                    .builder
-                    .branch(&[(bound_variable, None)], motive);
-                let (written, default) = check.branches(closure)?;
-                let mut branches = Vec::with_capacity(written.len());
-                for (number, fields) in written {
-                    let (locals, variables): (Vec<_>, Vec<_>) =
-                        (0..fields).map(|_| self.variable(check)).unzip();
-                    let (body, stated) =
-                        check.branch_body(closure, Arm::Constructor(number), &locals)?;
-                    let mut names: Vec<_> =
-                        variables.into_iter().map(|bound| (bound, None)).collect();
-                    let types = self.hypotheses(check, &stated, &mut names)?;
-                    let body = self.body(check, body)?;
-                    self.bound.truncate(bound);
-                    let branch = Self::builder(check).branch_with(&names, &types, body);
-                    branches.push((number, branch));
-                }
-                let default = match default {
-                    true => {
-                        let (body, _) = check.branch_body(closure, Arm::Default, &[])?;
-                        let body = self.body(check, body)?;
-                        Some(Self::builder(check).branch(&[], body))
-                    }
-                    false => None,
-                };
-                let respects = match check.holds_respects(closure) {
-                    true => {
-                        let (locals, variables): (Vec<_>, Vec<_>) =
-                            (0..3).map(|_| self.variable(check)).unzip();
-                        let (proof, _) = check.branch_body(closure, Arm::Respects, &locals)?;
-                        let proof = self.body(check, proof)?;
-                        self.bound.truncate(bound);
-                        let names: Vec<_> =
-                            variables.into_iter().map(|bound| (bound, None)).collect();
-                        Some(Self::builder(check).branch(&names, proof))
-                    }
-                    false => None,
-                };
-                Ok(check
-                    .run
-                    .writing()
-                    .builder
-                    .match_respecting(inner, motive, &branches, default, respects))
-            }
+            Some(EliminationShape::Match(closure)) => self.match_written(check, inner, closure),
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.
             Some(EliminationShape::Take(closure, cursor)) => {
@@ -1036,5 +1019,135 @@ impl Quote {
                 self.sequence(check, reader)
             }
         }
+    }
+
+    /// A `match` written back on a scrutinee already written, its motive
+    /// and its branches read from its closure.
+    fn match_written<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        scrutinee: Term,
+        closure: Closure,
+    ) -> Result<Term, Escape> {
+        let bound = self.bound.len();
+        let (local, bound_variable) = self.variable(check);
+        let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
+        let motive = self.body(check, motive)?;
+        self.bound.truncate(bound);
+        let motive = check
+            .run
+            .writing()
+            .builder
+            .branch(&[(bound_variable, None)], motive);
+        let (written, default) = check.branches(closure)?;
+        let mut branches = Vec::with_capacity(written.len());
+        for (number, fields) in written {
+            let (locals, variables): (Vec<_>, Vec<_>) =
+                (0..fields).map(|_| self.variable(check)).unzip();
+            let (body, stated) = check.branch_body(closure, Arm::Constructor(number), &locals)?;
+            let mut names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
+            let types = self.hypotheses(check, &stated, &mut names)?;
+            let body = self.body(check, body)?;
+            self.bound.truncate(bound);
+            let branch = Self::builder(check).branch_with(&names, &types, body);
+            branches.push((number, branch));
+        }
+        let default = match default {
+            true => {
+                let (body, _) = check.branch_body(closure, Arm::Default, &[])?;
+                let body = self.body(check, body)?;
+                Some(Self::builder(check).branch(&[], body))
+            }
+            false => None,
+        };
+        let respects = match check.holds_respects(closure) {
+            true => {
+                let (locals, variables): (Vec<_>, Vec<_>) =
+                    (0..3).map(|_| self.variable(check)).unzip();
+                let (proof, _) = check.branch_body(closure, Arm::Respects, &locals)?;
+                let proof = self.body(check, proof)?;
+                self.bound.truncate(bound);
+                let names: Vec<_> = variables.into_iter().map(|bound| (bound, None)).collect();
+                Some(Self::builder(check).branch(&names, proof))
+            }
+            false => None,
+        };
+        Ok(check
+            .run
+            .writing()
+            .builder
+            .match_respecting(scrutinee, motive, &branches, default, respects))
+    }
+
+    /// A `match` that takes apart a variable that now stands for a value
+    /// that is no variable, written as the function of that variable the
+    /// `match` was typed in, called on the value: `{ f: function (x: T)
+    /// -> motive(x) = function (x: T) { match x { .. } }; f(value) }`.
+    /// The rule refined the variable to each constructor where it typed
+    /// the `match`, and a branch may lean on that by conversion, so the
+    /// `match` is never written over the value itself, whose equations
+    /// the rule would ask as hypotheses no branch states. This is how a
+    /// pattern lambda that waits is kept in Agda, as a call of the
+    /// function it is lifted to. The statement states the function's
+    /// type, since a function is checked and never has its type found.
+    fn match_over_variable<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        (index, taken): (u32, Value<Unknown>),
+        closure: Closure,
+    ) -> Result<Term, Escape> {
+        let of = check.type_of_waiting(taken)?.ok_or(Escape::OutOfScope)?;
+        let type_ = self.value(check, of)?;
+        let local = check.new_variable(of);
+        let closure = check.match_replacing(closure, index, local)?;
+        let binder = Binder {
+            type_,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        };
+        // The type: the motive at the variable.
+        let bound = self.bound.len();
+        let variable = self.bind_local(check, local);
+        let (motive, _) = check.branch_body(closure, Arm::Motive, &[local])?;
+        let result = check.nested(|check| self.body(check, motive))?;
+        self.bound.truncate(bound);
+        let kind = Kind::Runs;
+        let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
+        // The function: the `match` on the variable.
+        let variable = self.bind_local(check, local);
+        let scrutinee = Self::builder(check).variable(variable);
+        let body = check.nested(|check| self.match_written(check, scrutinee, closure))?;
+        self.bound.truncate(bound);
+        let function = Self::builder(check).function(kind, &[(variable, binder)], body);
+        // The value is written under the name of the function, where the
+        // call stands.
+        let name = Self::builder(check).bind();
+        let argument = check.nested(|check| self.value(check, taken))?;
+        let builder = Self::builder(check);
+        let call = builder.variable(name);
+        let call = builder.application(call, &[argument]);
+        let statement = Bound::Bind {
+            type_: function_type,
+            mark: None,
+            constant: false,
+            value: function,
+        };
+        Ok(builder.sequence(&[statement], &[(name, None)], call))
+    }
+
+    /// Binds a variable of the builder that stands for a local.
+    fn bind_local<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        local: Value<Unknown>,
+    ) -> luminus_terms::Variable {
+        let builder = Self::builder(check);
+        let variable = builder.bind();
+        if let Value::Local(local) = local {
+            self.bound.push((local, builder.depth() - 1));
+        }
+        variable
     }
 }

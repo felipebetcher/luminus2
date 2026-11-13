@@ -88,7 +88,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `writer/writes.rs` and `writer/quote.rs` are the rules that only a run
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front
-  of the one in work, and the solution of an unknown.
+  of the one in work, and the solution of an unknown. A value is written
+  as the term that was checked: a `match` on a variable that a
+  computation has since given a value is written as the function of that
+  variable called on the value (`match_over_variable`), since its
+  branches were typed under the variable refined.
 - `writer/proof.rs` writes a proof a proposer found as the solution of a
   hole: steps over values and the steps before them (`ProofPart`), each a
   statement of one sequence, under the binders of a goal of function

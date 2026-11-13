@@ -762,6 +762,92 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.state.branch_at(&self.run, branch, environment, fields)
     }
 
+    /// Where the `match` of an elimination takes apart a variable of its
+    /// environment that now stands for a value that is no variable: the
+    /// index of that variable. The rule refined the variable where it
+    /// typed the `match`, and its branches may lean on that by
+    /// conversion, so whoever writes the `match` back writes it over a
+    /// variable again (`writer/quote.rs`, `match_over_variable`).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the closure is of no `match`.
+    pub fn taken_variable(&mut self, closure: Closure) -> Result<Option<u32>, Wrong> {
+        let node = self.match_of(closure);
+        let Form::Match { scrutinee, .. } = self.state.form(&self.run, node.instance, node.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.variable_replaced(node.instance, scrutinee, node.environment)
+    }
+
+    /// Whether the statement a sequence being read stands at takes apart
+    /// a variable that now stands for a value that is no variable, as
+    /// `taken_variable` for a `match`.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the reader is of no sequence.
+    pub fn taken_variable_at(&mut self, reader: &SequenceReader) -> Result<bool, Wrong> {
+        let closure = reader.closure;
+        let Form::Sequence { statements, .. } =
+            self.state.form(&self.run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        match statements.read(reader.cursor) {
+            Some((SequenceStatement::Take { value, .. }, _)) => Ok(self
+                .variable_replaced(closure.instance, value, reader.sequence.inside())?
+                .is_some()),
+            _ => Ok(false),
+        }
+    }
+
+    /// The index of a term that is a variable, where the environment
+    /// gives it a value that is no variable and waits. Every binder the
+    /// rules open stands for a variable while they type a term, so such
+    /// a value is one a computation gave since.
+    fn variable_replaced(
+        &mut self,
+        instance: Instance,
+        term: luminus_terms::Term,
+        environment: Environment,
+    ) -> Result<Option<u32>, Wrong> {
+        let Form::Variable(index) = self.state.form(&self.run, instance, term) else {
+            return Ok(None);
+        };
+        let value = match self.state.lookup(environment, index)? {
+            Value::Local(_) => return Ok(None),
+            value => value,
+        };
+        // A value of a constructor is taken apart as it stands.
+        let head = self.weak_head(value)?;
+        if matches!(head, Value::Local(_)) || self.state.taken(&self.run, head)?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(index))
+    }
+
+    /// The `match` of an elimination read with the variable at `index`
+    /// standing for `value`. O(the values of the frames down to it).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the environment has no such variable.
+    pub fn match_replacing(
+        &mut self,
+        closure: Closure,
+        index: u32,
+        value: Value<R::Unknown>,
+    ) -> Result<Closure, Wrong> {
+        let node = self.match_of(closure);
+        let environment = self.state.replaced(node.environment, index, value)?;
+        Ok(self.state.region.closure(ClosureNode {
+            environment,
+            ..node
+        }))
+    }
+
     /// An arm of the `match` of an elimination at values for the fields
     /// it binds, not evaluated, and a new variable for each hypothesis it
     /// binds after them.

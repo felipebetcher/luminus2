@@ -1,0 +1,64 @@
+// A value written back is the term that was checked: a `match` on a
+// variable the computation gave a value is written as the function of
+// that variable, called on the value.
+
+Color = ghost type { Red, Green, Blue };
+
+Option = type (T: Type) {
+    None,
+    Some(value: T),
+};
+
+half = function (n: Natural) -> Natural { n / 2 };
+
+// A function written in place, whose `match` on its parameter waits on
+// the value it is called on: the type of `low` is written back.
+lambda = function (n: Natural, at: half(n) == 0) -> Color {
+    low = congruence(
+        function (h: Natural) -> Color {
+            match h {
+                .Zero { .Red }
+                .Successor(_) { .Blue }
+            }
+        },
+        at,
+    );
+    .Red
+};
+
+// The field of a constructor taken apart, which the inner `match` was
+// typed on.
+field = function (n: Natural, at: Option.Some(half(n)) == Option.Some(0)) -> Color {
+    low = congruence(
+        function (o: Option(Natural)) -> Color {
+            match o {
+                .None { .Green }
+                .Some(q) {
+                    match q {
+                        .Zero { .Red }
+                        .Successor(_) { .Blue }
+                    }
+                }
+            }
+        },
+        at,
+    );
+    .Red
+};
+
+// A branch that leans on what it learned: in `.Zero`, `h` is `0`.
+leaning = function (n: Natural, at: half(n) == 0) -> Natural {
+    low = congruence(
+        function (h: Natural) -> Natural {
+            match h {
+                .Zero {
+                    same: h == 0 = .Reflexivity;
+                    h
+                }
+                .Successor(k) { k }
+            }
+        },
+        at,
+    );
+    n
+};
