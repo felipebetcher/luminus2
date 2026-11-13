@@ -1782,9 +1782,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// gives the value of the sequence, of the type `expected`. `room` is
     /// told how many names the statement is about to bind, which a driver
     /// that writes the sequence makes room for (`Check::room`) and one
-    /// that reads a finished term does not; `bound` is told each field
-    /// and then each hypothesis; `hypothesis`, `branch` and `missing` are
-    /// those of `eliminate`.
+    /// that reads a finished term does not; `stated` walks the type of
+    /// the sequence the statement states, where nothing runs, given the
+    /// environment before the statement and the type expected, which the
+    /// rule checks that one fits, as a `match` states its motive: what a
+    /// sequence that stops at the statement is written back at
+    /// (`quote.rs`); `bound` is told each field and then each hypothesis;
+    /// `hypothesis`, `branch` and `missing` are those of `eliminate`.
     /// The driver gives the answer back at the end of the sequence
     /// (`take_ends`), the last taken first.
     ///
@@ -1801,6 +1805,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         constructor: u32,
         own: &[u32],
         default: bool,
+        stated: impl FnOnce(
+            &mut Self,
+            Environment,
+            Value<R::Unknown>,
+        ) -> Result<crate::rules::typed::Typed<R::Unknown>, E>
+        + Send,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
         mut hypothesis: impl FnMut(
             &mut Self,
@@ -1837,6 +1847,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         {
             return Err(refusal(Wrong::BranchCount));
         }
+        // The type of the sequence the statement states.
+        let before_names = sequence.inside();
+        self.enter_erased();
+        let stated = stated(self, before_names, expected).and_then(|stated| {
+            self.take(&stated).map_err(refusal)?;
+            Ok(stated)
+        });
+        self.leave();
+        let stated = stated?;
+        self.is_sort(stated.type_())?;
+        let stated_type = self.value(&stated).map_err(refusal)?;
+        self.fits(expected, stated_type)?;
+        let type_term = self
+            .statement_part(sequence.next_at(), 0, &stated)
+            .map_err(refusal)?;
         let environment = sequence.inside();
         // The rest of a block is no branch that could show it gives one
         // value for related values: a class is read by a `match`.
@@ -2002,6 +2027,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             sequence.push_written(luminus_terms::Bound::Take {
                 value: value_term,
+                type_: type_term,
                 constructor,
                 count: names.len() as u32,
                 hypotheses: types,

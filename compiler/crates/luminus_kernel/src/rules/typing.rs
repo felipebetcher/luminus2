@@ -162,11 +162,11 @@ impl Telescope {
 /// fill in order.
 #[derive(Clone, Copy, Debug)]
 pub struct Names {
-    outside: Environment,
+    pub(crate) outside: Environment,
     frame: Frame,
-    start: u32,
-    given: u32,
-    slots: u32,
+    pub(crate) start: u32,
+    pub(crate) given: u32,
+    pub(crate) slots: u32,
 }
 
 impl Names {
@@ -438,6 +438,7 @@ enum Statement {
     },
     Take {
         value: Term,
+        type_: Term,
         constructor: u32,
         count: usize,
         own: Vec<u32>,
@@ -3674,6 +3675,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             },
                             SequenceStatement::Take {
                                 value,
+                                type_,
                                 constructor,
                                 names,
                                 others,
@@ -3681,6 +3683,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 ..
                             } => Statement::Take {
                                 value,
+                                type_,
                                 constructor,
                                 count: names.len(),
                                 own: others.iter().map(|(number, _)| number).collect(),
@@ -3751,6 +3754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 Statement::Take {
                     value,
+                    type_,
                     constructor,
                     count,
                     own,
@@ -3769,6 +3773,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         constructor,
                         &own,
                         default,
+                        |check, inside, _| check.infer(type_, inside),
                         |_, _, _| {
                             fields += 1;
                             None

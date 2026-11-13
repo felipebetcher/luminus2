@@ -26,8 +26,9 @@
 //! function of it called on the value (`match_over_variable`); its
 //! environment is copied down to that variable, which costs the values
 //! of the frames copied. A statement that takes such a variable apart is
-//! not written: the function of the variable would have the type of the
-//! rest of its sequence, which a sequence that stopped does not hold.
+//! written the same way, the rest of its sequence as the function of the
+//! variable at the type of the sequence the statement states
+//! (`take_over_variable`).
 //!
 //! A variable is written by the level of its binder, which the scope
 //! keeps. Where the term is for the solution of an unknown, the builder
@@ -541,16 +542,18 @@ impl Quote {
         let bound = self.bound.len();
         let (mut statements, mut names) = (Vec::new(), Vec::new());
         let mut other = None;
+        let mut rest = None;
         loop {
             // A statement that takes apart a variable that now stands for
             // a value: the rule refined the variable where it typed the
             // statement, and the rest may lean on that. Written over the
             // value, the statement would owe hypotheses it does not
-            // state; the function of the variable it was typed in has the
-            // type of the rest, which a sequence that stopped does not
-            // say. It is not written.
-            if check.taken_variable_at(&reader)? {
-                return Err(Escape::OutOfScope);
+            // state, so the rest is written as the function of the
+            // variable, at the type the statement states, called on the
+            // value.
+            if let Some(index) = check.taken_variable_at(&reader)? {
+                rest = Some(check.nested(|check| self.take_over_variable(check, &reader, index))?);
+                break;
             }
             let Some(statement) = check.next_statement(&mut reader)? else {
                 break;
@@ -586,6 +589,7 @@ impl Quote {
                 }
                 StatementShape::Take {
                     value,
+                    type_,
                     constructor,
                     names: taken_names,
                     bindings,
@@ -595,6 +599,7 @@ impl Quote {
                     arms,
                 } => {
                     let value = self.value(check, value)?;
+                    let type_ = self.value(check, type_)?;
                     let inside = self.bound.len();
                     let mut written = Vec::with_capacity(others.len());
                     for (number, fields) in others {
@@ -635,6 +640,7 @@ impl Quote {
                     let types = self.hypotheses(check, &bindings[fields..], &mut names)?;
                     statements.push(Bound::Take {
                         value,
+                        type_,
                         constructor,
                         count: bindings.len() as u32,
                         hypotheses: types,
@@ -682,11 +688,14 @@ impl Quote {
                 names.push((variable, name.map(|name| builder.name(&name))));
             }
         }
-        let result = match other {
-            Some(other) => other,
-            None => check.sequence_result(&reader)?,
+        let result = match (rest, other) {
+            (Some(rest), _) => rest,
+            (None, Some(other)) => check.nested(|check| self.body(check, other))?,
+            (None, None) => {
+                let result = check.sequence_result(&reader)?;
+                check.nested(|check| self.body(check, result))?
+            }
         };
-        let result = check.nested(|check| self.body(check, result))?;
         self.bound.truncate(bound);
         if statements.is_empty() {
             return Ok(result);
@@ -1137,6 +1146,57 @@ impl Quote {
         let function = Self::builder(check).function(kind, &[(variable, binder)], body);
         // The value is written under the name of the function, where the
         // call stands.
+        let name = Self::builder(check).bind();
+        let argument = check.nested(|check| self.value(check, taken))?;
+        let builder = Self::builder(check);
+        let call = builder.variable(name);
+        let call = builder.application(call, &[argument]);
+        let statement = Bound::Bind {
+            type_: function_type,
+            mark: None,
+            constant: false,
+            value: function,
+        };
+        Ok(builder.sequence(&[statement], &[(name, None)], call))
+    }
+
+    /// The rest of a sequence from a statement that takes apart a
+    /// variable that now stands for a value, as `match_over_variable`
+    /// writes a `match`: the function of a new variable for it, at the
+    /// type the statement states, whose body is the rest read with the
+    /// variable, called on the value.
+    fn take_over_variable<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        reader: &SequenceReader,
+        index: u32,
+    ) -> Result<Term, Escape> {
+        // The slot may hold the value suspended: its type is that of the
+        // value it computes to.
+        let taken = check.read_variable(reader, index)?;
+        let taken = check.force(taken)?;
+        let of = check.type_of_waiting(taken)?.ok_or(Escape::OutOfScope)?;
+        let type_ = self.value(check, of)?;
+        let local = check.new_variable(of);
+        let replaced = check.reader_replacing(reader, index, local)?;
+        let stated = check.stated_type_at(&replaced)?;
+        let binder = Binder {
+            type_,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        };
+        let bound = self.bound.len();
+        let variable = self.bind_local(check, local);
+        let result = check.nested(|check| self.value(check, stated))?;
+        self.bound.truncate(bound);
+        let kind = Kind::Runs;
+        let function_type = Self::builder(check).function_type(kind, &[(variable, binder)], result);
+        let variable = self.bind_local(check, local);
+        let body = check.nested(|check| self.sequence(check, replaced))?;
+        self.bound.truncate(bound);
+        let function = Self::builder(check).function(kind, &[(variable, binder)], body);
         let name = Self::builder(check).bind();
         let argument = check.nested(|check| self.value(check, taken))?;
         let builder = Self::builder(check);

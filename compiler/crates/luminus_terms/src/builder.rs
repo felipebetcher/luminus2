@@ -59,8 +59,11 @@ pub enum Bound {
     /// that number, where the value is of it, then one for each
     /// hypothesis, whose types are `hypotheses`; `others` and `default`
     /// are the branches of the other constructors, as in a `match`.
+    /// `type_` is the type of the sequence, under the names before the
+    /// statement, as the motive of a `match`.
     Take {
         value: Term,
+        type_: Term,
         constructor: u32,
         count: u32,
         hypotheses: Vec<Term>,
@@ -757,19 +760,23 @@ impl TermBuilder {
             match *statement {
                 Bound::Take {
                     value,
+                    type_,
                     constructor,
                     count: fields,
                     ref hypotheses,
                     ref others,
                     default,
                 } => {
-                    range = range.max(self.under(value, before));
+                    range = range
+                        .max(self.under(value, before))
+                        .max(self.under(type_, before));
                     self.store.extra.extend([
                         crate::store::head_word(fields, TAKE),
                         value.0.word(),
                         constructor,
                         default.map_or(0, |branch| branch.0.word()),
                         count(hypotheses.len()),
+                        type_.0.word(),
                     ]);
                     if let Some(default) = default {
                         range = range.max(self.branch_under(default, before));

@@ -194,6 +194,8 @@ pub enum StatementShape<U> {
     /// `Check::other_branch`.
     Take {
         value: Value<U>,
+        /// The type of the sequence, as the statement states it.
+        type_: Value<U>,
         constructor: u32,
         names: Vec<Option<String>>,
         bindings: Vec<Value<U>>,
@@ -781,14 +783,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.variable_replaced(node.instance, scrutinee, node.environment)
     }
 
-    /// Whether the statement a sequence being read stands at takes apart
-    /// a variable that now stands for a value that is no variable, as
-    /// `taken_variable` for a `match`.
+    /// Where the statement a sequence being read stands at takes apart a
+    /// variable that now stands for a value that is no variable, as
+    /// `taken_variable` for a `match`: the index of the variable.
     ///
     /// # Errors
     ///
     /// `Malformed` where the reader is of no sequence.
-    pub fn taken_variable_at(&mut self, reader: &SequenceReader) -> Result<bool, Wrong> {
+    pub fn taken_variable_at(&mut self, reader: &SequenceReader) -> Result<Option<u32>, Wrong> {
         let closure = reader.closure;
         let Form::Sequence { statements, .. } =
             self.state.form(&self.run, closure.instance, closure.term)
@@ -796,11 +798,87 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed);
         };
         match statements.read(reader.cursor) {
-            Some((SequenceStatement::Take { value, .. }, _)) => Ok(self
-                .variable_replaced(closure.instance, value, reader.sequence.inside())?
-                .is_some()),
-            _ => Ok(false),
+            Some((SequenceStatement::Take { value, .. }, _)) => {
+                self.variable_replaced(closure.instance, value, reader.sequence.inside())
+            }
+            _ => Ok(None),
         }
+    }
+
+    /// What the variable at `index` stands for where a reader stands.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the environment has no such variable.
+    pub fn read_variable(
+        &mut self,
+        reader: &SequenceReader,
+        index: u32,
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        self.state.lookup(reader.sequence.inside(), index)
+    }
+
+    /// A reader with the variable at `index` standing for `value`, at the
+    /// statement it stands at: its names copied, and the frames down to
+    /// the variable where it is outside them. O(the names and the values
+    /// of the frames copied).
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the environment has no such variable.
+    pub fn reader_replacing(
+        &mut self,
+        reader: &SequenceReader,
+        index: u32,
+        value: Value<R::Unknown>,
+    ) -> Result<SequenceReader, Wrong> {
+        let names = &reader.sequence;
+        let (given, start, slots) = (names.given, names.start, names.slots);
+        let outside = match index.checked_sub(given) {
+            Some(outer) => self.state.replaced(names.outside, outer, value)?,
+            None => names.outside,
+        };
+        let mut sequence = self.names(outside, slots as usize);
+        for position in 0..given {
+            let kept = match index < given && position == given - 1 - index {
+                true => value,
+                false => self
+                    .state
+                    .region
+                    .value(start + position)
+                    .ok_or(Wrong::Malformed)?,
+            };
+            self.give_value(&mut sequence, kept)?;
+        }
+        Ok(SequenceReader {
+            closure: ClosureNode {
+                environment: outside,
+                ..reader.closure
+            },
+            sequence,
+            cursor: reader.cursor,
+        })
+    }
+
+    /// The type of the sequence the statement a reader stands at states,
+    /// where it takes a value apart.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the statement takes nothing apart.
+    pub fn stated_type_at(&mut self, reader: &SequenceReader) -> Result<Value<R::Unknown>, Wrong> {
+        let closure = reader.closure;
+        let Form::Sequence { statements, .. } =
+            self.state.form(&self.run, closure.instance, closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let Some((SequenceStatement::Take { type_, .. }, _)) = statements.read(reader.cursor)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.state
+            .evaluate(&self.run, closure.instance, type_, reader.sequence.inside())
     }
 
     /// The index of a term that is a variable, where the environment
@@ -1167,6 +1245,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             SequenceStatement::Take {
                 value,
+                type_,
                 constructor,
                 names,
                 hypotheses,
@@ -1272,8 +1351,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         (number, form.fields())
                     })
                     .collect();
+                let type_ = self
+                    .state
+                    .evaluate(&self.run, closure.instance, type_, inside)?;
                 Ok(Some(StatementShape::Take {
                     value,
+                    type_,
                     constructor,
                     names,
                     bindings,

@@ -112,6 +112,9 @@ pub enum Operator {
     TakeConstructor,
     /// A statement that opens a record takes it apart as a `type`.
     OpenToTake,
+    /// A statement that takes a value apart states the type `Poison` for
+    /// its sequence, which no type of a sequence fits.
+    TakeType,
     /// A statement that binds a name states the type `Poison` for it,
     /// which no value but `poison` is of.
     BindType,
@@ -442,6 +445,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
                 match form {
                     SequenceStatement::Take { others, .. } => {
                         takes = true;
+                        term(found, Operator::TakeType, at, Edit::TakeType { statement });
                         for (to, _) in others.iter() {
                             term(
                                 found,

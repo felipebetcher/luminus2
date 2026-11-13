@@ -310,12 +310,13 @@ impl Sharer {
                         StatementKind::Take => {
                             child(at + 1, at - 2, false);
                             child(at + 3, at, false);
+                            child(at + 5, at + 2, false);
                             let hypotheses = extra[at + 4] as usize;
-                            let others = 2 * extra[at + 5] as usize;
+                            let others = 2 * extra[at + 6] as usize;
                             for pair in (0..others).step_by(2) {
-                                child(at + 7 + pair, at + 4 + pair, false);
+                                child(at + 8 + pair, at + 5 + pair, false);
                             }
-                            let types = at + 6 + others + names;
+                            let types = at + 7 + others + names;
                             for hypothesis in 0..hypotheses {
                                 child(types + hypothesis, types + hypothesis - 3, false);
                             }

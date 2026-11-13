@@ -1243,11 +1243,14 @@ pub fn places(block: &Block) -> Vec<Place> {
                         }
                         SequenceStatement::Take {
                             value,
+                            type_,
                             others,
                             default,
                             ..
                         } => {
+                            // The type of the sequence stands as a motive.
                             work.push((value, inside, false));
+                            work.push((type_, inside, false));
                             work.extend(
                                 statement
                                     .stated()

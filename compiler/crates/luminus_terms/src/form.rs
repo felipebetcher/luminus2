@@ -850,11 +850,13 @@ impl<'t, U> Form<'t, U> {
                         }
                         SequenceStatement::Take {
                             value,
+                            type_,
                             others,
                             default,
                             ..
                         } => {
                             part(value, before);
+                            part(type_, before);
                             for (type_, under) in statement.stated() {
                                 part(type_, before + under);
                             }
@@ -1099,6 +1101,9 @@ pub enum SequenceStatement<'t> {
     /// which stands under the names before the statement.
     Take {
         value: Term,
+        /// The type of the sequence, under the names before the
+        /// statement.
+        type_: Term,
         constructor: u32,
         names: BranchNames<'t>,
         /// The type of each hypothesis, the last of the names, under the
@@ -1270,11 +1275,12 @@ impl<'t> Statements<'t> {
             StatementKind::Take => {
                 let count = crate::store::head_count(head) as usize;
                 let hypotheses = self.words[at + 4] as usize;
-                let others = 2 * self.words[at + 5] as usize;
-                let names = at + 6 + others;
+                let others = 2 * self.words[at + 6] as usize;
+                let names = at + 7 + others;
                 Some((
                     SequenceStatement::Take {
                         value: term(at + 1),
+                        type_: term(at + 5),
                         constructor: self.words[at + 2],
                         names: BranchNames {
                             words: &self.words[names..names + count],
@@ -1284,8 +1290,8 @@ impl<'t> Statements<'t> {
                             offsets: self.offsets.from(names + count),
                         },
                         others: Branches {
-                            words: &self.words[at + 6..names],
-                            offsets: self.offsets.from(at + 6),
+                            words: &self.words[at + 7..names],
+                            offsets: self.offsets.from(at + 7),
                             stride: 2,
                         },
                         default: self.offsets.branch(self.words[at + 3], at + 3),

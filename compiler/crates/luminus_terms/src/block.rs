@@ -594,12 +594,13 @@ impl Freezer<'_> {
                         StatementKind::Take => {
                             word(extra[at + 1], before);
                             word(extra[at + 3], before);
+                            word(extra[at + 5], before);
                             let hypotheses = extra[at + 4];
-                            let others = 2 * extra[at + 5] as usize;
-                            for pair in extra[at + 6..at + 6 + others].chunks(2) {
+                            let others = 2 * extra[at + 6] as usize;
+                            for pair in extra[at + 7..at + 7 + others].chunks(2) {
                                 word(pair[1], before);
                             }
-                            let types = at + 6 + others + names as usize;
+                            let types = at + 7 + others + names as usize;
                             for (position, &type_) in
                                 extra[types..types + hypotheses as usize].iter().enumerate()
                             {
@@ -832,20 +833,22 @@ impl Freezer<'_> {
                         StatementKind::Take => {
                             let value = part(self, extra[at + 1]);
                             let default = part(self, extra[at + 3]);
+                            let type_ = part(self, extra[at + 5]);
                             self.to.extra.extend([
                                 extra[at],
                                 value,
                                 extra[at + 2],
                                 default,
                                 extra[at + 4],
-                                extra[at + 5],
+                                type_,
+                                extra[at + 6],
                             ]);
-                            let others = 2 * extra[at + 5] as usize;
-                            for pair in extra[at + 6..at + 6 + others].chunks(2) {
+                            let others = 2 * extra[at + 6] as usize;
+                            for pair in extra[at + 7..at + 7 + others].chunks(2) {
                                 let branch = part(self, pair[1]);
                                 self.to.extra.extend([pair[0], branch]);
                             }
-                            (at + 6 + others, extra[at + 4])
+                            (at + 7 + others, extra[at + 4])
                         }
                     };
                     for &name in &extra[first_name..first_name + names as usize] {

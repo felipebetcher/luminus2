@@ -1852,6 +1852,7 @@ impl Rows {
                         taken,
                         &own,
                         default,
+                        |check, _, expected| Ok(check.written_typed(expected)?),
                         |_, field, binding| {
                             bindings.push(binding);
                             interned.get(field).copied().flatten()

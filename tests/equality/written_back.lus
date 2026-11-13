@@ -62,3 +62,18 @@ leaning = function (n: Natural, at: half(n) == 0) -> Natural {
     );
     n
 };
+
+// A statement that takes the variable apart is written as the function of
+// the variable, at the type the statement states for its sequence: the
+// rest leans on `h` being `.Successor(p)`.
+taken = function (n: Natural, at: half(n) == 3) -> Natural {
+    low = congruence(
+        function (h: Natural) -> Natural {
+            .Successor(p) = h else { _ { 0 } };
+            same: Equal(h, Natural.Successor(p)) = .Reflexivity;
+            p
+        },
+        at,
+    );
+    n
+};

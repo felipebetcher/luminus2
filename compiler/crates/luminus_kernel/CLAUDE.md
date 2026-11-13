@@ -92,7 +92,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   as the term that was checked: a `match` on a variable that a
   computation has since given a value is written as the function of that
   variable called on the value (`match_over_variable`), since its
-  branches were typed under the variable refined.
+  branches were typed under the variable refined, and so is the rest of
+  a sequence from a statement that takes such a variable apart, at the
+  type of the sequence the statement states (`take_over_variable`).
 - `writer/proof.rs` writes a proof a proposer found as the solution of a
   hole: steps over values and the steps before them (`ProofPart`), each a
   statement of one sequence, under the binders of a goal of function
@@ -388,7 +390,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - `take_statement` is a `match` whose branch for one constructor is the
   rest of its sequence: the fields are names of the sequence and what
   was learned holds to its end (`take_ends`), so a block of such
-  statements is one frame. A sequence that holds one is checked against
+  statements is one frame. It states the type of its sequence, as a
+  `match` its motive, which the rule checks the type expected fits. A sequence that holds one is checked against
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,

@@ -92,6 +92,9 @@ pub enum Edit {
     OpenToTake { statement: usize },
     /// A statement that binds a name states the type `Poison` for it.
     BindType { statement: usize },
+    /// A statement that takes a value apart states the type `Poison` for
+    /// its sequence.
+    TakeType { statement: usize },
     /// A statement that binds a join point states it goes down by no
     /// list.
     JoinOrder { statement: usize },
@@ -939,8 +942,11 @@ impl<'b> Copy<'b> {
                                         statement: position,
                                     })
                                 {
+                                    // A record is refused before the type
+                                    // of the sequence is read.
                                     Bound::Take {
                                         value,
+                                        type_: value,
                                         constructor: 0,
                                         count,
                                         hypotheses: Vec::new(),
@@ -954,6 +960,7 @@ impl<'b> Copy<'b> {
                         }
                         SequenceStatement::Take {
                             value,
+                            type_,
                             constructor,
                             names: taken,
                             hypotheses,
@@ -961,6 +968,15 @@ impl<'b> Copy<'b> {
                             default,
                         } => {
                             let value = self.term(value);
+                            let type_ = self.typed(|copy| copy.term(type_));
+                            let type_ = if edit
+                                == Some(Edit::TakeType {
+                                    statement: position,
+                                }) {
+                                self.other(Other::PoisonType)
+                            } else {
+                                type_
+                            };
                             let others: Vec<(u32, Branch)> = others
                                 .iter()
                                 .map(|(number, branch)| (number, self.branch(branch, None)))
@@ -987,6 +1003,7 @@ impl<'b> Copy<'b> {
                             };
                             bound.push(Bound::Take {
                                 value,
+                                type_,
                                 constructor,
                                 count: taken.len() as u32,
                                 hypotheses: stated,

@@ -34,7 +34,8 @@
 //! names above the two bits, the value, then the names. One that takes a
 //! value apart by a constructor is the count of its names above the two
 //! bits, the value, the number of the constructor, the default branch or
-//! zero, the count of its hypotheses, the count of the other branches,
+//! zero, the count of its hypotheses, the type of the sequence, the count
+//! of the other branches,
 //! those branches as in a `match`, the names, then the type of each
 //! hypothesis. One that binds a join point is the count of the positions
 //! its order lists above the two bits, its type, its name, one if it is

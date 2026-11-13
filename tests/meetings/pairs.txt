@@ -4,7 +4,7 @@ or-pattern        p p
 local-binding     p p r
 pattern-binding   p p p p
 binding-with-else p p p p p
-function-in-place p r r p p r
+function-in-place p p r p p p
 hole              p p p p p p p
 declared-ahead    p r p p r r r r
 cycle             p r r p r r r r p
