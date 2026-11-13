@@ -76,8 +76,11 @@ only way to make one, and the block a finished one is frozen into.
   Each is a mention, copied by `freeze` as any term, so the member is
   an import and has a site where its block has levels.
 - `arithmetic.rs` is the problem a decided hole is read into (unknowns,
-  facts, differences, guarded facts) and the certificate that refutes
-  it, its steps in preorder, held as words in its node. `Decided` is the
+  facts, differences, guarded facts, which unknowns stand for products)
+  and the certificate that refutes it, its steps in preorder, held as
+  words in its node. `Products` multiplies two forms out over that table
+  and numbers a product it has none for: the kernel's check and the
+  search that writes a `Multiply` both go through it. `Decided` is the
   term of a hole the checker decided: a goal, the hypotheses and those
   words.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at

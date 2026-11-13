@@ -11,7 +11,9 @@
 //! reads and its certificate is over that reading, which the kernel
 //! makes too. Where the problem has a solution, the error is that
 //! counterexample (LUS3001); where a product of unknowns is in play and
-//! the solution breaks it, the goal is not decided (LUS3008); where the
+//! the solution breaks it even with the facts of products
+//! (`luminus_decide`, `products.rs`), the goal is not decided (LUS3008);
+//! where the
 //! search spends its budget, LUS9002.
 //!
 //! Time: the reading of the goal and of every hypothesis in scope, the
@@ -123,7 +125,7 @@ fn decided_from(
             let (code, message) = if undecided {
                 (
                     Code::ArithmeticHoleNotDecided,
-                    "a product of numbers that are not closed is in play: the goal read with each product as a number of its own fails{shown}, but only where a product is not the product of its factors, and the facts of products are not read yet",
+                    "a product of numbers that are not closed is in play: the goal read with each product as a number of its own fails{shown}, even with the facts of products, but only where a product is not the product of its factors",
                 )
             } else {
                 (
@@ -281,6 +283,10 @@ fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
                 }
             }
             Step::Differ { difference } => note(reading.differences.get(*difference as usize)),
+            Step::Multiply { left, right } => {
+                fact(left, &mut note);
+                fact(right, &mut note);
+            }
             Step::Split { .. } => {}
         }
     }

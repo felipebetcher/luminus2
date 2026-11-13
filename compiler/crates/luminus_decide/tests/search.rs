@@ -326,6 +326,7 @@ fn an_unbounded_strip_with_no_whole_point_is_refuted() {
         ],
         differences: Vec::new(),
         guarded: Vec::new(),
+        products: Vec::new(),
     };
     refuted(&problem);
 }
@@ -343,6 +344,7 @@ fn an_unbounded_problem_with_a_whole_point_gives_one() {
         ],
         differences: Vec::new(),
         guarded: Vec::new(),
+        products: Vec::new(),
     };
     holds(&problem);
 }
@@ -358,6 +360,37 @@ fn a_slab_between_two_parallel_facts_with_no_whole_point_is_refuted() {
         ],
         differences: Vec::new(),
         guarded: Vec::new(),
+        products: Vec::new(),
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn a_product_of_two_numbers_above_zero_is_above_zero() {
+    // `p` stands for `x * y`: with `x >= 1` and `y >= 1`, `p <= 0` is
+    // refuted only by the product of the two bounds.
+    let problem = Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, 1)]),
+            form(-1, &[(1, 1)]),
+            form(0, &[(2, -1)]),
+        ],
+        products: vec![(2, vec![0, 1])],
+        ..Problem::default()
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn a_square_of_a_number_at_most_one_is_at_most_one() {
+    // `p` stands for `x * x`: with `x <= 1`, `p >= 2` is refuted by the
+    // fact `1 - x >= 0` times the factor `x`, which gives `x - p >= 0`.
+    let problem = Problem {
+        unknowns: 2,
+        facts: vec![form(-2, &[(1, 1)]), form(1, &[(0, -1)])],
+        products: vec![(1, vec![0, 0])],
+        ..Problem::default()
     };
     refuted(&problem);
 }

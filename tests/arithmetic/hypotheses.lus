@@ -29,9 +29,14 @@ spread = function (a: Natural, b: Natural) -> a * { b + 1 } == a * b + a { _ };
 // A contradiction in scope closes a branch.
 closed = function (n: Natural, wrong: n + 1 <= n) -> Natural { absurd() };
 
-// A goal its procedure does not prove, with a product in play, is not
+// A product of numbers that are not closed is decided with the facts of
+// products: each fact that names a factor times each factor, and the
+// bounds of the factors multiplied.
+squared = function (a: Natural, b: Natural, less: a < b) -> a * a < b * b { _ };
+
+// A goal those facts do not prove, with a product in play, is not
 // decided.
-squared = function (a: Natural, b: Natural, less: a < b) -> a * a < b * b { _ }; //~ ERROR LUS3008
+cubed = function (a: Natural) -> a <= a * a * a { _ }; //~ ERROR LUS3008
 
 // A local a branch defined is read as its definition, even where a
 // parameter's type reads it and so the field the branch bound after it.

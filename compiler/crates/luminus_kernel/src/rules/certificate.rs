@@ -16,17 +16,24 @@
 //!   most the guard's says the guard is at least zero.
 //! - `Differ`: a whole `t` that is not zero is at least one or at most
 //!   minus one.
+//! - `Multiply`: a product of two numbers at least zero is at least zero.
+//!   Its terms are multiplied out over the factors of each product, and
+//!   each product of two unknowns or more is the unknown the problem
+//!   says stands for it, or a new one: any natural values of the
+//!   unknowns of the problem give each new unknown the product it stands
+//!   for, at least zero, and leave every fact as it was.
 //!
 //! The tree is read in one loop over its steps in preorder, with a stack
 //! of the second branches still to read, so its depth costs heap and no
 //! frame of the thread.
 //!
 //! Time: O(the words of the certificate times the terms of the facts it
-//! adds), each operation on integers costing its words. Space: the facts
+//! adds), and a product O(the terms of one times those of the other,
+//! times their factors), each operation on integers costing its words. Space: the facts
 //! derived on the path, and one entry for each branch still to read.
 
 use luminus_structures::Integer;
-use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Step};
+use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Products, Step};
 
 /// Why a certificate does not refute its problem.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +57,7 @@ pub enum Unrefuted {
 ///
 /// The first step that does not stand, as an `Unrefuted`.
 pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unrefuted> {
+    let mut products = Products::of(problem).ok_or(Unrefuted::NoSuchFact)?;
     let mut derived: Vec<Form> = Vec::new();
     // Each branch still to read: the facts derived above it, and the one
     // it begins with.
@@ -66,7 +74,8 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                     if !multiplier.is_positive() {
                         return Err(Unrefuted::WrongFactor);
                     }
-                    sum = sum.plus(&fact_of(problem, &derived, *fact)?.times(multiplier));
+                    sum =
+                        sum.plus(&fact_of(problem, &products, &derived, *fact)?.times(multiplier));
                 }
                 derived.push(sum);
             }
@@ -74,7 +83,7 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                 if !by.is_positive() {
                     return Err(Unrefuted::WrongFactor);
                 }
-                let fact = fact_of(problem, &derived, *fact)?;
+                let fact = fact_of(problem, &products, &derived, *fact)?;
                 let mut terms = Vec::with_capacity(fact.terms.len());
                 for (unknown, coefficient) in &fact.terms {
                     let (quotient, remainder) = coefficient.floor_divided(by);
@@ -112,15 +121,20 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                     return Err(Unrefuted::NotTheGuards);
                 }
                 for (fact, guard) in guards.iter().zip(&guarded.guards) {
-                    let fact = fact_of(problem, &derived, *fact)?;
+                    let fact = fact_of(problem, &products, &derived, *fact)?;
                     if fact.terms != guard.terms || fact.constant > guard.constant {
                         return Err(Unrefuted::NotTheGuards);
                     }
                 }
                 derived.extend(guarded.terms.iter().cloned());
             }
+            Step::Multiply { left, right } => {
+                let left = fact_of(problem, &products, &derived, *left)?;
+                let right = fact_of(problem, &products, &derived, *right)?;
+                derived.push(products.multiplied(&left, &right));
+            }
             Step::End { fact } => {
-                let fact = fact_of(problem, &derived, *fact)?;
+                let fact = fact_of(problem, &products, &derived, *fact)?;
                 if !(fact.is_constant() && fact.constant.is_negative()) {
                     return Err(Unrefuted::Holds);
                 }
@@ -141,11 +155,16 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
 }
 
 /// The fact a step names.
-fn fact_of(problem: &Problem, derived: &[Form], fact: FactRef) -> Result<Form, Unrefuted> {
+fn fact_of(
+    problem: &Problem,
+    products: &Products,
+    derived: &[Form],
+    fact: FactRef,
+) -> Result<Form, Unrefuted> {
     match fact {
         FactRef::Problem(index) => problem.facts.get(index as usize).cloned(),
         FactRef::NonNegative(unknown) => {
-            (unknown < problem.unknowns).then(|| Form::unknown(unknown))
+            (unknown < products.unknowns).then(|| Form::unknown(unknown))
         }
         FactRef::Derived(index) => derived.get(index as usize).cloned(),
     }

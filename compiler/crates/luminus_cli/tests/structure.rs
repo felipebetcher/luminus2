@@ -450,7 +450,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/arithmetic.rs",
-        &["ADD", "DIVIDE", "SPLIT", "USE", "DIFFER", "END"],
+        &["ADD", "DIVIDE", "SPLIT", "USE", "DIFFER", "END", "MULTIPLY"],
         "the tags of a step of a certificate, in its first word",
     ),
     (

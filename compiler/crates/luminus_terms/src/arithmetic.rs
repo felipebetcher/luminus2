@@ -19,12 +19,16 @@
 //! which follow it one after the other. A fact is named as a fact of the
 //! problem, as the `x >= 0` of an unknown, or as the n-th fact derived on
 //! the path from the root, so a branch names what the steps above it
-//! derived and not what its sibling did. The steps are complete for
-//! linear integer arithmetic: sums with cuts alone are (Schrijver, "On
+//! derived and not what its sibling did. A product of two facts brings
+//! the unknowns of the products it meets that the problem has none for,
+//! so the facts of products need no new term (`proofs.md`, The facts of
+//! products). The steps are complete for linear integer arithmetic: sums with cuts alone are (Schrijver, "On
 //! cutting planes", 1980), and the splits keep a proof small.
 //!
 //! The certificate is held as words in a node of a term (`to_words`),
 //! read back in one loop with no nesting (`from_words`).
+
+use std::collections::HashMap;
 
 use luminus_structures::{Integer, natural};
 
@@ -158,13 +162,16 @@ pub struct Guarded {
 
 /// What a decided hole is read into: whether its facts, differences and
 /// guarded facts have a solution in natural numbers. The goal is among
-/// them, negated.
+/// them, negated. `products` says which unknowns stand for a product of
+/// others: each such unknown with its factors, sorted, a factor as many
+/// times as it divides, none of them a product.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Problem {
     pub unknowns: u32,
     pub facts: Vec<Form>,
     pub differences: Vec<Form>,
     pub guarded: Vec<Guarded>,
+    pub products: Vec<(u32, Vec<u32>)>,
 }
 
 impl Problem {
@@ -189,6 +196,108 @@ impl Problem {
                         .iter()
                         .all(|term| !term.at(values).is_negative())
             })
+    }
+}
+
+/// The products a problem names and those a certificate brings: each
+/// unknown that stands for a product with its factors, and the unknown of
+/// each product. The check of `Multiply` and the search that writes one
+/// number a new product alike through it. O(1) for each product looked
+/// up.
+pub struct Products {
+    factors: HashMap<u32, Vec<u32>>,
+    unknown_of: HashMap<Vec<u32>, u32>,
+    pub unknowns: u32,
+}
+
+impl Products {
+    /// The table of the problem: each product an unknown of the problem,
+    /// of two factors or more, none of them a product, stated once.
+    #[must_use]
+    pub fn of(problem: &Problem) -> Option<Self> {
+        let mut products = Self {
+            factors: HashMap::new(),
+            unknown_of: HashMap::new(),
+            unknowns: problem.unknowns,
+        };
+        for (unknown, factors) in &problem.products {
+            let sorted = factors.windows(2).all(|pair| pair[0] <= pair[1]);
+            let plain = factors.iter().all(|factor| {
+                *factor < problem.unknowns && !problem.products.iter().any(|(of, _)| of == factor)
+            });
+            if *unknown >= problem.unknowns
+                || factors.len() < 2
+                || !sorted
+                || !plain
+                || products.factors.insert(*unknown, factors.clone()).is_some()
+                || products
+                    .unknown_of
+                    .insert(factors.clone(), *unknown)
+                    .is_some()
+            {
+                return None;
+            }
+        }
+        Some(products)
+    }
+
+    /// The factors of an unknown: itself, or those of the product it
+    /// stands for.
+    #[must_use]
+    pub fn factors_of(&self, unknown: u32) -> Vec<u32> {
+        self.factors
+            .get(&unknown)
+            .cloned()
+            .unwrap_or_else(|| vec![unknown])
+    }
+
+    /// The unknown of a product of factors, a new one where none stands
+    /// for it.
+    pub fn unknown(&mut self, factors: Vec<u32>) -> u32 {
+        if let [single] = factors.as_slice() {
+            return *single;
+        }
+        if let Some(unknown) = self.unknown_of.get(&factors) {
+            return *unknown;
+        }
+        let unknown = self.unknowns;
+        self.unknowns += 1;
+        self.factors.insert(unknown, factors.clone());
+        self.unknown_of.insert(factors, unknown);
+        unknown
+    }
+
+    /// Two forms multiplied out.
+    pub fn multiplied(&mut self, left: &Form, right: &Form) -> Form {
+        let mut terms: Vec<(u32, Integer)> = Vec::new();
+        let constant = left.constant.times(&right.constant);
+        let constant_terms = |form: &Form| {
+            std::iter::once((None, form.constant.clone()))
+                .chain(
+                    form.terms
+                        .iter()
+                        .map(|(unknown, of)| (Some(*unknown), of.clone())),
+                )
+                .collect::<Vec<_>>()
+        };
+        for (one, of_one) in constant_terms(left) {
+            for (other, of_other) in constant_terms(right) {
+                let coefficient = of_one.times(&of_other);
+                if coefficient.is_zero() {
+                    continue;
+                }
+                let mut factors = Vec::new();
+                for unknown in [one, other].into_iter().flatten() {
+                    factors.extend(self.factors_of(unknown));
+                }
+                if factors.is_empty() {
+                    continue;
+                }
+                factors.sort_unstable();
+                terms.push((self.unknown(factors), coefficient));
+            }
+        }
+        Form::of(constant, terms)
     }
 }
 
@@ -223,6 +332,11 @@ pub enum Step {
     Differ { difference: u32 },
     /// Ends a branch at a fact with no unknown and a constant below zero.
     End { fact: FactRef },
+    /// Derives the product of two facts, multiplied out: a product of
+    /// unknowns is the unknown that stands for it, and one that none
+    /// stands for is a new unknown, numbered after those of the problem
+    /// in the order the certificate first meets it.
+    Multiply { left: FactRef, right: FactRef },
 }
 
 impl Step {
@@ -232,7 +346,7 @@ impl Step {
         match self {
             Self::Split { .. } | Self::Differ { .. } => 2,
             Self::End { .. } => 0,
-            Self::Add { .. } | Self::Divide { .. } | Self::Use { .. } => 1,
+            Self::Add { .. } | Self::Divide { .. } | Self::Use { .. } | Self::Multiply { .. } => 1,
         }
     }
 }
@@ -250,6 +364,7 @@ const SPLIT: u32 = 2;
 const USE: u32 = 3;
 const DIFFER: u32 = 4;
 const END: u32 = 5;
+const MULTIPLY: u32 = 6;
 
 fn push_integer(words: &mut Vec<u32>, value: &Integer) {
     let (negative, magnitude) = value.parts();
@@ -380,6 +495,11 @@ impl Certificate {
                     words.push(END);
                     push_fact(&mut words, *fact);
                 }
+                Step::Multiply { left, right } => {
+                    words.push(MULTIPLY);
+                    push_fact(&mut words, *left);
+                    push_fact(&mut words, *right);
+                }
             }
         }
         words
@@ -422,6 +542,10 @@ impl Certificate {
                     difference: read.word()?,
                 },
                 END => Step::End { fact: read.fact()? },
+                MULTIPLY => Step::Multiply {
+                    left: read.fact()?,
+                    right: read.fact()?,
+                },
                 _ => return None,
             });
         }

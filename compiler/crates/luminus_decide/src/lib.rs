@@ -4,6 +4,7 @@
 //! hypotheses into the problem, and checks the certificate.
 
 mod bounded;
+mod products;
 mod search;
 mod simplex;
 

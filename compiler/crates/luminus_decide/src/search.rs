@@ -74,8 +74,33 @@ enum Whole {
 }
 
 /// Searches a problem, with at most `budget` pivots of the simplex.
+/// Where the values found give a product another value than that of its
+/// factors, the facts of products are stated once and the problem is
+/// searched again (`products.rs`).
 #[must_use]
 pub fn decide(problem: &Problem, budget: u64) -> Answer {
+    match searched(problem, budget) {
+        Answer::Holds(values) if crate::products::broken(problem, &values) => {
+            let Some(with) = crate::products::stated(problem) else {
+                return Answer::Holds(values);
+            };
+            match searched(&with.problem, budget) {
+                Answer::Refuted(certificate) => {
+                    Answer::Refuted(cut(problem, with.certificate(problem, certificate)))
+                }
+                Answer::Holds(mut more) => {
+                    more.truncate(problem.unknowns as usize);
+                    Answer::Holds(more)
+                }
+                Answer::Stopped => Answer::Stopped,
+            }
+        }
+        answer => answer,
+    }
+}
+
+/// Searches a problem as it is.
+fn searched(problem: &Problem, budget: u64) -> Answer {
     let mut search = Search {
         problem,
         tableau: Tableau::new(problem.unknowns),
@@ -323,7 +348,8 @@ impl Search<'_> {
 }
 
 /// The certificate with the steps no end reads taken out, the facts
-/// renumbered: a sum, a division or a use none of whose facts is read,
+/// renumbered: a sum, a division or a use none of whose facts is read
+/// (a product of facts stays, since it numbers the products it brings),
 /// and a split whose branch does not read the fact it begins with, which
 /// is then that branch alone. A step dropped may leave others unread, so
 /// it is cut again until nothing changes. Each pass is a loop over the
@@ -344,7 +370,7 @@ pub fn cut(problem: &Problem, certificate: Certificate) -> Certificate {
 /// How many facts a step derives on the path it stands on.
 fn derives(problem: &Problem, step: &Step) -> usize {
     match step {
-        Step::Add { .. } | Step::Divide { .. } => 1,
+        Step::Add { .. } | Step::Divide { .. } | Step::Multiply { .. } => 1,
         Step::Use { guarded, .. } => problem
             .guarded
             .get(*guarded as usize)
@@ -359,6 +385,7 @@ fn names(step: &Step) -> Vec<FactRef> {
         Step::Add { parts } => parts.iter().map(|(fact, _)| *fact).collect(),
         Step::Divide { fact, .. } | Step::End { fact } => vec![*fact],
         Step::Use { guards, .. } => guards.clone(),
+        Step::Multiply { left, right } => vec![*left, *right],
         Step::Split { .. } | Step::Differ { .. } => Vec::new(),
     }
 }
@@ -416,6 +443,11 @@ fn read(problem: &Problem, steps: &[Step]) -> (Vec<bool>, Vec<[bool; 2]>) {
                     path.push((at, None));
                 }
             }
+        }
+        // A product of facts stays, read or not: the new unknowns of
+        // those after it are numbered in the order the products are met.
+        if matches!(step, Step::Multiply { .. }) {
+            derived_read[at] = true;
         }
     }
     (derived_read, branch_read)
@@ -496,6 +528,10 @@ fn cut_once(problem: &Problem, steps: Vec<Step>) -> Vec<Step> {
                 Step::Use { guarded, guards } => Step::Use {
                     guarded: *guarded,
                     guards: guards.iter().map(|fact| rename(*fact, &renamed)).collect(),
+                },
+                Step::Multiply { left, right } => Step::Multiply {
+                    left: rename(*left, &renamed),
+                    right: rename(*right, &renamed),
                 },
                 other => other.clone(),
             });

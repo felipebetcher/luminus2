@@ -262,6 +262,7 @@ impl<U: Copy> Reader<U> {
                         Some(unknown) => *unknown,
                         None => {
                             let unknown = self.new_unknown(StandsFor::Product(product.clone()));
+                            self.problem.products.push((unknown, product.clone()));
                             self.products.insert(product, unknown);
                             unknown
                         }
@@ -856,7 +857,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 difference
                             })));
                         }
-                        return Ok(Ok(polynomial_of(&truncated(reader, left, right))));
+                        let difference = truncated(reader, left, right);
+                        return Ok(Ok(polynomial_of(reader, &difference)));
                     }
                     Computed::Half { .. } => {
                         let whole = reader.form(next());
@@ -1061,10 +1063,18 @@ fn always_negative(form: &Form) -> bool {
     form.constant.is_negative() && form.terms.iter().all(|(_, of)| !of.is_positive())
 }
 
-fn polynomial_of(form: &Form) -> Polynomial {
+/// The polynomial of a form, each unknown that stands for a product
+/// written as its factors, so a product is never the factor of another.
+fn polynomial_of<U: Copy>(reader: &Reader<U>, form: &Form) -> Polynomial {
     let mut polynomial = constant(form.constant.clone());
     for (unknown, coefficient) in &form.terms {
-        add(&mut polynomial, single(*unknown), coefficient);
+        let monomial = match &reader.unknowns[*unknown as usize] {
+            StandsFor::Product(factors) => factors.clone(),
+            _ => vec![*unknown],
+        };
+        let mut term = Polynomial::new();
+        term.insert(monomial, Integer::ONE);
+        add(&mut polynomial, term, coefficient);
     }
     polynomial
 }
@@ -1097,7 +1107,7 @@ fn quotient_unknown<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> u32 {
     }
     let q = reader.new_unknown(StandsFor::Made);
     reader.made.insert(key, q);
-    let times = reader.form(multiplied(&polynomial_of(&n), &single(q)));
+    let times = reader.form(multiplied(&polynomial_of(reader, &n), &single(q)));
     let below = a.plus(&times.negated());
     let above = times
         .plus(&n)
@@ -1126,14 +1136,14 @@ fn quotient_unknown<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> u32 {
 /// `a` where `n <= 0`.
 fn remainder<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
     if n.is_constant() && n.constant.is_zero() {
-        return polynomial_of(&a);
+        return polynomial_of(reader, &a);
     }
     let positive = n.plus(&Form::constant(Integer::from(-1)));
     let q = quotient_unknown(reader, a.clone(), n.clone());
-    let mut left = polynomial_of(&a);
+    let mut left = polynomial_of(reader, &a);
     add(
         &mut left,
-        multiplied(&polynomial_of(&n), &single(q)),
+        multiplied(&polynomial_of(reader, &n), &single(q)),
         &Integer::from(-1),
     );
     if never_negative(&positive) {
@@ -1200,10 +1210,10 @@ fn counted<U: Copy>(reader: &mut Reader<U>, forms: &[Form], count: bool) -> Opti
     let step = d.plus(&Form::constant(Integer::ONE));
     if count {
         let mut read = quotient(reader, steps, step);
-        add(&mut read, polynomial_of(q), &Integer::ONE);
+        add(&mut read, polynomial_of(reader, q), &Integer::ONE);
         Some(read)
     } else {
-        let mut read = polynomial_of(d);
+        let mut read = polynomial_of(reader, d);
         add(
             &mut read,
             remainder(reader, steps, step),
@@ -1279,23 +1289,27 @@ fn by_signs<U: Copy>(
                     let last = truncated_of(reader, y.clone(), Form::constant(Integer::ONE));
                     let left = remainder(reader, below(&x), y.clone());
                     let left = reader.form(left);
-                    polynomial_of(&truncated_of(reader, last, left))
+                    {
+                        let difference = truncated_of(reader, last, left);
+                        polynomial_of(reader, &difference)
+                    }
                 }
                 Interpreted::Minimum | Interpreted::Maximum => {
                     let least = function == Interpreted::Minimum;
                     match (*x_above, *y_above) {
-                        (true, false) => polynomial_of(if least { &y } else { &x }),
-                        (false, true) => polynomial_of(if least { &x } else { &y }),
+                        (true, false) => polynomial_of(reader, if least { &y } else { &x }),
+                        (false, true) => polynomial_of(reader, if least { &x } else { &y }),
                         // Of two naturals: the minimum `a - (a - b)` and
                         // the maximum `b + (a - b)`, truncated.
                         (true, true) => {
-                            polynomial_of(&natural_extreme(reader, least, x.clone(), y.clone()))
+                            let extreme = natural_extreme(reader, least, x.clone(), y.clone());
+                            polynomial_of(reader, &extreme)
                         }
                         // Of two below zero the lesser has the greater
                         // `p`: `.Negative` of the other extreme.
                         (false, false) => {
                             let p = natural_extreme(reader, !least, below(&x), below(&y));
-                            polynomial_of(&minus_one.plus(&p.negated()))
+                            polynomial_of(reader, &minus_one.plus(&p.negated()))
                         }
                     }
                 }

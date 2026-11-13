@@ -408,7 +408,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   constructors of its operands, of the `Integer` or the `Natural`
   (`stated_interpreted`).
 - `certificate.rs` checks a certificate against a problem by adding and
-  multiplying integers, and `decided.rs` is the rule of a `decided`
+  multiplying integers, and two facts by multiplying their forms out over
+  the table of products the problem states (`luminus_terms`,
+  `Products`), and `decided.rs` is the rule of a `decided`
   term: the goal and the hypotheses are typed where nothing runs, read,
   and refuted by the certificate (`NotRefuted` otherwise). As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
@@ -638,9 +640,10 @@ Decided arithmetic over the `Natural` and the `Integer` is there: the
 goal forms, sums, products as monomials, truncated differences and
 halves as guarded facts, the functions of numbers stated `Interpreted`, quotients and
 remainders by a literal and by a term, the minimum and the maximum of
-the `Integer` in their cases, and records of facts. Not there yet: the
-facts of products, the rational sort, the hypotheses the checker makes
-and the built-in facts of the fixed integers (phase 18).
+the `Integer` in their cases, the facts of products as a step of the
+certificate, and records of facts. Not there yet: a guard multiplied by
+a factor, the rational sort, the hypotheses the checker makes and the
+built-in facts of the fixed integers (phase 18).
 Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
 form and an equation read through `pattern` at a signed type, which
 stay stuck; floats, addresses and arrays, with their rows.
