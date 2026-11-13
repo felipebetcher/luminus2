@@ -87,7 +87,7 @@ fn solved_with(
         // binding decided late by the end of the block.
         return Ok(Conversion::Stuck(unknown));
     }
-    let (home, made_under) = (entry.home, entry.refined);
+    let (home, made_under) = (entry.standing.environment, entry.refined);
     // A branch entered since the unknown was made does not solve it with
     // a variable the branch learned the value of.
     if made_under != check.refinement() {
@@ -125,7 +125,7 @@ fn solved_with(
                     Conversion::Stuck(unknown)
                 });
             }
-            (read_in == check.run().unknowns[found.index()].home).then_some(found)
+            (read_in == check.run().unknowns[found.index()].standing.environment).then_some(found)
         }
         _ => None,
     };
@@ -304,7 +304,11 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
                 {
                     let (at, refined) = (entry.place.at, entry.refined);
                     let asked = crate::decided::Asked::Waiting;
-                    check.nested(|check| decided_here(check, hole, type_, at, refined, asked))?;
+                    check.nested(|check| {
+                        in_own_scope(check, hole, |check, own| {
+                            decided_here(check, own, type_, at, refined, asked)
+                        })
+                    })?;
                 }
             }
         }
@@ -437,8 +441,8 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     if at_last {
         let asked = crate::decided::Asked::Last;
         if decides(&role)
-            && in_own_scope(check, unknown, |check| {
-                decided_here(check, unknown, type_, at, refined, asked)
+            && in_own_scope(check, unknown, |check, own| {
+                decided_here(check, own, type_, at, refined, asked)
             })?
         {
             return drain(check);
@@ -446,14 +450,14 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         return Ok(());
     }
     if matches!(role, Role::Binder { .. } | Role::Hole { .. })
-        && in_own_scope(check, unknown, |check| hypothesis(check, unknown, type_))?
+        && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
     {
         return drain(check);
     }
     let asked = crate::decided::Asked::Waiting;
     if decides(&role)
-        && in_own_scope(check, unknown, |check| {
-            decided_here(check, unknown, type_, at, refined, asked)
+        && in_own_scope(check, unknown, |check, own| {
+            decided_here(check, own, type_, at, refined, asked)
         })?
     {
         return drain(check);
@@ -496,35 +500,51 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     Ok(())
 }
 
-/// Runs a stage that reads the hypotheses of the scope where an unknown
-/// was made, standing there. Its statement ends in another scope: one
-/// that a branch, a body or a loop closed since left, or one with names
-/// bound in front of the statement after the unknown was made. A name of
-/// those is none of its scope, and a value found through it may read
-/// what the unknown cannot stand on: the result of a loop, bound in front
-/// of the statement the loop is the value of, taken as the proof of a
-/// hole inside the loop's own body is a call of the loop that does not
-/// go down. O(the binders between the two scopes).
-fn in_own_scope<'s, T>(
+/// That the walk stands where an unknown was made (`in_own_scope`). A
+/// stage that reads the hypotheses or the locals of a scope to decide an
+/// unknown takes one, so it reads that unknown's scope and no other.
+pub(crate) struct Own {
+    unknown: Unknown,
+}
+
+impl Own {
+    /// The unknown whose scope the walk stands in.
+    pub(crate) fn unknown(&self) -> Unknown {
+        self.unknown
+    }
+}
+
+/// Runs a stage that decides an unknown where it was made, its `Standing`.
+/// Its statement ends in another scope: one that a branch, a body or a
+/// loop closed since left, or one with names bound in front of the
+/// statement after the unknown was made. A name of those is none of its
+/// scope, and a value found through it may read what the unknown cannot
+/// stand on: the result of a loop, bound in front of the statement the
+/// loop is the value of, taken as the proof of a hole inside the loop's
+/// own body is a call of the loop that does not go down. The only maker
+/// of an `Own`. O(the binders between the two scopes), none where the
+/// walk stands there already.
+pub(crate) fn in_own_scope<'s, T>(
     check: &mut Ck<'s>,
     unknown: Unknown,
-    stage: impl FnOnce(&mut Ck<'s>) -> T,
+    stage: impl FnOnce(&mut Ck<'s>, &Own) -> T,
 ) -> T {
+    let own = Own { unknown };
     let run = check.run();
-    let entry = &run.unknowns[unknown.index()];
-    if run.here() == entry.top {
-        return stage(check);
+    let standing = run.unknowns[unknown.index()].standing;
+    let here = run.standing();
+    if here.scope == standing.scope
+        && here.environment == standing.environment
+        && (here.self_value, here.self_type) == (standing.self_value, standing.self_type)
+    {
+        return stage(check, &own);
     }
     let there = crate::elaboration::Surroundings {
-        scope: entry.top,
+        standing,
         depth: run.writer.unknown_depth(unknown),
-        environment: entry.home,
-        self_value: run.self_value,
-        self_type: run.self_type,
-        aliases: run.aliases,
         parts: crate::elaboration::Parts::Apart,
     };
-    crate::elaboration::elsewhere(check, there, stage)
+    crate::elaboration::elsewhere(check, there, |check| stage(check, &own))
 }
 
 /// Whether the decisions of proofs answer for an unknown of a role: a
@@ -539,14 +559,14 @@ fn decides(role: &Role) -> bool {
 /// (`decided.rs`).
 fn decided_here(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     type_: Value<Unknown>,
     at: At,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
     asked: crate::decided::Asked,
 ) -> Elab<bool> {
     let from = stand_under(check, refined);
-    let answer = crate::decided::decided(check, unknown, type_, at, asked);
+    let answer = crate::decided::decided(check, own, type_, at, asked);
     stand_under(check, from);
     Ok(matches!(answer?, crate::decided::Decided::Filled))
 }
@@ -608,7 +628,7 @@ pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<
 
 /// Enters the hypotheses of the binders of the scope that are not
 /// entered yet.
-fn enter_hypotheses(check: &mut Ck<'_>) -> Elab<()> {
+fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
     // The binders entered that still stand: a binder stands on the ones
     // below it, so the first that is where it was says the rest are.
     let run = check.run_mut();
@@ -673,11 +693,12 @@ fn enter_hypotheses(check: &mut Ck<'_>) -> Elab<()> {
 /// or field of a record or of a tuple in scope, whose type converts with
 /// it, any proof saying the same (`language/syntax.md`, A proposition
 /// left out). The cost is that of `Hypotheses`.
-fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> Elab<bool> {
+fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool> {
+    let unknown = own.unknown();
     if !matches!(check.found_in_scope(type_), Ok(true)) {
         return Ok(false);
     }
-    enter_hypotheses(check)?;
+    enter_hypotheses(check, own)?;
     // Those of the head of the type, and those with no former at their
     // head, which may compute to any: the innermost first.
     let head = head_of(check, type_)?;
@@ -709,8 +730,9 @@ fn hypothesis(check: &mut Ck<'_>, unknown: Unknown, type_: Value<Unknown>) -> El
 /// O(the hypotheses in scope), beside entering those not entered yet.
 pub(crate) fn hypotheses_in_scope(
     check: &mut Ck<'_>,
+    own: &Own,
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    enter_hypotheses(check)?;
+    enter_hypotheses(check, own)?;
     let run = check.run_mut();
     let indexed = &run.hypotheses.indexed;
     let mut all: Vec<Hypothesis> = run
@@ -746,13 +768,17 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
         };
         let (role, at, refined) = (entry.role.clone(), entry.place.at, entry.refined);
         if matches!(role, Role::Binder { .. } | Role::Hole { .. })
-            && hypothesis(check, unknown, type_)?
+            && in_own_scope(check, unknown, |check, own| hypothesis(check, own, type_))?
         {
             drain(check)?;
             continue;
         }
         let asked = crate::decided::Asked::Waiting;
-        if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
+        if decides(&role)
+            && in_own_scope(check, unknown, |check, own| {
+                decided_here(check, own, type_, at, refined, asked)
+            })?
+        {
             drain(check)?;
         }
     }

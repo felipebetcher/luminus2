@@ -160,13 +160,14 @@ struct Reader {
 /// None where the goal is none of decided equality.
 pub(crate) fn decided(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &crate::unify::Own,
     goal: Value<Unknown>,
     at: At,
     asked: Asked,
     kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
     report: bool,
 ) -> Elab<Option<Decided>> {
+    let unknown = own.unknown();
     if check.run().closing || check.holds_unknown(goal)? {
         return Ok(None);
     }
@@ -178,7 +179,7 @@ pub(crate) fn decided(
     };
     let hypotheses = match kept {
         Some(kept) => kept.to_vec(),
-        None => crate::unify::hypotheses_in_scope(check)?,
+        None => crate::unify::hypotheses_in_scope(check, own)?,
     };
     let hypotheses = hypotheses.as_slice();
     match proved(check, &lemmas, unknown, &opened, hypotheses)? {
@@ -211,7 +212,7 @@ pub(crate) fn decided(
         Outcome::Unproved(_)
             if report
                 && asked == Asked::Waiting
-                && crate::decided::waits(check, unknown, hypotheses, at)? =>
+                && crate::decided::waits(check, own, hypotheses, at)? =>
         {
             Ok(Some(Decided::NotAGoal))
         }
@@ -1841,7 +1842,9 @@ fn numbers_equal(
         let (hole, typed) = check.hole_of(goal)?;
         let at = check.run().unknowns[hole.index()].place.at;
         let closing = std::mem::replace(&mut check.run_mut().closing, true);
-        let decided = crate::decided::decided_from_hypotheses(check, hole, goal, at, hypotheses);
+        let decided = crate::unify::in_own_scope(check, hole, |check, own| {
+            crate::decided::decided_from_hypotheses(check, own, goal, at, hypotheses)
+        });
         check.run_mut().closing = closing;
         Ok::<_, crate::elaboration::Stop>((decided?, hole, typed))
     })();

@@ -44,8 +44,7 @@
 
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{
-    BinderPart, DefaultPart, DefaultShape, Environment, Local, Parameter, Passed, Shape, Typed,
-    Value,
+    BinderPart, DefaultPart, DefaultShape, Local, Parameter, Passed, Shape, Typed, Value,
 };
 use luminus_terms::{Member, Unknown};
 
@@ -61,16 +60,12 @@ pub(crate) struct Candidate {
     value: Value<Unknown>,
 }
 
-/// A call of the join point in its body, and where it stood.
+/// A call of the join point in its body. It stood where its fuel was
+/// made.
 struct Call {
     /// What it passes for the fuel.
     fuel: Unknown,
     at: At,
-    scope: Option<u32>,
-    environment: Environment,
-    self_value: Option<Member>,
-    self_type: Option<Member>,
-    aliases: u32,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
 }
 
@@ -565,11 +560,6 @@ fn inner_call(
     let call = Call {
         fuel,
         at,
-        scope: run.here(),
-        environment: run.writer.environment_now(),
-        self_value: run.self_value,
-        self_type: run.self_type,
-        aliases: run.aliases,
         refined: run.refined,
     };
     run.fuels[inside].calls.push(call);
@@ -709,12 +699,8 @@ fn goes_down(
     solve(check, fuel.measure, candidate.value)?;
     for (decided, call) in fuel.calls.iter().enumerate() {
         let there = crate::elaboration::Surroundings {
-            scope: call.scope,
+            standing: check.run().unknowns[call.fuel.index()].standing,
             depth: check.run().writer.unknown_depth(call.fuel),
-            environment: call.environment,
-            self_value: call.self_value,
-            self_type: call.self_type,
-            aliases: call.aliases,
             parts: crate::elaboration::Parts::Apart,
         };
         let below = crate::elaboration::elsewhere(check, there, |check| {
@@ -758,7 +744,10 @@ fn below(
     check.give(&mut binders, smaller_measure)?;
     let goal = check.parameter(&binders)?;
     let (hole, typed) = check.hole_of(goal)?;
-    match crate::decided::decided(check, hole, goal, call.at, Asked::Quietly)? {
+    let decided = crate::unify::in_own_scope(check, hole, |check, own| {
+        crate::decided::decided(check, own, goal, call.at, Asked::Quietly)
+    })?;
+    match decided {
         Decided::Filled => {}
         Decided::Fails(values) => return Ok(Err(Some(values))),
         Decided::NotAGoal => return Ok(Err(Some(String::new()))),

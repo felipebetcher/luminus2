@@ -217,12 +217,14 @@ fn over_locals<'s>(
     // The member stands at the top of the block: no local of the body
     // is in scope, nothing is bound in front, and no loop is in work.
     let top = Surroundings {
-        scope: None,
+        standing: crate::elaboration::Standing {
+            scope: None,
+            environment: luminus_kernel::Environment::EMPTY,
+            self_value: None,
+            self_type: run.self_type,
+            aliases: run.aliases,
+        },
         depth: 0,
-        environment: luminus_kernel::Environment::EMPTY,
-        self_value: None,
-        self_type: run.self_type,
-        aliases: run.aliases,
         parts: Parts::Apart,
     };
     let written = elsewhere(check, top, |check| write(check, prefix));

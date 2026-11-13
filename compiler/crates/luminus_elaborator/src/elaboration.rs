@@ -53,20 +53,31 @@ use crate::walk::Walk;
 
 pub(crate) type Ck<'s> = Check<'s, Elaboration<'s>>;
 
-/// Where a walk stands, besides the binders of its scope: how many
-/// binders the writer stands under, the environment of the next node,
-/// what `self` and `Self` name, the names bound to modules, and whether
-/// the parts in work around it (what is bound in front, the loops, the
-/// ends) are its own or set aside. A walk taken up elsewhere and a
-/// member written at the top of a block go there through `elsewhere`
-/// alone, which brings all of it back on every path.
-pub(crate) struct Surroundings {
+/// Where a thing stood: the innermost binder of its scope, the
+/// environment of the next node there, what `self` and `Self` named and
+/// the names bound to modules. Each unknown holds the one it was made
+/// in, and a stage that reads a scope for it stands there
+/// (`unify.rs`, `in_own_scope`); a walk kept to be taken up and a call
+/// of a join point with a fuel stand where their unknown does. 32
+/// bytes.
+#[derive(Clone, Copy)]
+pub(crate) struct Standing {
     pub(crate) scope: Option<u32>,
-    pub(crate) depth: u32,
     pub(crate) environment: Environment,
     pub(crate) self_value: Option<Member>,
     pub(crate) self_type: Option<Member>,
     pub(crate) aliases: u32,
+}
+
+/// Where a walk stands, besides the binders of its scope: where it
+/// stood, how many binders the writer stands under, and whether the
+/// parts in work around it (what is bound in front, the loops, the
+/// ends) are its own or set aside. A walk taken up elsewhere and a
+/// member written at the top of a block go there through `elsewhere`
+/// alone, which brings all of it back on every path.
+pub(crate) struct Surroundings {
+    pub(crate) standing: Standing,
+    pub(crate) depth: u32,
     pub(crate) parts: Parts,
 }
 
@@ -87,19 +98,14 @@ pub(crate) fn elsewhere<'s, T>(
     walk: impl FnOnce(&mut Ck<'s>) -> T,
 ) -> T {
     let run = check.run_mut();
-    let from = (
-        run.here(),
-        run.writer.environment_now(),
-        (run.self_value, run.self_type),
-        run.aliases,
-        run.result_parameters.take(),
-    );
-    run.move_to(to.scope);
+    let from = (run.standing(), run.result_parameters.take());
+    let standing = to.standing;
+    run.move_to(standing.scope);
     let detached = run.writer.detach(to.depth);
     run.writer
-        .stand_in(luminus_kernel::Fresh::NEW, to.environment);
-    (run.self_value, run.self_type) = (to.self_value, to.self_type);
-    run.aliases = to.aliases;
+        .stand_in(luminus_kernel::Fresh::NEW, standing.environment);
+    (run.self_value, run.self_type) = (standing.self_value, standing.self_type);
+    run.aliases = standing.aliases;
     let parts = match to.parts {
         Parts::Kept => None,
         Parts::Apart => Some((
@@ -114,11 +120,12 @@ pub(crate) fn elsewhere<'s, T>(
         (run.fronts, run.loops, run.ends) = (fronts, loops, ends);
     }
     run.writer.attach(detached);
-    run.move_to(from.0);
-    run.writer.stand_in(luminus_kernel::Fresh::NEW, from.1);
-    (run.self_value, run.self_type) = from.2;
-    run.aliases = from.3;
-    run.result_parameters = from.4;
+    run.move_to(from.0.scope);
+    run.writer
+        .stand_in(luminus_kernel::Fresh::NEW, from.0.environment);
+    (run.self_value, run.self_type) = (from.0.self_value, from.0.self_type);
+    run.aliases = from.0.aliases;
+    run.result_parameters = from.1;
     answer
 }
 
@@ -229,11 +236,9 @@ pub(crate) struct UnknownEntry {
     /// Its type; none for the kind of a function type, which is no
     /// value.
     pub(crate) type_: Option<Value<Unknown>>,
-    /// The environment of the scope it was made in.
-    pub(crate) home: Environment,
+    /// Where it was made.
+    pub(crate) standing: Standing,
     pub(crate) made: u64,
-    /// The innermost binder of its scope.
-    pub(crate) top: Option<u32>,
     pub(crate) place: Place,
     /// The first of the comparisons that wait on it.
     pub(crate) waiting: Option<u32>,
@@ -712,6 +717,17 @@ impl<'s> Elaboration<'s> {
         self.scope.last().map(|entry| entry.binder)
     }
 
+    /// Where the walk stands now.
+    pub(crate) fn standing(&self) -> Standing {
+        Standing {
+            scope: self.here(),
+            environment: self.writer.environment_now(),
+            self_value: self.self_value,
+            self_type: self.self_type,
+            aliases: self.aliases,
+        }
+    }
+
     /// Makes the scope the one whose innermost binder is `top`: the
     /// binders down to the first the two scopes share are left, and those
     /// of the other entered again. O(the binders between the two).
@@ -775,9 +791,8 @@ impl<'s> Elaboration<'s> {
             unknown,
             role,
             type_: Some(type_),
-            home: self.writer.environment_now(),
+            standing: self.standing(),
             made,
-            top: self.scope.last().map(|entry| entry.binder),
             place,
             waiting: None,
             dead: false,
@@ -806,7 +821,8 @@ impl<'s> Elaboration<'s> {
     /// Whether the scope of `inner` is that of `outer` or goes on from it.
     pub(crate) fn within(&self, outer: Unknown, inner: Unknown) -> bool {
         self.unknowns[outer.index()]
-            .top
+            .standing
+            .scope
             .is_none_or(|top| self.sees(inner, top))
     }
 
@@ -814,7 +830,8 @@ impl<'s> Elaboration<'s> {
     /// it goes on from.
     pub(crate) fn open(&self, unknown: Unknown) -> bool {
         self.unknowns[unknown.index()]
-            .top
+            .standing
+            .scope
             .is_none_or(|top| self.binders[top as usize].closed.is_none())
     }
 
@@ -1047,9 +1064,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
             unknown,
             role: Role::Made,
             type_: Some(type_),
-            home: self.writer.environment_now(),
+            standing: self.standing(),
             made,
-            top: self.here(),
             place: self.place(self.standing_at),
             waiting: None,
             dead: false,
@@ -1098,9 +1114,8 @@ impl<'s> Run<'s> for Elaboration<'s> {
             unknown,
             role: Role::Kind,
             type_: None,
-            home: self.writer.environment_now(),
+            standing: self.standing(),
             made,
-            top: self.here(),
             place: self.place(self.standing_at),
             waiting: None,
             dead: false,
@@ -1258,7 +1273,7 @@ impl<'s> Run<'s> for Elaboration<'s> {
 
 impl<'s> Writes<'s> for Elaboration<'s> {
     fn home(&self, unknown: Unknown) -> Environment {
-        self.unknowns[unknown.index()].home
+        self.unknowns[unknown.index()].standing.environment
     }
 
     fn within(&self, outer: Unknown, inner: Unknown) -> bool {
@@ -1271,14 +1286,13 @@ impl<'s> Writes<'s> for Elaboration<'s> {
 
     fn made_beside(&mut self, unknown: Unknown, other: Unknown, type_: Value<Unknown>) {
         let entry = &self.unknowns[other.index()];
-        let (home, made, top, place) = (entry.home, entry.made, entry.top, entry.place);
+        let (standing, made, place) = (entry.standing, entry.made, entry.place);
         self.unknowns.push(UnknownEntry {
             unknown,
             role: Role::Made,
             type_: Some(type_),
-            home,
+            standing,
             made,
-            top,
             place,
             waiting: None,
             dead: false,

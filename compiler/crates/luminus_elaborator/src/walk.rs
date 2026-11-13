@@ -44,9 +44,9 @@
 //! open around that one. Space: one entry for each walk kept.
 
 use luminus_diagnostics::{Code, Message};
-use luminus_kernel::{Environment, Expected, Later, Subject, Typed, Value};
+use luminus_kernel::{Expected, Later, Subject, Typed, Value};
 use luminus_syntax::{Children, Expression, Node, Token};
-use luminus_terms::{Member, Unknown};
+use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Role, Waiting, Waits, blame};
 use crate::expression::{call, check_against, checked, match_on, project, tuple_of_its_fields};
@@ -86,19 +86,12 @@ pub(crate) enum Step<'s> {
     },
 }
 
-/// A step that waits, and where it stood.
+/// A step that waits. It is taken up where its placeholder was made.
 pub(crate) struct Walk<'s> {
     step: Step<'s>,
     /// The unknown that stands for its term, and the type of that term.
     placeholder: Unknown,
     type_: Value<Unknown>,
-    /// The innermost binder of the scope it stood in.
-    scope: Option<u32>,
-    /// The names bound to modules where it stood.
-    aliases: u32,
-    environment: Environment,
-    self_value: Option<Member>,
-    self_type: Option<Member>,
     later: Later<Unknown, Option<Place>>,
     /// The statement whose value it stood in; none at the top of a
     /// definition.
@@ -122,7 +115,6 @@ pub(crate) fn postpone<'s>(
     let later = check.later();
     let run = check.run_mut();
     let place = run.place(at);
-    let environment = run.writer.environment_now();
     let asked = match type_ {
         Some(type_) => type_,
         None => {
@@ -132,9 +124,8 @@ pub(crate) fn postpone<'s>(
     };
     let type_ = asked.type_();
     let (placeholder, typed) = crate::expression::unknown_at(check, asked, at, Role::Part)?;
-    // The walk goes on in the scope it stood in, without the name
+    // The walk goes on where its placeholder was made, without the name
     // reserved for it.
-    let scope = check.run().here();
     // A call or a `match` may give a new value once it is walked: a
     // statement is reserved in front of the one in work, and the part
     // is its name.
@@ -152,11 +143,6 @@ pub(crate) fn postpone<'s>(
         step,
         placeholder,
         type_,
-        scope,
-        aliases: run.aliases,
-        environment,
-        self_value: run.self_value,
-        self_type: run.self_type,
         later,
         statement: run.statements_open.last().copied(),
         reservation,
@@ -192,12 +178,8 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
 
     let depth = run.writer.unknown_depth(walk.placeholder);
     let there = crate::elaboration::Surroundings {
-        scope: walk.scope,
+        standing: run.unknowns[walk.placeholder.index()].standing,
         depth,
-        environment: walk.environment,
-        self_value: walk.self_value,
-        self_type: walk.self_type,
-        aliases: walk.aliases,
         parts: crate::elaboration::Parts::Kept,
     };
     // Terms were written around where the walk stood: nothing is bound

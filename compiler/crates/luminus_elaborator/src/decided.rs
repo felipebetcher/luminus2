@@ -37,6 +37,7 @@
 //! search, then the reading and the search again over what was used.
 //! Space: the problem.
 
+use crate::unify::Own;
 use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
@@ -82,61 +83,46 @@ pub(crate) enum Asked {
 }
 
 /// A hole that waits on a hypothesis of its scope, with what it is
-/// decided again from: the hypotheses of its scope, read where it stood,
-/// and where that was, to stand there again and write its term.
+/// decided again from: the hypotheses of its scope, read where it was
+/// made, where it is decided again (`unify.rs`, `in_own_scope`).
 #[derive(Clone)]
 pub(crate) struct Kept {
     hypotheses: std::rc::Rc<[(Value<Unknown>, Value<Unknown>)]>,
-    scope: Option<u32>,
-    environment: luminus_kernel::Environment,
-    self_value: Option<luminus_terms::Member>,
-    self_type: Option<luminus_terms::Member>,
-    aliases: u32,
 }
 
 /// Decides the goal an unknown stands for, where its type is one, from
-/// the hypotheses of its scope: where it waited, those it kept, back
-/// where it stood; else those in scope now.
+/// the hypotheses of its scope, where the walk stands (`Own`): where it
+/// waited, those it kept; else those in scope.
 pub(crate) fn decided(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     goal: Value<Unknown>,
     at: At,
     asked: Asked,
 ) -> Elab<Decided> {
-    let Some(kept) = check.run().kept_decisions.get(&unknown).cloned() else {
-        return decided_in(check, unknown, goal, at, asked, None);
-    };
-    let there = crate::elaboration::Surroundings {
-        scope: kept.scope,
-        depth: check.run().writer.unknown_depth(unknown),
-        environment: kept.environment,
-        self_value: kept.self_value,
-        self_type: kept.self_type,
-        aliases: kept.aliases,
-        parts: crate::elaboration::Parts::Apart,
-    };
-    crate::elaboration::elsewhere(check, there, |check| {
-        decided_in(check, unknown, goal, at, asked, Some(&kept.hypotheses))
-    })
+    let kept = check
+        .run()
+        .kept_decisions
+        .get(&own.unknown())
+        .map(|kept| kept.hypotheses.clone());
+    decided_in(check, own, goal, at, asked, kept.as_deref())
 }
 
 fn decided_in(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     goal: Value<Unknown>,
     at: At,
     asked: Asked,
     kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
 ) -> Elab<Decided> {
-    if let Some(decided) = lexicographic(check, unknown, goal, at, asked)? {
+    let unknown = own.unknown();
+    if let Some(decided) = lexicographic(check, own, goal, at, asked)? {
         return Ok(decided);
     }
     if !check.is_decided_goal(goal)? {
         // A goal of decided equality the arithmetic does not read.
-        if let Some(decided) =
-            crate::equality::decided(check, unknown, goal, at, asked, kept, true)?
-        {
+        if let Some(decided) = crate::equality::decided(check, own, goal, at, asked, kept, true)? {
             return Ok(decided);
         }
         // A goal that waits on an unknown may be one once it is solved:
@@ -147,17 +133,17 @@ fn decided_in(
         {
             let hypotheses = match kept {
                 Some(kept) => kept.to_vec(),
-                None => crate::unify::hypotheses_in_scope(check)?,
+                None => crate::unify::hypotheses_in_scope(check, own)?,
             };
-            wait_on(check, unknown, &hypotheses, at, on);
+            wait_on(check, own, &hypotheses, at, on);
         }
         return Ok(Decided::NotAGoal);
     }
     let hypotheses = match kept {
         Some(kept) => kept.to_vec(),
-        None => crate::unify::hypotheses_in_scope(check)?,
+        None => crate::unify::hypotheses_in_scope(check, own)?,
     };
-    match decided_from(check, unknown, goal, at, asked, &hypotheses)? {
+    match decided_from(check, own, goal, at, asked, &hypotheses)? {
         // A hypothesis whose proof holds this very hole, as the name a
         // statement binds to it, cannot stand in its term, and neither can
         // one whose proof holds an unknown that may be solved to a value
@@ -177,12 +163,10 @@ fn decided_in(
                     kept.push((value, type_));
                 }
             }
-            Ok(
-                match decided_from(check, unknown, goal, at, asked, &kept)? {
-                    Ok(decided) => decided,
-                    Err(_) => Decided::NotAGoal,
-                },
-            )
+            Ok(match decided_from(check, own, goal, at, asked, &kept)? {
+                Ok(decided) => decided,
+                Err(_) => Decided::NotAGoal,
+            })
         }
         Err(_) => Ok(Decided::NotAGoal),
         Ok(decided) => Ok(decided),
@@ -197,11 +181,12 @@ fn decided_in(
 /// up whole. None where the goal is no `Lexicographic`.
 fn lexicographic(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     goal: Value<Unknown>,
     at: At,
     asked: Asked,
 ) -> Elab<Option<Decided>> {
+    let unknown = own.unknown();
     let Some((block, member)) = check
         .run_mut()
         .library_member(crate::library::Name::Lexicographic, None)
@@ -242,7 +227,11 @@ fn lexicographic(
             }
             // A `Lexicographic` of more measures nests one in another: a
             // level of the stack for each.
-            let answer = check.nested(|check| decided(check, field, type_, at, Asked::Quietly))?;
+            let answer = check.nested(|check| {
+                crate::unify::in_own_scope(check, field, |check, own| {
+                    decided(check, own, type_, at, Asked::Quietly)
+                })
+            })?;
             if !matches!(answer, Decided::Filled) {
                 holds = false;
                 break;
@@ -273,9 +262,9 @@ fn lexicographic(
     if asked == Asked::Waiting {
         let hypotheses = match check.run().kept_decisions.get(&unknown) {
             Some(kept) => kept.hypotheses.to_vec(),
-            None => crate::unify::hypotheses_in_scope(check)?,
+            None => crate::unify::hypotheses_in_scope(check, own)?,
         };
-        if waits(check, unknown, &hypotheses, at)? {
+        if waits(check, own, &hypotheses, at)? {
             return Ok(Some(Decided::NotAGoal));
         }
     }
@@ -292,13 +281,13 @@ fn lexicographic(
 /// closure of decided equality asks of two numbers (`equality.rs`).
 pub(crate) fn decided_from_hypotheses(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     goal: Value<Unknown>,
     at: At,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Decided> {
     Ok(
-        decided_from(check, unknown, goal, at, Asked::Quietly, hypotheses)?
+        decided_from(check, own, goal, at, Asked::Quietly, hypotheses)?
             .unwrap_or(Decided::NotAGoal),
     )
 }
@@ -307,12 +296,13 @@ pub(crate) fn decided_from_hypotheses(
 /// term cannot be written in the scope of the unknown, why.
 fn decided_from(
     check: &mut Ck<'_>,
-    unknown: Unknown,
+    own: &Own,
     goal: Value<Unknown>,
     at: At,
     asked: Asked,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Result<Decided, Escape>> {
+    let unknown = own.unknown();
     // The hypotheses of the scope, before what the checker makes of
     // them: what a hole that waits keeps.
     let scope = hypotheses;
@@ -329,7 +319,7 @@ fn decided_from(
             && let Some(on) = check.unknown_held(goal)?
             && on != unknown
         {
-            wait_on(check, unknown, scope, at, on);
+            wait_on(check, own, scope, at, on);
         }
         return Ok(Ok(Decided::NotAGoal));
     };
@@ -377,7 +367,7 @@ fn decided_from(
     // makes equal, or an equation it proves.
     if !matches!(answer, Answer::Refuted(_))
         && let Some(Decided::Filled) =
-            crate::equality::decided(check, unknown, goal, at, asked, Some(scope), false)?
+            crate::equality::decided(check, own, goal, at, asked, Some(scope), false)?
     {
         return Ok(Ok(Decided::Filled));
     }
@@ -401,7 +391,7 @@ fn decided_from(
                 if asked != Asked::Waiting {
                     return Ok(Err(Escape::Occurs));
                 }
-                wait_on(check, unknown, scope, at, on);
+                wait_on(check, own, scope, at, on);
                 return Ok(Ok(Decided::NotAGoal));
             }
             let values: Vec<Value<Unknown>> =
@@ -416,14 +406,14 @@ fn decided_from(
                 },
                 None => return Err(fault(check, at)),
             };
-            let locals = read_locals(check, goal, &values, &types)?;
+            let locals = read_locals(check, own, goal, &values, &types)?;
             match check.solve_decided(unknown, &values, &words, &locals) {
                 Ok(Ok(())) => Ok(Ok(Decided::Filled)),
                 // The goal or a hypothesis holds an unknown, which the term
                 // closed over the locals cannot: decided again once it is
                 // solved.
                 Ok(Err(Escape::Waits(on))) if asked == Asked::Waiting && on != unknown => {
-                    wait_on(check, unknown, scope, at, on);
+                    wait_on(check, own, scope, at, on);
                     Ok(Ok(Decided::NotAGoal))
                 }
                 Ok(Err(escape)) => Ok(Err(escape)),
@@ -435,7 +425,7 @@ fn decided_from(
             Ok(Ok(Decided::Fails(shown(check, &reading, &values))))
         }
         Answer::Stopped if asked == Asked::Quietly => Ok(Ok(Decided::Stopped)),
-        Answer::Holds(_) if asked == Asked::Waiting && waits(check, unknown, scope, at)? => {
+        Answer::Holds(_) if asked == Asked::Waiting && waits(check, own, scope, at)? => {
             Ok(Ok(Decided::NotAGoal))
         }
         Answer::Holds(values) => {
@@ -501,10 +491,11 @@ fn danger(check: &mut Ck<'_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Dang
 /// asked only of a goal that does not hold.
 pub(crate) fn waits(
     check: &mut Ck<'_>,
-    hole: Unknown,
+    own: &Own,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
     at: At,
 ) -> Elab<bool> {
+    let hole = own.unknown();
     let mut on = None;
     for (_, type_) in hypotheses {
         if let Some(held) = check.unknown_held(*type_)?
@@ -517,7 +508,7 @@ pub(crate) fn waits(
     let Some(on) = on else {
         return Ok(false);
     };
-    wait_on(check, hole, hypotheses, at, on);
+    wait_on(check, own, hypotheses, at, on);
     Ok(true)
 }
 
@@ -525,23 +516,16 @@ pub(crate) fn waits(
 /// where it stands, kept where it waited before.
 fn wait_on(
     check: &mut Ck<'_>,
-    hole: Unknown,
+    own: &Own,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
     at: At,
     on: Unknown,
 ) {
+    let hole = own.unknown();
     let run = check.run_mut();
-    if !run.kept_decisions.contains_key(&hole) {
-        let kept = Kept {
-            hypotheses: hypotheses.into(),
-            scope: run.here(),
-            environment: run.writer.environment_now(),
-            self_value: run.self_value,
-            self_type: run.self_type,
-            aliases: run.aliases,
-        };
-        run.kept_decisions.insert(hole, kept);
-    }
+    run.kept_decisions.entry(hole).or_insert_with(|| Kept {
+        hypotheses: hypotheses.into(),
+    });
     let place = run.place(at);
     let refined = run.refined;
     run.waiting.push(crate::elaboration::Waiting {
@@ -694,6 +678,7 @@ fn constructor_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>
 /// times what their types read through values).
 fn read_locals(
     check: &mut Ck<'_>,
+    _: &Own,
     goal: Value<Unknown>,
     values: &[Value<Unknown>],
     types: &[Value<Unknown>],

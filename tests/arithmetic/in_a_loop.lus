@@ -1,0 +1,27 @@
+// A hole inside a `loop` is decided from the hypotheses of its own scope.
+// The result of the loop is bound in front of the statement the loop is
+// the value of, and a proof found through it would be a call of the loop
+// inside its own body.
+
+// The loop is the value of a statement.
+in_a_statement = function (n: Natural, d: Natural, h: d == 2) -> n / d <= n {
+    { m: n / d <= n = loop l { l.break({ _ }) }; m }
+};
+
+// The loop is the value of a block that is the value of a statement.
+in_a_block = function (n: Natural, d: Natural, h: d == 2) -> n / d <= n {
+    m: n / d <= n = { loop l { l.break({ _ }) } };
+    m
+};
+
+// The same, after a statement of the block.
+after_a_statement = function (n: Natural, d: Natural, h: d == 2) -> n / d <= n {
+    m: n / d <= n = { x: Natural = 1; loop l { l.break({ _ }) } };
+    m
+};
+
+// The hole is the whole argument of the jump.
+left_out = function (n: Natural, d: Natural, h: d == 2) -> Natural {
+    m: n / d <= n = { loop l { l.break(_) } };
+    0
+};
