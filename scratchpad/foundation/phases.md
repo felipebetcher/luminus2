@@ -110,40 +110,24 @@ by the kernel and the elaborator, and how a test runs.
     The second session built what the first left (`phase-18.md`, Second
     session). What is left of it is owed by phases 21 and 23.
 
-19. Decided equality, equal types, no size. `proofs.md`.
+19. Decided equality, equal types, no size. `proofs.md`. A first session
+    built the congruence closure, the cycle, group 2 but its last kind,
+    the casts and quotients; `phase-19.md` beside this file holds it and
+    the design of what is left.
 
-    Owes:
+    Owes, for its second session:
 
-    - Group 2 of the hypotheses the checker makes (`proofs.md`,
-      Hypotheses the checker makes): the closure of decided equality over
-      the atoms of a reading, then the problem read again. Taken from
-      phase 18; group 1 and the built-in facts are there
-      (`luminus_elaborator`, `decided.rs`).
-
-    - The default branch `_ { }` binds no hypothesis. Owed: one erased
-      name for each constructor that has a branch of its own, of type
-      `function (fields, Equal(scrutinee, .C(fields))) -> Empty`, stated
-      in the term as the other hypotheses are (`luminus_terms`,
-      `BranchForm::hypotheses`), bound in `bind_hypotheses`
-      (`matching.rs`); then the fact of a row reached on two paths
-      (`syntax.md`, `match`: none of the earlier rows made only of
-      constructors) is a function the elaborator writes from those on its
-      path (`rows.rs`). Kernel `CLAUDE.md` lists it under "Not there yet".
-    - A decided proof enters where `respected` looks (`rows.rs`), for a
-      `match` on a quotient that gives data.
-    - The cast inserted at equal types is written only over a variable or
-      a value that waits. Two arguments both written with constructors, as
-      `.Successor(n)` and `.Successor(m)` with `Equal(n, m)` in scope, are
-      a mismatch: decided equality reads through them (`expression.rs`,
-      `cast_where_equal`).
-    - A `cast` on a constructor of a `type` with an index waits unless the
-      constructor's type converts with the type cast to (`theory.md`,
-      Indexed types). README Open holds the route weighed and its cost on
-      every `match`; no program needs it yet. Listed here as the phase of
-      equal types; it may stay open.
-    - A cast that waits between two function types is compared with
-      another value that waits by calling both; no program reaches it
-      (README Open).
+    - First, `library/rounding.lus` 2591: the kernel refuses a lemma the
+      elaborator accepted (LUS7001), and 3274 now leans on it. A
+      disagreement of the two is a defect of the compiler: find which of
+      them reads the rule otherwise, at its cause.
+    - The hypotheses of the default branch `_ { }`, and from them the fact
+      of a row reached on two paths (`phase-19.md`, What is left; then
+      `syntax.md` says the default branch binds them).
+    - A refutation split into cases, with the scrutinee refined under each
+      constructor while the proof is searched.
+    - Group 2, last kind: products and quotients with an argument the
+      closure proves equal to a closed number.
 
 20. `Valid` and bytes. `proofs.md`: `Valid`.
 21. Depth, `Splits`, `Objective`. `proofs.md`.
