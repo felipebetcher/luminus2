@@ -142,6 +142,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::List => self.is_list(global)?,
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
+            Known::Part => self.is_part(global)?,
             Known::FixedInteger { sign, width } => {
                 let sign = self.companion(global, sign)?;
                 let width = self.companion(global, width)?;
@@ -473,6 +474,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(false);
         };
         Ok(self.is_bare(types[0], global)? && self.is_bare(result, global)?)
+    }
+
+    /// A `type` of no binder.
+    fn is_part(&mut self, global: Global) -> Rule<'s, bool, R> {
+        let Some((type_, 0)) = self.former_type(global)? else {
+            return Ok(false);
+        };
+        Ok(matches!(self.weak_head(type_)?, Value::Sort(..)))
     }
 
     /// A `type` of no binder and two constructors, each of one field of

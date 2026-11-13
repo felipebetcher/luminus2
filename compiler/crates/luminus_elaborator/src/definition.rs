@@ -799,6 +799,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::List => Some(Known::List),
         Name::Sign => Some(Known::Sign),
         Name::Width => Some(Known::Width),
+        Name::Part => Some(Known::Part),
         Name::NaturalSum => computed(&|natural| Computed::Sum { natural }),
         Name::TruncatedDifference => computed(&|natural| Computed::TruncatedDifference { natural }),
         Name::Half => computed(&|natural| Computed::Half { natural }),
@@ -882,6 +883,17 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Congruence
         | Name::Not
         | Name::Lexicographic
+        | Name::PartFraction
+        | Name::PartSum
+        | Name::PartProduct
+        | Name::PartLess
+        | Name::PartLessOrEqual
+        | Name::DecidePartLess
+        | Name::DecidePartLessOrEqual
+        | Name::DecidePartEqual
+        | Name::OrderOfPart
+        | Name::AdditionOfPart
+        | Name::MultiplicationOfPart
         | Name::Accessible
         | Name::EveryNaturalIsAccessible
         | Name::Length

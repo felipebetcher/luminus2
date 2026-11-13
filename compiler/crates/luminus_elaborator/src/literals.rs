@@ -159,8 +159,72 @@ pub(crate) fn number(
             node,
             "a number at an integer type whose sign or width is a key",
         )),
+        Numeric::Part => {
+            let domain = crate::operators::Domain::of(check, Numeric::Part, expected.type_())?
+                .ok_or(Stop::from(luminus_kernel::Wrong::Malformed))?;
+            let typed = part(check, node, node, None, domain)?;
+            crate::expression::checked(check, node, typed, expected)
+        }
         Numeric::Other => Err(Stop::from(luminus_kernel::Wrong::NoNumber)),
     }
+}
+
+/// A part written as a number, `1`, or as `m/n` (`language/values.md`,
+/// Literals, Parts): `part_fraction(m, n)` of the module of the former of
+/// `Part`, which computes its one spelling. A zero in either place is
+/// LUS2039, and any other number alone is no part. `bottom` is `n`, none
+/// for a number alone.
+pub(crate) fn part(
+    check: &mut Ck<'_>,
+    node: Node,
+    top: Node,
+    bottom: Option<Node>,
+    domain: crate::operators::Domain,
+) -> Elab<Typed<Unknown>> {
+    let statement = check.run().statement;
+    let words = |check: &Ck<'_>, node: Node| match statement.expression(node) {
+        luminus_syntax::Expression::Number(token) => Some(read(check, token)),
+        _ => None,
+    };
+    for written in std::iter::once(top).chain(bottom) {
+        match words(check, written) {
+            Some((false, words)) if words.is_empty() => {
+                return Err(check.run_mut().error(
+                    Code::PartWrittenWithZero,
+                    at_node(written),
+                    Message::new("a part is above zero: neither number of `m/n` is zero"),
+                ));
+            }
+            Some((false, _)) => {}
+            _ => return Err(Stop::from(luminus_kernel::Wrong::NoNumber)),
+        }
+    }
+    if bottom.is_none() && words(check, top).is_some_and(|(_, words)| words != [1]) {
+        return Err(check.run_mut().error(
+            Code::TypeMismatch,
+            at_node(node),
+            Message::new("a part is written `1` or `m/n`: no other number alone is a part"),
+        ));
+    }
+    let form = "a part written as a number";
+    let function = crate::operators::library_in(check, node, Name::PartFraction, form, domain)?;
+    let bottom = match bottom {
+        Some(bottom) => Operand::Node(bottom),
+        None => {
+            let natural = library(check, node, Name::Natural, form)?;
+            let natural = check.as_expected(&natural)?;
+            let part = check.walked_apart(|check| {
+                Ok::<_, Stop>(check.number(Fresh::NEW, natural, false, &[1])?)
+            })?;
+            Operand::Walked { node, part }
+        }
+    };
+    call_written(
+        check,
+        node,
+        function,
+        vec![(Some("top"), Operand::Node(top)), (Some("bottom"), bottom)],
+    )
 }
 
 /// A list against the type expected of it: one node, its values walked

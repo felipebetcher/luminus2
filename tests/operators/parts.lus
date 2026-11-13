@@ -1,0 +1,28 @@
+// The values of a `Part`: `1` and `m/n` are its literals, `+` and `*` its
+// operations, `<` and `<=` its orders, each the member of `std.memory`
+// that the table gives a part.
+(Part) = std.memory;
+
+whole: Part = 1;
+half: Part = 1/2;
+two_thirds: Part = 4/6;
+
+sum = function (p: Part, q: Part) -> Part { p + q };
+product = function (p: Part, q: Part) -> Part { p * q };
+with_a_literal = function (p: Part) -> Part { p + 1/2 };
+
+below_whole = function (p: Part) -> Type { p <= 1 };
+strictly = function (p: Part, q: Part) -> Type { p < q };
+
+// The order of parts is that of their cross products.
+weakened = function (p: Part, q: Part, below: p < q) -> p <= q { _ };
+
+// The table gives a part nothing else.
+difference = function (p: Part, q: Part) -> Part { p - q }; //~ ERROR LUS2001
+
+// A part is above zero.
+nothing: Part = 0/2; //~ ERROR LUS2039
+none_below: Part = 3/0; //~ ERROR LUS2039
+
+// A number alone is a part only where it is `1`.
+two: Part = 2; //~ ERROR LUS2001

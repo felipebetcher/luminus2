@@ -336,10 +336,14 @@ impl Sources {
         &self.bare[..own.unwrap_or(self.bare.len())]
     }
 
-    /// Whether the declarations of a file are names the rules know: it
-    /// is one of the modules always in scope.
+    /// Whether the declarations of a file may be names the rules know:
+    /// it is a module of the library, the root `std`.
     pub(crate) fn knows(&self, file: File) -> bool {
-        self.bare.contains(&file)
+        self.roots.iter().any(|root| root.name == LIBRARY)
+            && self.files[file.index()]
+                .module
+                .strip_prefix(LIBRARY)
+                .is_some_and(|rest| rest.starts_with('.'))
     }
 
     /// The errors of the roots and of the paths written.

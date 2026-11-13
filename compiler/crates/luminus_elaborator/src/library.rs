@@ -65,6 +65,7 @@ names! {
     Sign = "Sign",
     Width = "Width",
     FixedInteger = "FixedInteger",
+    Part = "Part",
     NaturalSum = "natural_sum",
     TruncatedDifference = "truncated_difference",
     Half = "half",
@@ -129,6 +130,11 @@ names! {
     FixedIntegerMaximum = "fixed_integer_maximum",
     FixedIntegerLess = "FixedIntegerLess",
     FixedIntegerLessOrEqual = "FixedIntegerLessOrEqual",
+    PartFraction = "part_fraction",
+    PartSum = "part_sum",
+    PartProduct = "part_product",
+    PartLess = "PartLess",
+    PartLessOrEqual = "PartLessOrEqual",
     // The decisions of the comparisons.
     DecideNaturalLess = "decide_natural_less",
     DecideNaturalLessOrEqual = "decide_natural_less_or_equal",
@@ -140,6 +146,9 @@ names! {
     DecideFixedIntegerLessOrEqual = "decide_fixed_integer_less_or_equal",
     DecideFixedIntegerEqual = "decide_fixed_integer_equal",
     DecideFixedIntegerNotEqual = "decide_fixed_integer_not_equal",
+    DecidePartLess = "decide_part_less",
+    DecidePartLessOrEqual = "decide_part_less_or_equal",
+    DecidePartEqual = "decide_part_equal",
     // The traits of the table of instances (`language/tokens.md`).
     Order = "Order",
     DecidableOrder = "DecidableOrder",
@@ -170,6 +179,9 @@ names! {
     MultiplicationOfFixedInteger = "multiplication_of_fixed_integer",
     DivisionOfFixedInteger = "division_of_fixed_integer",
     RemainderOfFixedInteger = "remainder_of_fixed_integer",
+    OrderOfPart = "order_of_part",
+    AdditionOfPart = "addition_of_part",
+    MultiplicationOfPart = "multiplication_of_part",
     // The function of each operation, which reads an instance of its
     // trait.
     Less = "Less",
@@ -205,6 +217,26 @@ impl<'s> Elaboration<'s> {
             .iter()
             .filter(|module| module.knows())
             .find_map(|module| self.known_field(module, spelling))
+    }
+
+    /// The block and the member a name of the library is in the module
+    /// of a block of the library, `home` its address, whether or not the
+    /// module exports it, and where that module has none, where the walk
+    /// stands (`library_name`): the names of a number whose type is of a
+    /// module that is not always in scope, as `Part`.
+    pub(crate) fn library_member_in(
+        &mut self,
+        name: Name,
+        home: usize,
+    ) -> Option<(&'s Arc<Block>, Member)> {
+        let program: &'s crate::names::Program = self.program;
+        let found = program
+            .home(home)
+            .and_then(|module| self.known_field(module, name.spelling()));
+        match found {
+            Some(Stands::Member(block, member)) => Some((block, *member)),
+            _ => self.library_member(name, None),
+        }
     }
 
     /// The block and the member a name of the library is, where it is

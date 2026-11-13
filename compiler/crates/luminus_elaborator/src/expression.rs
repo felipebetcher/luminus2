@@ -547,8 +547,8 @@ pub(crate) fn unapplied<'s>(
             let step = Step::Check { node, expected };
             return postpone(check, step, Some(expected), on, at_node(node)).map(Some);
         }
-        if let Some(name) = crate::operators::at_number(check, operation, first)? {
-            let library = check.run_mut().library_member(name, None);
+        if let Some((name, domain)) = crate::operators::at_number(check, operation, first)? {
+            let library = crate::operators::member_for(check, name, domain);
             callee = library.ok_or_else(|| {
                 crate::literals::missing(check, node, name, "the function of an operation")
             })?;

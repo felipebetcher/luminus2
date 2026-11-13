@@ -56,7 +56,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   sign or width is, waits as a step of the walk; when its definition
   ends it is of the `Natural`, or of the `Integer` below zero, where
   nothing runs, and LUS2002 where code runs. `[e; n]` at a `List` is
-  `replicate`.
+  `replicate`. Where a `Part` is expected, `1` and `m/n` are
+  `part_fraction(m, n)` of the module of `Part`, LUS2039 at a zero; `m/n`
+  where nothing is expected is the quotient of two `Natural`, and does
+  not yet wait to be a part.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a
@@ -291,7 +294,7 @@ constructor a field that is copied, and is LUS4022 for one used once
 is kept (`Elaborated::names_read`).
 
 A top-level declaration of the library, a file whose `Header` says it
-knows (the prelude and the fixed integers), that has the name and the shape of a name the
+knows (a module of the root `std`), that has the name and the shape of a name the
 rules know is stated so in its block, and each member is stated to give
 a proof where the result of its type is a proposition. A `match` on a
 proof of `Equal` whose type expected is no proposition, whose branch
@@ -378,7 +381,7 @@ step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`
 deciding two numbers, which goes through `decide_not`; the rows of the
-table of instances at a `Part` and at the floats; a function the
+table of instances at the floats; a function the
 checker runs, `-> constant U`, which waits for the checker's memory
 (phase 22); a name of a binder standing unapplied, which is checked
 as it stands. A term in a message is not

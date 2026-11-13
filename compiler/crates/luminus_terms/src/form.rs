@@ -411,6 +411,10 @@ pub enum Known {
     Width,
     /// `FixedInteger(sign, width)`, a declared former.
     FixedInteger { sign: Target, width: Target },
+    /// `Part`: a `type` of no binder, a number of the table of
+    /// operators whose names the module of its former gives
+    /// (`language/values.md`, Operators).
+    Part,
     /// A function the rules compute in binary on closed numbers.
     Computed(Computed),
     /// A function of numbers that decided arithmetic reads by its rule
@@ -488,7 +492,8 @@ impl Known {
             | Self::Natural
             | Self::List
             | Self::Sign
-            | Self::Width => self,
+            | Self::Width
+            | Self::Part => self,
         }
     }
 }

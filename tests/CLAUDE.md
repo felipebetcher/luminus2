@@ -61,7 +61,9 @@ adds here what its programs need. `tests/std/fixed_integers.lus` holds
 those of `library/fixed_integers.lus` the same way, and its `public`
 names are bare in every program too, below those of the prelude,
 among them the externals behind the operators of the machine, with
-their keys and what each owes. When the compiler reads the library
+their keys and what each owes. `tests/std/memory.lus` holds the
+`Part` of `library/memory.lus`, its functions, orders and instances, which
+a program imports as `(Part) = std.memory;`. When the compiler reads the library
 whole, the runner's root becomes `library/` and `tests/std` goes. No file under `tests/std` is
 a test.
 

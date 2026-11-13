@@ -61,10 +61,16 @@
 //! it, it is LUS2016. A tuple pattern on the operator names
 //! both fields.
 //!
+//! **Parts.** A `Part` (`Known::Part`) is a number of the table: `+`
+//! and `*`, the two orders and their decisions, and the instances of
+//! `Order`, `Addition` and `Multiplication`, each a member of the module
+//! of the former of `Part`, read whether or not it exports it
+//! (`member_for`). `m/n` of two numbers written as they stand where a part
+//! is expected is one literal (`literals.rs`, `part`).
+//!
 //! Not read yet: the operators on floats and on addresses, the rows and
-//! the instances at a `Part` and at the floats, whose domains come with
-//! `memory.lus` and `floats.lus`, and `!=` deciding two numbers, which
-//! goes through `decide_not`.
+//! the instances at the floats, whose domain comes with `floats.lus`, and
+//! `!=` deciding two numbers, which goes through `decide_not`.
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call;
 //! a row and an instance are each one match and one lookup of a name,
@@ -92,17 +98,70 @@ pub(crate) enum Domain {
     Integer,
     /// Two integers of one fixed type.
     Machine,
+    /// Two parts. Their names are those of the module of the former of
+    /// `Part`: the address of its block, none for the block in work,
+    /// whose file is the module.
+    Part(Option<usize>),
 }
 
 impl Domain {
-    /// The domain of a number, where its type is one of the table.
-    pub(crate) fn of(numeric: Numeric) -> Option<Self> {
-        match numeric {
+    /// The domain of a number of a type, where the type is one of the
+    /// table: `numeric` is what the type is to a number.
+    pub(crate) fn of(
+        check: &mut Ck<'_>,
+        numeric: Numeric,
+        type_: Value<Unknown>,
+    ) -> Elab<Option<Self>> {
+        Ok(match numeric {
             Numeric::Natural => Some(Self::Natural),
             Numeric::Integer => Some(Self::Integer),
             Numeric::Fixed { .. } => Some(Self::Machine),
+            Numeric::Part => {
+                let weak = check.weak_head(type_)?;
+                let home = match check.shape(weak)?.0 {
+                    Shape::Rigid(mentioned, _) => crate::expression::address(mentioned.block),
+                    _ => None,
+                };
+                Some(Self::Part(home))
+            }
             Numeric::Other => None,
-        }
+        })
+    }
+}
+
+/// The member a name of the library is for the numbers of a domain: of
+/// the module of the former of `Part` for parts where it has one, and of
+/// the library in scope otherwise (`library.rs`).
+pub(crate) fn member_for<'s>(
+    check: &mut Ck<'s>,
+    name: Name,
+    domain: Domain,
+) -> Option<(
+    &'s std::sync::Arc<luminus_terms::Block>,
+    luminus_terms::Member,
+)> {
+    let run = check.run_mut();
+    match domain {
+        Domain::Part(Some(home)) => run.library_member_in(name, home),
+        _ => run.library_member(name, None),
+    }
+}
+
+/// A name of the library for the numbers of a domain, with its type
+/// (`member_for`): LUS1004, naming the form, where the run has none.
+pub(crate) fn library_in(
+    check: &mut Ck<'_>,
+    node: Node,
+    name: Name,
+    form: &'static str,
+    domain: Domain,
+) -> Elab<Typed<Unknown>> {
+    if !matches!(domain, Domain::Part(Some(_))) {
+        return library(check, node, name, form);
+    }
+    match member_for(check, name, domain) {
+        Some((block, member)) => crate::resolve::member(check, block, member),
+        None => Err(crate::literals::missing(check, node, name, form)),
     }
 }
 
@@ -225,6 +284,17 @@ fn row(operation: Operation, domain: Domain) -> Option<Name> {
             Operation::LessOrEqual => Some(Name::IntegerLessOrEqual),
             Operation::Minimum | Operation::Maximum => None,
         },
+        Domain::Part(_) => match operation {
+            Operation::Sum => Some(Name::PartSum),
+            Operation::Product => Some(Name::PartProduct),
+            Operation::Less => Some(Name::PartLess),
+            Operation::LessOrEqual => Some(Name::PartLessOrEqual),
+            Operation::Difference
+            | Operation::Quotient
+            | Operation::Remainder
+            | Operation::Minimum
+            | Operation::Maximum => None,
+        },
         Domain::Machine => Some(match operation {
             Operation::Sum => Name::FixedIntegerSum,
             Operation::Difference => Name::FixedIntegerDifference,
@@ -242,12 +312,16 @@ fn row(operation: Operation, domain: Domain) -> Option<Name> {
 /// The definition an operation is where its operands are of a type,
 /// where the table gives that type the operation; none for any other
 /// type.
-pub(crate) fn at_number(
-    check: &mut Ck<'_>,
+pub(crate) fn at_number<'s>(
+    check: &mut Ck<'s>,
     operation: Operation,
     operand: Value<Unknown>,
-) -> Elab<Option<Name>> {
-    Ok(Domain::of(check.numeric(operand)?).and_then(|domain| row(operation, domain)))
+) -> Elab<Option<(Name, Domain)>> {
+    let numeric = check.numeric(operand)?;
+    let Some(domain) = Domain::of(check, numeric, operand)? else {
+        return Ok(None);
+    };
+    Ok(row(operation, domain).map(|name| (name, domain)))
 }
 
 /// A trait of the table of instances (`language/tokens.md`, The table).
@@ -314,6 +388,16 @@ pub(crate) fn instance(trait_: Trait, domain: Domain) -> Option<Name> {
             Trait::Remainder => Some(Name::RemainderOfInteger),
             Trait::DecidableOrder | Trait::DecidableEquality => None,
         },
+        Domain::Part(_) => match trait_ {
+            Trait::Order => Some(Name::OrderOfPart),
+            Trait::Addition => Some(Name::AdditionOfPart),
+            Trait::Multiplication => Some(Name::MultiplicationOfPart),
+            Trait::DecidableOrder
+            | Trait::DecidableEquality
+            | Trait::Subtraction
+            | Trait::Division
+            | Trait::Remainder => None,
+        },
         Domain::Machine => Some(match trait_ {
             Trait::Order => Name::OrderOfFixedInteger,
             Trait::DecidableOrder => Name::DecidableOrderOfFixedInteger,
@@ -376,10 +460,13 @@ pub(crate) fn from_table(
         Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(false),
         Err(luminus_kernel::Refusal::Wrong(wrong)) => return Err(wrong.into()),
     };
-    let Some(name) = Domain::of(numeric).and_then(|domain| instance(trait_, domain)) else {
+    let Some(domain) = Domain::of(check, numeric, number)? else {
         return Ok(false);
     };
-    let Some((block, member)) = check.run_mut().library_member(name, None) else {
+    let Some(name) = instance(trait_, domain) else {
+        return Ok(false);
+    };
+    let Some((block, member)) = member_for(check, name, domain) else {
         return Ok(false);
     };
     // The arguments of the type of the number: the keys of an integer
@@ -411,6 +498,12 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
             Relation::Less => Some(Name::DecideIntegerLess),
             Relation::LessOrEqual => Some(Name::DecideIntegerLessOrEqual),
             Relation::Equal => Some(Name::DecideIntegerEqual),
+            Relation::NotEqual => None,
+        },
+        Domain::Part(_) => match relation {
+            Relation::Less => Some(Name::DecidePartLess),
+            Relation::LessOrEqual => Some(Name::DecidePartLessOrEqual),
+            Relation::Equal => Some(Name::DecidePartEqual),
             Relation::NotEqual => None,
         },
         Domain::Machine => Some(match relation {
@@ -493,6 +586,18 @@ fn is_literal(check: &Ck<'_>, operand: &Operand) -> Option<bool> {
         }
         _ => None,
     }
+}
+
+/// The node of a number written as it stands, where an operand is one.
+fn literal_node(check: &Ck<'_>, operand: &Operand) -> Option<Node> {
+    let Operand::Node(node) = operand else {
+        return None;
+    };
+    matches!(
+        check.run().statement.expression(*node),
+        Expression::Number(_)
+    )
+    .then_some(*node)
 }
 
 /// Whether a part is an operator of arithmetic.
@@ -613,7 +718,8 @@ fn arithmetic<'s>(
     {
         let weak = check.weak_head(expected)?;
         tuple_expected = matches!(check.shape(weak)?.0, Shape::TupleType);
-        domain = Domain::of(check.numeric(expected)?);
+        let numeric = check.numeric(expected)?;
+        domain = Domain::of(check, numeric, expected)?;
     }
     let (mut left, mut right) = (left, right);
     if domain.is_none() {
@@ -624,7 +730,10 @@ fn arithmetic<'s>(
         for operand in [&left, &right] {
             match numeric_of(check, operand)? {
                 Some(numeric) => {
-                    domain = Domain::of(numeric);
+                    let Operand::Walked { part, .. } = operand else {
+                        continue;
+                    };
+                    domain = Domain::of(check, numeric, part.type_())?;
                     other = domain.is_none();
                     break;
                 }
@@ -669,6 +778,14 @@ fn arithmetic<'s>(
             ));
         }
     };
+    // `m/n` where a part is expected is one literal (`language/values.md`,
+    // Literals, Parts).
+    if let (Domain::Part(_), Operation::Quotient, Spelling::Operator(_)) =
+        (domain, operation, spelling)
+        && let (Some(top), Some(bottom)) = (literal_node(check, &left), literal_node(check, &right))
+    {
+        return crate::literals::part(check, node, top, Some(bottom), domain);
+    }
     let name = match (row(operation, domain), spelling) {
         (Some(name), _) => name,
         // The table gives the number no instance of the trait: the
@@ -676,9 +793,18 @@ fn arithmetic<'s>(
         (None, Spelling::Function(block, member)) => {
             return function_called(check, node, block, member, left, right);
         }
-        (None, Spelling::Operator(_)) => return Err(luminus_kernel::Wrong::Malformed.into()),
+        (None, Spelling::Operator(_)) => {
+            return Err(check.run_mut().error(
+                Code::TypeMismatch,
+                at_node(node),
+                Message::new(
+                    "{operator} is not an operation of parts: a part has `+`, `*` and the orders",
+                )
+                .with("operator", Named::Text(spelling.form().to_owned())),
+            ));
+        }
     };
-    let function = library(check, node, name, spelling.form())?;
+    let function = library_in(check, node, name, spelling.form(), domain)?;
     let typed = call_written(
         check,
         node,
@@ -801,9 +927,11 @@ fn met(
     of: Expected<Unknown>,
 ) -> Elab<Operand> {
     let kind = numeric_of(check, &operand)?;
-    let reading = match meet {
-        Domain::Natural => Name::NaturalOf,
-        Domain::Integer | Domain::Machine => Name::IntegerOf,
+    // The operands meet in the `Natural` or in the `Integer`.
+    let reading = if meet == Domain::Natural {
+        Name::NaturalOf
+    } else {
+        Name::IntegerOf
     };
     Ok(match (operand, kind) {
         (operand, Some(Numeric::Fixed { signed, .. })) => {
@@ -917,7 +1045,19 @@ fn comparison<'s>(
         || arithmetic.contains(&true)
         || two_types;
     let untyped = kinds.iter().all(Option::is_none);
-    let domain = if numbers || (untyped && proposition) {
+    // Two parts are compared as parts; a part meets no other number.
+    let mut part = None;
+    for operand in &operands {
+        if let (Some(Numeric::Part), Operand::Walked { part: walked, .. }) =
+            (numeric_of(check, operand)?, operand)
+        {
+            part = Domain::of(check, Numeric::Part, walked.type_())?;
+            break;
+        }
+    }
+    let domain = if part.is_some() {
+        part
+    } else if numbers || (untyped && proposition) {
         let signed = words.iter().any(|(signed, _)| *signed != Some(false));
         if is(|kind| *kind == Numeric::Integer) || signed || negative || integer_inside {
             Some(Domain::Integer)
@@ -958,9 +1098,10 @@ fn comparison<'s>(
     };
     // The operands of a proposition over numbers meet in one of them.
     if let Some(meet @ (Domain::Natural | Domain::Integer)) = domain {
-        let written = match meet {
-            Domain::Natural => Name::Natural,
-            Domain::Integer | Domain::Machine => Name::Integer,
+        let written = if meet == Domain::Natural {
+            Name::Natural
+        } else {
+            Name::Integer
         };
         let of = library(check, node, written, spelling.form())?;
         let of = check.as_expected(&of)?;
@@ -984,7 +1125,10 @@ fn comparison<'s>(
     };
     let form = spelling.form();
     let called = |check: &mut Ck<'_>| {
-        let function = library(check, node, name, form)?;
+        let function = match domain {
+            Some(domain) => library_in(check, node, name, form, domain)?,
+            None => library(check, node, name, form)?,
+        };
         call_written(check, node, function, given)
     };
     if relation != Relation::NotEqual || name != Name::Equal {

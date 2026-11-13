@@ -1,0 +1,101 @@
+// The parts of `library/memory.lus` that the compiler reads today, as
+// they are written there: the type, its functions, its orders, their
+// decisions and the instances of `+` and `*`. A phase adds here what it
+// makes readable.
+
+public Above = ghost type {
+    Last(n: Natural),
+    More(n: Natural, rest: Self),
+};
+
+public Part = ghost type {
+    Whole(n: Natural),
+    Fraction(whole: Natural, rest: Above),
+};
+
+above_fraction = function (a: Above) -> (top: Natural, bottom: Natural) {
+    match a {
+        .Last(n) { (n + 2, 1) }
+        .More(n, rest) {
+            inner = self(rest);
+            (.Successor(n) * inner.top + inner.bottom, inner.top)
+        }
+    }
+};
+
+public part_top = function (p: Part) -> Natural {
+    match p {
+        .Whole(n) { .Successor(n) }
+        .Fraction(whole, rest) {
+            inner = above_fraction(rest);
+            whole * inner.top + inner.bottom
+        }
+    }
+};
+
+public part_bottom = function (p: Part) -> Natural {
+    match p {
+        .Whole(n) { 1 }
+        .Fraction(whole, rest) { above_fraction(rest).top }
+    }
+};
+
+above_of = function (fuel: Natural, top: Natural, bottom: Natural) -> Above {
+    match fuel {
+        .Zero { .Last(0) }
+        .Successor(less) {
+            whole = natural_total_quotient(top, bottom);
+            left = natural_total_remainder(top, bottom);
+            match left {
+                .Zero { .Last(truncated_difference(whole, 2)) }
+                .Successor(r) { .More(truncated_difference(whole, 1), self(less, bottom, left)) }
+            }
+        }
+    }
+};
+
+public part_fraction = function (top: Natural, bottom: Natural) -> Part {
+    whole = natural_total_quotient(top, bottom);
+    left = natural_total_remainder(top, bottom);
+    match left {
+        .Zero { .Whole(truncated_difference(whole, 1)) }
+        .Successor(r) { .Fraction(whole, above_of(bottom, bottom, left)) }
+    }
+};
+
+part_sum = function (p: Part, q: Part) -> Part {
+    part_fraction(
+        part_top(p) * part_bottom(q) + part_top(q) * part_bottom(p),
+        part_bottom(p) * part_bottom(q),
+    )
+};
+
+public part_half = function (p: Part) -> Part {
+    part_fraction(part_top(p), 2 * part_bottom(p))
+};
+
+part_product = function (outer: Part, inner: Part) -> Part {
+    part_fraction(
+        part_top(outer) * part_top(inner),
+        part_bottom(outer) * part_bottom(inner),
+    )
+};
+
+PartLessOrEqual = function (p: Part, q: Part) -> proposition Type {
+    part_top(p) * part_bottom(q) <= part_top(q) * part_bottom(p)
+};
+
+PartLess = function (p: Part, q: Part) -> proposition Type {
+    part_top(p) * part_bottom(q) < part_top(q) * part_bottom(p)
+};
+
+decide_part_less = ghost function (a: Part, b: Part) -> Decision(a < b) {
+    part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a)
+};
+
+decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b) {
+    part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a)
+};
+
+public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
+public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });

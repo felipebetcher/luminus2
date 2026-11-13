@@ -123,6 +123,10 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/elaboration.rs method known_field",
                 "the lookup in a module, which keeps the name read",
             ),
+            (
+                "luminus_elaborator/src/library.rs method library_member_in",
+                "the same lookup in the module of a number's type that is not always in scope, as `Part`",
+            ),
         ],
     ),
     (
