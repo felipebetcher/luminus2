@@ -1,5 +1,7 @@
-// A refutation that waits on a `match` on a variable of a `type` with no
-// index is decided by cases: one branch for each constructor.
+// A refutation that waits on a `match` of a `type` with no index is
+// decided by cases: one branch for each constructor. On a value that is
+// no variable, as a call, each branch has the value equal to the
+// constructor, and the hypotheses that read it at the constructor.
 
 Color = type { Red, Green, Blue };
 
@@ -20,5 +22,21 @@ differs = function (c: Color) -> Not(Equal(flip(c), c)) { _ };
 // Two variables: cases inside cases.
 pair = function (c: Color, d: Color, h: Equal(flip(c), c), k: Equal(flip(d), d)) -> Empty { _ };
 
+external pick: function (n: Natural) -> Color;
+
+Pair = type { Pair(first: Color, second: Color) };
+
+external two: function (n: Natural) -> Pair;
+
+// On a call.
+on_call = function (n: Natural, h: Equal(flip(pick(n)), pick(n))) -> Empty { _ };
+
+call_differs = function (n: Natural) -> Not(Equal(flip(pick(n)), pick(n))) { _ };
+
+// On a field of a value that waits.
+on_field = function (n: Natural, h: Equal(flip(two(n).first), two(n).first)) -> Empty { _ };
+
 // A goal that holds in no case is still refused.
 fixed = function (c: Color, h: Equal(flip(flip(flip(c))), c)) -> Empty { _ }; //~ ERROR LUS3001
+
+fixed_call = function (n: Natural, h: Equal(flip(flip(flip(pick(n)))), pick(n))) -> Empty { _ }; //~ ERROR LUS3001

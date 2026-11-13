@@ -15,7 +15,7 @@ use luminus_terms::{Binder, Bound, Default, Kind, Term, Unknown, Variable};
 use crate::rules::check::Check;
 use crate::rules::run::{Refusal, Wrong};
 use crate::rules::value::{Local, Value};
-use crate::writer::quote::{Escape, Target, quote, quote_within};
+use crate::writer::quote::{Escape, Target, quote, quote_abstracting, quote_within};
 use crate::writer::writes::Writes;
 
 /// A part of a step of a proof.
@@ -89,6 +89,41 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Value::Local(local) => local,
             _ => unreachable!("a new variable is a local"),
         }
+    }
+
+    /// A type with each value in it that converts with `scrutinee` read
+    /// as `variable`: the type a hypothesis has where a proof by cases on
+    /// a value that is no variable takes it over (`language/proofs.md`,
+    /// Decided equality, Cases). None where nothing in the type converts
+    /// with the scrutinee. The type is written once with the scrutinee
+    /// as a binder and read again with the variable for it, and the
+    /// binder is closed: nothing is left written. O(the type), and one
+    /// comparison for each value in it that waits.
+    ///
+    /// # Errors
+    ///
+    /// What quote escapes for.
+    pub fn over_variable(
+        &mut self,
+        type_: Value<Unknown>,
+        scrutinee: Value<Unknown>,
+        variable: Local<Unknown>,
+    ) -> Result<Option<Value<Unknown>>, Escape> {
+        let environment = self.run.writing().environment_now();
+        let depth = self.run.writing().builder.depth();
+        let _ = self.run.writing().builder.bind();
+        let written = quote(self, type_, Target::Here);
+        let abstracted = quote_abstracting(self, type_, scrutinee, depth);
+        self.run.writing().builder.abandon(depth);
+        let (written, abstracted) = (written?, abstracted?);
+        if written == abstracted {
+            return Ok(None);
+        }
+        Ok(Some(self.under(
+            abstracted,
+            environment,
+            Value::Local(variable),
+        )?))
     }
 
     /// The declared type of the member at the head of a value, a member

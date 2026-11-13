@@ -479,8 +479,14 @@ the other.
 **Cases.** A refutation, a goal `Not(Equal(a, b))` or `Empty`, that waits on a
 `match` stuck on a variable `s` of a `type` with no index is decided by cases:
 the `match` on `s` with one branch per constructor, where `s` is `.C(fields)`
-and the goal and the hypotheses that wait on `s` reduce. The number of splits
-is a limit of the compiler. An equality is not split.
+and the goal and the hypotheses that wait on `s` reduce. One that waits on a
+`match` stuck on a value `e` that is no variable, as a call or a field of one,
+of a `type` with no index and more than one constructor, takes `e` over by a
+new variable: `(function (s, h: Equal(e, s), h1: H1(s), ...) -> Empty { match
+s { ... } })(e, .Reflexivity, h1, ...)`, each hypothesis that reads `e` read
+with `s` in its place, so each branch has `Equal(e, .C(fields))` and those
+hypotheses at the constructor. The number of splits is a limit of the
+compiler. An equality is not split.
 
 A contradiction decides goals only. A branch whose hypotheses contradict still
 gives a value of its type: `absurd()`, `match h { }`, or a body left empty,

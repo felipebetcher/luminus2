@@ -763,12 +763,9 @@ fn search(
 }
 
 /// A refutation the closure does not find, where a value it read waits on
-/// a `match` on a variable of a `type` with no index: one branch for each
-/// constructor, the variable refined to it at new fields, in which the
-/// goal and the hypotheses that wait on the variable reduce, each
-/// searched again (`language/proofs.md`, Decided equality, Cases). The
-/// proof is the `match` on the variable. None where nothing waits so.
-/// The branches of all depths are `splits`, a limit that only refuses.
+/// a `match` (`language/proofs.md`, Decided equality, Cases): split on
+/// what the `match` is on, `splits` a limit that only refuses. None where
+/// nothing waits so.
 fn by_cases(
     check: &mut Ck<'_>,
     lemmas: &Lemmas,
@@ -777,14 +774,59 @@ fn by_cases(
     reader: &Reader,
     splits: &mut u32,
 ) -> Elab<Option<Searched>> {
-    let Some((variable, type_, count)) = waited_on(check, reader)? else {
-        return Ok(None);
-    };
+    match waited_on(check, reader)? {
+        None => Ok(None),
+        Some(WaitedOn::Variable(variable, type_, count)) => {
+            let split = Split {
+                variable,
+                type_,
+                count,
+            };
+            split_variable(check, lemmas, opened, hypotheses, split, splits).map(Some)
+        }
+        Some(WaitedOn::Value(scrutinee, type_, count)) => generalized(
+            check,
+            lemmas,
+            opened,
+            hypotheses,
+            (scrutinee, type_, count),
+            splits,
+        )
+        .map(Some),
+    }
+}
+
+/// A variable a proof by cases takes apart, its type, and how many
+/// constructors take it apart.
+#[derive(Clone, Copy)]
+struct Split {
+    variable: Local<Unknown>,
+    type_: Value<Unknown>,
+    count: usize,
+}
+
+/// One branch for each constructor, the variable refined to it at new
+/// fields, in which the goal and the hypotheses that wait on the variable
+/// reduce, each searched again. The proof is the `match` on the variable.
+/// The branches of all depths are `splits`.
+fn split_variable(
+    check: &mut Ck<'_>,
+    lemmas: &Lemmas,
+    opened: &Opened,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    split: Split,
+    splits: &mut u32,
+) -> Elab<Searched> {
+    let Split {
+        variable,
+        type_,
+        count,
+    } = split;
     let environment = check.run().writer.environment_now();
     let mut branches = Vec::with_capacity(count);
     for number in 0..count as u32 {
         if *splits == 0 {
-            return Ok(Some(Searched::Stopped));
+            return Ok(Searched::Stopped);
         }
         *splits -= 1;
         let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
@@ -811,46 +853,153 @@ fn by_cases(
                 steps,
                 result,
             }),
-            other => return Ok(Some(other)),
+            other => return Ok(other),
         }
     }
-    Ok(Some(Searched::Found(
+    Ok(Searched::Found(
         Vec::new(),
         Part::Cases {
             scrutinee: variable,
             motive: Box::new(Part::Value(lemmas.empty)),
             branches,
         },
-    )))
+    ))
 }
 
-/// A variable a proof by cases takes apart, its type, and how many
-/// constructors take it apart.
-type WaitedOn = (Local<Unknown>, Value<Unknown>, usize);
+/// A refutation that waits on a `match` on a value `e` that is no
+/// variable, as a call: `e` taken over by a new variable `s`, with
+/// `Equal(e, s)` and each hypothesis that reads `e` read with `s` in its
+/// place, then split on `s`. The proof is `(function (s, h: Equal(e, s),
+/// h1: H1(s), ..) -> Empty { match s { .. } })(e, .Reflexivity, h1, ..)`,
+/// so each branch has `Equal(e, .C(fields))` and the hypotheses at the
+/// constructor, where the `match` reduces. As Lean's `split` generalizes
+/// the discriminant of a `match`. O(the hypotheses), and the split.
+fn generalized(
+    check: &mut Ck<'_>,
+    lemmas: &Lemmas,
+    opened: &Opened,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    (scrutinee, type_, count): (Value<Unknown>, Value<Unknown>, usize),
+    splits: &mut u32,
+) -> Elab<Searched> {
+    let variable = check.proof_binder(type_);
+    let equation_type = check
+        .member_applied(lemmas.equal, &[type_, scrutinee, Value::Local(variable)])?
+        .0;
+    let equation = check.proof_binder(equation_type);
+    let reflexive = check
+        .member_applied(lemmas.equal, &[type_, scrutinee, scrutinee])?
+        .0;
+    let reflexivity = check
+        .constructor_fields(reflexive, 0, &[])?
+        .and_then(|at| at.value)
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let mut binders = vec![
+        (variable, Part::Value(type_)),
+        (equation, Part::Value(equation_type)),
+    ];
+    let mut arguments = vec![Part::Value(scrutinee), Part::Value(reflexivity)];
+    let mut inside = Vec::with_capacity(hypotheses.len() + 1);
+    let parameters = opened
+        .parameters
+        .iter()
+        .map(|&(local, type_)| (Value::Local(local), type_));
+    for (proof, type_) in hypotheses.iter().copied().chain(parameters) {
+        match check.over_variable(type_, scrutinee, variable) {
+            Ok(Some(over)) => {
+                let binder = check.proof_binder(over);
+                binders.push((binder, Part::Value(over)));
+                arguments.push(Part::Value(proof));
+                inside.push((Value::Local(binder), over));
+            }
+            Ok(None) => inside.push((proof, type_)),
+            // A hypothesis that cannot be written over the variable is
+            // not taken over.
+            Err(_) => inside.push((proof, type_)),
+        }
+    }
+    // A split that takes no hypothesis over reduces nothing.
+    if binders.len() == 2 {
+        return Ok(Searched::Unproved(String::new()));
+    }
+    inside.push((Value::Local(equation), equation_type));
+    let within = Opened {
+        parameters: Vec::new(),
+        goal: Goal::Empty,
+    };
+    let split = Split {
+        variable,
+        type_,
+        count,
+    };
+    let cases = match split_variable(check, lemmas, &within, &inside, split, splits)? {
+        Searched::Found(_, cases) => cases,
+        other => return Ok(other),
+    };
+    let function_type = Part::FunctionType {
+        binders: binders.clone(),
+        result: Box::new(Part::Value(lemmas.empty)),
+    };
+    let function = Part::Function {
+        binders,
+        body: Box::new(cases),
+    };
+    Ok(Searched::Found(
+        vec![ProofStep {
+            type_: function_type,
+            value: function,
+        }],
+        Part::Apply(Box::new(Part::Step(0)), arguments),
+    ))
+}
 
-/// The first variable a value read waits on by a `match` on it, with its
-/// type and how many constructors take it apart, where that type is a
-/// `type` with no index (`Check::constructors_without_index`).
+/// What a proof by cases takes apart: a variable, or a value that is no
+/// variable; each with its type and how many constructors take it apart.
+enum WaitedOn {
+    Variable(Local<Unknown>, Value<Unknown>, usize),
+    Value(Value<Unknown>, Value<Unknown>, usize),
+}
+
+/// What a value read waits on by a `match`, where it is of a `type` with
+/// no index (`Check::constructors_without_index`): the first variable with
+/// no value, else the first other value of a type of more than one
+/// constructor.
 fn waited_on(check: &mut Ck<'_>, reader: &Reader) -> Elab<Option<WaitedOn>> {
+    let mut other = None;
     for read in &reader.nodes {
         let Value::Neutral(neutral) = check.weak_head(read.value)? else {
             continue;
         };
         let shape = check.neutral(neutral);
-        let (None, HeadShape::Local(local), Some(EliminationShape::Match(_))) =
-            (shape.of, shape.head, shape.elimination)
-        else {
+        let Some(EliminationShape::Match(_)) = shape.elimination else {
             continue;
         };
-        if check.local_value(local).is_some() {
+        if let (None, HeadShape::Local(local)) = (shape.of, shape.head)
+            && check.local_value(local).is_none()
+        {
+            let type_ = check.local_type(local);
+            if let Some(count) = check.constructors_without_index(type_)? {
+                return Ok(Some(WaitedOn::Variable(local, type_, count)));
+            }
             continue;
         }
-        let type_ = check.local_type(local);
-        if let Some(count) = check.constructors_without_index(type_)? {
-            return Ok(Some((local, type_, count)));
+        if other.is_some() {
+            continue;
+        }
+        let scrutinee = match (shape.of, shape.head) {
+            (Some(of), _) => Value::Neutral(of),
+            (None, HeadShape::Local(local)) => Value::Local(local),
+            (None, HeadShape::Member(given)) => given,
+            _ => continue,
+        };
+        if let Some(type_) = check.type_of_waiting(scrutinee)?
+            && let Some(count) = check.constructors_without_index(type_)?
+            && count > 1
+        {
+            other = Some(WaitedOn::Value(scrutinee, type_, count));
         }
     }
-    Ok(None)
+    Ok(other)
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.

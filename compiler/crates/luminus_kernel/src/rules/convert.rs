@@ -227,7 +227,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value is an occurrence of another, for a type written
     /// over the other: the two convert as they stand, and the value is a
-    /// variable or waits, and is no value of a type of one value.
+    /// variable or waits, what a member with no body gives included, and
+    /// is no value of a type of one value.
     /// Conversion takes such a value as equal to any value of its type,
     /// so it would occur wherever a value of its type stands.
     ///
@@ -240,7 +241,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         of: Value<R::Unknown>,
     ) -> Result<bool, Wrong> {
         let forced = self.force(value)?;
-        if !matches!(forced, Value::Neutral(_) | Value::Local(_)) || self.single(forced)? {
+        let waits = match forced {
+            Value::Neutral(_) | Value::Local(_) => true,
+            Value::Rigid(rigid) => {
+                let global = self.state.region.rigids[rigid.0].global;
+                self.state.has_no_body(&self.run, global)
+            }
+            _ => false,
+        };
+        if !waits || self.single(forced)? {
             return Ok(false);
         }
         self.converts_as_it_stands(forced, of)
