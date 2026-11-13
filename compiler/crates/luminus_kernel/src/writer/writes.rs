@@ -17,7 +17,9 @@ use crate::rules::typed::{Expected, Typed, Writing as _};
 use crate::rules::typing::Sequence;
 use crate::rules::value::{Environment, Value};
 use crate::writer::builder::Writer;
-use crate::writer::quote::{Escape, Renaming, Target, quote, quote_naming, quote_renamed};
+use crate::writer::quote::{
+    Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_renamed,
+};
 
 /// A run that writes the block in work: an elaborator's. What a value
 /// written back as a term reads of the scope (`quote.rs`), and what it is
@@ -162,46 +164,29 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         locals: &[crate::rules::value::Local<Unknown>],
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
         let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
-        // Closed over the locals it reads (`language/proofs.md`, The
-        // `decided` term): a function of them, applied to them. Where a
-        // local's definition is what the reading needs, as a binding or a
-        // variable a branch defined, the closed term reads otherwise, and
-        // the term stands open in its scope.
-        if !locals.is_empty() {
-            let trial = R::attempt(self);
-            let closed = self.closed_decided(unknown, type_, hypotheses, certificate, locals);
-            if let Ok(term) = closed {
-                let home = self.run.home(unknown);
-                self.enter_erased();
-                let read = self.infer(term, home);
-                self.leave();
-                if read.is_ok() {
-                    R::keep(self, trial);
-                    self.solve_unknown(unknown, term);
-                    return Ok(Ok(()));
+        // A proof the term is applied to whose value is an unknown not
+        // solved yet is a name reserved in front of a statement still
+        // walked, as the one that binds this very hole: the term would be
+        // read through itself.
+        for local in locals {
+            if let Some(value) = self.local_value(*local) {
+                let value = self.state.force(&self.run, value)?;
+                if self.state.flexible(value).is_some() {
+                    return Ok(Err(Escape::Occurs));
                 }
             }
-            R::give_up(self, trial);
         }
         let trial = R::attempt(self);
-        let mut parts = Vec::with_capacity(hypotheses.len() + 1);
-        for value in std::iter::once(&type_).chain(hypotheses) {
-            match quote(self, *value, Target::ScopeOf(unknown)) {
-                Ok(term) => parts.push(term),
-                Err(escape) => {
-                    R::give_up(self, trial);
-                    return match escape {
-                        Escape::Wrong(wrong) => Err(wrong.into()),
-                        other => Ok(Err(other)),
-                    };
-                }
+        let term = match self.closed_decided(unknown, type_, hypotheses, certificate, locals) {
+            Ok(term) => term,
+            Err(escape) => {
+                R::give_up(self, trial);
+                return match escape {
+                    Escape::Wrong(wrong) => Err(wrong.into()),
+                    other => Ok(Err(other)),
+                };
             }
-        }
-        let term = self
-            .run
-            .writing()
-            .builder
-            .decided(parts[0], &parts[1..], certificate);
+        };
         let home = self.run.home(unknown);
         self.enter_erased();
         let read = self.infer(term, home);
@@ -219,13 +204,17 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
     }
 
-    /// The decided term as a function of the locals it reads, applied to
-    /// them, written in the scope of the unknown. The function is bound by
-    /// a statement under its type, which only a rule can type: `{ proof:
-    /// function (l: L, ..) -> G = function (l, ..) { decided }; proof(l,
-    /// ..) }`. Each local is a binder of its type, written over those
-    /// before it, and the goal and the hypotheses are written over all;
-    /// the function and its type mention nothing of the scope. O(the
+    /// The decided term closed over the locals it reads
+    /// (`language/proofs.md`, The `decided` term), written in the scope of
+    /// the unknown: a function of them, applied to them. The function is
+    /// bound by a statement under its type, which only a rule can type:
+    /// `{ proof: function (l: L, ..) -> G = function (l, ..) { decided };
+    /// proof(l, ..) }`. Each local is a binder of its type, written over
+    /// those before it, and the goal and the hypotheses are written over
+    /// all. A local with a value is no binder: it is written where it is
+    /// mentioned as its value under its type (`quote_closed`), so the
+    /// function and its type mention nothing of the scope and read as the
+    /// site does. With no local it is the decided term alone. O(the
     /// locals and the terms written).
     fn closed_decided(
         &mut self,
@@ -243,26 +232,18 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let mut opened = Vec::with_capacity(locals.len());
             for local in locals {
                 let type_ = self.state.region.locals[local.0].type_;
-                types.push(quote_naming(
-                    self,
-                    type_,
-                    Target::Here,
-                    &naming,
-                    &mut Vec::new(),
-                )?);
+                types.push(quote_closed(self, type_, &naming)?);
                 opened.push(self.run.writing().builder.bind());
                 let level = self.run.writing().builder.depth() - 1;
                 naming.push((*local, level));
             }
             let mut parts = Vec::with_capacity(hypotheses.len() + 1);
             for value in std::iter::once(&goal).chain(hypotheses) {
-                parts.push(quote_naming(
-                    self,
-                    *value,
-                    Target::Here,
-                    &naming,
-                    &mut Vec::new(),
-                )?);
+                parts.push(quote_closed(self, *value, &naming)?);
+            }
+            if locals.is_empty() {
+                let builder = &mut self.run.writing().builder;
+                return Ok(builder.decided(parts[0], &parts[1..], certificate));
             }
             let binder = |type_| luminus_terms::Binder {
                 type_,

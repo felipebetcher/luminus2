@@ -116,6 +116,10 @@ struct Quote {
     /// converts with it is written as: the scrutinee of a `match`, in
     /// its motive.
     abstracted: Option<(Value<Unknown>, u32)>,
+    /// Whether a local with a value that is not bound is written as its
+    /// value under its type, `{ l: T = v; l }`, where it is mentioned:
+    /// a term closed over its locals (`closed_quote`).
+    defines: bool,
 }
 
 /// Writes a value as a term of a scope.
@@ -146,10 +150,36 @@ pub fn quote_naming<'s, R: Writes<'s>>(
         naming: naming.len(),
         named: Vec::new(),
         abstracted: None,
+        defines: false,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
     term
+}
+
+/// Writes a value as a term closed over the locals of `naming`, each
+/// written as the binder at the level beside it: every other local it
+/// mentions has a value, and is written where it is mentioned as that
+/// value under its type, `{ l: T = v; l }`, so that whoever reads the
+/// term reads the local as at its site (`language/proofs.md`, The
+/// `decided` term). O(the value, and the values and types of the locals
+/// with a value at each mention).
+pub fn quote_closed<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
+    value: Value<Unknown>,
+    naming: &[(Local<Unknown>, u32)],
+) -> Result<Term, Escape> {
+    Quote {
+        target: Target::Here,
+        hidden: Vec::new(),
+        read: None,
+        bound: naming.to_vec(),
+        naming: naming.len(),
+        named: Vec::new(),
+        abstracted: None,
+        defines: true,
+    }
+    .write(check, value)
 }
 
 /// Writes a value as the solution of an unknown that stood in another
@@ -169,6 +199,7 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
         naming,
         named: Vec::new(),
         abstracted: None,
+        defines: false,
     }
     .write(check, value)
 }
@@ -194,6 +225,7 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
         naming: 0,
         named: Vec::new(),
         abstracted: Some((scrutinee, level)),
+        defines: false,
     }
     .write(check, type_)
 }
@@ -704,6 +736,9 @@ impl Quote {
                 if self.hidden.contains(&local) {
                     return Err(Escape::OutOfScope);
                 }
+                if self.defines {
+                    return self.defined(check, local);
+                }
                 let seen_from = match self.target {
                     Target::Here => None,
                     Target::ScopeOf(unknown) => Some(unknown),
@@ -715,6 +750,31 @@ impl Quote {
             }
         };
         Ok(Self::builder(check).at(level))
+    }
+
+    /// A local with a value, written as that value under its type where
+    /// it is mentioned: `{ l: T = v; l }`. A local with none escapes.
+    fn defined<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        local: Local<Unknown>,
+    ) -> Result<Term, Escape> {
+        let Some(value) = check.local_value(local) else {
+            return Err(Escape::OutOfScope);
+        };
+        let type_ = check.local_type(local);
+        let type_ = self.write(check, type_)?;
+        let value = self.write(check, value)?;
+        let builder = Self::builder(check);
+        let name = builder.bind();
+        let mention = builder.variable(name);
+        let statement = Bound::Bind {
+            type_,
+            mark: None,
+            constant: false,
+            value,
+        };
+        Ok(builder.sequence(&[statement], &[(name, None)], mention))
     }
 
     fn unknown<'s, R: Writes<'s>>(

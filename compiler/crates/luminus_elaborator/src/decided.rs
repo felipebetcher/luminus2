@@ -147,40 +147,103 @@ fn decided_from(
     }
 }
 
-/// The locals of the scope the goal, the hypotheses and their types read,
-/// and those the types of these read, in the order of the scope: what a
-/// decided term is closed over. O(the scope times what is read).
+/// The locals of the scope that the goal, the hypotheses and their types
+/// read, and those the types of these and the values of the locals with
+/// a value read: what a decided term is closed over. A local with a value
+/// that is no proof is no binder: it is written inside the term as its
+/// value (`quote_closed`). A proof is read by its type alone, so its
+/// value is not written.
+///
+/// The binders are in the order of the scope where their types allow it.
+/// A type read through a local with a value may read a local after it, as
+/// a parameter `less: a * c <= b * c` reads `a1` where a branch defined
+/// `a` as `.Successor(a1)`: each binder comes after those its type reads,
+/// through the values of the locals with one.
+///
+/// O(what is read times the scope), and for the order O(the binders
+/// times what their types read through values).
 fn read_locals(
     check: &mut Ck<'_>,
     goal: Value<Unknown>,
     values: &[Value<Unknown>],
     types: &[Value<Unknown>],
 ) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
-    let mut read: Vec<Value<Unknown>> = std::iter::once(goal)
+    let scope: Vec<luminus_kernel::Local<Unknown>> = check
+        .run()
+        .scope
+        .iter()
+        .filter_map(|entry| match entry.local {
+            Value::Local(local) => Some(local),
+            _ => None,
+        })
+        .collect();
+    // What a local taken reads: its type, and its value where it is
+    // written as that value.
+    let mut written: Vec<Option<Value<Unknown>>> = vec![None; scope.len()];
+    let mut taken = vec![false; scope.len()];
+    let mut work: Vec<Value<Unknown>> = std::iter::once(goal)
         .chain(values.iter().copied())
         .chain(types.iter().copied())
         .collect();
-    let mut locals = Vec::new();
-    // A local's type reads only those before it: from the innermost out,
-    // each local taken adds its type to what is read.
-    for position in (0..check.run().scope.len()).rev() {
-        let Value::Local(local) = check.run().scope[position].local else {
-            continue;
-        };
-        let mut named = false;
-        for value in &read {
-            if check.names_any(*value, &[local])? {
-                named = true;
-                break;
+    while let Some(value) = work.pop() {
+        for position in 0..scope.len() {
+            if taken[position] || !check.names_any(value, &[scope[position]])? {
+                continue;
+            }
+            taken[position] = true;
+            let local = scope[position];
+            let type_ = check.local_type(local);
+            work.push(type_);
+            // A proof is read by its type alone, so it is a binder
+            // whatever its value.
+            let proof = matches!(check.is_proposition(type_), Ok(true));
+            if let Some(defined) = check.local_value(local)
+                && !proof
+            {
+                written[position] = Some(defined);
+                work.push(defined);
             }
         }
-        if named {
-            locals.push(local);
-            read.push(check.local_type(local));
-        }
     }
-    locals.reverse();
-    Ok(locals)
+    let binders: Vec<usize> = (0..scope.len())
+        .filter(|&position| taken[position] && written[position].is_none())
+        .collect();
+    // The binders each binder's type reads, through the values written.
+    let mut after: Vec<Vec<usize>> = Vec::with_capacity(binders.len());
+    for &binder in &binders {
+        let mut reads = Vec::new();
+        let mut seen = vec![false; scope.len()];
+        let mut work = vec![check.local_type(scope[binder])];
+        while let Some(value) = work.pop() {
+            for position in 0..scope.len() {
+                if seen[position] || !taken[position] || position == binder {
+                    continue;
+                }
+                if !check.names_any(value, &[scope[position]])? {
+                    continue;
+                }
+                seen[position] = true;
+                match written[position] {
+                    Some(defined) => work.push(defined),
+                    None => reads.push(position),
+                }
+            }
+        }
+        after.push(reads);
+    }
+    // Each binder once those it reads are placed, the first in the scope
+    // first.
+    let mut placed = vec![false; scope.len()];
+    let mut order = Vec::with_capacity(binders.len());
+    while order.len() < binders.len() {
+        let next = (0..binders.len())
+            .find(|&at| !placed[binders[at]] && after[at].iter().all(|&position| placed[position]))
+            .or_else(|| (0..binders.len()).find(|&at| !placed[binders[at]]));
+        let Some(at) = next else { break };
+        placed[binders[at]] = true;
+        order.push(scope[binders[at]]);
+    }
+    Ok(order)
 }
 
 /// The places of the hypotheses whose statements a certificate names,
