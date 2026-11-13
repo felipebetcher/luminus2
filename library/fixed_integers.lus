@@ -845,7 +845,7 @@ public external difference_with_borrow: function (
 ) -> (
     difference: FixedInteger(.Unsigned, width),
     borrow_out: FixedInteger(.Unsigned, width),
-    same: difference + { b + borrow } == a + borrow_out * power_of_two(bits(width)),
+    same: difference + b + borrow == a + borrow_out * power_of_two(bits(width)),
 );
 
 // ---- Conversions -----------------------------------------------------------
