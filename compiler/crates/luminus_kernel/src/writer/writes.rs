@@ -443,7 +443,14 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Import::Imported(import) => {
                 let (block, _) = self.run.imported(import);
                 match block.has_levels() {
-                    true => Some(self.new_site()?),
+                    // No term is written for the mention, so the block
+                    // is told what its site mentions: a value read
+                    // through it is written back by the path of the site.
+                    true => {
+                        let site = self.new_site()?;
+                        self.run.writing().builder.mention_read_at(site, import);
+                        Some(site)
+                    }
                     false => None,
                 }
             }
@@ -559,7 +566,14 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             Import::Imported(import) => {
                 let (block, _) = self.run.imported(import);
                 match block.has_levels() {
-                    true => Some(self.new_site()?),
+                    // No term is written for the mention, so the block
+                    // is told what its site mentions: a value read
+                    // through it is written back by the path of the site.
+                    true => {
+                        let site = self.new_site()?;
+                        self.run.writing().builder.mention_read_at(site, import);
+                        Some(site)
+                    }
                     false => None,
                 }
             }

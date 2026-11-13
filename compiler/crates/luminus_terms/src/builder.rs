@@ -477,6 +477,14 @@ impl TermBuilder {
         self.at(variable.level)
     }
 
+    /// States that a site of the block mentions a member of another
+    /// block, where a mention is read at the site with no term written
+    /// for it: a value a proposer offers (`luminus_kernel`,
+    /// `member_applied`), which may be written back through the site.
+    pub fn mention_read_at(&mut self, site: Site, import: Import) {
+        self.store.mention_at(site.0.word(), import);
+    }
+
     pub fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
         let site = site.map_or(0, |site| site.0.word());
         if let (Target::Imported(import), true) = (target, site != 0) {
