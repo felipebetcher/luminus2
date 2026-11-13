@@ -11,3 +11,9 @@ unsigned_is_its_natural = function (x: u8) -> integer(x) == .NonNegative(natural
 
 // Nothing is stated past the bounds.
 not_below_255 = function (x: u8) -> natural(x) < 255 { _ }; //~ ERROR LUS3001
+
+// Of two values of one fixed integer type, an equality and its negation
+// are facts of their numbers (proofs.md, Hypotheses the checker makes).
+apart = function (x: u8, y: u8, differ: x != y, at_most: natural(x) <= natural(y)) -> natural(x) < natural(y) { _ };
+apart_signed = function (x: i8, y: i8, differ: x != y, at_most: integer(x) <= integer(y)) -> integer(x) < integer(y) { _ };
+at_a_literal = function (x: u8, same: x == 3) -> natural(x) + 1 == 4 { _ };

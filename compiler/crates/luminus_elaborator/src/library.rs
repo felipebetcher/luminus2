@@ -89,6 +89,13 @@ names! {
     IntegerRangeLow = "integer_range_low",
     IntegerRangeHigh = "integer_range_high",
     IntegerNatural = "integer_natural",
+    // The facts the checker makes of two values of a fixed integer type.
+    DifferingUnsigned = "differing_unsigned_have_differing_naturals",
+    DifferingValues = "differing_values_have_differing_integers",
+    NotDifferingUnsigned = "not_differing_unsigned_are_equal_naturals",
+    NotDifferingValues = "not_differing_values_are_equal_integers",
+    EqualUnsigned = "equal_unsigned_have_equal_naturals",
+    EqualValues = "equal_values_have_equal_integers",
     // What the checker writes for a form of the language.
     Not = "Not",
     Replicate = "replicate",

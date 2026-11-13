@@ -195,6 +195,47 @@ public not_differing_values_are_equal_integers = function (
     }
 };
 
+// The hypotheses the checker makes of two values of a fixed integer type
+// (proofs.md, Hypotheses the checker makes): two that differ are of two
+// numbers, resting on integer_injective, and two that are equal of one.
+public differing_unsigned_have_differing_naturals = function (
+    width: Width = _,
+    a: FixedInteger(.Unsigned, width),
+    b: FixedInteger(.Unsigned, width),
+    differ: a != b,
+) -> natural(a) != natural(b) {
+    function (same) { differ(equal_naturals_give_equal_unsigned(a, b, same)) }
+};
+
+public differing_values_have_differing_integers = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    differ: a != b,
+) -> integer(a) != integer(b) {
+    function (same) { differ(integer_injective(same)) }
+};
+
+public equal_unsigned_have_equal_naturals = function (
+    width: Width = _,
+    a: FixedInteger(.Unsigned, width),
+    b: FixedInteger(.Unsigned, width),
+    same: a == b,
+) -> natural(a) == natural(b) {
+    congruence(function (x) { natural(x) }, same)
+};
+
+public equal_values_have_equal_integers = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    same: a == b,
+) -> integer(a) == integer(b) {
+    congruence(function (x) { integer(x) }, same)
+};
+
 // An Integer at least zero is one Natural: two that are equal are of equal numbers.
 public equal_nonnegatives_give_equal_naturals = function (x: Natural = _, y: Natural = _, same: Integer.NonNegative(x) == Integer.NonNegative(y)) -> x == y {
     congruence(function (v) { magnitude(v) }, same)

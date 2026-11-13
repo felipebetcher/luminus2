@@ -103,6 +103,30 @@ pub struct Reading<U> {
     pub unknowns: Vec<StandsFor<U>>,
 }
 
+/// How a hypothesis relates two values of a fixed integer type.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Relation {
+    /// `a == b`.
+    Equal,
+    /// `Not(a == b)`.
+    Differ,
+    /// `Not(Not(a == b))`.
+    NotDiffer,
+}
+
+/// A hypothesis of two values of a fixed integer type: how it relates
+/// them, the sign and the width of their type, the two values, and
+/// whether exactly one of them is a literal.
+#[derive(Clone, Copy, Debug)]
+pub struct FixedRelation<U> {
+    pub relation: Relation,
+    pub sign: Value<U>,
+    pub width: Value<U>,
+    pub left: Value<U>,
+    pub right: Value<U>,
+    pub one_literal: bool,
+}
+
 /// What the reading of a value met: an unknown of whoever runs the
 /// rules, so the value is not read.
 pub(crate) struct Unread;
@@ -385,6 +409,113 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             differences: reader.differences,
             guarded: reader.guarded,
             unknowns: reader.unknowns,
+        }))
+    }
+
+    /// What a hypothesis says of two values of a fixed integer type, for
+    /// the hypotheses the checker makes of it (`language/proofs.md`,
+    /// Hypotheses the checker makes, group 1): an `Equal`, its negation,
+    /// or the negation of that, with the sign, the width and the two
+    /// sides. None for any other type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn fixed_relation(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<FixedRelation<R::Unknown>>, Wrong> {
+        let mut negations = 0;
+        let mut at = type_;
+        loop {
+            if let Some(found) = self.fixed_equal(at)? {
+                let relation = match negations {
+                    0 => Relation::Equal,
+                    1 => Relation::Differ,
+                    2 => Relation::NotDiffer,
+                    _ => return Ok(None),
+                };
+                return Ok(Some(FixedRelation { relation, ..found }));
+            }
+            match self.negated(at)? {
+                Some(inner) if negations < 2 => {
+                    negations += 1;
+                    at = inner;
+                }
+                _ => return Ok(None),
+            }
+        }
+    }
+
+    /// `P` of a function type from one `P` to `Empty`.
+    fn negated(&mut self, type_: Value<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.count() != 1 {
+            return Ok(None);
+        }
+        let binder = self.parameter(&telescope)?;
+        self.bind(&mut telescope)?;
+        let result = self.result(&telescope)?;
+        let Value::Rigid(rigid) = self.weak_head(result)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        Ok(matches!(self.known_name(node.global), Some(Known::Empty)).then_some(binder))
+    }
+
+    /// An `Equal` of two values of a fixed integer type.
+    fn fixed_equal(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<FixedRelation<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let (Some(Known::Equal { .. }), Some(arguments)) =
+            (self.known_name(node.global), node.arguments)
+        else {
+            return Ok(None);
+        };
+        if arguments.count != 3 {
+            return Ok(None);
+        }
+        let argument = |check: &Self, at: u32| {
+            check
+                .state
+                .region
+                .value(arguments.start + at)
+                .ok_or(Wrong::Malformed)
+        };
+        let (of, left, right) = (argument(self, 0)?, argument(self, 1)?, argument(self, 2)?);
+        let Value::Rigid(former) = self.weak_head(of)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[former.0];
+        let (Some(Known::FixedInteger { .. }), Some(keys)) =
+            (self.known_name(former.global), former.arguments)
+        else {
+            return Ok(None);
+        };
+        let key = |check: &Self, at: u32| {
+            check
+                .state
+                .region
+                .value(keys.start + at)
+                .ok_or(Wrong::Malformed)
+        };
+        let left_literal = matches!(self.state.force(&self.run, left)?, Value::Literal(_));
+        let right_literal = matches!(self.state.force(&self.run, right)?, Value::Literal(_));
+        Ok(Some(FixedRelation {
+            relation: Relation::Equal,
+            sign: key(self, 0)?,
+            width: key(self, 1)?,
+            left,
+            right,
+            one_literal: left_literal != right_literal,
         }))
     }
 

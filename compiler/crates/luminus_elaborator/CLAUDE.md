@@ -208,7 +208,8 @@ default, whose type is a goal the kernel's reading decides, is read with
 every hypothesis in scope. `luminus_decide` searches the problem. On a
 refutation the unknown is the `decided` term of the hypotheses the
 certificate names, read and searched again alone (the hypotheses of
-the scope, then the built-in facts of each `natural(x)` and `integer(x)`
+the scope, what the checker makes of an equality of fixed integers among
+them, `of_fixed_values`, then the built-in facts of each `natural(x)` and `integer(x)`
 the first reading met as atoms, each a call of the lemma of
 `fixed_integers.lus` at the atom's own arguments, `built_in`), closed over the locals
 with no value they and the goal read, and read where the unknown

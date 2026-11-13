@@ -642,10 +642,11 @@ halves as guarded facts, the functions of numbers stated `Interpreted`, quotient
 remainders by a literal and by a term, the minimum and the maximum of
 the `Integer` in their cases, the facts of products as a step of the
 certificate, and records of facts. The built-in facts of the fixed
-integers are hypotheses the checker writes into the term, calls of the
-lemmas, which the rule types as any other. Not there yet: a guard
-multiplied by a factor, the rational sort, and the hypotheses the
-checker makes of an equality of fixed integers (phase 18).
+integers and the hypotheses the checker makes of their equalities are
+hypotheses it writes into the term, calls of lemmas, which the rule
+types as any other. Not there yet: a guard multiplied by a factor, the
+rational sort, and the hypotheses the checker makes by the closure of
+decided equality (phase 19).
 Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
 form and an equation read through `pattern` at a signed type, which
 stay stuck; floats, addresses and arrays, with their rows.

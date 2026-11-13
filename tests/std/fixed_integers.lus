@@ -78,6 +78,18 @@ public external integer_range_low: function (sign: Sign = _, width: Width = _, x
 public external integer_range_high: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
     -> x < range_high(sign, width);
 
+// Two integers of one type with the same value are the same integer. With it
+// the `.No` branch of `==` is a fact about numbers: a hole reads Not(Eq(a, b))
+// as "the values differ" (lang.md 3.1). Without it a loop that runs while
+// index != count has nothing to show that it ends.
+public external integer_injective: function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width) = _,
+    b: FixedInteger(sign, width) = _,
+    same: integer(a) == integer(b),
+) -> a == b;
+
 // One more than n is its successor: the sum of Natural counts down its first operand.
 sum_with_one_is_successor = function (n: Natural = _) -> n + 1 == Natural.Successor(n) {
     match n {
@@ -97,6 +109,58 @@ public unsigned_value_is_below_power_of_two = function (width: Width = _, x: Fix
         equal = integer_natural(x),
     );
     cast(Family = function (k) { k <= power_of_two(bits(width)) }, value = below, equal = sum_with_one_is_successor(n = x))
+};
+
+// integer_injective over nat on an unsigned type: two equal numbers are two equal
+// values, by integer_natural.
+public equal_naturals_give_equal_unsigned = function (
+    width: Width = _,
+    a: FixedInteger(.Unsigned, width),
+    b: FixedInteger(.Unsigned, width),
+    same: natural(a) == natural(b),
+) -> a == b {
+    integer_injective(transitivity(transitivity(integer_natural(a), congruence(function (n) { Integer.NonNegative(n) }, same)), symmetry(integer_natural(b))))
+};
+
+// The hypotheses the checker makes of two values of a fixed integer type
+// (proofs.md, Hypotheses the checker makes): two that differ are of two
+// numbers, resting on integer_injective, and two that are equal of one.
+public differing_unsigned_have_differing_naturals = function (
+    width: Width = _,
+    a: FixedInteger(.Unsigned, width),
+    b: FixedInteger(.Unsigned, width),
+    differ: a != b,
+) -> natural(a) != natural(b) {
+    function (same) { differ(equal_naturals_give_equal_unsigned(a, b, same)) }
+};
+
+public differing_values_have_differing_integers = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    differ: a != b,
+) -> integer(a) != integer(b) {
+    function (same) { differ(integer_injective(same)) }
+};
+
+public equal_unsigned_have_equal_naturals = function (
+    width: Width = _,
+    a: FixedInteger(.Unsigned, width),
+    b: FixedInteger(.Unsigned, width),
+    same: a == b,
+) -> natural(a) == natural(b) {
+    congruence(function (x) { natural(x) }, same)
+};
+
+public equal_values_have_equal_integers = function (
+    sign: Sign = _,
+    width: Width = _,
+    a: FixedInteger(sign, width),
+    b: FixedInteger(sign, width),
+    same: a == b,
+) -> integer(a) == integer(b) {
+    congruence(function (x) { integer(x) }, same)
 };
 
 

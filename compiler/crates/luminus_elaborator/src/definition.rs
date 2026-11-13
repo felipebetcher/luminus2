@@ -871,6 +871,12 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::IntegerRangeLow
         | Name::IntegerRangeHigh
         | Name::IntegerNatural
+        | Name::DifferingUnsigned
+        | Name::DifferingValues
+        | Name::NotDifferingUnsigned
+        | Name::NotDifferingValues
+        | Name::EqualUnsigned
+        | Name::EqualValues
         | Name::Not
         | Name::Replicate
         | Name::NaturalDifference
