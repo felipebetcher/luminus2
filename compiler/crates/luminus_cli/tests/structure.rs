@@ -450,13 +450,21 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/arithmetic.rs",
-        &["ADD", "DIVIDE", "SPLIT", "USE", "DIFFER", "END", "MULTIPLY"],
+        &[
+            "ADD", "DIVIDE", "SPLIT", "USE", "DIFFER", "END", "MULTIPLY", "PRODUCT",
+        ],
         "the tags of a step of a certificate, in its first word",
     ),
     (
         "luminus_kernel/src/rules/reading.rs",
         &["TRUNCATED", "HALF", "QUOTIENT", "REMAINDER", "CASES"],
         "which call a reading made an unknown of, in the key of the calls read",
+    ),
+    (
+        "luminus_decide/src/products.rs",
+        &["DIVIDED"],
+        "a bound: the factors of a product whose proper divisors are taken, two to that many \
+         facts; past it a product brings none, and a goal it decided is LUS3008",
     ),
     (
         "luminus_elaborator/src/decided.rs",

@@ -518,7 +518,7 @@ fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
                 fact(left, &mut note);
                 fact(right, &mut note);
             }
-            Step::Split { .. } => {}
+            Step::Split { .. } | Step::Product { .. } => {}
         }
     }
     used.sort_unstable();

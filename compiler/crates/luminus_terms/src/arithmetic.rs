@@ -267,6 +267,16 @@ impl Products {
         unknown
     }
 
+    /// Numbers a product of factors, each an unknown that is no product,
+    /// two or more, sorted: none where they are not.
+    pub fn introduce(&mut self, factors: &[u32]) -> Option<u32> {
+        let sorted = factors.windows(2).all(|pair| pair[0] <= pair[1]);
+        let plain = factors
+            .iter()
+            .all(|factor| *factor < self.unknowns && !self.factors.contains_key(factor));
+        (factors.len() >= 2 && sorted && plain).then(|| self.unknown(factors.to_vec()))
+    }
+
     /// Two forms multiplied out.
     pub fn multiplied(&mut self, left: &Form, right: &Form) -> Form {
         let mut terms: Vec<(u32, Integer)> = Vec::new();
@@ -337,6 +347,10 @@ pub enum Step {
     /// stands for is a new unknown, numbered after those of the problem
     /// in the order the certificate first meets it.
     Multiply { left: FactRef, right: FactRef },
+    /// Numbers the unknown of a product of unknowns, none of them a
+    /// product, where the problem has none for it: it derives no fact,
+    /// and states what a product met later is numbered.
+    Product { factors: Vec<u32> },
 }
 
 impl Step {
@@ -346,7 +360,11 @@ impl Step {
         match self {
             Self::Split { .. } | Self::Differ { .. } => 2,
             Self::End { .. } => 0,
-            Self::Add { .. } | Self::Divide { .. } | Self::Use { .. } | Self::Multiply { .. } => 1,
+            Self::Add { .. }
+            | Self::Divide { .. }
+            | Self::Use { .. }
+            | Self::Multiply { .. }
+            | Self::Product { .. } => 1,
         }
     }
 }
@@ -365,6 +383,7 @@ const USE: u32 = 3;
 const DIFFER: u32 = 4;
 const END: u32 = 5;
 const MULTIPLY: u32 = 6;
+const PRODUCT: u32 = 7;
 
 fn push_integer(words: &mut Vec<u32>, value: &Integer) {
     let (negative, magnitude) = value.parts();
@@ -500,6 +519,11 @@ impl Certificate {
                     push_fact(&mut words, *left);
                     push_fact(&mut words, *right);
                 }
+                Step::Product { factors } => {
+                    words.push(PRODUCT);
+                    words.push(factors.len() as u32);
+                    words.extend(factors);
+                }
             }
         }
         words
@@ -546,6 +570,14 @@ impl Certificate {
                     left: read.fact()?,
                     right: read.fact()?,
                 },
+                PRODUCT => {
+                    let count = read.count()?;
+                    let mut factors = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        factors.push(read.word()?);
+                    }
+                    Step::Product { factors }
+                }
                 _ => return None,
             });
         }

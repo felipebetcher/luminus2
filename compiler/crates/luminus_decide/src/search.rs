@@ -79,12 +79,12 @@ enum Whole {
 /// searched again (`products.rs`).
 #[must_use]
 pub fn decide(problem: &Problem, budget: u64) -> Answer {
-    match searched(problem, budget) {
+    match searched(problem, budget, &[]) {
         Answer::Holds(values) if crate::products::broken(problem, &values) => {
             let Some(with) = crate::products::stated(problem) else {
                 return Answer::Holds(values);
             };
-            match searched(&with.problem, budget) {
+            match searched(&with.problem, budget, &with.guards) {
                 Answer::Refuted(certificate) => {
                     Answer::Refuted(cut(problem, with.certificate(problem, certificate)))
                 }
@@ -99,9 +99,13 @@ pub fn decide(problem: &Problem, budget: u64) -> Answer {
     }
 }
 
-/// Searches a problem as it is.
-fn searched(problem: &Problem, budget: u64) -> Answer {
+/// Searches a problem as it is. The guarded facts from
+/// `problem.guarded.len() - guards.len()` on are products of a guard and a
+/// divisor (`products.rs`), each with the unknown of its divisor: one is
+/// used by multiplying the fact in hand for its guard.
+fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
     let mut search = Search {
+        guards,
         problem,
         tableau: Tableau::new(problem.unknowns),
         derived: Vec::new(),
@@ -149,6 +153,8 @@ fn searched(problem: &Problem, budget: u64) -> Answer {
 
 struct Search<'p> {
     problem: &'p Problem,
+    /// The divisor of each product of a guard, the last guarded facts.
+    guards: &'p [u32],
     tableau: Tableau,
     /// The facts derived on the path, as the certificate numbers them.
     derived: Vec<Form>,
@@ -207,6 +213,16 @@ impl Search<'_> {
                     }
                 }
             }
+            let products_from = self.problem.guarded.len() - self.guards.len();
+            if let (Some(&divisor), [fact], [term]) = (
+                index
+                    .checked_sub(products_from)
+                    .and_then(|at| self.guards.get(at)),
+                given.as_slice(),
+                guarded.terms.as_slice(),
+            ) {
+                return self.guard_times(*fact, &guarded.guards[0], divisor, term);
+            }
             self.steps.push(Step::Use {
                 guarded: index as u32,
                 guards: given,
@@ -258,6 +274,41 @@ impl Search<'_> {
             Reduced::Split(form, at) => Whole::Split(form, at),
             Reduced::Point(values) => Whole::Values(values),
             Reduced::Stopped => Whole::Stopped,
+        }
+    }
+
+    /// The product of a guard and a divisor, where the guard holds: the
+    /// fact in hand for the guard times the divisor, and the divisor times
+    /// what the guard's constant is above the fact's, which sum to the
+    /// guard times the divisor, `term`.
+    fn guard_times(&mut self, fact: FactRef, guard: &Form, divisor: u32, term: &Form) -> Next {
+        let below = guard.constant.minus(&self.constant_of(fact));
+        self.steps.push(Step::Multiply {
+            left: fact,
+            right: FactRef::NonNegative(divisor),
+        });
+        let multiplied = term.plus(&Form::unknown(divisor).times(&below.negated()));
+        self.derived.push(multiplied);
+        if below.is_positive() {
+            let at = FactRef::Derived(self.derived.len() as u32 - 1);
+            self.steps.push(Step::Add {
+                parts: vec![(at, Integer::ONE), (FactRef::NonNegative(divisor), below)],
+            });
+            self.derived.push(term.clone());
+        }
+        let reason = FactRef::Derived(self.derived.len() as u32 - 1);
+        match self.tableau.assert(term, reason) {
+            Some(conflict) => Next::Conflict(conflict),
+            None => Next::Made,
+        }
+    }
+
+    /// The constant of a fact in hand.
+    fn constant_of(&self, fact: FactRef) -> Integer {
+        match fact {
+            FactRef::Problem(index) => self.problem.facts[index as usize].constant.clone(),
+            FactRef::Derived(index) => self.derived[index as usize].constant.clone(),
+            FactRef::NonNegative(_) => Integer::ZERO,
         }
     }
 
@@ -375,7 +426,7 @@ fn derives(problem: &Problem, step: &Step) -> usize {
             .guarded
             .get(*guarded as usize)
             .map_or(0, |guarded| guarded.terms.len()),
-        Step::Split { .. } | Step::Differ { .. } | Step::End { .. } => 0,
+        Step::Split { .. } | Step::Differ { .. } | Step::End { .. } | Step::Product { .. } => 0,
     }
 }
 
@@ -386,7 +437,7 @@ fn names(step: &Step) -> Vec<FactRef> {
         Step::Divide { fact, .. } | Step::End { fact } => vec![*fact],
         Step::Use { guards, .. } => guards.clone(),
         Step::Multiply { left, right } => vec![*left, *right],
-        Step::Split { .. } | Step::Differ { .. } => Vec::new(),
+        Step::Split { .. } | Step::Differ { .. } | Step::Product { .. } => Vec::new(),
     }
 }
 
@@ -446,7 +497,7 @@ fn read(problem: &Problem, steps: &[Step]) -> (Vec<bool>, Vec<[bool; 2]>) {
         }
         // A product of facts stays, read or not: the new unknowns of
         // those after it are numbered in the order the products are met.
-        if matches!(step, Step::Multiply { .. }) {
+        if matches!(step, Step::Multiply { .. } | Step::Product { .. }) {
             derived_read[at] = true;
         }
     }

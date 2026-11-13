@@ -16,6 +16,8 @@
 //!   most the guard's says the guard is at least zero.
 //! - `Differ`: a whole `t` that is not zero is at least one or at most
 //!   minus one.
+//! - `Product`: names the unknown of a product of unknowns, which any
+//!   natural values give the product they stand for.
 //! - `Multiply`: a product of two numbers at least zero is at least zero.
 //!   Its terms are multiplied out over the factors of each product, and
 //!   each product of two unknowns or more is the unknown the problem
@@ -127,6 +129,9 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                     }
                 }
                 derived.extend(guarded.terms.iter().cloned());
+            }
+            Step::Product { factors } => {
+                products.introduce(factors).ok_or(Unrefuted::NoSuchFact)?;
             }
             Step::Multiply { left, right } => {
                 let left = fact_of(problem, &products, &derived, *left)?;

@@ -5,21 +5,28 @@
 //! zero. The set is read off the problem, not off the search:
 //!
 //! - each fact that names a product or one of its factors, times each
-//!   factor of the product;
+//!   proper divisor of the product: each part of its factors but none
+//!   and all, itself a product where it has two factors or more;
+//! - each guard of a guarded fact that names a product or a factor, times
+//!   each proper divisor: a guarded fact, where the guard holds, of the
+//!   guard times the divisor, which the search uses by multiplying the
+//!   fact in hand for the guard (`search.rs`, `guard_times`);
 //! - for each product, each bound of one factor times each bound of
-//!   another, a bound being a fact over one atom, of one unknown or of
-//!   the two of an integer, with no product in it, or a factor at least
-//!   zero.
+//!   another, a bound being a fact over one atom, of one unknown or of the
+//!   two of an integer, with no product in it, or a factor at least zero.
 //!
 //! It is the product of pairs of hypotheses of Rocq's `nia` and Lean's
-//! `nlinarith`, cut to the pairs a product joins. Each fact is a
-//! `Multiply` of the certificate, at its root, so every branch reads it.
+//! `nlinarith`, cut to what a product joins. The certificate names each
+//! product these bring at its root, in one order (`Product`), then
+//! derives each fact as a `Multiply`, so every branch reads it and the
+//! kernel numbers the products as the search did.
 //!
-//! Time: O(the products times the facts that name their factors,
-//! squared), each a product of two forms. Space: those facts.
+//! Time: O(the products times their proper divisors times the facts and
+//! guards that name their factors, and the bounds of two factors
+//! multiplied), each a product of two forms. Space: those facts.
 
 use luminus_structures::Integer;
-use luminus_terms::arithmetic::{Certificate, FactRef, Form, Problem, Products, Step};
+use luminus_terms::arithmetic::{Certificate, FactRef, Form, Guarded, Problem, Products, Step};
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
@@ -33,15 +40,50 @@ pub(crate) fn broken(problem: &Problem, values: &[Integer]) -> bool {
     })
 }
 
-/// The problem with the facts of its products, and the products of facts
-/// they are, in the order the certificate derives them.
+/// The problem with the facts of its products; the products of facts
+/// derived at the root, in order; the products the certificate names
+/// first; and, for each product of a guard the problem ends with, the
+/// unknown of its divisor.
 pub(crate) struct Stated {
     pub(crate) problem: Problem,
     multiplied: Vec<(FactRef, FactRef)>,
+    named: Vec<Vec<u32>>,
+    pub(crate) guards: Vec<u32>,
+}
+
+/// The most factors of a product whose proper divisors are taken: a
+/// bound of the run, past which a product brings no divisor fact.
+const DIVIDED: usize = 8;
+
+/// The proper divisors of a product, each a factor or the unknown of a
+/// product of factors, the latter numbered in `table`: each part of the
+/// factors but none and all, once. O(2 to the number of factors).
+fn divisors(table: &mut Products, factors: &[u32]) -> Vec<u32> {
+    let count = factors.len();
+    if count > DIVIDED {
+        return Vec::new();
+    }
+    let mut found: Vec<Vec<u32>> = Vec::new();
+    for mask in 1..(1u32 << count) - 1 {
+        let part: Vec<u32> = (0..count)
+            .filter(|at| mask & (1 << at) != 0)
+            .map(|at| factors[at])
+            .collect();
+        if !found.contains(&part) {
+            found.push(part);
+        }
+    }
+    found
+        .into_iter()
+        .map(|part| match part.as_slice() {
+            [one] => *one,
+            _ => table.unknown(part),
+        })
+        .collect()
 }
 
 /// The facts of the products of a problem; none where it has no product
-/// or no fact to multiply.
+/// or nothing to multiply.
 pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
     let mut table = Products::of(problem)?;
     let names = |form: &Form, unknown: u32| form.terms.iter().any(|(of, _)| *of == unknown);
@@ -52,20 +94,33 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
             pairs.push(pair);
         }
     };
+    let mut guarded: Vec<(Form, u32)> = Vec::new();
     for (product, factors) in &problem.products {
-        let mut distinct = factors.clone();
-        distinct.dedup();
-        // A fact that names the product or a factor, times each factor.
+        let joins = |form: &Form| {
+            names(form, *product) || factors.iter().any(|factor| names(form, *factor))
+        };
+        let divisors = divisors(&mut table, factors);
         for (index, fact) in problem.facts.iter().enumerate() {
-            if names(fact, *product) || distinct.iter().any(|factor| names(fact, *factor)) {
-                for factor in &distinct {
+            if joins(fact) {
+                for divisor in &divisors {
                     add(
                         (
                             FactRef::Problem(index as u32),
-                            FactRef::NonNegative(*factor),
+                            FactRef::NonNegative(*divisor),
                         ),
                         &mut pairs,
                     );
+                }
+            }
+        }
+        for of in &problem.guarded {
+            for guard in &of.guards {
+                if joins(guard) {
+                    for divisor in &divisors {
+                        if !guarded.contains(&(guard.clone(), *divisor)) {
+                            guarded.push((guard.clone(), *divisor));
+                        }
+                    }
                 }
             }
         }
@@ -93,34 +148,48 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
             }
         }
     }
-    if pairs.is_empty() {
+    if pairs.is_empty() && guarded.is_empty() {
         return None;
     }
-    let mut extended = problem.clone();
     let fact_of = |fact: FactRef| match fact {
         FactRef::Problem(index) => problem.facts[index as usize].clone(),
         FactRef::NonNegative(unknown) => Form::unknown(unknown),
         FactRef::Derived(_) => Form::default(),
     };
+    let mut extended = problem.clone();
     for (left, right) in &pairs {
         extended
             .facts
             .push(table.multiplied(&fact_of(*left), &fact_of(*right)));
     }
+    let mut guards = Vec::with_capacity(guarded.len());
+    for (guard, divisor) in &guarded {
+        let term = table.multiplied(guard, &Form::unknown(*divisor));
+        extended.guarded.push(Guarded {
+            guards: vec![guard.clone()],
+            terms: vec![term],
+        });
+        guards.push(*divisor);
+    }
+    let mut named = Vec::new();
     for unknown in problem.unknowns..table.unknowns {
-        extended.products.push((unknown, table.factors_of(unknown)));
+        let factors = table.factors_of(unknown);
+        extended.products.push((unknown, factors.clone()));
+        named.push(factors);
     }
     extended.unknowns = table.unknowns;
     Some(Stated {
         problem: extended,
         multiplied: pairs,
+        named,
+        guards,
     })
 }
 
 impl Stated {
     /// A certificate of the problem with the facts of its products, as
-    /// one of the problem: those facts derived first, at the root, and
-    /// each fact named renumbered.
+    /// one of the problem: the products it brings named first, then those
+    /// facts derived at the root, and each fact named renumbered.
     pub(crate) fn certificate(&self, problem: &Problem, found: Certificate) -> Certificate {
         let before = problem.facts.len() as u32;
         let made = self.multiplied.len() as u32;
@@ -130,13 +199,16 @@ impl Stated {
             other => other,
         };
         let mut steps: Vec<Step> = self
-            .multiplied
+            .named
             .iter()
-            .map(|(left, right)| Step::Multiply {
-                left: *left,
-                right: *right,
+            .map(|factors| Step::Product {
+                factors: factors.clone(),
             })
             .collect();
+        steps.extend(self.multiplied.iter().map(|(left, right)| Step::Multiply {
+            left: *left,
+            right: *right,
+        }));
         for step in found.steps {
             steps.push(match step {
                 Step::Add { parts } => Step::Add {
@@ -158,7 +230,7 @@ impl Stated {
                     left: rename(left),
                     right: rename(right),
                 },
-                other @ (Step::Split { .. } | Step::Differ { .. }) => other,
+                other @ (Step::Split { .. } | Step::Differ { .. } | Step::Product { .. }) => other,
             });
         }
         Certificate { steps }

@@ -649,10 +649,10 @@ goal forms, sums, products as monomials, truncated differences and
 halves as guarded facts, the functions of numbers stated `Interpreted`, quotients and
 remainders by a literal and by a term, the minimum and the maximum of
 the `Integer` in their cases, the facts of products as a step of the
-certificate, and records of facts. The built-in facts of the fixed
+certificate with the products it names first, and records of facts.
+The built-in facts of the fixed
 integers and the hypotheses the checker makes of their equalities are
 hypotheses it writes into the term, calls of lemmas, which the rule
-types as any other. Not there yet: a guard multiplied by a factor, the
-rational sort, and the hypotheses the checker makes by the closure of
+types as any other. Not there yet: the rational sort, and the hypotheses the checker makes by the closure of
 decided equality (phase 19).
 Not there yet: floats, addresses and arrays, with their rows.

@@ -115,10 +115,6 @@ by the kernel and the elaborator, and how a test runs.
       checker writes, whose calls owe `m' < m`, a decided hole. The call
       at `library/prelude.lus` 1703 is LUS5001: `self` inside the lambda
       there is read against the lambda's binders.
-    - Of the facts of products, a guard times a factor and a fact times a
-      divisor of two factors or more (`proofs.md`, The facts of
-      products); the search multiplies facts by single factors and the
-      bounds of two factors.
     - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
       goal fails, and it is the library's: `b + borrow` can overflow at
       `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008: it

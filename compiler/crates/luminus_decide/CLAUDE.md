@@ -14,10 +14,12 @@ into the problem and checks the certificate (`luminus_terms`,
   the certificate in preorder as it goes. Then `cut` drops the steps no
   end reads.
 - `products`: where the values found give a product another value than
-  that of its factors, the facts of products, each a product of two facts
-  read off the problem, are derived at the root as `Multiply` steps and
-  the problem is searched once more. A product of facts is never cut,
-  since the new unknowns it brings are numbered in the order met.
+  that of its factors, the facts of products, read off the problem, are
+  derived at the root as `Multiply` steps after `Product` steps that name
+  every product they bring, and the problem is searched once more. A
+  guard times a divisor is a guarded fact of the problem searched, which
+  the search uses by multiplying the fact in hand for the guard. Neither
+  step is cut.
 - `bounded`: where values are not whole, the split that makes branch
   and bound end, on a direction the facts bound (Bromberger's reduction
   to the bounded directions of the recession cone), or a whole point of
