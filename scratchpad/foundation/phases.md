@@ -110,22 +110,11 @@ by the kernel and the elaborator, and how a test runs.
 19. Done. Decided equality, equal types, no size. `proofs.md`.
     `phase-19.md` beside this file holds what was built.
 
-20. Two shapes of phase 19, and `Part` and `Rational`. The plan is in
-    `phase-20.md` beside this file. `Valid` moved to phase 23a: it reads
-    layouts, `Filled`, addresses and arrays, which phases 22 and 23 build.
+20. Done. Two shapes of phase 19, `Part` and `Rational`, and how a part
+    is written. `phase-20.md` beside this file holds what was built.
+    `Valid` moved to phase 23a: it reads layouts, `Filled`, addresses and
+    arrays, which phases 22 and 23 build.
 
-    Owes:
-
-    - First, two shapes phase 19 met that only a check catches today. A
-      site paired with another block's reading, twice (`b323d7a`,
-      `71869c7`): only `instance_under` in the kernel refuses it. Make a
-      mention hold its reading in a form that cannot be paired with
-      another block's site. And an unknown's scope that a stage had to be
-      told (`unify.rs`, `in_own_scope`): make an unknown carry the scope
-      it was made in, so a stage cannot read another.
-    - `Part` and `Rational` read by rule (phase 18's parts D2 and D3).
-      The ratio lemmas of `memory.lus` (342, 410) they waited on are
-      admitted since phase 19. The design is in `phase-18.md`.
 21. Depth, `Splits`, `Objective`. `proofs.md`.
 
     Owes:
