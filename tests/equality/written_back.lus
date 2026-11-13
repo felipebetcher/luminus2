@@ -77,3 +77,24 @@ taken = function (n: Natural, at: half(n) == 3) -> Natural {
     );
     n
 };
+
+// A mention read through a mention with no site, as `Natural` read in the
+// reading of `Equal` that the branch's hypothesis states, is written back
+// with no site: the site of the reading it stands under is of another
+// block.
+size = function (n: Natural) -> Natural {
+    match natural_total_quotient(n, 2) {
+        .Zero { n }
+        .Successor(_) { 1 }
+    }
+};
+
+read_through = function (m: Natural) -> Natural {
+    match size(m) {
+        .Zero { 0 }
+        .Successor(_) {
+            some: 1 <= size(m) = _;
+            1
+        }
+    }
+};

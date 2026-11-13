@@ -9,7 +9,8 @@
 //! unfolded). A mention keeps the site its value stands at: the site as
 //! written for a mention of the block in work, and for a mention read
 //! inside another block the path of that reading and the site
-//! (`scratchpad/foundation/levels.md`).
+//! (`scratchpad/foundation/levels.md`); none where the reading stands
+//! under a mention with no site, which is of a block with no level.
 //!
 //! A binding in scope is written as its name, and one out of scope as its
 //! value. The body of a function, a motive and a branch that are a
@@ -761,10 +762,16 @@ impl Quote {
         if check.is_root(at) {
             return site;
         }
-        let (parent, parent_site) = check.under_mention(at)?;
+        // A reading under a mention with no site is of a block with no
+        // level, which mentions nothing at a site: no mention read through
+        // it has one. The path of the mention it stands under would name
+        // the block read there, another.
+        let (parent, Some(parent_site)) = check.under_mention(at)? else {
+            return None;
+        };
         // One level for each mention the reading stands under.
         let path = check
-            .nested(|check| Ok::<_, Wrong>(Self::site(check, parent, parent_site)))
+            .nested(|check| Ok::<_, Wrong>(Self::site(check, parent, Some(parent_site))))
             .ok()??;
         Some(match site {
             Some(site) => Self::builder(check).path(path, site),
