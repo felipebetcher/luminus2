@@ -412,6 +412,14 @@ public decide_not = function (P: ghost Type, decided: Decision(P), objective: Ob
 
 public external depth: function (P: Type) -> Natural;
 
+// The number of constructors a value is made of: one for its constructor
+// and the nodes of each of its fields, and n + 1 for a closed number n. The
+// checker computes it on a constructor, so a piece of a value has fewer
+// nodes than the value: it is the measure of a parameter of an inductive
+// type, which an order of measures reads where the parameter goes down
+// structurally (lang.md 2.14).
+public external nodes: function (T: Type = _, value: T) -> Natural;
+
 // Whether one number is at most another, and below it. Recursion is on both:
 // a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
 decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(a <= b) {

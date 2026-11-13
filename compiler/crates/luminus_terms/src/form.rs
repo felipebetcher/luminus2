@@ -400,6 +400,10 @@ pub enum Known {
     /// largest bound of a mask the type reaches (`language/proofs.md`,
     /// Depth), which decided arithmetic reads by reading `P`.
     Depth { natural: Target },
+    /// `nodes(T, value)`, a declared function to the `Natural`: the
+    /// number of constructors a value is made of, which decided
+    /// arithmetic reads on a value written with a constructor.
+    Nodes { natural: Target },
     /// A declared former of the library whose reading by a judgment, or
     /// by `depth`, is not that of its class or of its parameters
     /// (`language/proofs.md`, Depth, `Splits`, `Objective`): the trust
@@ -561,6 +565,9 @@ impl Known {
                 equal: target(equal),
             },
             Self::Depth { natural } => Self::Depth {
+                natural: target(natural),
+            },
+            Self::Nodes { natural } => Self::Nodes {
                 natural: target(natural),
             },
             Self::Integer { natural } => Self::Integer {

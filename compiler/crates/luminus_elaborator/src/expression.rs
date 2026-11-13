@@ -924,6 +924,14 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
     if let Some(join) = crate::loops::label_join(check, written) {
         return Ok(check.variable(Fresh::NEW, join)?);
     }
+    // The label of the function of the definition in work names the
+    // definition, as `self` does there, where no binder hides it.
+    if let Some((label, member)) = check.run().self_label
+        && label == written
+        && check.run().find(written).is_none()
+    {
+        return own(check, member);
+    }
     match crate::local::find(check, written).map(|local| local.former) {
         Some(true) => {
             let subject = check.subject();

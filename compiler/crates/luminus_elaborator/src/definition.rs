@@ -850,6 +850,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::Splits => Some(Known::Splits),
         Name::Capturable => Some(Known::Capturable),
         Name::Depth => companion(Name::Natural).map(|natural| Known::Depth { natural }),
+        Name::Nodes => companion(Name::Natural).map(|natural| Known::Nodes { natural }),
         Name::At
         | Name::Stake
         | Name::Own
@@ -1200,6 +1201,14 @@ fn body(check: &mut Ck<'_>, member: Member, value: Node, first: usize) -> Elab<(
     let run = check.run_mut();
     run.self_value = Some(member);
     run.self_function = own_function(run.statement, value);
+    run.self_label =
+        run.self_function
+            .and_then(|function| match run.statement.expression(function) {
+                Expression::Function {
+                    name: Some(label), ..
+                } => Some((run.statement.token_text(label), member)),
+                _ => None,
+            });
     run.defining = Some(member);
     // The calls of a part walked when the statement ends are of this
     // body too. A function that writes its signature is walked as one
@@ -1284,12 +1293,19 @@ fn definition_of<'s>(
         Marking::Kind(kind, operand) => (Some(kind), operand),
         _ => (None, value),
     };
-    if let Expression::Function { body: Some(_), .. } = statement.expression(form) {
+    if let Expression::Function {
+        body: Some(_),
+        name: label,
+        ..
+    } = statement.expression(form)
+    {
+        let label = label.map(|label| statement.token_text(label));
         let mut declare = |check: &mut Ck<'s>, signature: &Typed<Unknown>| {
             finish(check, first)?;
             let run = check.run_mut();
             run.writer.declare(reserved, signature);
             run.self_value = Some(reserved);
+            run.self_label = label.map(|label| (label, reserved));
             run.defining = Some(reserved);
             let type_ = check.value(signature)?;
             decide_by_type(check, reserved, type_);

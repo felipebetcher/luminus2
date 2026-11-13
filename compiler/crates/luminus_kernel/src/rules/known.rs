@@ -143,6 +143,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(natural, |known| known == Known::Natural)
                     && self.is_depth(global, natural)?
             }
+            Known::Nodes { natural } => {
+                let natural = self.companion(global, natural)?;
+                self.is_known(natural, |known| known == Known::Natural)
+                    && self.is_nodes(global, natural)?
+            }
             Known::Computes { equal } => {
                 let equal = self.companion(global, equal)?;
                 self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
@@ -1058,6 +1063,33 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let natural = self.known_head(field)? == Some(Known::Natural);
         self.bind(&mut at)?;
         Ok(natural)
+    }
+
+    /// Whether a member is a declared function of a type and a value of
+    /// it to `natural`. O(1).
+    fn is_nodes(&mut self, global: Global, natural: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, variables, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        if !matches!(self.weak_head(types[0])?, Value::Sort(..))
+            || !self.same(types[1], variables[0])?
+        {
+            return Ok(false);
+        }
+        Ok(match self.weak_head(result)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                node.arguments.is_none() && self.state.same_global(node.global(), natural)
+            }
+            _ => false,
+        })
     }
 
     /// Whether a member is a declared function of one type to `natural`.

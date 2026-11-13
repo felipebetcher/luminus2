@@ -34,8 +34,11 @@
 //! whose operands are names of the head, `truncated_difference(b, a)`, of
 //! their numbers at an unsigned type; then for each written variable or
 //! binder of an unsigned type, `natural(x)`; of the `Natural`, `x`; of a
-//! `List`, `length(x)`. The order of measures waits for `Objective`
-//! (phase 21), and `nodes(x)` for its reading.
+//! `List`, `length(x)`; of another inductive type, `nodes(x)`, which the
+//! reading reads on a value written with a constructor
+//! (`luminus_kernel`, `reading.rs`). The order of measures is not built:
+//! its fuel needs a type whose order and measure are found with the
+//! measure, `Accessible(T, less, m)` with the three unknown.
 //!
 //! Time: for a join point whose calls go down by a list, O(1) for each
 //! call. Otherwise, for C candidates and K calls, at most C · K decided
@@ -427,25 +430,34 @@ fn candidate(
             })
         }
         _ => {
-            let Some((block, member)) = check.run_mut().library_member(Name::List, None) else {
-                return Ok(None);
+            let list = check.run_mut().library_member(Name::List, None);
+            let is_list = match (list, check.shape(type_)?) {
+                (Some((block, member)), (Shape::Rigid(mentioned, Some(_)), _)) => {
+                    mentioned.member == member
+                        && mentioned
+                            .block
+                            .is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                }
+                _ => false,
             };
-            let (Shape::Rigid(mentioned, Some(_)), _) = check.shape(type_)? else {
-                return Ok(None);
-            };
-            if mentioned.member != member
-                || mentioned
-                    .block
-                    .is_none_or(|of| !std::sync::Arc::ptr_eq(of, block))
+            if is_list {
+                let Some(item) = type_argument(check, type_, 0)? else {
+                    return Ok(None);
+                };
+                return Ok(Some(Candidate {
+                    text: format!("length({name})"),
+                    value: library_value(check, Name::Length, &[item, local])?,
+                }));
+            }
+            // Of another inductive type, the number of its constructors.
+            if !check.counts_nodes(type_)?
+                || check.run_mut().library_member(Name::Nodes, None).is_none()
             {
                 return Ok(None);
             }
-            let Some(item) = type_argument(check, type_, 0)? else {
-                return Ok(None);
-            };
             Some(Candidate {
-                text: format!("length({name})"),
-                value: library_value(check, Name::Length, &[item, local])?,
+                text: format!("nodes({name})"),
+                value: library_value(check, Name::Nodes, &[type_, local])?,
             })
         }
     })

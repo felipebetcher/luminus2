@@ -459,7 +459,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`stated_fraction_function`, `stated_fraction_order`). `depth(P)`
   (`Known::Depth`) is the nested maximum of the bounds `P` reaches
   (`judgment.rs`, `reach`), and an atom where `P` reaches only itself, a
-  mask at `.Top` or a bound under a binder of `P`. A reading lists the calls it read as a
+  mask at `.Top` or a bound under a binder of `P`. `nodes(T, v)`
+  (`Known::Nodes`) is one plus the `nodes` of each field of `v` where it
+  is written with a constructor, `n + 1` for a closed `Natural`, and an
+  atom otherwise and at a proposition or a quotient (`counts_nodes`). A reading lists the calls it read as a
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
 - `judgment.rs` is a judgment read off a type, `Objective`, `Splits` and

@@ -2222,6 +2222,125 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// The polynomial of a number of a sort.
+    /// Whether `nodes` reads a value of a type by its constructors: a
+    /// `type` that is no proposition and no quotient. Two proofs of one
+    /// proposition are one value, and so are two related classes, so
+    /// reading their constructors would give one value two numbers.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn counts_nodes(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        if !matches!(
+            self.state
+                .declaration(&self.run, node.global(), crate::rules::run::Part::Kind),
+            Some(luminus_terms::Declaration::Former { .. })
+        ) || matches!(self.known_name(node.global()), Some(Known::Quotient { .. }))
+        {
+            return Ok(false);
+        }
+        Ok(match self.class_of(type_) {
+            Ok(class) => !class.proposition,
+            Err(_) => false,
+        })
+    }
+
+    /// `nodes(T, v)` (`language/values.md`, How it ends): one for the
+    /// constructor `v` is written with and the `nodes` of each of its
+    /// fields, and `n + 1` for a closed `Natural` `n`. None where the value
+    /// is no `nodes`, or where it stays an atom: `T` is no `type` its
+    /// constructors count (`counts_nodes`), or `v` is written with none.
+    /// There is a model, the count of constructors of a closed value, so
+    /// the reading is sound.
+    fn read_nodes(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<Result<Polynomial, Unread>>, Wrong> {
+        let Value::Rigid(rigid) = value else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let (Some(Known::Nodes { .. }), Some(arguments)) =
+            (self.known_name(node.global()), node.arguments)
+        else {
+            return Ok(None);
+        };
+        let at = |check: &mut Self, position: u32| {
+            check
+                .state
+                .region
+                .value(arguments.start + position)
+                .ok_or(Wrong::Malformed)
+        };
+        if arguments.count != 2 {
+            return Ok(None);
+        }
+        let (of, counted) = (at(self, 0)?, at(self, 1)?);
+        if !self.counts_nodes(of)? {
+            return Ok(None);
+        }
+        let counted = self.weak_head(counted)?;
+        if self.state.flexible(counted).is_some() {
+            return Ok(Some(Err(Unread)));
+        }
+        let nodes_of = |check: &mut Self, type_, value| {
+            let run = check.values(&[type_, value]);
+            check.state.region.rigid(crate::rules::value::RigidNode {
+                arguments: Some(run),
+                ..node
+            })
+        };
+        // A closed number, or one more than a value, read in one step.
+        let layer = self.state.layer(&self.run, counted);
+        if layer.of.is_some() {
+            let mut read = constant(Integer::from_natural(&layer.closed));
+            let rest = match layer.rest {
+                None => constant(Integer::ONE),
+                Some(rest) => {
+                    let part = nodes_of(self, of, rest);
+                    match self.nested(|check| check.read_number(reader, part, Sort::Natural))? {
+                        Ok(rest) => rest,
+                        Err(unread) => return Ok(Some(Err(unread))),
+                    }
+                }
+            };
+            add(&mut read, rest, &Integer::ONE);
+            return Ok(Some(Ok(read)));
+        }
+        let Some((number, fields)) = self.state.taken(&self.run, counted)? else {
+            return Ok(None);
+        };
+        let Value::Rigid(former) = self.weak_head(of)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[former.0];
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
+        let mut read = constant(Integer::ONE);
+        if let (Some(mut telescope), _) = self.fields_of(former, constructor)? {
+            for position in 0..fields.count {
+                let field_type = self.parameter(&telescope)?;
+                let field = self
+                    .state
+                    .region
+                    .value(fields.start + position)
+                    .ok_or(Wrong::Malformed)?;
+                self.give(&mut telescope, field)?;
+                let part = nodes_of(self, field_type, field);
+                match self.nested(|check| check.read_number(reader, part, Sort::Natural))? {
+                    Ok(part) => add(&mut read, part, &Integer::ONE),
+                    Err(unread) => return Ok(Some(Err(unread))),
+                }
+            }
+        }
+        Ok(Some(Ok(read)))
+    }
+
     /// `depth(P)` (`language/proofs.md`, Depth): the largest of the
     /// bounds `P` reaches, read as nested `natural_maximum`, `0` where it
     /// reaches none; each bound a part reaches is `depth` of that part,
@@ -2454,6 +2573,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 return Ok(Ok(interpret(reader, function, read)));
             }
             if let Some(read) = self.read_depth(reader, value)? {
+                return Ok(read);
+            }
+            if let Some(read) = self.read_nodes(reader, value)? {
                 return Ok(read);
             }
             match self.opened_value(value)? {

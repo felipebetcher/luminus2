@@ -395,6 +395,11 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) self_function: Option<luminus_syntax::Node>,
     /// The member `Self` names, inside a `type`.
     pub(crate) self_type: Option<Member>,
+    /// The label of the function that is the value of the definition in
+    /// work, which names the definition anywhere in its body, inside a
+    /// lambda or a function written there too (`language/syntax.md`,
+    /// Recursion).
+    pub(crate) self_label: Option<(&'s str, Member)>,
     /// The name with no type that the definition in work mentions.
     pub(crate) mentions_untyped: Option<&'s str>,
 
@@ -553,6 +558,7 @@ impl<'s> Elaboration<'s> {
             cycles: crate::termination::Cycles::default(),
             self_value: None,
             self_function: None,
+            self_label: None,
             self_type: None,
             mentions_untyped: None,
             diagnostics: Vec::new(),
@@ -629,6 +635,7 @@ impl<'s> Elaboration<'s> {
         self.self_value = None;
         self.self_function = None;
         self.self_type = None;
+        self.self_label = None;
         self.mentions_untyped = None;
         self.fronts.clear();
         self.writes = None;

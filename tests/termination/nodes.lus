@@ -1,0 +1,17 @@
+// A recursion that goes down by the number of constructors of a value of
+// an inductive type, `nodes(x)` (`values.md`, How it ends): what it calls
+// with is no piece of what it was given, but is made of fewer.
+
+Tree = type { Leaf, Fork(left: Self, right: Self) };
+
+// The left branch of a left branch is dropped: no piece, fewer nodes.
+leftmost = function (tree: Tree) -> Natural {
+    walk = function (at: Tree) -> Natural {
+        match at {
+            .Leaf { 0 }
+            .Fork(.Leaf, right) { self(right) }
+            .Fork(.Fork(inner, _), right) { self(.Fork(inner, right)) }
+        }
+    };
+    walk(tree)
+};

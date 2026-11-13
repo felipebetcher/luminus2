@@ -147,7 +147,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   leaves the fuel out, kept with where it stands; when the body is
   walked, the measure is `0` and the fuel passed as it is where a list
   goes down, and otherwise the first candidate decided, at each call
-  where it stood, to go down: LUS5005 where none is.
+  where it stood, to go down: LUS5005 where none is. A binder of an
+  inductive type gives the candidate `nodes(x)`, which the reading reads
+  on a value written with a constructor.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
@@ -216,7 +218,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   it is none or where the head of its left side is of another module,
   and a rule a comparison reads is stated in the block as a mention of
   its lemma (`elaboration`, `rule_read`).
-- `resolve`: what a name and a path stand for. The scopes of a name,
+- `resolve`: what a name and a path stand for. The label of the function
+  of a definition names the definition anywhere in its body, a lambda
+  included, as `self` does where no function is written inside it
+  (`Elaboration::self_label`). The scopes of a name,
   innermost first, the prelude's modules last; a path through a root or
   a module followed a step at a time to the member it ends in; and
   `stands_for`, which says that the value of a definition or of a
@@ -385,7 +390,8 @@ any scrutinee that is no name; a part whose walk waited on an unknown and that t
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; of the inferred measure, an
-order of measures and `nodes(x)` of an inductive type (phase 21); the edge to `std.memory` of a file that writes a
+order of measures, whose fuel needs a type whose order is found with its
+measure; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; the rows of the

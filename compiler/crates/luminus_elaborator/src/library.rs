@@ -61,6 +61,7 @@ names! {
     Splits = "Splits",
     Capturable = "Capturable",
     Depth = "depth",
+    Nodes = "nodes",
     Computes = "Computes",
     Natural = "Natural",
     Integer = "Integer",

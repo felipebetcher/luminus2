@@ -1,0 +1,11 @@
+// The label of the function of a definition names the definition anywhere
+// in its body, inside a lambda too (`syntax.md`, Recursion).
+
+Box = type { (get: function (n: Natural) -> Natural) };
+
+labelled = function labelled(n: Natural) -> Box {
+    match n {
+        .Zero { .(function (m) { m }) }
+        .Successor(k) { .(function (m) { labelled(k).get(m) }) }
+    }
+};
