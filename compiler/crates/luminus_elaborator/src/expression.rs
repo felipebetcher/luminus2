@@ -389,6 +389,18 @@ fn check_form<'s>(
             lifted_function(check, node, function_node, Some(kind), expected)
         }
         Expression::Lambda { parameters, body } => lambda(check, node, parameters, body, expected),
+        // A function with its binders written, its result too and no
+        // kind written, is of the kind of the type expected, as a lambda
+        // is (`language/theory.md`, Three kinds of function).
+        Expression::Function {
+            body: Some(_),
+            result: Some(_),
+            ..
+        } => {
+            let kind = expected_kind(check, expected)?;
+            let written = function(check, node, kind, None)?;
+            checked(check, node, written.typed, expected)
+        }
         Expression::Constructor { name } => {
             construct(check, node, expected, Which::Name(Some(name)), None)
         }
@@ -828,10 +840,30 @@ fn lifted_function(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     lifted(check, node, expected, |check| {
+        let writes_result = matches!(
+            check.run().statement.expression(function_node),
+            Expression::Function {
+                result: Some(_),
+                ..
+            }
+        );
+        let kind = match kind {
+            None if writes_result => expected_kind(check, expected)?,
+            kind => kind,
+        };
         let written = function(check, function_node, kind, None)?;
         let signature = written.signature.ok_or(luminus_kernel::Wrong::Malformed)?;
         Ok((signature, written.type_, written.typed))
     })
+}
+
+/// The kind of the function type expected, where one is and its kind is
+/// found: what a function that writes no kind takes.
+fn expected_kind(check: &mut Ck<'_>, expected: Expected<Unknown>) -> Elab<Option<Kind>> {
+    if !matches!(check.weak_head(expected.type_())?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    Ok(check.telescope(expected.type_())?.kind())
 }
 
 /// A sort written at a new site, with its type: the sort one level up,

@@ -127,8 +127,9 @@ LUS9002, which says nothing of the program.
 
 The complete step is the omega test's elimination of an equation
 (Pugh's mod-hat). It brings a new unknown, defined by an equation, which
-the certificate has no step for: it is Coq's `ExProof`. Adding it adds to
-what the kernel trusts, so it is put to the coordinator.
+the certificate has no step for yet: it is Rocq's `ExProof`. The kernel
+checks it, since Euclidean division proves the unknown exists, and it is
+the first item of phase 18.
 
 The branches are a loop over a stack. The steps no end reads are cut.
 The elaborator keeps only the hypotheses the certificate names. A budget

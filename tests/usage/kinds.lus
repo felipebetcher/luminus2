@@ -94,3 +94,13 @@ Held = type {
     First(run: function (word: Word) -> Self, word: Word, pictured: Pictures(run, word)),
     Second(word: Word),
 };
+
+// Where a function type is expected, a function that writes no kind has
+// the kind of that type, its binders written or not: at `Pair(Natural)`
+// the field runs, as `function (a: T) -> T` over `T: Type` does,
+// though a function of `Natural` alone would be erased.
+Pair = type (T: Type) { (pick: function (a: T) -> T) };
+written: Pair(Natural) = .(pick = function (a: Natural) -> Natural { a });
+stated: Pair(Natural) = .(pick = function (a) { a });
+// A kind written asks for itself, and does not fit here.
+erased: Pair(Natural) = .(pick = ghost function (a: Natural) -> Natural { a }); //~ ERROR LUS2001

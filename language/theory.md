@@ -152,6 +152,17 @@ and its mark give. A function:
   bare `T` with `T: Type`, runs: `ghost function` erases it, as it does
   `nth`.
 
+These rules find the kind of a function where nothing is expected of it,
+as the value of a definition with no type. Where a function type is
+expected, a function that writes no kind mark has the kind of that type,
+whether its binders are written or not: a function written with its
+whole signature is a lambda whose binders are annotated, and annotating a
+binder does not change what the function is. So at `Two(Natural)`, with
+`Two = type (T: Type) { (sum: function (a: T, b: T) -> T) }`, the field
+`sum = function (a: Natural, b: Natural) -> Natural { a }` runs, as the
+type of the field says. A kind mark written on the function asks for its
+kind, and where that is not the kind expected it is LUS2001.
+
 A definition or a binding that may not end runs, whatever its result
 ([Termination](syntax.md#termination)). Written `ghost function`, what may not
 end in it stands in an erased position, which is LUS5003. An erased function is

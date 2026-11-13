@@ -105,15 +105,6 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
-    - A function written with its whole signature for a field of a
-      `type` over a parameter is LUS2001 where a lambda stands:
-      `Two = type (T: Type) { (sum: function (a: T, b: T) -> T) }` and
-      `.(sum = function (a: Natural, b: Natural) -> Natural { a })` at
-      `Two(Natural)`. No default is needed: a field whose type names no
-      parameter is accepted, and the written kind changes nothing (each
-      of the three is refused). What differs is in the comparison of the
-      two function types at the instance: marks, binder types under
-      `T := Natural`, or levels.
     - A `decided` term holds its goal and its hypotheses in the scope it
       stands in. `proofs.md` makes it closed over the locals it reads,
       applied to them, so that one answer serves wherever its shape
@@ -124,6 +115,14 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes, taken from phase 17, which read the integer sort without them:
 
+    - First, since the engine is shared: the search is not complete. An
+      unbounded problem with no whole point that its equations do not
+      show reaches the budget. Add the omega test's elimination of an
+      equation (Pugh's mod-hat) as a step of the certificate: an unknown
+      defined by an equation, as Rocq's `ExProof`. The kernel checks it,
+      it trusts nothing new: it is the elimination of an existential
+      that Euclidean division proves. `proofs.md` keeps its claim that
+      the procedure is complete.
     - Quotients and remainders by a literal and by a term.
     - The facts of products (LUS3008 where they do not decide).
     - The rational sort and `Part`.
@@ -140,11 +139,6 @@ by the kernel and the elaborator, and how a test runs.
       type, which stay stuck (`equation.rs`).
     - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
       checker writes, whose calls owe `m' < m`, a decided hole.
-    - The search is not complete: an unbounded problem with no whole
-      point that its equations do not show reaches the budget. The
-      complete step, the omega test's elimination of an equation, needs
-      a step of the certificate that brings a new unknown by an equation
-      (Coq's `ExProof`), which the kernel would trust.
     - What the library still stops at, of the 46 statements that phase
       17 took: `library/prelude.lus` 554 and 603 (a quotient by
       `power_of_two`), 1812 (a `Lexicographic` goal), and
