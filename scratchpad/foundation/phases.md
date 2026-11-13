@@ -98,18 +98,10 @@ by the kernel and the elaborator, and how a test runs.
 
 `luminus_decide`, with the certificates checked in `luminus_kernel`.
 
-17. Decided arithmetic, first part, and how a hole is decided and its
-    proof handed to the kernel. `proofs.md`: the opening, Decided
+17. Done. Decided arithmetic, first part, and how a hole is decided and
+    its proof handed to the kernel. `proofs.md`: the opening, Decided
     arithmetic. The plan and the choice of the engine are in
     `phase-17.md` beside this file.
-
-    Owes:
-
-    - A `decided` term is closed over the locals it reads where its
-      reading does not need their definitions (42 of the library's 91).
-      Where it does, as a binding or a variable a branch defined, it
-      stands open: `proofs.md` reads such a local as its definition,
-      which needs the local written as its value inside the closed term.
 
 18. Decided arithmetic, second part.
 
@@ -123,6 +115,12 @@ by the kernel and the elaborator, and how a test runs.
       it trusts nothing new: it is the elimination of an existential
       that Euclidean division proves. `proofs.md` keeps its claim that
       the procedure is complete.
+    - A `decided` term closed over the locals it reads in every case. 42
+      of the library's 91 are closed today; the rest stand open because
+      their reading needs a local's definition (a binding, or a variable
+      a branch defined), which `proofs.md` reads as its definition: write
+      that local as its value inside the closed term, so that one form
+      remains.
     - Quotients and remainders by a literal and by a term.
     - The facts of products (LUS3008 where they do not decide).
     - The rational sort and `Part`.
