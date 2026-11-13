@@ -57,6 +57,8 @@ enum Next {
     Conflict(Vec<(Reason, Rational)>),
     /// The values break nothing: they are a counterexample.
     Found,
+    /// The branch ended where it stood, its steps written.
+    Ended,
 }
 
 /// Searches a problem, with at most `budget` pivots of the simplex.
@@ -85,6 +87,24 @@ pub fn decide(problem: &Problem, budget: u64) -> Answer {
                 Checked::Holds => match search.next() {
                     Next::Made => continue,
                     Next::Conflict(conflict) => conflict,
+                    Next::Ended => {
+                        match search.open.pop() {
+                            Some(open) => {
+                                search.tableau.back_to(open.mark);
+                                search.derived.truncate(open.derived);
+                                pending = search.derive(open.second);
+                                continue;
+                            }
+                            None => {
+                                return Answer::Refuted(cut(
+                                    problem,
+                                    Certificate {
+                                        steps: search.steps,
+                                    },
+                                ));
+                            }
+                        }
+                    }
                     Next::Found => {
                         let values = (0..problem.unknowns)
                             .map(|unknown| search.tableau.value(unknown).floor())
@@ -122,10 +142,14 @@ struct Search<'p> {
 impl Search<'_> {
     /// The next split or use where the bounds hold, made.
     fn next(&mut self) -> Next {
-        // An unknown whose value is not whole.
+        // An unknown whose value is not whole: the equations in hand may
+        // have no whole solution at all, and otherwise it is split on.
         for unknown in 0..self.problem.unknowns {
             let value = self.tableau.value(unknown).clone();
             if !value.is_whole() {
+                if self.lattice() {
+                    return Next::Ended;
+                }
                 return self.split(Form::unknown(unknown), value.floor());
             }
         }
@@ -186,6 +210,168 @@ impl Search<'_> {
             return Next::Made;
         }
         Next::Found
+    }
+
+    /// Ends the branch where the equations in hand, the variables whose
+    /// two bounds are one value, have no whole solution: an integer
+    /// combination of them whose coefficients have a common divisor that
+    /// does not divide its constant. It is found by reducing their rows
+    /// with integer steps only, Euclid's algorithm on each column, which
+    /// is the Hermite normal form (Schrijver, Theory of Linear and Integer
+    /// Programming, 4.1). The combination and its negation are each a sum
+    /// of the facts of the bounds, divided by the divisor, and the two
+    /// add to `-1`. Branch and bound alone does not end where such
+    /// equations are unbounded, as `x = 2y, x = 2z + 1`. O(the equations
+    /// squared times the unknowns), each step a Euclid step.
+    fn lattice(&mut self) -> bool {
+        let equalities = self.tableau.equalities();
+        if equalities.len() < 2 {
+            return false;
+        }
+        let count = equalities.len();
+        // Each row: a form that is zero, and the multiple of each equation
+        // it is.
+        let mut rows: Vec<(Form, Vec<Integer>)> = equalities
+            .iter()
+            .enumerate()
+            .map(|(place, (terms, value, _, _))| {
+                let mut multiples = vec![Integer::ZERO; count];
+                multiples[place] = Integer::ONE;
+                (
+                    Form {
+                        constant: value.negated(),
+                        terms: terms.clone(),
+                    },
+                    multiples,
+                )
+            })
+            .collect();
+        let mut columns: Vec<u32> = rows
+            .iter()
+            .flat_map(|(form, _)| form.terms.iter().map(|(unknown, _)| *unknown))
+            .collect();
+        columns.sort_unstable();
+        columns.dedup();
+        let mut pivots = vec![false; count];
+        let coefficient = |form: &Form, unknown: u32| {
+            form.terms
+                .iter()
+                .find(|(of, _)| *of == unknown)
+                .map_or(Integer::ZERO, |(_, coefficient)| coefficient.clone())
+        };
+        for unknown in columns {
+            loop {
+                let live: Vec<usize> = (0..count)
+                    .filter(|&row| !pivots[row] && !coefficient(&rows[row].0, unknown).is_zero())
+                    .collect();
+                let Some(&least) = live
+                    .iter()
+                    .min_by(|&&one, &&other| {
+                        coefficient(&rows[one].0, unknown)
+                            .absolute()
+                            .cmp(&coefficient(&rows[other].0, unknown).absolute())
+                    })
+                else {
+                    break;
+                };
+                if live.len() == 1 {
+                    pivots[least] = true;
+                    break;
+                }
+                let by = coefficient(&rows[least].0, unknown);
+                for &row in &live {
+                    if row == least {
+                        continue;
+                    }
+                    let of = coefficient(&rows[row].0, unknown);
+                    // The quotient rounded towards zero.
+                    let mut factor = of.absolute().floor_divided(&by.absolute()).0;
+                    if of.is_negative() != by.is_negative() {
+                        factor = factor.negated();
+                    }
+                    let (subtracted, multiples) = (
+                        rows[least].0.times(&factor.negated()),
+                        rows[least].1.clone(),
+                    );
+                    rows[row].0 = rows[row].0.plus(&subtracted);
+                    for (place, multiple) in multiples.iter().enumerate() {
+                        rows[row].1[place] = rows[row].1[place].minus(&multiple.times(&factor));
+                    }
+                }
+            }
+        }
+        for (form, multiples) in &rows {
+            let mut divisor = Integer::ZERO;
+            for (_, coefficient) in &form.terms {
+                divisor = divisor.gcd(coefficient);
+            }
+            let breaks = if divisor.is_zero() {
+                !form.constant.is_zero()
+            } else {
+                !form.constant.floor_divided(&divisor).1.is_zero()
+            };
+            if !breaks {
+                continue;
+            }
+            let (mut plus, mut minus) = (Vec::new(), Vec::new());
+            for (place, multiple) in multiples.iter().enumerate() {
+                let (_, _, lower, upper) = &equalities[place];
+                let times = Rational::whole(multiple.absolute());
+                if multiple.is_positive() {
+                    plus.push((lower.clone(), times.clone()));
+                    minus.push((upper.clone(), times));
+                } else if multiple.is_negative() {
+                    plus.push((upper.clone(), times.clone()));
+                    minus.push((lower.clone(), times));
+                }
+            }
+            let above = self.sum(&plus);
+            let below = self.sum(&minus);
+            if divisor.is_zero() {
+                let fact = if form.constant.is_negative() { above } else { below };
+                self.steps.push(Step::End { fact });
+                return true;
+            }
+            let mut halves = Vec::with_capacity(2);
+            for fact in [above, below] {
+                self.steps.push(Step::Divide {
+                    fact,
+                    by: divisor.clone(),
+                });
+                self.derived.push(Form::default());
+                halves.push((FactRef::Derived(self.derived.len() as u32 - 1), Integer::ONE));
+            }
+            self.steps.push(Step::Add { parts: halves });
+            self.derived.push(Form::default());
+            self.steps.push(Step::End {
+                fact: FactRef::Derived(self.derived.len() as u32 - 1),
+            });
+            return true;
+        }
+        false
+    }
+
+    /// Writes a sum of the facts of some bounds, each times a whole
+    /// multiplier, and names the fact it derives.
+    fn sum(&mut self, parts: &[(Reason, Rational)]) -> FactRef {
+        let mut written = Vec::with_capacity(parts.len());
+        for (reason, multiplier) in parts {
+            let fact = match &reason.divided_by {
+                None => reason.fact,
+                Some(by) => {
+                    self.steps.push(Step::Divide {
+                        fact: reason.fact,
+                        by: by.clone(),
+                    });
+                    self.derived.push(Form::default());
+                    FactRef::Derived(self.derived.len() as u32 - 1)
+                }
+            };
+            written.push((fact, multiplier.numerator().clone()));
+        }
+        self.steps.push(Step::Add { parts: written });
+        self.derived.push(Form::default());
+        FactRef::Derived(self.derived.len() as u32 - 1)
     }
 
     /// A fact in hand with the terms of a guard and a constant at most

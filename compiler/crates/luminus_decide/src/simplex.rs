@@ -40,6 +40,10 @@ struct Bound {
     reason: Reason,
 }
 
+/// A variable whose two bounds are one value: its form over the
+/// unknowns, that value, and the facts of its lower and upper bound.
+pub(crate) type Equation = (Vec<(u32, Integer)>, Integer, Reason, Reason);
+
 /// A bound set, and the one it replaced.
 struct Trail {
     variable: usize,
@@ -67,6 +71,9 @@ pub(crate) enum Checked {
 
 pub(crate) struct Tableau {
     slacks: std::collections::HashMap<Vec<(u32, Integer)>, usize>,
+    /// The form of each slack, by its variable less the unknowns.
+    slack_forms: Vec<Vec<(u32, Integer)>>,
+    unknowns: usize,
     lower: Vec<Option<Bound>>,
     upper: Vec<Option<Bound>>,
     values: Vec<Rational>,
@@ -83,6 +90,8 @@ impl Tableau {
         let count = unknowns as usize;
         let mut tableau = Self {
             slacks: std::collections::HashMap::new(),
+            slack_forms: Vec::new(),
+            unknowns: count,
             lower: vec![None; count],
             upper: vec![None; count],
             values: vec![Rational::ZERO; count],
@@ -173,7 +182,8 @@ impl Tableau {
                 None => add_term(&mut row, unknown, &coefficient),
             }
         }
-        self.slacks.insert(normal, variable);
+        self.slacks.insert(normal.clone(), variable);
+        self.slack_forms.push(normal);
         self.lower.push(None);
         self.upper.push(None);
         self.values.push(value);
@@ -183,6 +193,27 @@ impl Tableau {
             terms: row,
         });
         Some((variable, factor))
+    }
+
+    /// Each variable whose two bounds are one value: its form over the
+    /// unknowns, that value, and the facts of its lower and its upper
+    /// bound. O(the variables).
+    pub(crate) fn equalities(&self) -> Vec<Equation> {
+        let mut found = Vec::new();
+        for variable in 0..self.values.len() {
+            let (Some(lower), Some(upper)) = (&self.lower[variable], &self.upper[variable]) else {
+                continue;
+            };
+            if lower.value != upper.value {
+                continue;
+            }
+            let form = match variable.checked_sub(self.unknowns) {
+                Some(slack) => self.slack_forms[slack].clone(),
+                None => vec![(variable as u32, Integer::ONE)],
+            };
+            found.push((form, lower.value.clone(), lower.reason.clone(), upper.reason.clone()));
+        }
+        found
     }
 
     /// Asserts a fact, which `reason` names: a bound on the variable of

@@ -112,14 +112,23 @@ of the tableau is the Farkas sum. A bound read off `c + g·s >= 0` is
 the fact divided by `g` (`Divide`). Branch and bound, the differences
 and the guards are `Split`, `Differ` and `Use`.
 
-**Completeness.** Branch and bound alone may not end on a problem that
-is unbounded with no whole point, such as `x = 2y`, `x = 2z + 1`. Where
-its branching on one unknown passes a depth, the search hands the facts
-of the branch to the omega test, with the real, dark and grey shadows,
-and writes its refutation in the same steps. A grey shadow is a
-`Split`, and the dark shadow is a sum the split gives. That depth is a
-tuning and changes no answer. The omega test is complete and ends, so
-the procedure is.
+**Completeness, as built.** Branch and bound alone may not end on a
+problem that is unbounded with no whole point, such as `x = 2y, x = 2z +
+1`. Such a problem has its lattice excluded only through equations, so
+where the values are not whole the search first reduces the equations in
+hand with integer row steps (the Hermite normal form). An integer
+combination whose coefficients share a divisor that does not divide its
+constant refutes the branch, as two sums, two divisions and an end.
+
+This makes the search refute the examples that diverged. It does not
+make it complete: no proof is written that every unbounded problem with
+no whole point is reached this way. What is left reaches the budget,
+LUS9002, which says nothing of the program.
+
+The complete step is the omega test's elimination of an equation
+(Pugh's mod-hat). It brings a new unknown, defined by an equation, which
+the certificate has no step for: it is Coq's `ExProof`. Adding it adds to
+what the kernel trusts, so it is put to the coordinator.
 
 The branches are a loop over a stack. The steps no end reads are cut.
 The elaborator keeps only the hypotheses the certificate names. A budget

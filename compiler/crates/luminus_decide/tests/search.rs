@@ -256,3 +256,46 @@ fn small_problems_agree_with_a_search_of_every_value() {
         }
     }
 }
+
+#[test]
+fn an_even_number_that_is_odd_is_refuted() {
+    // x = 2y and x = 2z + 1, with nothing that bounds them: branch and
+    // bound alone goes on for ever.
+    refuted(&Problem {
+        unknowns: 3,
+        facts: vec![
+            form(0, &[(0, 1), (1, -2)]),
+            form(0, &[(0, -1), (1, 2)]),
+            form(-1, &[(0, 1), (2, -2)]),
+            form(1, &[(0, -1), (2, 2)]),
+        ],
+        ..Problem::default()
+    });
+}
+
+#[test]
+fn equations_with_no_whole_point_are_refuted_and_those_with_one_are_not() {
+    // x = 3y + 1 and x = 3z + 2.
+    refuted(&Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, 1), (1, -3)]),
+            form(1, &[(0, -1), (1, 3)]),
+            form(-2, &[(0, 1), (2, -3)]),
+            form(2, &[(0, -1), (2, 3)]),
+        ],
+        ..Problem::default()
+    });
+    // x = 2y, x = 4z + 2 and x >= 1: x = 2 holds, with y = 1 and z = 0.
+    holds(&Problem {
+        unknowns: 3,
+        facts: vec![
+            form(0, &[(0, 1), (1, -2)]),
+            form(0, &[(0, -1), (1, 2)]),
+            form(-2, &[(0, 1), (2, -4)]),
+            form(2, &[(0, -1), (2, 4)]),
+            form(-1, &[(0, 1)]),
+        ],
+        ..Problem::default()
+    });
+}
