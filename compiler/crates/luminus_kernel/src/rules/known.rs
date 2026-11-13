@@ -146,6 +146,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     && self.is_known(width, |known| known == Known::Width)
                     && self.is_fixed_integer(global, sign, width)?
             }
+            Known::Interpreted { function, integer } => {
+                let integer = self.companion(global, integer)?;
+                self.is_known(integer, |known| matches!(known, Known::Integer { .. }))
+                    && self.stated_interpreted(global, function, integer)?
+            }
             Known::Computed(computed) => {
                 // The definition alone answers for its equations.
                 let computing = std::mem::replace(&mut self.state.computing, false);

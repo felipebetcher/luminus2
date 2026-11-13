@@ -42,11 +42,11 @@ use std::collections::HashMap;
 
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{Computed, Known};
+use luminus_terms::{Computed, Interpreted, Known};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Conversion, Run, Wrong};
-use crate::rules::value::Value;
+use crate::rules::value::{Elimination, Global, Head, Value};
 
 /// What each unknown of the problem stands for.
 #[derive(Clone, Debug)]
@@ -111,9 +111,17 @@ enum Said {
     Guarded(Guarded),
     /// It does not hold.
     Empty,
+    /// It holds, whatever the numbers are.
+    Holds,
+    /// Each of these holds: the fields of a record of propositions.
+    All(Vec<Said>),
     /// It says nothing the problem reads.
     Nothing,
 }
+
+/// A call of a function of the `Integer` read by its rule, and its
+/// operands.
+type InterpretedCall<U> = (Interpreted, Vec<Value<U>>);
 
 /// A function type opened: the type of each binder, under a new
 /// variable for those before it, and the result.
@@ -136,6 +144,26 @@ struct Reader<U> {
     made: HashMap<(u8, Vec<Form>), u32>,
     /// Where what is read now comes from.
     source: Source,
+    /// A member that is not read by its rule: the one whose statement
+    /// is checked (`stated_interpreted`).
+    excluded: Option<Global>,
+}
+
+impl<U: Copy> Reader<U> {
+    fn new(excluded: Option<Global>) -> Self {
+        Self {
+            problem: Problem::default(),
+            facts: Vec::new(),
+            differences: Vec::new(),
+            guarded: Vec::new(),
+            unknowns: Vec::new(),
+            atoms: Vec::new(),
+            products: HashMap::new(),
+            made: HashMap::new(),
+            source: Source::Goal,
+            excluded,
+        }
+    }
 }
 
 impl<U: Copy> Reader<U> {
@@ -151,45 +179,54 @@ impl<U: Copy> Reader<U> {
         self.facts.push(self.source);
     }
 
+    /// States what a proposition says. The fields of a record of
+    /// records are taken from a stack of their own, so a record nested
+    /// deep nests nothing here.
     fn say(&mut self, said: Said) {
-        match said {
-            Said::Facts(forms) => {
-                for form in forms {
-                    self.fact(form);
-                }
-            }
-            Said::Difference(form) => {
-                self.problem.differences.push(form);
-                self.differences.push(self.source);
-            }
-            Said::Guarded(guarded) => {
-                // A guard with no unknown is decided as it is read: one
-                // that holds is no guard, and one that fails makes the
-                // whole say nothing, so a reading does not depend on
-                // whether a closed number was computed before it.
-                let mut guards = Vec::with_capacity(guarded.guards.len());
-                for guard in guarded.guards {
-                    if !guard.is_constant() {
-                        guards.push(guard);
-                    } else if guard.constant.is_negative() {
-                        return;
+        let mut work = vec![said];
+        while let Some(said) = work.pop() {
+            match said {
+                Said::Facts(forms) => {
+                    for form in forms {
+                        self.fact(form);
                     }
                 }
-                if guards.is_empty() {
-                    for term in guarded.terms {
-                        self.fact(term);
-                    }
-                    return;
+                Said::Difference(form) => {
+                    self.problem.differences.push(form);
+                    self.differences.push(self.source);
                 }
-                self.problem.guarded.push(Guarded {
-                    guards,
-                    terms: guarded.terms,
-                });
-                self.guarded.push(self.source);
+                Said::Guarded(guarded) => self.guarded_fact(guarded),
+                Said::Empty => self.fact(Form::constant(Integer::from(-1))),
+                Said::All(each) => work.extend(each.into_iter().rev()),
+                Said::Holds | Said::Nothing => {}
             }
-            Said::Empty => self.fact(Form::constant(Integer::from(-1))),
-            Said::Nothing => {}
         }
+    }
+
+    /// States a guarded fact. A guard with no unknown is decided as it is
+    /// read: one that holds is no guard, and one that fails makes the
+    /// whole say nothing, so a reading does not depend on whether a
+    /// closed number was computed before it.
+    fn guarded_fact(&mut self, guarded: Guarded) {
+        let mut guards = Vec::with_capacity(guarded.guards.len());
+        for guard in guarded.guards {
+            if !guard.is_constant() {
+                guards.push(guard);
+            } else if guard.constant.is_negative() {
+                return;
+            }
+        }
+        if guards.is_empty() {
+            for term in guarded.terms {
+                self.fact(term);
+            }
+            return;
+        }
+        self.problem.guarded.push(Guarded {
+            guards,
+            terms: guarded.terms,
+        });
+        self.guarded.push(self.source);
     }
 
     /// The form of a polynomial: each product of two unknowns or more
@@ -278,20 +315,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         hypotheses: &[Value<R::Unknown>],
         goal: Value<R::Unknown>,
     ) -> Result<Option<Reading<R::Unknown>>, Wrong> {
-        let mut reader = Reader {
-            problem: Problem::default(),
-            facts: Vec::new(),
-            differences: Vec::new(),
-            guarded: Vec::new(),
-            unknowns: Vec::new(),
-            atoms: Vec::new(),
-            products: HashMap::new(),
-            made: HashMap::new(),
-            source: Source::Goal,
-        };
+        let mut reader = Reader::new(None);
         for (place, hypothesis) in hypotheses.iter().enumerate() {
             reader.source = Source::Hypothesis(place);
-            if let Ok(said) = self.proposition(&mut reader, *hypothesis)? {
+            let said = self.proposition(&mut reader, *hypothesis)?;
+            if let Ok(said) = said {
                 reader.say(said);
             }
         }
@@ -309,7 +337,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             goal = result;
         }
         let said = match self.proposition(&mut reader, goal)? {
-            Ok(said) => said,
+            Ok(said) => facts_of(said),
             Err(Unread) => return Ok(None),
         };
         match said {
@@ -322,7 +350,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 })),
             },
             Said::Empty => {}
-            Said::Difference(_) | Said::Guarded(_) | Said::Nothing => return Ok(None),
+            Said::Difference(_) | Said::Guarded(_) | Said::All(_) | Said::Holds | Said::Nothing => {
+                return Ok(None);
+            }
         }
         Ok(Some(Reading {
             problem: reader.problem,
@@ -420,12 +450,26 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         add(&mut high, low, &Integer::from(-1));
                         return Ok(Ok(Said::Facts(vec![reader.form(high)])));
                     }
+                    if let Some((Interpreted::LessOrEqual, operands)) =
+                        self.interpreted_call(reader, neutral)?
+                    {
+                        let low = match self.read_number(reader, operands[0], Sort::Integer)? {
+                            Ok(low) => low,
+                            Err(unread) => return Ok(Err(unread)),
+                        };
+                        let mut high = match self.read_number(reader, operands[1], Sort::Integer)? {
+                            Ok(high) => high,
+                            Err(unread) => return Ok(Err(unread)),
+                        };
+                        add(&mut high, low, &Integer::from(-1));
+                        return Ok(Ok(Said::Facts(vec![reader.form(high)])));
+                    }
                 }
                 Value::Rigid(rigid) => {
                     let node = self.state.region.rigids[rigid.0];
                     match self.known_name(node.global) {
                         Some(Known::Empty) => return Ok(Ok(Said::Empty)),
-                        Some(Known::Unit) => return Ok(Ok(Said::Nothing)),
+                        Some(Known::Unit) => return Ok(Ok(Said::Holds)),
                         Some(Known::Equal { .. }) => return self.equation(reader, value),
                         _ => {}
                     }
@@ -433,11 +477,36 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Value::FunctionType(closure) => return self.guarded_fact(reader, closure),
                 _ => {}
             }
+            if matches!(value, Value::TupleType(_) | Value::Rigid(_))
+                && let Some(record) = self.record(value)?
+                && let Some(mut telescope) = record.telescope
+            {
+                return self.read_fields(reader, &mut telescope);
+            }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
                 None => return Ok(Ok(Said::Nothing)),
             }
         }
+    }
+
+    /// What the fields of a record of propositions say, each under a new
+    /// variable for those before it: all of it.
+    fn read_fields(
+        &mut self,
+        reader: &mut Reader<R::Unknown>,
+        telescope: &mut crate::rules::typing::Telescope,
+    ) -> Result<Result<Said, Unread>, Wrong> {
+        let mut each = Vec::new();
+        while telescope.given() < telescope.count() {
+            let field = self.parameter(telescope)?;
+            match self.nested(|check| check.proposition(reader, field))? {
+                Ok(said) => each.push(said),
+                Err(unread) => return Ok(Err(unread)),
+            }
+            self.bind(telescope)?;
+        }
+        Ok(Ok(Said::All(each)))
     }
 
     /// What an `Equal` says: two facts at the `Natural` or the
@@ -485,7 +554,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut differences = Vec::new();
         for _ in 0..telescope.count() {
             let binder = self.parameter(&telescope)?;
-            match self.nested(|check| check.proposition(reader, binder))? {
+            match self.nested(|check| check.proposition(reader, binder))?.map(facts_of) {
                 Ok(Said::Facts(forms)) => guards.extend(forms),
                 Ok(Said::Difference(form)) => differences.push(form),
                 Ok(_) => return Ok(Ok(Said::Nothing)),
@@ -495,7 +564,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let result = self.result(&telescope)?;
         let said = match self.nested(|check| check.proposition(reader, result))? {
-            Ok(said) => said,
+            Ok(said) => facts_of(said),
             Err(unread) => return Ok(Err(unread)),
         };
         Ok(Ok(match (said, guards.as_slice(), differences.as_slice()) {
@@ -517,6 +586,125 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
             _ => Said::Nothing,
         }))
+    }
+
+    /// A call, with every operand, of a member stated to be a function
+    /// of the `Integer` read by its rule, but the member whose statement
+    /// is checked. O(1).
+    fn interpreted_call(
+        &mut self,
+        reader: &Reader<R::Unknown>,
+        neutral: crate::rules::value::Neutral<R::Unknown>,
+    ) -> Result<Option<InterpretedCall<R::Unknown>>, Wrong> {
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(Elimination::Apply(arguments)) = node.elimination else {
+            return Ok(None);
+        };
+        let global = match (node.head, node.of) {
+            (Head::Definition { global, .. }, Some(of)) => {
+                let below = self.state.region.neutrals[of.0];
+                if below.of.is_some() || below.elimination.is_some() {
+                    return Ok(None);
+                }
+                global
+            }
+            _ => return Ok(None),
+        };
+        if reader
+            .excluded
+            .is_some_and(|excluded| self.state.same_global(excluded, global))
+        {
+            return Ok(None);
+        }
+        let Some(Known::Interpreted { function, .. }) = self.known_name(global) else {
+            return Ok(None);
+        };
+        if arguments.count != arity(function) {
+            return Ok(None);
+        }
+        let operands = (0..arguments.count)
+            .map(|position| {
+                self.state
+                    .region
+                    .value(arguments.start + position)
+                    .ok_or(Wrong::Malformed)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Some((function, operands)))
+    }
+
+    /// Whether a member computes what a function of the `Integer` read by
+    /// its rule is: at each operand `.NonNegative(n)` or `.Negative(n)`,
+    /// `n` a new variable, its call, opened through its definition and
+    /// read without its own rule, is the polynomial the rule gives of the
+    /// operands, or for the order the fact. Every integer is one of the
+    /// two, so these cases fix the function. O(the cases, each a
+    /// reading).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub(crate) fn stated_interpreted(
+        &mut self,
+        global: Global,
+        function: Interpreted,
+        integer: Global,
+    ) -> Result<bool, Wrong> {
+        let Some(Known::Integer { natural }) = self.known_name(integer) else {
+            return Ok(false);
+        };
+        let natural = match self.companion(integer, natural) {
+            Ok(natural) => natural,
+            Err(_) => return Ok(false),
+        };
+        let integer = self.state.bare(integer);
+        let natural = Value::Rigid(self.state.bare(natural));
+        let operands = arity(function);
+        for case in 0..1u32 << operands {
+            let mut reader = Reader::new(Some(global));
+            let mut values = Vec::with_capacity(operands as usize);
+            let mut read = Vec::with_capacity(operands as usize);
+            for position in 0..operands {
+                let variable = self.state.region.local(natural);
+                let arguments = self.state.run_of(&[variable]);
+                let value =
+                    self.state
+                        .constructed(&self.run, integer, ((case >> position) & 1) as usize, arguments)?;
+                match self.read_number(&mut reader, value, Sort::Integer)? {
+                    Ok(polynomial) => read.push(polynomial),
+                    Err(Unread) => return Ok(false),
+                }
+                values.push(value);
+            }
+            let member = self.state.defined(global);
+            let arguments = self.state.run_of(&values);
+            let call = self.state.applied(&self.run, member, arguments)?;
+            let holds = match function {
+                Interpreted::LessOrEqual => {
+                    let mut fact = read[1].clone();
+                    add(&mut fact, read[0].clone(), &Integer::from(-1));
+                    let fact = reader.form(fact);
+                    let always = fact.terms.iter().all(|(_, of)| !of.is_negative())
+                        && !fact.constant.is_negative();
+                    let never = fact.terms.iter().all(|(_, of)| !of.is_positive())
+                        && fact.constant.is_negative();
+                    match self.proposition(&mut reader, call)? {
+                        Ok(Said::Facts(found)) => found == [fact],
+                        Ok(Said::Holds) => always,
+                        Ok(Said::Empty) => never,
+                        _ => false,
+                    }
+                }
+                _ => match self.read_number(&mut reader, call, Sort::Integer)? {
+                    Ok(found) => found == interpret(function, &read),
+                    Err(Unread) => false,
+                },
+            };
+            if !holds {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The polynomial of a number of a sort.
@@ -624,6 +812,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => {}
                 }
             }
+            if let Value::Neutral(neutral) = value
+                && let Some((function, operands)) = self.interpreted_call(reader, neutral)?
+                && function != Interpreted::LessOrEqual
+            {
+                let mut read = Vec::with_capacity(operands.len());
+                for operand in operands {
+                    match self.nested(|check| check.read_number(reader, operand, Sort::Integer))? {
+                        Ok(polynomial) => read.push(polynomial),
+                        Err(unread) => return Ok(Err(unread)),
+                    }
+                }
+                return Ok(Ok(interpret(function, &read)));
+            }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
                 None => break,
@@ -668,6 +869,59 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 difference
             }
         }))
+    }
+}
+
+/// What a record of propositions says, as facts where each field says
+/// facts or holds; anything else as it is. A loop over a stack of its
+/// own.
+fn facts_of(said: Said) -> Said {
+    let Said::All(each) = said else {
+        return said;
+    };
+    let mut facts = Vec::new();
+    let mut work: Vec<Said> = each.into_iter().rev().collect();
+    while let Some(said) = work.pop() {
+        match said {
+            Said::Facts(forms) => facts.extend(forms),
+            Said::Holds => {}
+            Said::All(inner) => work.extend(inner.into_iter().rev()),
+            other => {
+                work.push(other);
+                work.push(Said::Facts(facts));
+                work.reverse();
+                return Said::All(work);
+            }
+        }
+    }
+    Said::Facts(facts)
+}
+
+/// What a function of the `Integer` read by its rule gives of the
+/// polynomials of its operands.
+fn interpret(function: Interpreted, operands: &[Polynomial]) -> Polynomial {
+    match function {
+        Interpreted::Negation => {
+            let mut negated = Polynomial::new();
+            add(&mut negated, operands[0].clone(), &Integer::from(-1));
+            negated
+        }
+        Interpreted::Sum => {
+            let mut sum = operands[0].clone();
+            add(&mut sum, operands[1].clone(), &Integer::ONE);
+            sum
+        }
+        Interpreted::Product => multiplied(&operands[0], &operands[1]),
+        // Not a number: its fact is read where a proposition is.
+        Interpreted::LessOrEqual => Polynomial::new(),
+    }
+}
+
+/// How many operands a function of the `Integer` read by its rule takes.
+fn arity(function: Interpreted) -> u32 {
+    match function {
+        Interpreted::Negation => 1,
+        Interpreted::Sum | Interpreted::Product | Interpreted::LessOrEqual => 2,
     }
 }
 

@@ -85,6 +85,7 @@ names! {
     NaturalRemainder = "natural_remainder",
     NaturalLess = "NaturalLess",
     IntegerSum = "integer_sum",
+    IntegerNegation = "integer_negation",
     IntegerDifference = "integer_difference",
     IntegerProduct = "integer_product",
     IntegerQuotient = "integer_quotient",

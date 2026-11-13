@@ -1,0 +1,17 @@
+// The orders of the `Integer` decided from the hypotheses in scope
+// (proofs.md, Decided arithmetic): an atom of the `Integer` is the
+// difference of two natural numbers.
+
+below_is_at_most = function (x: Integer, y: Integer, less: x < y) -> x <= y { _ };
+
+shifted = function (x: Integer, y: Integer, at_most: x <= y) -> x + 1 <= y + 1 { _ };
+
+negated = function (x: Integer, y: Integer, at_most: x <= y) -> integer_negation(y) <= integer_negation(x) { _ };
+
+difference_of_naturals = function (a: Natural, b: Natural, at_most: b <= a) -> 0 <= signed_difference(a, b) { _ };
+
+below_zero = function (p: Natural) -> Integer.Negative(p) < 0 { _ };
+
+doubled = function (x: Integer) -> x + x == 2 * x { _ };
+
+not_above = function (x: Integer, y: Integer) -> x <= y { _ }; //~ ERROR LUS3001

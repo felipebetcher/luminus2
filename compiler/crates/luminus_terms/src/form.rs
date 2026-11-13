@@ -413,6 +413,28 @@ pub enum Known {
     FixedInteger { sign: Target, width: Target },
     /// A function the rules compute in binary on closed numbers.
     Computed(Computed),
+    /// A function of the `integer` that decided arithmetic reads by its
+    /// rule (`luminus_kernel`, `reading.rs`).
+    Interpreted {
+        function: Interpreted,
+        integer: Target,
+    },
+}
+
+/// A function of the `Integer` that decided arithmetic reads by its rule.
+/// A member stated to be one is checked to compute, at each pair of
+/// constructors of its operands, what the rule says
+/// (`luminus_kernel`, `reading.rs`, `stated_interpreted`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Interpreted {
+    /// `-x`.
+    Negation,
+    /// `x + y`.
+    Sum,
+    /// `x * y`.
+    Product,
+    /// `x <= y`, a proposition.
+    LessOrEqual,
 }
 
 impl Known {
@@ -438,6 +460,10 @@ impl Known {
                 width: target(width),
             },
             Self::Computed(computed) => Self::Computed(computed.renamed(target)),
+            Self::Interpreted { function, integer } => Self::Interpreted {
+                function,
+                integer: target(integer),
+            },
             Self::Unit
             | Self::Empty
             | Self::Equivalent

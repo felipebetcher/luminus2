@@ -1,0 +1,34 @@
+// What a decided hole reads (proofs.md, Decided arithmetic, Hypotheses
+// and The problem).
+
+// The fields of a record of facts in scope are facts.
+from_a_record = function (a: Natural, b: Natural, both: (low: a <= b, high: b <= a)) -> a == b { _ };
+
+// A function type whose binders are facts is a guarded fact.
+guarded = function (a: Natural, b: Natural, step: function (below: a < b) -> b < a + 2, below: a < b) -> b == a + 1 { _ };
+
+// A negation of an equality is a difference.
+apart = function (a: Natural, b: Natural, at_most: a <= b, differ: Not(a == b)) -> a < b { _ };
+
+// The name a statement binds to the hole is no hypothesis of it.
+named = function (a: Natural) -> Natural {
+    grows: a <= a + 1 = _;
+    a
+};
+
+// A truncated difference is one of its two cases, and a half lies
+// between.
+truncated = function (a: Natural, b: Natural) -> truncated_difference(a, b) <= a { _ };
+halved = function (n: Natural) -> half(n) + half(n) <= n { _ };
+
+// A product of two numbers that are not closed is an unknown of its own,
+// the same for the same factors in either order.
+commuted = function (a: Natural, b: Natural) -> a * b == b * a { _ };
+spread = function (a: Natural, b: Natural) -> a * { b + 1 } == a * b + a { _ };
+
+// A contradiction in scope closes a branch.
+closed = function (n: Natural, wrong: n + 1 <= n) -> Natural { absurd() };
+
+// A goal its procedure does not prove, with a product in play, is not
+// decided.
+squared = function (a: Natural, b: Natural, less: a < b) -> a * a < b * b { _ }; //~ ERROR LUS3008

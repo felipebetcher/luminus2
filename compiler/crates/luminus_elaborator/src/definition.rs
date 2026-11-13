@@ -31,7 +31,7 @@ use luminus_kernel::{
     Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
-use luminus_terms::{
+use luminus_terms::{Interpreted, 
     Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Unknown,
 };
 
@@ -783,6 +783,9 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         let (block, member) = run.library_member(name, None)?;
         Some(run.import(block, member))
     };
+    let interpreted = |function, integer: Option<luminus_terms::Target>| {
+        integer.map(|integer| Known::Interpreted { function, integer })
+    };
     let mut computed = |computed: &dyn Fn(luminus_terms::Target) -> Computed| {
         companion(Name::Natural).map(|natural| Known::Computed(computed(natural)))
     };
@@ -837,6 +840,10 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::NaturalOf => companion(Name::Natural)
             .zip(companion(Name::FixedInteger))
             .map(|(natural, fixed)| Known::Computed(Computed::NaturalOf { natural, fixed })),
+        Name::IntegerNegation => interpreted(Interpreted::Negation, companion(Name::Integer)),
+        Name::IntegerSum => interpreted(Interpreted::Sum, companion(Name::Integer)),
+        Name::IntegerProduct => interpreted(Interpreted::Product, companion(Name::Integer)),
+        Name::IntegerLessOrEqual => interpreted(Interpreted::LessOrEqual, companion(Name::Integer)),
         Name::IntegerOf => companion(Name::Integer)
             .zip(companion(Name::FixedInteger))
             .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),
@@ -847,13 +854,10 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::NaturalQuotient
         | Name::NaturalRemainder
         | Name::NaturalLess
-        | Name::IntegerSum
         | Name::IntegerDifference
-        | Name::IntegerProduct
         | Name::IntegerQuotient
         | Name::IntegerRemainder
         | Name::IntegerLess
-        | Name::IntegerLessOrEqual
         | Name::FixedIntegerSum
         | Name::FixedIntegerDifference
         | Name::FixedIntegerProduct

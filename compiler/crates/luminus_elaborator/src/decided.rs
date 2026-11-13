@@ -20,7 +20,7 @@
 
 use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
-use luminus_kernel::{Reading, Refusal, Source, StandsFor, Value};
+use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
 use luminus_structures::Integer;
 use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 use luminus_terms::Unknown;
@@ -52,9 +52,40 @@ pub(crate) fn decided(
         return Ok(Decided::NotAGoal);
     }
     let hypotheses = crate::unify::hypotheses_in_scope(check)?;
+    match decided_from(check, unknown, goal, at, &hypotheses)? {
+        // A hypothesis whose proof holds this very hole, as the name a
+        // statement binds to it, cannot stand in its term: the hole is
+        // decided again with every proof that holds an unknown not
+        // solved yet set aside.
+        Err(Escape::Occurs) => {
+            let mut kept = Vec::with_capacity(hypotheses.len());
+            for (value, type_) in hypotheses {
+                if !check.holds_unknown(value)? {
+                    kept.push((value, type_));
+                }
+            }
+            Ok(match decided_from(check, unknown, goal, at, &kept)? {
+                Ok(decided) => decided,
+                Err(_) => Decided::NotAGoal,
+            })
+        }
+        Err(_) => Ok(Decided::NotAGoal),
+        Ok(decided) => Ok(decided),
+    }
+}
+
+/// Decides a goal from hypotheses, each a value and its type; where the
+/// term cannot be written in the scope of the unknown, why.
+fn decided_from(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    goal: Value<Unknown>,
+    at: At,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+) -> Elab<Result<Decided, Escape>> {
     let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
     let Some(reading) = check.read_hole(&types, goal)? else {
-        return Ok(Decided::NotAGoal);
+        return Ok(Ok(Decided::NotAGoal));
     };
     match decide(&reading.problem, PIVOTS) {
         Answer::Refuted(certificate) => {
@@ -70,9 +101,9 @@ pub(crate) fn decided(
                 None => return Err(fault(check, at)),
             };
             match check.solve_decided(unknown, &values, &words) {
-                Ok(Ok(())) => Ok(Decided::Filled),
-                Ok(Err(_)) => Ok(Decided::NotAGoal),
-                Err(Refusal::Stuck(_)) => Ok(Decided::NotAGoal),
+                Ok(Ok(())) => Ok(Ok(Decided::Filled)),
+                Ok(Err(escape)) => Ok(Err(escape)),
+                Err(Refusal::Stuck(_)) => Ok(Ok(Decided::NotAGoal)),
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
@@ -82,7 +113,7 @@ pub(crate) fn decided(
             let (code, message) = if undecided {
                 (
                     Code::ArithmeticHoleNotDecided,
-                    "a product of numbers that are not closed is in play, and the facts of products are not read yet: values that break the goal{shown}",
+                    "a product of numbers that are not closed is in play: the goal read with each product as a number of its own fails{shown}, but only where a product is not the product of its factors, and the facts of products are not read yet",
                 )
             } else {
                 (
