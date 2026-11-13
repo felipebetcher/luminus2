@@ -286,27 +286,52 @@ Five commits after the plan. The library: 146 errors before the phase,
 
 What is left:
 
-- **The order of measures.** Its fuel is `Accessible(less, m)` at a
-  nested pair with the `Lexicographic` of the order for `less`, so the
-  fuel's type must leave `T` and `less` unknown until the body is walked,
-  as it leaves `m`. Built so (holes for all three, solved from the type
-  of what the entry passes, the table of calls by candidates and the
-  greedy choice of GuessLex), it broke every loop with a fuel: the
-  comparisons that waited on those unknowns during the body, `Unknown`
-  against `Accessible(..)`, are refused `Malformed` once they are
-  solved, whether by `fits` or by `solve_to`, in any order. Not found
-  why; backed out, and not kept.
-- A fact of function type that bounds the `depth` of a part is not
-  matched; a plain fact is read by the arithmetic.
-- A `type` met again at parameters that differ only in which binders of
-  the walk they name is read again, and ends at the bound of the stack.
+- **The order of measures**, in `phase-21-order.patch` beside this
+  file (applies on `d4c3bbd`): the fuel's type `Accessible(T, less, m)`
+  over three unknowns, solved by comparing it, in the scope where they
+  were made, with the type of what the entry passes; the table of
+  calls by candidates, "stays" read against the measure at the head of
+  the turn (over the function's binders, not the join type's); GuessLex's
+  greedy choice; the nested fuel built where the fuel's type stands, its
+  `Objective` decided; the entry's maker kept by join point; and the
+  lemmas of pairs added to `tests/std`. With it the suite passes and a
+  recursion that needs an order is found and goes down at every call,
+  but the definition ends with LUS2002 at the loop: while the body is
+  walked, a comparison at a call (`unify.rs`, `flexible`, from
+  `compare_heads`) solves `less` to a value with binders that names `m`,
+  and quote restricts `m` to a new unknown of `less`'s scope
+  (`quote.rs`, `restrict`), which nothing solves after. Next: find that
+  comparison and why `less` meets a value there before the body ends.
+  Two defects the search found are fixed: a site made with no mention
+  written (`d4c3bbd`), which made every such solution Malformed; and
+  the comparison of "stays" against the wrong binders.
 
 Defects met, and what in the structure let them be written:
 
 - `holds_code_head` read the fields of a constructor by hand, a second
   copy of `fields_of`, and got the parameters wrong.
-- An unknown made by `hole_of` inside an attempt is not on the trail, so
-  an attempt given up leaves it live, and the definition ends with
-  LUS2002 at it. The stage of judgments marks such holes dead, as
-  `equality.rs` does; the maker should put them on the trail.
+- An unknown made by `hole_of` inside an attempt was not on the trail,
+  so an attempt given up left it live (fixed in `86794e4`: every made
+  unknown is on the trail).
+- `member_applied` and `member_at` made a site for a mention they wrote
+  no term for, so the block did not know what the site mentions, and a
+  value read through it could not be read back (fixed in `d4c3bbd`).
 - The label of a top-level function was parsed and read by no one.
+
+## The second session
+
+After the coordinator's answer, four items, in order:
+
+1. `86794e4`: every unknown is put on the trail where it is made
+   (`noted`), so an attempt given up takes its holes back; the three
+   stages that marked theirs dead by hand no longer do.
+2. `69e6c50`: a `type` met again at fields the walk made in place of the
+   ones made before at the same field is compared with the later
+   variables defined as the earlier ones, one to one (`renamed_alike`),
+   and read once. The walk reads whether a `type` is of sort
+   `proposition` from its declaration: its class by its fields expands
+   such a type to the bound.
+3. `7a3f6eb`: a fact of function type that ends in `depth(Q) <= e` or
+   `depth(Q) < e` is matched at each `depth` of an atom the reading meets
+   (`depth_bounds`), its instance one more hypothesis.
+4. The order of measures: not committed; see above.
