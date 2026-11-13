@@ -338,11 +338,31 @@ written `part(n) / part(m)` or `rational(a) / rational(b)`, and a
 parts is read by rule; `p * 1/2` is `(p * 1) / 2`, which is `p/2`. The
 library: 146 errors, 903.3 G instructions.
 
-What is left: a quotient of rationals is not read by rule. Its body,
-`rational_quotient`, goes through `rational_inverse`, by cases whose
-fractions are put in lowest terms, so no check by the cross products
-fits; it would need the inverse as a function of its own, read as `d`
-with `d · y = 1` where `y` is not zero.
+Then the last two items of the coordinator:
+
+- **`p * { 1/3 }`** (`7ef4219`): an operand with no type of its own (a
+  literal, a block whose value is one, an operation over such) takes the
+  type of its operation, as `p + 1/3` and `p < 1/3` do; the test has it
+  back as written.
+- **The inverse and the quotient of rationals, read by rule** (`ade0df8`):
+  `part_inverse` and `rational_inverse` are stated `Inverse`, read as a
+  new unknown `d` with `d · x = 1`, above zero for a part, and checked at
+  each constructor for `Rational`; `rational_divided` is `Quotient` of a
+  type with a sign, read as `q` with `q · y = x` where the call is given
+  `y != .Zero`. Two quotients of the same polynomials are one unknown.
+  The library: 146 errors, 1301.06 G instructions, against 1301.03 G at
+  `b42002b` measured the same day (the 903 G above came from another
+  build of the same commits, so the two are not compared).
+
+A defect met on the way (`00add30`): `names_any_through` ranked a wait on
+an unknown above a mention, so a goal that named a local and held an
+unknown named none, and the decided term was closed over too few locals.
+Its quote then met a local out of scope and unfolded definitions to
+compute it away; on `part_fraction`, which recurses on what it divides,
+that never ends. The first is fixed; the second is still in the
+structure: quote's fallback on a local out of scope (`Shape::Neutral`,
+`check.unfold`, then quote again) has no bound but the stack, and costs
+the whole value again at each level it backs out of.
 
 Defects met, and what in the structure let them be written:
 
