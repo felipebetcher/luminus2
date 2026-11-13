@@ -22,8 +22,24 @@
 //! `.Negative(p)` `-1 - p`, a product the product of its two
 //! polynomials, multiplied out. `truncated_difference(a, b)` is an
 //! unknown `d` with two guarded facts, `d = a - b` where `a >= b` and
-//! `d = 0` where `a < b`; `half(n)` an unknown `h` with `2h <= n <= 2h +
-//! 1`, and two calls on the same polynomials are one unknown. Anything
+//! `d = 0` where `a < b`, or `a - b` itself where that is never below
+//! zero or a fact the reading made states it; `half(n)` an unknown `h`
+//! with `2h <= n <= 2h + 1`, and two calls on the same polynomials are
+//! one unknown.
+//!
+//! **A quotient** of `a` by `n`, rounded down, is an unknown `q` with
+//! `n·q <= a <= n·q + n - 1`, guarded by `a >= 0` and `n >= 1` where
+//! those are not known, and `q = 0` where `n <= 0`; the remainder of the
+//! same `a` and `n` is `a - n·q`, so the two share `q`. `quotient_count`
+//! and `remainder_count`, which the quotients of the `Natural` are
+//! defined by, are read the same way where their countdown starts at
+//! most at the divisor. A function of the `Integer` that reads the signs
+//! of its operands (a quotient, a remainder, the minimum and the maximum)
+//! is read in a case for each sign that is not known, each case the
+//! polynomial its definition gives of the magnitudes; one case is that
+//! polynomial, and several a new integer with a guarded fact for each.
+//! So where its operands are constructors it is one polynomial, which is
+//! what `stated_interpreted` compares with its definition. Anything
 //! else is opened one step; where it is stuck it is an atom, the value as
 //! it was met, and two atoms are one where they convert as they stand.
 //! An atom of the `Natural` is an unknown, one of the `Integer` two,
@@ -35,8 +51,9 @@
 //! read never waits.
 //!
 //! Time: O(the heads read), each atom compared with the atoms of its
-//! sort met before, and a product O(the monomials of one times those of
-//! the other). Space: the problem and the atoms.
+//! sort met before, a product O(the monomials of one times those of the
+//! other), a truncated difference O(the facts made), and a function read
+//! by cases at most four cases. Space: the problem and the atoms.
 
 use std::collections::HashMap;
 
@@ -303,6 +320,10 @@ fn multiplied(left: &Polynomial, right: &Polynomial) -> Polynomial {
 /// The tags of the calls read as unknowns.
 const TRUNCATED: u8 = 0;
 const HALF: u8 = 1;
+const QUOTIENT: u8 = 2;
+const REMAINDER: u8 = 3;
+/// A function read in cases, by the tag of its `Interpreted` above this.
+const CASES: u8 = 4;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Reads a hole: the types of its hypotheses, in order, then its goal,
@@ -627,7 +648,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(Known::Interpreted { function, .. }) = self.known_name(global) else {
             return Ok(None);
         };
-        if arguments.count != arity(function) {
+        if arguments.count as usize != sorts(function).len() {
             return Ok(None);
         }
         let operands = (0..arguments.count)
@@ -641,13 +662,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some((function, operands)))
     }
 
-    /// Whether a member computes what a function of the `Integer` read by
-    /// its rule is: at each operand `.NonNegative(n)` or `.Negative(n)`,
-    /// `n` a new variable, its call, opened through its definition and
-    /// read without its own rule, is the polynomial the rule gives of the
-    /// operands, or for the order the fact. Every integer is one of the
-    /// two, so these cases fix the function. O(the cases, each a
-    /// reading).
+    /// Whether a member computes what a function read by its rule is: at
+    /// each operand of the `Integer` `.NonNegative(n)` or `.Negative(n)`,
+    /// and of the `Natural` `.Zero` or `.Successor(n)`, `n` a new
+    /// variable, its call, opened through its definition and read without
+    /// its own rule, is the polynomial the rule gives of the operands, or
+    /// for the order the fact. Every number is one of the two, so these
+    /// cases fix the function; where the operands are constructors their
+    /// signs are known, and the rule is one polynomial. O(the cases, each
+    /// a reading).
     ///
     /// # Errors
     ///
@@ -656,32 +679,45 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         global: Global,
         function: Interpreted,
-        integer: Global,
+        number: Global,
     ) -> Result<bool, Wrong> {
-        let Some(Known::Integer { natural }) = self.known_name(integer) else {
-            return Ok(false);
-        };
-        let natural = match self.companion(integer, natural) {
-            Ok(natural) => natural,
-            Err(_) => return Ok(false),
+        let sorts = sorts(function);
+        // The `Integer` with its `Natural`, or the `Natural` alone where
+        // every operand is one.
+        let (natural, integer) = match self.known_name(number) {
+            Some(Known::Integer { natural }) => match self.companion(number, natural) {
+                Ok(natural) => (natural, number),
+                Err(_) => return Ok(false),
+            },
+            Some(Known::Natural) if sorts.iter().all(|sort| *sort == Sort::Natural) => {
+                (number, number)
+            }
+            _ => return Ok(false),
         };
         let integer = self.state.bare(integer);
-        let natural = Value::Rigid(self.state.bare(natural));
-        let operands = arity(function);
-        for case in 0..1u32 << operands {
+        let natural = self.state.bare(natural);
+        for case in 0..1u32 << sorts.len() {
             let mut reader = Reader::new(Some(global));
-            let mut values = Vec::with_capacity(operands as usize);
-            let mut read = Vec::with_capacity(operands as usize);
-            for position in 0..operands {
-                let variable = self.state.region.local(natural);
-                let arguments = self.state.run_of(&[variable]);
-                let value = self.state.constructed(
-                    &self.run,
-                    integer,
-                    ((case >> position) & 1) as usize,
-                    arguments,
-                )?;
-                match self.read_number(&mut reader, value, Sort::Integer)? {
+            let mut values = Vec::with_capacity(sorts.len());
+            let mut read = Vec::with_capacity(sorts.len());
+            for (position, sort) in sorts.iter().enumerate() {
+                let constructor = ((case >> position) & 1) as usize;
+                let (former, arguments) = match (sort, constructor) {
+                    (Sort::Natural, 0) => (natural, self.state.run_of(&[])),
+                    _ => {
+                        let variable = self.state.region.local(Value::Rigid(natural));
+                        let former = if *sort == Sort::Natural {
+                            natural
+                        } else {
+                            integer
+                        };
+                        (former, self.state.run_of(&[variable]))
+                    }
+                };
+                let value = self
+                    .state
+                    .constructed(&self.run, former, constructor, arguments)?;
+                match self.read_number(&mut reader, value, *sort)? {
                     Ok(polynomial) => read.push(polynomial),
                     Err(Unread) => return Ok(false),
                 }
@@ -695,10 +731,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let mut fact = read[1].clone();
                     add(&mut fact, read[0].clone(), &Integer::from(-1));
                     let fact = reader.form(fact);
-                    let always = fact.terms.iter().all(|(_, of)| !of.is_negative())
-                        && !fact.constant.is_negative();
-                    let never = fact.terms.iter().all(|(_, of)| !of.is_positive())
-                        && fact.constant.is_negative();
+                    let always = never_negative(&fact);
+                    let never = always_negative(&fact);
                     match self.proposition(&mut reader, call)? {
                         Ok(Said::Facts(found)) => found == [fact],
                         Ok(Said::Holds) => always,
@@ -706,10 +740,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         _ => false,
                     }
                 }
-                _ => match self.read_number(&mut reader, call, Sort::Integer)? {
-                    Ok(found) => found == interpret(function, &read),
-                    Err(Unread) => false,
-                },
+                _ => {
+                    let rule = interpret(&mut reader, function, read);
+                    match self.read_number(&mut reader, call, result_sort(function))? {
+                        // A product is one unknown in either.
+                        Ok(found) => reader.form(found) == reader.form(rule),
+                        Err(Unread) => false,
+                    }
+                }
             };
             if !holds {
                 return Ok(false);
@@ -776,6 +814,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         | Computed::Product { .. }
                         | Computed::TruncatedDifference { .. }
                         | Computed::Half { .. }
+                        | Computed::QuotientCount { .. }
+                        | Computed::RemainderCount { .. }
                 ) {
                     for operand in &operands {
                         match self
@@ -816,7 +856,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 difference
                             })));
                         }
-                        return Ok(Ok(single(truncated(reader, left, right))));
+                        return Ok(Ok(polynomial_of(&truncated(reader, left, right))));
                     }
                     Computed::Half { .. } => {
                         let whole = reader.form(next());
@@ -827,6 +867,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }
                         return Ok(Ok(single(half(reader, whole))));
                     }
+                    Computed::QuotientCount { .. } => {
+                        let forms: Vec<Form> = (0..4).map(|_| reader.form(next())).collect();
+                        if let Some(read) = counted(reader, &forms, true) {
+                            return Ok(Ok(read));
+                        }
+                    }
+                    Computed::RemainderCount { .. } => {
+                        let forms: Vec<Form> = (0..3).map(|_| reader.form(next())).collect();
+                        let forms = [
+                            forms[0].clone(),
+                            forms[1].clone(),
+                            Form::default(),
+                            forms[2].clone(),
+                        ];
+                        if let Some(read) = counted(reader, &forms, false) {
+                            return Ok(Ok(read));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -835,13 +893,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && function != Interpreted::LessOrEqual
             {
                 let mut read = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    match self.nested(|check| check.read_number(reader, operand, Sort::Integer))? {
+                for (operand, sort) in operands.into_iter().zip(sorts(function)) {
+                    match self.nested(|check| check.read_number(reader, operand, *sort))? {
                         Ok(polynomial) => read.push(polynomial),
                         Err(unread) => return Ok(Err(unread)),
                     }
                 }
-                return Ok(Ok(interpret(function, &read)));
+                return Ok(Ok(interpret(reader, function, read)));
             }
             match self.opened_value(value)? {
                 Some(next) => value = self.state.force(&self.run, next)?,
@@ -915,31 +973,377 @@ fn facts_of(said: Said) -> Said {
     Said::Facts(facts)
 }
 
-/// What a function of the `Integer` read by its rule gives of the
-/// polynomials of its operands.
-fn interpret(function: Interpreted, operands: &[Polynomial]) -> Polynomial {
+/// What a function read by its rule gives of the polynomials of its
+/// operands. A function of the `Integer` that reads a magnitude is read
+/// in a case for each sign of each operand that is not known: where one
+/// case is left it is that case's polynomial, and otherwise a new number
+/// with a guarded fact for each case.
+fn interpret<U: Copy>(
+    reader: &mut Reader<U>,
+    function: Interpreted,
+    operands: Vec<Polynomial>,
+) -> Polynomial {
+    let mut operands = operands.into_iter();
+    let mut next = || operands.next().unwrap_or_default();
     match function {
         Interpreted::Negation => {
             let mut negated = Polynomial::new();
-            add(&mut negated, operands[0].clone(), &Integer::from(-1));
+            add(&mut negated, next(), &Integer::from(-1));
             negated
         }
         Interpreted::Sum => {
-            let mut sum = operands[0].clone();
-            add(&mut sum, operands[1].clone(), &Integer::ONE);
+            let mut sum = next();
+            add(&mut sum, next(), &Integer::ONE);
             sum
         }
-        Interpreted::Product => multiplied(&operands[0], &operands[1]),
+        Interpreted::Product => {
+            let left = next();
+            multiplied(&left, &next())
+        }
         // Not a number: its fact is read where a proposition is.
         Interpreted::LessOrEqual => Polynomial::new(),
+        Interpreted::NaturalQuotient => {
+            let (a, n) = (reader.form(next()), reader.form(next()));
+            quotient(reader, a, n)
+        }
+        Interpreted::NaturalRemainder => {
+            let (a, n) = (reader.form(next()), reader.form(next()));
+            remainder(reader, a, n)
+        }
+        Interpreted::IntegerQuotient
+        | Interpreted::IntegerRemainder
+        | Interpreted::FlooredQuotient
+        | Interpreted::Modulo
+        | Interpreted::Minimum
+        | Interpreted::Maximum => {
+            let (x, y) = (reader.form(next()), reader.form(next()));
+            by_signs(reader, function, x, y)
+        }
     }
 }
 
-/// How many operands a function of the `Integer` read by its rule takes.
-fn arity(function: Interpreted) -> u32 {
+/// The sort of each operand of a function read by its rule.
+fn sorts(function: Interpreted) -> &'static [Sort] {
     match function {
-        Interpreted::Negation => 1,
-        Interpreted::Sum | Interpreted::Product | Interpreted::LessOrEqual => 2,
+        Interpreted::Negation => &[Sort::Integer],
+        Interpreted::Sum
+        | Interpreted::Product
+        | Interpreted::LessOrEqual
+        | Interpreted::IntegerQuotient
+        | Interpreted::IntegerRemainder
+        | Interpreted::Minimum
+        | Interpreted::Maximum => &[Sort::Integer, Sort::Integer],
+        Interpreted::NaturalQuotient | Interpreted::NaturalRemainder => {
+            &[Sort::Natural, Sort::Natural]
+        }
+        Interpreted::FlooredQuotient | Interpreted::Modulo => &[Sort::Integer, Sort::Natural],
+    }
+}
+
+/// The sort of what a function read by its rule gives.
+fn result_sort(function: Interpreted) -> Sort {
+    match function {
+        Interpreted::NaturalQuotient | Interpreted::NaturalRemainder | Interpreted::Modulo => {
+            Sort::Natural
+        }
+        _ => Sort::Integer,
+    }
+}
+
+/// Whether a form is at least zero at every natural value of its
+/// unknowns.
+fn never_negative(form: &Form) -> bool {
+    !form.constant.is_negative() && form.terms.iter().all(|(_, of)| !of.is_negative())
+}
+
+/// Whether a form is below zero at every natural value of its unknowns.
+fn always_negative(form: &Form) -> bool {
+    form.constant.is_negative() && form.terms.iter().all(|(_, of)| !of.is_positive())
+}
+
+fn polynomial_of(form: &Form) -> Polynomial {
+    let mut polynomial = constant(form.constant.clone());
+    for (unknown, coefficient) in &form.terms {
+        add(&mut polynomial, single(*unknown), coefficient);
+    }
+    polynomial
+}
+
+/// The guards that a form is at least zero, none where it always is.
+fn guard(form: Form) -> Vec<Form> {
+    if never_negative(&form) {
+        Vec::new()
+    } else {
+        vec![form]
+    }
+}
+
+/// `a / n` rounded down, of forms whose values are natural where it is
+/// read: `0` by zero, and otherwise an unknown `q` with `a - n·q >= 0`
+/// and `n·q + n - 1 - a >= 0`, guarded by `a >= 0` and `n >= 1` where they
+/// are not known, and `q = 0` where `n` is not above zero. A quotient and
+/// a remainder of the same forms share `q`.
+fn quotient<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
+    if n.is_constant() && n.constant.is_zero() {
+        return Polynomial::new();
+    }
+    single(quotient_unknown(reader, a, n))
+}
+
+fn quotient_unknown<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> u32 {
+    let key = (QUOTIENT, vec![a.clone(), n.clone()]);
+    if let Some(unknown) = reader.made.get(&key) {
+        return *unknown;
+    }
+    let q = reader.new_unknown(StandsFor::Made);
+    reader.made.insert(key, q);
+    let times = reader.form(multiplied(&polynomial_of(&n), &single(q)));
+    let below = a.plus(&times.negated());
+    let above = times
+        .plus(&n)
+        .plus(&Form::constant(Integer::from(-1)))
+        .plus(&a.negated());
+    let positive = n.plus(&Form::constant(Integer::from(-1)));
+    let source = std::mem::replace(&mut reader.source, Source::Made);
+    let mut guards = guard(a.clone());
+    guards.extend(guard(positive.clone()));
+    reader.say(Said::Guarded(Guarded {
+        guards,
+        terms: vec![below, above],
+    }));
+    if !never_negative(&positive) {
+        reader.say(Said::Guarded(Guarded {
+            guards: vec![n.negated()],
+            terms: vec![Form::unknown(q).negated()],
+        }));
+    }
+    reader.source = source;
+    q
+}
+
+/// What `a / n` rounded down leaves: `a - n·q`, or `a` by zero. By a
+/// form that may be zero, an unknown `r`, `a - n·q` where `n >= 1` and
+/// `a` where `n <= 0`.
+fn remainder<U: Copy>(reader: &mut Reader<U>, a: Form, n: Form) -> Polynomial {
+    if n.is_constant() && n.constant.is_zero() {
+        return polynomial_of(&a);
+    }
+    let positive = n.plus(&Form::constant(Integer::from(-1)));
+    let q = quotient_unknown(reader, a.clone(), n.clone());
+    let mut left = polynomial_of(&a);
+    add(
+        &mut left,
+        multiplied(&polynomial_of(&n), &single(q)),
+        &Integer::from(-1),
+    );
+    if never_negative(&positive) {
+        return left;
+    }
+    let key = (REMAINDER, vec![a.clone(), n.clone()]);
+    if let Some(unknown) = reader.made.get(&key) {
+        return single(*unknown);
+    }
+    let r = reader.new_unknown(StandsFor::Made);
+    reader.made.insert(key, r);
+    let left = reader.form(left);
+    let source = std::mem::replace(&mut reader.source, Source::Made);
+    for (guards, value) in [(positive, left), (n.negated(), a.clone())] {
+        let difference = Form::unknown(r).plus(&value.negated());
+        let mut guards = vec![guards];
+        guards.extend(guard(a.clone()));
+        reader.say(Said::Guarded(Guarded {
+            guards,
+            terms: vec![difference.negated(), difference],
+        }));
+    }
+    reader.source = source;
+    single(r)
+}
+
+/// A truncated difference of two forms: the number where both are
+/// closed, and the unknown of `truncated` otherwise.
+fn truncated_of<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
+    if a.is_constant() && b.is_constant() {
+        let difference = a.constant.minus(&b.constant);
+        return Form::constant(if difference.is_negative() {
+            Integer::ZERO
+        } else {
+            difference
+        });
+    }
+    truncated(reader, a, b)
+}
+
+/// `quotient_count(a, d, q, u)` or, with `count` false,
+/// `remainder_count(a, d, u)`: where `u <= d` is known, `q + (a + d - u) /
+/// (d + 1)` and `d - (a + d - u) % (d + 1)`; on closed numbers what they
+/// compute. None for any other.
+fn counted<U: Copy>(reader: &mut Reader<U>, forms: &[Form], count: bool) -> Option<Polynomial> {
+    let [a, d, q, u] = forms else { return None };
+    if forms.iter().all(Form::is_constant) {
+        let (a, d, q, u) = (&a.constant, &d.constant, &q.constant, &u.constant);
+        let one = Integer::ONE;
+        let step = d.plus(&one);
+        let (wraps, left) = if a <= u {
+            (Integer::ZERO, u.minus(a))
+        } else {
+            let (times, rest) = a.minus(u).minus(&one).floor_divided(&step);
+            (times.plus(&one), d.minus(&rest))
+        };
+        return Some(constant(if count { q.plus(&wraps) } else { left }));
+    }
+    let room = d.plus(&u.negated());
+    if !never_negative(&room) {
+        return None;
+    }
+    let steps = a.plus(&room);
+    let step = d.plus(&Form::constant(Integer::ONE));
+    if count {
+        let mut read = quotient(reader, steps, step);
+        add(&mut read, polynomial_of(q), &Integer::ONE);
+        Some(read)
+    } else {
+        let mut read = polynomial_of(d);
+        add(
+            &mut read,
+            remainder(reader, steps, step),
+            &Integer::from(-1),
+        );
+        Some(read)
+    }
+}
+
+/// A function of the `Integer` that reads the signs of its operands: in a
+/// case for each sign not known, each the polynomial its definition
+/// gives of the magnitudes (`library/prelude.lus`), over the quotients,
+/// remainders and truncated differences of those. One case is that
+/// polynomial; several are a new integer, `u - v`, with a guarded fact
+/// for each.
+fn by_signs<U: Copy>(
+    reader: &mut Reader<U>,
+    function: Interpreted,
+    x: Form,
+    y: Form,
+) -> Polynomial {
+    let signed = |form: &Form| -> Vec<(bool, Option<Form>)> {
+        if never_negative(form) {
+            vec![(true, None)]
+        } else if always_negative(form) {
+            vec![(false, None)]
+        } else {
+            vec![(true, Some(form.clone())), (false, Some(negation(form)))]
+        }
+    };
+    let natural_second = matches!(function, Interpreted::FlooredQuotient | Interpreted::Modulo);
+    let first = signed(&x);
+    let second = if natural_second {
+        vec![(true, None)]
+    } else {
+        signed(&y)
+    };
+    let minus_one = Form::constant(Integer::from(-1));
+    let mut cases = Vec::with_capacity(first.len() * second.len());
+    for (x_above, x_guard) in &first {
+        for (y_above, y_guard) in &second {
+            let magnitude = |form: &Form, above: bool| {
+                if above { form.clone() } else { form.negated() }
+            };
+            // `p` of `.Negative(p)`: `-1 - x`.
+            let below = |form: &Form| minus_one.plus(&form.negated());
+            let (a, n) = (magnitude(&x, *x_above), magnitude(&y, *y_above));
+            let read = match function {
+                Interpreted::IntegerQuotient => {
+                    let mut read = Polynomial::new();
+                    let sign = if x_above == y_above { 1 } else { -1 };
+                    add(&mut read, quotient(reader, a, n), &Integer::from(sign));
+                    read
+                }
+                Interpreted::IntegerRemainder => {
+                    let mut read = Polynomial::new();
+                    let sign = if *x_above { 1 } else { -1 };
+                    add(&mut read, remainder(reader, a, n), &Integer::from(sign));
+                    read
+                }
+                Interpreted::FlooredQuotient if *x_above => quotient(reader, x.clone(), y.clone()),
+                Interpreted::FlooredQuotient => {
+                    let mut read = constant(Integer::from(-1));
+                    add(
+                        &mut read,
+                        quotient(reader, below(&x), y.clone()),
+                        &Integer::from(-1),
+                    );
+                    read
+                }
+                Interpreted::Modulo if *x_above => remainder(reader, x.clone(), y.clone()),
+                Interpreted::Modulo => {
+                    let last = truncated_of(reader, y.clone(), Form::constant(Integer::ONE));
+                    let left = remainder(reader, below(&x), y.clone());
+                    let left = reader.form(left);
+                    polynomial_of(&truncated_of(reader, last, left))
+                }
+                Interpreted::Minimum | Interpreted::Maximum => {
+                    let least = function == Interpreted::Minimum;
+                    match (*x_above, *y_above) {
+                        (true, false) => polynomial_of(if least { &y } else { &x }),
+                        (false, true) => polynomial_of(if least { &x } else { &y }),
+                        // Of two naturals: the minimum `a - (a - b)` and
+                        // the maximum `b + (a - b)`, truncated.
+                        (true, true) => {
+                            polynomial_of(&natural_extreme(reader, least, x.clone(), y.clone()))
+                        }
+                        // Of two below zero the lesser has the greater
+                        // `p`: `.Negative` of the other extreme.
+                        (false, false) => {
+                            let p = natural_extreme(reader, !least, below(&x), below(&y));
+                            polynomial_of(&minus_one.plus(&p.negated()))
+                        }
+                    }
+                }
+                _ => Polynomial::new(),
+            };
+            let guards: Vec<Form> = x_guard.iter().chain(y_guard).cloned().collect();
+            cases.push((guards, read));
+        }
+    }
+    if let [(_, read)] = cases.as_slice() {
+        return read.clone();
+    }
+    let key = (CASES + function as u8, vec![x, y]);
+    let above = match reader.made.get(&key) {
+        Some(above) => *above,
+        None => {
+            let above = reader.new_unknown(StandsFor::Made);
+            reader.new_unknown(StandsFor::Made);
+            reader.made.insert(key, above);
+            let value = Form::of(
+                Integer::ZERO,
+                vec![(above, Integer::ONE), (above + 1, Integer::from(-1))],
+            );
+            let source = std::mem::replace(&mut reader.source, Source::Made);
+            for (guards, read) in cases {
+                let difference = value.plus(&reader.form(read).negated());
+                reader.say(Said::Guarded(Guarded {
+                    guards,
+                    terms: vec![difference.negated(), difference],
+                }));
+            }
+            reader.source = source;
+            above
+        }
+    };
+    let mut read = single(above);
+    add(&mut read, single(above + 1), &Integer::from(-1));
+    read
+}
+
+/// `natural_minimum(a, b)`, `a - (a - b)`, or `natural_maximum(a, b)`,
+/// `b + (a - b)`, as their definitions read.
+fn natural_extreme<U: Copy>(reader: &mut Reader<U>, least: bool, a: Form, b: Form) -> Form {
+    let over = truncated_of(reader, a.clone(), b.clone());
+    if least {
+        truncated_of(reader, a, over)
+    } else {
+        b.plus(&over)
     }
 }
 
@@ -948,16 +1352,32 @@ fn negation(form: &Form) -> Form {
     form.negated().plus(&Form::constant(Integer::from(-1)))
 }
 
-/// The unknown of `truncated_difference(a, b)`, with its two guarded
-/// facts where it is new.
-fn truncated<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> u32 {
+/// `truncated_difference(a, b)`: `a - b` where a fact this reading made
+/// states `a - b >= 0` with no guard, as the quotient it made states of a
+/// remainder; and otherwise an unknown `d` with its two guarded facts
+/// where it is new. Only what the reading made is looked at, so the
+/// hypotheses read change nothing here.
+fn truncated<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> Form {
+    let difference = a.plus(&b.negated());
+    let stated = reader
+        .problem
+        .facts
+        .iter()
+        .zip(&reader.facts)
+        .any(|(fact, source)| {
+            *source == Source::Made
+                && fact.terms == difference.terms
+                && fact.constant <= difference.constant
+        });
+    if stated || never_negative(&difference) {
+        return difference;
+    }
     let key = (TRUNCATED, vec![a.clone(), b.clone()]);
     if let Some(unknown) = reader.made.get(&key) {
-        return *unknown;
+        return Form::unknown(*unknown);
     }
     let unknown = reader.new_unknown(StandsFor::Made);
     reader.made.insert(key, unknown);
-    let difference = a.plus(&b.negated());
     let d = Form::unknown(unknown);
     let source = std::mem::replace(&mut reader.source, Source::Made);
     reader.say(Said::Guarded(Guarded {
@@ -969,7 +1389,7 @@ fn truncated<U: Copy>(reader: &mut Reader<U>, a: Form, b: Form) -> u32 {
         terms: vec![d.negated()],
     }));
     reader.source = source;
-    unknown
+    Form::unknown(unknown)
 }
 
 /// The unknown of `half(n)`, with its two facts where it is new.

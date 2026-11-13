@@ -404,8 +404,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   runs the rules is not read. A closed number is read as the number it
   computes to, whether or not it was computed before, so what a cell
   holds changes no reading. A member stated `Interpreted` is read by its
-  rule; its statement is checked by the reading itself at each pair of
-  constructors of the `Integer` (`stated_interpreted`).
+  rule; its statement is checked by the reading itself at each run of
+  constructors of its operands, of the `Integer` or the `Natural`
+  (`stated_interpreted`).
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and `decided.rs` is the rule of a `decided`
   term: the goal and the hypotheses are typed where nothing runs, read,
@@ -635,10 +636,11 @@ arithmetic of conversion and the row of `Equal` at an integer type.
 A declared function whose result names its value computes on literals.
 Decided arithmetic over the `Natural` and the `Integer` is there: the
 goal forms, sums, products as monomials, truncated differences and
-halves as guarded facts, the integer functions stated `Interpreted`, and
-records of facts. Not there yet: quotients, the facts of products, the
-rational sort, the hypotheses the checker makes and the built-in facts of
-the fixed integers (phase 18).
+halves as guarded facts, the functions of numbers stated `Interpreted`, quotients and
+remainders by a literal and by a term, the minimum and the maximum of
+the `Integer` in their cases, and records of facts. Not there yet: the
+facts of products, the rational sort, the hypotheses the checker makes
+and the built-in facts of the fixed integers (phase 18).
 Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
 form and an equation read through `pattern` at a signed type, which
 stay stuck; floats, addresses and arrays, with their rows.

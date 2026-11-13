@@ -177,6 +177,16 @@ fn read_locals(
             _ => None,
         })
         .collect();
+    // A proof is read by its type alone: it is a binder whatever its
+    // value, and what its value names is not read.
+    let mut proofs = Vec::new();
+    for &local in &scope {
+        if check.local_value(local).is_some()
+            && matches!(check.is_proposition(check.local_type(local)), Ok(true))
+        {
+            proofs.push(local);
+        }
+    }
     // What a local taken reads: its type, and its value where it is
     // written as that value.
     let mut written: Vec<Option<Value<Unknown>>> = vec![None; scope.len()];
@@ -187,18 +197,14 @@ fn read_locals(
         .collect();
     while let Some(value) = work.pop() {
         for position in 0..scope.len() {
-            if taken[position] || !check.names_any(value, &[scope[position]])? {
+            if taken[position] || !check.names_any_through(value, &[scope[position]], &proofs)? {
                 continue;
             }
             taken[position] = true;
             let local = scope[position];
-            let type_ = check.local_type(local);
-            work.push(type_);
-            // A proof is read by its type alone, so it is a binder
-            // whatever its value.
-            let proof = matches!(check.is_proposition(type_), Ok(true));
+            work.push(check.local_type(local));
             if let Some(defined) = check.local_value(local)
-                && !proof
+                && !proofs.contains(&local)
             {
                 written[position] = Some(defined);
                 work.push(defined);
@@ -219,7 +225,7 @@ fn read_locals(
                 if seen[position] || !taken[position] || position == binder {
                     continue;
                 }
-                if !check.names_any(value, &[scope[position]])? {
+                if !check.names_any_through(value, &[scope[position]], &proofs)? {
                     continue;
                 }
                 seen[position] = true;

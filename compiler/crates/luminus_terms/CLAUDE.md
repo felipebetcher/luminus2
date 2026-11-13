@@ -53,8 +53,8 @@ only way to make one, and the block a finished one is frozen into.
   `Quotient` with its `Equivalent`, `Objective`, `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), the functions the kernel computes in
-  binary (`Computed`) and the functions of the `Integer` decided
-  arithmetic reads by their rule (`Interpreted`). A member states whether
+  binary (`Computed`) and the functions of numbers decided arithmetic
+  reads by their rule (`Interpreted`). A member states whether
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.

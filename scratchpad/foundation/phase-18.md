@@ -143,3 +143,27 @@ reads only in part today.
   `memory.lus`. Until then `size(T)` is an atom, as any stuck call is.
 - **Group 2 of the hypotheses the checker makes, to phase 19.** It is
   the closure of Decided equality, which phase 19 builds.
+
+## Defects met
+
+**Conversion is not transitive through a number more than a value.**
+Found where a closed `decided` term wrote a refined local as its value
+(`prelude.lus` 557 is LUS2001 since part A reads quotients). With no hole
+at all:
+
+```
+g = function (b: Natural) -> Natural { match b { .Zero { 0 } .Successor(d) { d } } };
+p2 = function (w: Natural) -> Natural { match w { .Zero { 1 } .Successor(w1) { self(w1) + self(w1) } } };
+e = function (v: Natural) -> Unit {
+    r1: g(p2(v + 1)) == g(natural_sum(p2(v), p2(v))) = .Reflexivity;   // LUS2001
+    .()
+};
+```
+
+`g(p2(v + 1))` converts with `g(p2(.Successor(v)))`, and that with
+`g(p2(v) + p2(v))`, but not with `g(natural_sum(p2(v), p2(v)))`. The two
+stuck `match`es compared are of term #11 in two different `Block`
+allocations (`compare_matches`, `same_term` false: `same_block` compares
+`Arc` pointers), so they are compared as two terms and differ. The check
+holds two allocations of one block, reached through two import slots of
+the block in work. Not fixed in part A.

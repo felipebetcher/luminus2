@@ -81,6 +81,9 @@ pub(crate) struct Walk<'a, U> {
     /// Whether the parameters of a constructor are passed over: they
     /// are the arguments of its type, which a value does not hold.
     values_only: bool,
+    /// The locals with a value not walked through: each is itself, and
+    /// what its value names is not named.
+    opaque: &'a [Local<U>],
     values: HashSet<(Value<U>, bool), WordBuildHasher>,
     terms: HashSet<(Instance, Term, Environment, u32, u32), WordBuildHasher>,
 }
@@ -91,6 +94,7 @@ impl<'a, U: Copy + Eq + std::hash::Hash> Walk<'a, U> {
             sought,
             types_after: None,
             values_only: false,
+            opaque: &[],
             values: HashSet::default(),
             terms: HashSet::default(),
         }
@@ -119,6 +123,33 @@ impl<U> Walk<'_, U> {
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Whether a value names any of `locals`, walking through the value
+    /// of a local with one but those of `opaque`: what a term written
+    /// with the locals of `opaque` as variables and every other local
+    /// with a value as that value mentions.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn names_any_through(
+        &mut self,
+        value: Value<R::Unknown>,
+        locals: &[Local<R::Unknown>],
+        opaque: &[Local<R::Unknown>],
+    ) -> Result<bool, Wrong> {
+        if locals.is_empty() {
+            return Ok(false);
+        }
+        let mut sought =
+            |found: Met<R::Unknown>| matches!(found, Met::Local(met) if locals.contains(&met));
+        let mut walk = Walk::new(&mut sought);
+        walk.opaque = opaque;
+        Ok(matches!(
+            self.mentions(&mut walk, value, false)?,
+            Mentions::Somewhere | Mentions::UnderConstructors
+        ))
+    }
+
     /// Whether a value names a variable, as written.
     ///
     /// # Errors
@@ -356,6 +387,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let node = self.state.region.locals[local.0];
         match node.value {
+            Some(_) if walk.opaque.contains(&local) => Ok(Mentions::No),
             Some(value) => self.mentions(walk, value, under_constructors),
             None if walk
                 .types_after

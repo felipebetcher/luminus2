@@ -455,7 +455,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_kernel/src/rules/reading.rs",
-        &["TRUNCATED", "HALF"],
+        &["TRUNCATED", "HALF", "QUOTIENT", "REMAINDER", "CASES"],
         "which call a reading made an unknown of, in the key of the calls read",
     ),
     (

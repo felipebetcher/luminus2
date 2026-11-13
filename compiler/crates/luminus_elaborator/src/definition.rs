@@ -784,8 +784,8 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         let (block, member) = run.library_member(name, None)?;
         Some(run.import(block, member))
     };
-    let interpreted = |function, integer: Option<luminus_terms::Target>| {
-        integer.map(|integer| Known::Interpreted { function, integer })
+    let interpreted = |function, number: Option<luminus_terms::Target>| {
+        number.map(|number| Known::Interpreted { function, number })
     };
     let mut computed = |computed: &dyn Fn(luminus_terms::Target) -> Computed| {
         companion(Name::Natural).map(|natural| Known::Computed(computed(natural)))
@@ -845,6 +845,24 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::IntegerSum => interpreted(Interpreted::Sum, companion(Name::Integer)),
         Name::IntegerProduct => interpreted(Interpreted::Product, companion(Name::Integer)),
         Name::IntegerLessOrEqual => interpreted(Interpreted::LessOrEqual, companion(Name::Integer)),
+        Name::NaturalTotalQuotient => {
+            interpreted(Interpreted::NaturalQuotient, companion(Name::Natural))
+        }
+        Name::NaturalTotalRemainder => {
+            interpreted(Interpreted::NaturalRemainder, companion(Name::Natural))
+        }
+        Name::IntegerTotalQuotient => {
+            interpreted(Interpreted::IntegerQuotient, companion(Name::Integer))
+        }
+        Name::IntegerTotalRemainder => {
+            interpreted(Interpreted::IntegerRemainder, companion(Name::Integer))
+        }
+        Name::FlooredQuotient => {
+            interpreted(Interpreted::FlooredQuotient, companion(Name::Integer))
+        }
+        Name::Modulo => interpreted(Interpreted::Modulo, companion(Name::Integer)),
+        Name::IntegerMinimum => interpreted(Interpreted::Minimum, companion(Name::Integer)),
+        Name::IntegerMaximum => interpreted(Interpreted::Maximum, companion(Name::Integer)),
         Name::IntegerOf => companion(Name::Integer)
             .zip(companion(Name::FixedInteger))
             .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),

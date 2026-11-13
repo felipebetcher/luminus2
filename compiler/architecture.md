@@ -393,13 +393,13 @@ statement binds a function of them, under its function type, to the
 `decided` term written over its binders, and the hole is that function
 applied to the locals, so one structure serves wherever its shape
 stands. A local with a value (a binding, or a variable a branch
-defined) is no binder: it is written where it is mentioned as its value
-under its type, `{ l: T = v; l }`, so the closed term reads what the
-site reads. With no local the hole is the `decided` term alone. As a
+defined) that is no proof is no binder: it is written where it is
+mentioned as its value, so the closed term reads what the site reads. A
+proof is read by its type alone and stays a binder. With no local the hole is the `decided` term alone. As a
 value it is a proof nothing opens, so two decided holes with one goal are one value. A function of
-the `Integer` the reading reads by its rule is stated by the block
+numbers the reading reads by its rule is stated by the block
 (`Known::Interpreted`), and the kernel checks the statement with the
-reading at each pair of constructors.
+reading at each run of constructors of its operands.
 
 ## Traits and instances
 

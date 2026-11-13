@@ -117,8 +117,8 @@ struct Quote {
     /// its motive.
     abstracted: Option<(Value<Unknown>, u32)>,
     /// Whether a local with a value that is not bound is written as its
-    /// value under its type, `{ l: T = v; l }`, where it is mentioned:
-    /// a term closed over its locals (`closed_quote`).
+    /// value where it is mentioned: a term closed over its locals
+    /// (`quote_closed`).
     defines: bool,
 }
 
@@ -160,10 +160,9 @@ pub fn quote_naming<'s, R: Writes<'s>>(
 /// Writes a value as a term closed over the locals of `naming`, each
 /// written as the binder at the level beside it: every other local it
 /// mentions has a value, and is written where it is mentioned as that
-/// value under its type, `{ l: T = v; l }`, so that whoever reads the
-/// term reads the local as at its site (`language/proofs.md`, The
-/// `decided` term). O(the value, and the values and types of the locals
-/// with a value at each mention).
+/// value, so that whoever reads the term reads the local as at its site
+/// (`language/proofs.md`, The `decided` term). O(the value, and the
+/// values of the locals with a value at each mention).
 pub fn quote_closed<'s, R: Writes<'s>>(
     check: &mut Check<'s, R>,
     value: Value<Unknown>,
@@ -752,8 +751,8 @@ impl Quote {
         Ok(Self::builder(check).at(level))
     }
 
-    /// A local with a value, written as that value under its type where
-    /// it is mentioned: `{ l: T = v; l }`. A local with none escapes.
+    /// A local with a value, written as that value where it is
+    /// mentioned. A local with none escapes.
     fn defined<'s, R: Writes<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
@@ -762,19 +761,7 @@ impl Quote {
         let Some(value) = check.local_value(local) else {
             return Err(Escape::OutOfScope);
         };
-        let type_ = check.local_type(local);
-        let type_ = self.write(check, type_)?;
-        let value = self.write(check, value)?;
-        let builder = Self::builder(check);
-        let name = builder.bind();
-        let mention = builder.variable(name);
-        let statement = Bound::Bind {
-            type_,
-            mark: None,
-            constant: false,
-            value,
-        };
-        Ok(builder.sequence(&[statement], &[(name, None)], mention))
+        self.write(check, value)
     }
 
     fn unknown<'s, R: Writes<'s>>(

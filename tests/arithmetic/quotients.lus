@@ -1,0 +1,33 @@
+// Quotients and remainders, by a literal and by a term, and the lesser
+// and the greater of two integers (proofs.md, Decided arithmetic, The
+// problem): each a new number with the facts that fix it, guarded where
+// a sign is not known.
+
+// By a literal: `q` with `a - 3q` between 0 and 2.
+thirds = function (a: Natural) -> 3 * natural_total_quotient(a, 3) <= a { _ };
+left_over = function (a: Natural) -> natural_total_remainder(a, 3) < 3 { _ };
+
+// A quotient and a remainder of the same operands share `q`.
+rebuilt = function (a: Natural) -> 3 * natural_total_quotient(a, 3) + natural_total_remainder(a, 3) == a { _ };
+
+// By one, the number itself; by zero, zero and the number.
+by_one = function (n: Natural) -> natural_total_quotient(n + 2, 1) == n + 2 { _ };
+by_zero = function (a: Natural) -> natural_total_remainder(a, 0) == a { _ };
+
+// By a term, guarded by its sign.
+by_a_term = function (a: Natural, d: Natural, positive: 0 < d) -> natural_total_remainder(a, d) < d { _ };
+by_a_term_alone = function (a: Natural, d: Natural) -> natural_total_remainder(a, d) < d { _ }; //~ ERROR LUS3001
+
+// A quotient of the `Integer` rounds towards zero, and its remainder has
+// the sign of the dividend.
+towards_zero = function (x: Integer) -> integer_total_quotient(x, 2) * 2 <= x { _ }; //~ ERROR LUS3001
+remainder_sign = function (x: Integer, at_least: 0 <= x) -> 0 <= integer_total_remainder(x, 3) { _ };
+
+// Rounded down by a natural number, and what it leaves, never below zero.
+floored = function (x: Integer) -> floored_quotient(x, 4) * 4 <= x { _ };
+leaves = function (x: Integer) -> modulo(x, 4) < 4 { _ };
+
+// The lesser and the greater of two integers, of either sign.
+lesser = function (x: Integer, y: Integer) -> integer_minimum(x, y) <= y { _ };
+greater = function (x: Integer, y: Integer) -> x <= integer_maximum(x, y) { _ };
+one_of = function (x: Integer, y: Integer, apart: integer_minimum(x, y) != x) -> integer_minimum(x, y) == y { _ };

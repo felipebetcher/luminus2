@@ -413,17 +413,18 @@ pub enum Known {
     FixedInteger { sign: Target, width: Target },
     /// A function the rules compute in binary on closed numbers.
     Computed(Computed),
-    /// A function of the `integer` that decided arithmetic reads by its
-    /// rule (`luminus_kernel`, `reading.rs`).
+    /// A function of numbers that decided arithmetic reads by its rule
+    /// (`luminus_kernel`, `reading.rs`), with the `Integer` its operands
+    /// are read at, or the `Natural` where every operand is one.
     Interpreted {
         function: Interpreted,
-        integer: Target,
+        number: Target,
     },
 }
 
-/// A function of the `Integer` that decided arithmetic reads by its rule.
-/// A member stated to be one is checked to compute, at each pair of
-/// constructors of its operands, what the rule says
+/// A function of the `Natural` or the `Integer` that decided arithmetic
+/// reads by its rule. A member stated to be one is checked to compute, at
+/// each run of constructors of its operands, what the rule says
 /// (`luminus_kernel`, `reading.rs`, `stated_interpreted`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Interpreted {
@@ -435,6 +436,22 @@ pub enum Interpreted {
     Product,
     /// `x <= y`, a proposition.
     LessOrEqual,
+    /// `a / b` of two `Natural`, rounded down, and `0` by zero.
+    NaturalQuotient,
+    /// What `a / b` leaves, and `a` by zero.
+    NaturalRemainder,
+    /// `x / y`, rounded towards zero, and `0` by zero.
+    IntegerQuotient,
+    /// What `x / y` leaves, of the sign of `x`.
+    IntegerRemainder,
+    /// `x / m` by a `Natural`, rounded down.
+    FlooredQuotient,
+    /// What `x / m` rounded down leaves, a `Natural`.
+    Modulo,
+    /// The lesser of two integers.
+    Minimum,
+    /// The greater of two integers.
+    Maximum,
 }
 
 impl Known {
@@ -460,9 +477,9 @@ impl Known {
                 width: target(width),
             },
             Self::Computed(computed) => Self::Computed(computed.renamed(target)),
-            Self::Interpreted { function, integer } => Self::Interpreted {
+            Self::Interpreted { function, number } => Self::Interpreted {
                 function,
-                integer: target(integer),
+                number: target(number),
             },
             Self::Unit
             | Self::Empty
