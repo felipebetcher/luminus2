@@ -53,3 +53,6 @@ sized = function (capacity: u64, value: Sized(capacity)) -> Sized(natural(capaci
 // a ghost function of the prelude.
 decides = ghost function (a: Natural, b: Natural) -> Decision(a < b) { a < b };
 decides_at_most = ghost function (a: Natural, b: Natural) -> Decision(a <= b) { a <= b };
+
+// `!=` deciding two numbers is `decide_not` of the decision of `==`.
+differ = ghost function (a: Natural, b: Natural) -> Decision(Not(a == b)) { a != b };

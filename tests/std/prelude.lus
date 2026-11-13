@@ -74,7 +74,27 @@ public Decision = free type (P: ghost Type) {
     public No(refutation: Not(P) = _),
 };
 
+// Splits(T) says that every token a T holds has a part, so that a T may be
+// held by two at once: an access to a cell of T is split by part only under it
+// (memory.lus). A hole fills it by looking at T.
+public external Splits: function (T: Type) -> ghost Type;
+
+// Objective(P) says that a P does not depend on what a thread has seen: what
+// one thread holds of it, any other thread holds as it is (lang.md 3.8). It is
+// what the content of an invariant that any thread opens has to be, and what
+// moves between two threads with no memory order (invariant.lus, atomic.lus).
+// A hole fills it by looking at P, as it fills Splits. `P: Type`: a lambda
+// that captures a variable whose type may be of class `ghost` asks it of that type
+// too (lang.md 2.5).
 public external Objective: function (P: Type) -> ghost Type;
+
+// Capturable(P) says that a P is objective held at `ghost`, as what a lambda
+// captures is: decided as Objective(P), except that a token counts as
+// objective, since held at `ghost` it is no resource and gives no fact (lang.md 2.5,
+// 3.8). It is the fact a lambda that captures a value of a type the judgment
+// does not decide asks of that type, and that a generic declaration takes for
+// it. Objective(P) gives it too.
+public external Capturable: function (P: Type) -> ghost Type;
 
 public Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
     public Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
@@ -344,6 +364,44 @@ NaturalLessOrEqual = function (m: Natural, n: Natural) -> proposition Type {
 // `m < n`, which is `m + 1 <= n`.
 NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
     .Successor(m) <= n
+};
+
+// A decision about a and b is one about their successors.
+equal_successor = ghost function (a: Natural = _, b: Natural = _, known: Decision(a == b)) -> Decision(Natural.Successor(a) == Natural.Successor(b)) {
+    match known {
+        .Yes(proof = same) { .Yes }
+        .No(refutation = differ) { .No(refutation = function (same) { absurd() }) }
+    }
+};
+
+// Whether two numbers are equal. Recursion is on a; each `absurd()` and each
+// proof left out is decided from the equations of the branches (lang.md 3.1).
+// The steps of the contents split on an equality of two indices with it
+// (lang.md 3.1).
+decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decision(a == b) {
+    match a {
+        .Zero {
+            match b {
+                .Zero { .Yes(proof = .Reflexivity) }
+                .Successor(b1) { .No(refutation = function (same) { absurd() }) }
+            }
+        }
+        .Successor(a1) {
+            match b {
+                .Zero { .No(refutation = function (same) { absurd() }) }
+                .Successor(b1) { equal_successor(self()) }
+            }
+        }
+    }
+};
+
+// The decision of `Not(P)` from one of `P`: its two cases swapped. `decide`
+// takes it where no instruction decides the negation (lang.md 2.12).
+public decide_not = function (P: ghost Type, decided: Decision(P), objective: Objective(P)) -> Decision(Not(P)) {
+    match decided {
+        .Yes(proof = holds) { .No(refutation = function (refuted) { refuted(holds) }) }
+        .No(refutation = refuted) { .Yes(proof = refuted) }
+    }
 };
 
 // Whether one number is at most another, and below it. Recursion is on both:
@@ -975,3 +1033,9 @@ public product_of_differences_expands = function (a: Natural, b: Natural, c: Nat
         }
     }
 };
+
+// n values of T at consecutive addresses, of the class of T. The checker and
+// the backend know it, as they know Pointer (lang.md 2.10). [e; n] and [a, b, c]
+// are its values. In an erased position it is the list of the contents of its
+// cells.
+public external Array: function (T: linear Type, n: Natural) -> linear Type;

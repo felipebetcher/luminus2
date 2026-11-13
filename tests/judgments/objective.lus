@@ -1,0 +1,44 @@
+// `Objective` decided by looking at the type (`proofs.md`, `Objective`).
+
+(View, In, At) = std.atomic;
+
+external Token: function (n: Natural) -> tracked Type;
+
+Pair = type (A: Type, B: Type) { (first: A, second: B) };
+Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
+
+// A `type` met again at other parameters is read again.
+Nest = type (T: Type) { Flat(value: T), Deeper(inner: Self((left: T, right: T))) };
+
+Kind = type { Number, Nested };
+Digit = free type { Zero, One };
+MailOf = function (k: Kind) -> Type { match k { .Number { Natural } .Nested { Tree(Natural) } } };
+
+// Every field of every constructor, erased ones too.
+numbers: Objective(Pair(Natural, Tree(Natural))) = _;
+nested: Objective(Nest(Natural)) = _;
+tuple: Objective((count: Natural, more: ghost Tree(Natural))) = _;
+function_type: Objective((make: function (n: Natural) -> Token(n))) = _;
+a_sort: Objective(Type) = _;
+a_proposition: Objective(Equal(.Zero, .Zero, T = Natural)) = _;
+
+// A token under a stamp is objective, and an array where its items are.
+stamped = ghost function (v: View) -> Objective(At(Token(.Zero), v)) { _ };
+array: Objective(Array(Digit, 3)) = _;
+
+// A `match` that waits: each branch.
+mail = function (k: Kind) -> Objective(MailOf(k)) { _ };
+
+// A type variable: a fact in scope, of the type itself or of a part.
+tree = function (T: Type, objective: Objective(T)) -> Objective(Tree(Pair(T, Natural))) { _ };
+
+// A fact of function type, at the part its result matches.
+each = function (F: function (n: Natural) -> Type, objective: function (n: Natural) -> Objective(F(n)), k: Natural) -> Objective(Pair(F(k), F(.Successor(k)))) { _ };
+
+// A binder left out with `= _` is decided at the call.
+read = function (T: Type, objective: Objective(T) = _, value: T) -> T { value };
+called = function () -> Natural { read(Natural, value = .Zero) };
+
+// `Capturable`: a token counts, held at `ghost`; an `Objective` answers.
+token: Capturable(Token(.Zero)) = _;
+answered = function (T: Type, objective: Objective(T)) -> Capturable(Tree(T)) { _ };

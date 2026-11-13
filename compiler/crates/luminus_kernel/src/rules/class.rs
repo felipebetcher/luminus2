@@ -462,7 +462,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// The class the sort that ends the declared type of a member writes,
     /// where the member is applied to all it takes.
-    fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
+    pub(crate) fn stated_class(&mut self, node: RigidNode) -> Rule<'s, Option<Class>, R> {
         let declared = self.state.declared_type(&self.run, node.mention)?;
         let result = match node.arguments {
             None => declared,

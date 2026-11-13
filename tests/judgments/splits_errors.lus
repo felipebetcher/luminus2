@@ -1,0 +1,8 @@
+// What `Splits` refuses (LUS4019).
+
+external Token: function (n: Natural) -> tracked Type;
+Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
+
+token: Splits(Tree(Token(.Zero))) = _; //~ ERROR LUS4019
+tokens: Splits(Array(Token(.Zero), 2)) = _; //~ ERROR LUS4019
+open = function (T: Type) -> Splits(Tree(T)) { _ }; //~ ERROR LUS4019

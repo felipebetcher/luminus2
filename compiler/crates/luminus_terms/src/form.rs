@@ -387,8 +387,19 @@ pub enum Known {
     /// `Quotient(T, Related, objective)`, whose one constructor holds a
     /// `T`. Two of its values are equal where `equivalent` says.
     Quotient { equivalent: Target },
-    /// `Objective(P)`, a declared former of one type.
+    /// `Objective(P)`, a declared former of one type: a hole of it is
+    /// decided by reading `P` (`luminus_kernel`, `judgment.rs`).
     Objective,
+    /// `Splits(T)`, a declared former of one type, decided as
+    /// `Objective` is.
+    Splits,
+    /// `Capturable(P)`, a declared former of one type, decided as
+    /// `Objective` is but for a declared type of class `tracked`.
+    Capturable,
+    /// A declared former of the library whose reading by a judgment is
+    /// not that of its class (`language/proofs.md`, `Splits`,
+    /// `Objective`): the trust boundary its declaration already is.
+    Former { objective: Judged, splits: Judged },
     /// `Computes(T, from, to)`, a definition whose body is `equal` at
     /// its three binders: a lemma whose type is a function to it states
     /// a rule of computation.
@@ -455,6 +466,20 @@ pub enum Known {
     },
 }
 
+/// How a judgment read off a type reads a declared former that the block
+/// states (`Known::Former`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Judged {
+    /// As any declared type of its class.
+    ByClass,
+    /// It holds at any arguments.
+    Always,
+    /// It does not hold.
+    Never,
+    /// It holds where it holds of the argument at this position, a type.
+    At(u8),
+}
+
 /// A function of the `Natural` or the `Integer` that decided arithmetic
 /// reads by its rule. A member stated to be one is checked to compute, at
 /// each run of constructors of its operands, what the rule says
@@ -488,6 +513,14 @@ pub enum Interpreted {
 }
 
 impl Known {
+    /// Whether the former reads a property of the type it is given and
+    /// holds no value of it, so positivity reads it as positive in no
+    /// argument (`language/syntax.md`, Positivity).
+    #[must_use]
+    pub fn reads_a_property(self) -> bool {
+        matches!(self, Self::Objective | Self::Splits | Self::Capturable)
+    }
+
     /// The same name with each member its rule produces renamed.
     #[must_use]
     pub fn renamed(self, target: &mut impl FnMut(Target) -> Target) -> Self {
@@ -518,6 +551,9 @@ impl Known {
             | Self::Empty
             | Self::Equivalent
             | Self::Objective
+            | Self::Splits
+            | Self::Capturable
+            | Self::Former { .. }
             | Self::Natural
             | Self::List
             | Self::Sign

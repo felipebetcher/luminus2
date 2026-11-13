@@ -1,0 +1,20 @@
+// What `Objective` refuses (LUS3007).
+
+(View, In, At) = std.atomic;
+
+external Token: function (n: Natural) -> tracked Type;
+Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
+
+// A declared token, a fact of one thread, and an array of tokens.
+token: Objective(Token(.Zero)) = _; //~ ERROR LUS3007
+seen = function (v: View) -> Objective(Tree(In(v))) { _ }; //~ ERROR LUS3007
+tokens: Objective(Array(Token(.Zero), 2)) = _; //~ ERROR LUS3007
+
+// An erased field counts.
+erased: Objective((count: Natural, held: ghost Token(.Zero))) = _; //~ ERROR LUS3007
+
+// A type variable that no fact answers.
+open = function (T: Type) -> Objective(Tree(T)) { _ }; //~ ERROR LUS3007
+
+// `Capturable` refuses a fact of one thread too.
+captured = function (v: View) -> Capturable(In(v)) { _ }; //~ ERROR LUS3007

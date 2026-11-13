@@ -51,7 +51,9 @@ only way to make one, and the block a finished one is frozen into.
   alone when the block is frozen.
 - A member may be stated to be a name the rules know (`Known`): `Unit`,
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
-  `Quotient` with its `Equivalent`, `Objective`, `Computes` with its
+  `Quotient` with its `Equivalent`, `Objective`, `Splits`, `Capturable`,
+  a declared former a judgment reads otherwise than by its class
+  (`Former`), `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
   `Width`, `FixedInteger`), the functions the kernel computes in
   binary (`Computed`), the functions of numbers decided arithmetic

@@ -592,6 +592,11 @@ fn decided_here(
 pub(crate) struct Hypotheses {
     indexed: Vec<u32>,
     by_head: std::collections::HashMap<Option<(usize, u32)>, Vec<Hypothesis>>,
+    /// The facts of function type that end in a type looked for in scope
+    /// and no proposition, by the head of that result: a fact of a
+    /// judgment read off a type, `function (n: Natural) ->
+    /// Splits(F(n))` (`language/proofs.md`, Proofs).
+    by_result_head: std::collections::HashMap<(usize, u32), Vec<Hypothesis>>,
 }
 
 /// A hypothesis: the binder it is, or is a field of, with its place in
@@ -665,6 +670,22 @@ fn enter_hypotheses(check: &mut Ck<'_>, _: &Own) -> Elab<()> {
                     .push(found);
                 continue;
             }
+            if let Some(head) = result_head(check, type_)? {
+                let found = Hypothesis {
+                    position: position as u32,
+                    binder,
+                    value,
+                    type_,
+                };
+                check
+                    .run_mut()
+                    .hypotheses
+                    .by_result_head
+                    .entry(head)
+                    .or_default()
+                    .push(found);
+                continue;
+            }
             let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
                 continue;
             };
@@ -724,6 +745,59 @@ fn hypothesis(check: &mut Ck<'_>, own: &Own, type_: Value<Unknown>) -> Elab<bool
         }
     }
     Ok(false)
+}
+
+/// The head of the result of a function type, where that result is
+/// looked for in scope and has a former at its head; none for any other
+/// type. O(the binders).
+fn result_head(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    let mut telescope = check.telescope(type_)?;
+    while telescope.given() < telescope.count() {
+        check.bind(&mut telescope)?;
+    }
+    let result = check.result(&telescope)?;
+    if !matches!(check.found_in_scope(result), Ok(true)) {
+        return Ok(None);
+    }
+    head_of(check, result)
+}
+
+/// A fact of the scope: its value, its type, and whether it is of
+/// function type.
+pub(crate) type Fact = (Value<Unknown>, Value<Unknown>, bool);
+
+/// The facts in scope whose type has the head `head`, or is a function
+/// type whose result has it, innermost first: each value, type, and
+/// whether it is of function type. O(the facts of that head).
+pub(crate) fn facts_of_head(check: &mut Ck<'_>, own: &Own, head: (usize, u32)) -> Elab<Vec<Fact>> {
+    enter_hypotheses(check, own)?;
+    let run = check.run_mut();
+    let indexed = &run.hypotheses.indexed;
+    let stands = |found: &Hypothesis| indexed.get(found.position as usize) == Some(&found.binder);
+    let mut found: Vec<(u32, Value<Unknown>, Value<Unknown>, bool)> = Vec::new();
+    if let Some(plain) = run.hypotheses.by_head.get(&Some(head)) {
+        found.extend(
+            plain
+                .iter()
+                .filter(|fact| stands(fact))
+                .map(|fact| (fact.position, fact.value, fact.type_, false)),
+        );
+    }
+    if let Some(over) = run.hypotheses.by_result_head.get(&head) {
+        found.extend(
+            over.iter()
+                .filter(|fact| stands(fact))
+                .map(|fact| (fact.position, fact.value, fact.type_, true)),
+        );
+    }
+    found.sort_by_key(|fact| std::cmp::Reverse(fact.0));
+    Ok(found
+        .into_iter()
+        .map(|(_, value, type_, over)| (value, type_, over))
+        .collect())
 }
 
 /// Every hypothesis in scope, outermost first: its value and its type.

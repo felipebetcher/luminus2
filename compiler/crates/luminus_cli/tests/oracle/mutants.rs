@@ -42,6 +42,12 @@ pub enum Operator {
     /// step of a certificate ends its last branch, so the steps end
     /// before every branch has, and the certificate refutes nothing.
     Certificate,
+    /// A decided judgment read off a type (`Objective`, `Splits`,
+    /// `Capturable`) without the last fact it holds. A searcher keeps a
+    /// fact only where it answered a part the rules did not, and the
+    /// kernel reads the type with the facts the term holds alone, so the
+    /// part it answered holds by nothing.
+    Fact,
     /// An occurrence is `poison`, a value of a type nothing else has.
     /// Every place of a finished term is typed against something, and
     /// `Poison` converts with no type but itself: no place takes it.
@@ -514,6 +520,17 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
             term(found, Operator::NumberType, at, Edit::NumberType);
         }
         Form::Variable(_) => variable(block, seen, found, members),
+        // A decided hole with no certificate is a judgment read off a
+        // type, whose evidence is the facts it holds.
+        Form::Decided {
+            hypotheses,
+            certificate: [],
+            ..
+        } => {
+            if !hypotheses.is_empty() {
+                term(found, Operator::Fact, at, Edit::FewerFacts);
+            }
+        }
         Form::Decided { .. } => term(found, Operator::Certificate, at, Edit::ShorterCertificate),
         Form::Sort(..)
         | Form::FunctionType { .. }

@@ -1,0 +1,476 @@
+//! A judgment read off a type (`language/proofs.md`, `Splits`,
+//! `Objective`): whether every part of a type has a property, `Objective`,
+//! `Splits` or `Capturable`. One text, which an elaborator runs to search
+//! and the kernel runs to check a decided hole of it (`decided.rs`).
+//!
+//! Each part of the type is asked of the facts first, the whole type
+//! first of all: a fact that holds at a part decides it before the rules
+//! look at it. Then by its head:
+//!
+//! - a type of sort `proposition` holds for `Objective` and `Capturable`,
+//!   with no look inside (rule 4 of Rules); a sort, a function type and
+//!   a row type hold;
+//! - a tuple type and a `type` hold where every field of every
+//!   constructor does, erased ones too, each read under a new variable
+//!   for the fields before it;
+//! - a declared former is read as the block states it (`Known::Former`),
+//!   and otherwise by its class: for `Objective` one of class `ghost` or
+//!   `free` holds and any other not; for `Splits` one of class `tracked`
+//!   does not and any other does; for `Capturable` one of class
+//!   `tracked` holds and any other is read as for `Objective`;
+//! - a `match` that waits holds where each branch does;
+//! - a variable, an application of one, a projection and a call that does
+//!   not reduce hold only by a fact, but for `Splits` one whose sort is
+//!   `free Type` or `ghost Type`.
+//!
+//! **Coinduction.** A `type` met again inside its own reading at
+//! parameters that convert holds, and so does one read to its end before
+//! in the same walk; a `match` met again inside one of its branches on
+//! the same terms holds. This is Rust's auto traits (`rustc_next_trait_solver`,
+//! `assembly/structural_traits.rs`, `instantiate_constituent_tys_for_auto_trait`,
+//! and the coinductive cycles of `search_graph/mod.rs`): a type has the
+//! property where each of its parts has it, the greatest fixed point. It
+//! is sound because the property implies no other fact (rust-lang/rust
+//! #29859 is the unsound case, a trait with a supertrait), and a former
+//! the block states replaces the reading by fields, as an explicit impl
+//! does. A walk is one conjunction, so what it found while assuming a
+//! type around it holds is kept for the rest of the walk: were that type
+//! not to hold, the walk fails anyway. A `type` met at other parameters
+//! is read again where it stands; a chain that does not end stops at the
+//! bound of the stack (`Bound`, which only refuses).
+//!
+//! **The facts** are whoever runs the walk's: the kernel's are the types
+//! of the hypotheses of the decided term, each `J(X)` holding at a part
+//! that converts with `X`; an elaborator's are those of its scope, and it
+//! keeps the instance of each it used for the term.
+//!
+//! Time: one visit of each part, each `type` at given parameters read
+//! once, each part asked of the facts by one comparison for each fact.
+//! Space: the `type`s and `match`es being read and read to their end.
+
+use luminus_terms::{Class, Declaration, Judged, Known};
+
+use crate::rules::check::Check;
+use crate::rules::evaluate::Arm;
+use crate::rules::run::{Part, Refusal, Run, Wrong};
+use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, RigidNode, Value};
+
+type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
+
+/// A judgment the checker reads off a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Judgment {
+    /// `Objective(P)`: a `P` does not depend on what a thread has seen.
+    Objective,
+    /// `Splits(T)`: every token a `T` holds has a part.
+    Splits,
+    /// `Capturable(P)`: a `P` is objective held at `ghost`.
+    Capturable,
+}
+
+impl Judgment {
+    /// The judgment a known name is the former of.
+    #[must_use]
+    pub fn of(known: Known) -> Option<Self> {
+        match known {
+            Known::Objective => Some(Self::Objective),
+            Known::Splits => Some(Self::Splits),
+            Known::Capturable => Some(Self::Capturable),
+            _ => None,
+        }
+    }
+
+    /// Whether a fact of the judgment `fact` answers for this one: its
+    /// own, and `Objective` for `Capturable`.
+    #[must_use]
+    pub fn answered_by(self, fact: Self) -> bool {
+        self == fact || (self == Self::Capturable && fact == Self::Objective)
+    }
+
+    /// Whether a declared type of a class has the property, where the
+    /// block states nothing else of its former.
+    fn of_class(self, class: Option<Class>) -> bool {
+        match (self, class) {
+            (Self::Capturable, Some(Class::Tracked)) => true,
+            (Self::Objective | Self::Capturable, class) => {
+                matches!(class, Some(Class::Ghost | Class::Free | Class::Proposition))
+            }
+            (Self::Splits, class) => class != Some(Class::Tracked),
+        }
+    }
+}
+
+/// A goal of a judgment: the judgment, and the type it is asked of.
+pub type Asked<U> = (Judgment, Value<U>);
+
+/// The facts of whoever runs the walk: whether one holds of a part.
+pub type JudgedFacts<'f, 's, R> =
+    dyn FnMut(&mut Check<'s, R>, Value<<R as Run<'s>>::Unknown>) -> Rule<'s, bool, R> + 'f;
+
+/// What a walk keeps while it reads.
+#[derive(Default)]
+struct Walk {
+    /// The `type`s being read or read to their end, with their
+    /// arguments: either holds where it is met again.
+    formers: Vec<(Global, Option<Arguments>)>,
+    /// The `match`es being read or read to their end.
+    matches: Vec<ClosureNode>,
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The judgment of a goal: `J(X)` with `J` a known name of a
+    /// judgment, and `X`. None for any other type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn judgment_goal(
+        &mut self,
+        goal: Value<R::Unknown>,
+    ) -> Result<Option<Asked<R::Unknown>>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(goal)? else {
+            return Ok(None);
+        };
+        let node = self.state.region.rigids[rigid.0];
+        let Some(judgment) = self.known_name(node.global()).and_then(Judgment::of) else {
+            return Ok(None);
+        };
+        let Some(arguments) = node.arguments.filter(|arguments| arguments.count == 1) else {
+            return Ok(None);
+        };
+        let part = self
+            .state
+            .region
+            .value(arguments.start)
+            .ok_or(Wrong::Malformed)?;
+        Ok(Some((judgment, part)))
+    }
+
+    /// Whether `type_` has the property `judgment` under the facts:
+    /// none where it does, and otherwise the first part that does not.
+    ///
+    /// # Errors
+    ///
+    /// The unknown a part waits on, `NotAType` for what is no type, and
+    /// the bound of the check.
+    pub fn judge_type(
+        &mut self,
+        judgment: Judgment,
+        type_: Value<R::Unknown>,
+        facts: &mut JudgedFacts<'_, 's, R>,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let mut walk = Walk::default();
+        self.judge_part(judgment, type_, facts, &mut walk)
+    }
+
+    fn judge_part(
+        &mut self,
+        judgment: Judgment,
+        type_: Value<R::Unknown>,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        self.nested(|check| {
+            let type_ = check.weak_head(type_)?;
+            if let Some(unknown) = check.state.flexible(type_) {
+                return Err(Refusal::Stuck(unknown));
+            }
+            if facts(check, type_)? {
+                return Ok(None);
+            }
+            check.judge_head(judgment, type_, facts, walk)
+        })
+    }
+
+    fn judge_head(
+        &mut self,
+        judgment: Judgment,
+        type_: Value<R::Unknown>,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let holds = Ok(None);
+        let fails = Ok(Some(type_));
+        match type_ {
+            Value::Sort(..) | Value::FunctionType(_) | Value::Over(_) => holds,
+            Value::TupleType(closure) => {
+                let telescope = self.telescope_of(closure)?;
+                self.judge_fields(judgment, telescope, facts, walk)
+            }
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                match self.state.declaration(&self.run, node.global(), Part::Kind) {
+                    Some(Declaration::Former { .. }) => {
+                        if judgment != Judgment::Splits && self.class_of(type_)?.proposition {
+                            return holds;
+                        }
+                        self.judge_fields_of_type(judgment, node, facts, walk)
+                    }
+                    Some(Declaration::External { .. }) => {
+                        self.judge_declared(judgment, type_, node, facts, walk)
+                    }
+                    _ => Err(self.refuse(type_, Wrong::NotAType)),
+                }
+            }
+            Value::Neutral(neutral)
+                if matches!(
+                    self.state.region.neutrals[neutral.0].elimination,
+                    Some(Elimination::Match(_))
+                ) =>
+            {
+                if judgment != Judgment::Splits && self.waiting_proposition(type_)? {
+                    return holds;
+                }
+                self.judge_match(judgment, type_, facts, walk)
+            }
+            Value::Local(_) | Value::Neutral(_) => {
+                let sort = self.type_of_waiting(type_)?;
+                let class = match sort {
+                    Some(sort) => match self.weak_head(sort)? {
+                        Value::Sort(class, _) => class,
+                        other => return Err(self.refuse(other, Wrong::NotAType)),
+                    },
+                    None => return Err(self.refuse(type_, Wrong::NotAType)),
+                };
+                let by_sort = match judgment {
+                    Judgment::Objective | Judgment::Capturable => class == Some(Class::Proposition),
+                    Judgment::Splits => {
+                        matches!(class, Some(Class::Free | Class::Ghost | Class::Proposition))
+                    }
+                };
+                if by_sort { holds } else { fails }
+            }
+            other => Err(self.refuse(other, Wrong::NotAType)),
+        }
+    }
+
+    /// Whether a type that waits is of sort `proposition`.
+    fn waiting_proposition(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        match self.class_of(type_) {
+            Ok(class) => Ok(class.proposition),
+            Err(Refusal::Stuck(_)) => Ok(false),
+            Err(wrong) => Err(wrong),
+        }
+    }
+
+    /// Each field a telescope has left, under a new variable for those
+    /// before it.
+    fn judge_fields(
+        &mut self,
+        judgment: Judgment,
+        mut telescope: crate::rules::typing::Telescope,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        while telescope.given() < telescope.count() {
+            let field = self.parameter(&telescope)?;
+            if let Some(part) = self.judge_part(judgment, field, facts, walk)? {
+                return Ok(Some(part));
+            }
+            let variable = self.state.region.local(field);
+            self.give(&mut telescope, variable)?;
+        }
+        Ok(None)
+    }
+
+    /// A `type` at its arguments: every field of every constructor, the
+    /// `type` met again at parameters that convert holding.
+    fn judge_fields_of_type(
+        &mut self,
+        judgment: Judgment,
+        node: RigidNode,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let parameters = self.state.parameters(&self.run, node.global())?;
+        for at in 0..walk.formers.len() {
+            let (global, arguments) = walk.formers[at];
+            if self.state.same_global(global, node.global())
+                && self.met_again(judgment, arguments, node, parameters, facts, walk)?
+            {
+                return Ok(None);
+            }
+        }
+        walk.formers.push((node.global(), node.arguments));
+        let constructors = self.state.constructor_mentions(&self.run, node.mention);
+        for &constructor in &constructors {
+            if let (Some(telescope), _) = self.fields_of(node, constructor)?
+                && let Some(part) = self.judge_fields(judgment, telescope, facts, walk)?
+            {
+                return Ok(Some(part));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether a `type` met at `node` is the one met before at `before`:
+    /// at each parameter the two arguments convert, or the parameter is
+    /// a type and the judgment holds of the argument met now. A field
+    /// reads a type it is given only as a part of a type (rule 3 of
+    /// Rules: no rule takes a type apart), so the judgment of the `type`
+    /// follows from that of each such argument and goes up with it: an
+    /// argument that has the property gives the `type` it whatever the
+    /// argument before had. So `Nest(T)` holding a `Nest((T, T))` is read
+    /// once. A judgment of the argument that fails leaves nothing kept.
+    fn met_again(
+        &mut self,
+        judgment: Judgment,
+        before: Option<Arguments>,
+        node: RigidNode,
+        parameters: u32,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, bool, R> {
+        if self.same_arguments(before, node.arguments, parameters)? {
+            return Ok(true);
+        }
+        let (before, now) = (
+            before.unwrap_or(Arguments::NONE),
+            node.arguments.unwrap_or(Arguments::NONE),
+        );
+        if before.count.min(parameters) != now.count.min(parameters) {
+            return Ok(false);
+        }
+        let declared = self.state.declared_type(&self.run, node.mention)?;
+        let mut telescope = self.telescope(declared)?;
+        for position in 0..now.count.min(parameters) {
+            let binder = self.parameter(&telescope)?;
+            let one = self.state.region.value(before.start + position);
+            let other = self.state.region.value(now.start + position);
+            let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
+            if self.convert(one, other)? != crate::rules::run::Conversion::Equal {
+                if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
+                    return Ok(false);
+                }
+                let kept = (walk.formers.len(), walk.matches.len());
+                if self.judge_part(judgment, other, facts, walk)?.is_some() {
+                    walk.formers.truncate(kept.0);
+                    walk.matches.truncate(kept.1);
+                    return Ok(false);
+                }
+            }
+            self.give(&mut telescope, other)?;
+        }
+        Ok(true)
+    }
+
+    /// A declared former: as the block states it, or by its class.
+    fn judge_declared(
+        &mut self,
+        judgment: Judgment,
+        type_: Value<R::Unknown>,
+        node: RigidNode,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let class = self.stated_class(node)?;
+        if judgment == Judgment::Capturable && class == Some(Class::Tracked) {
+            return Ok(None);
+        }
+        let stated = match self.known_name(node.global()) {
+            Some(Known::Former { objective, splits }) => match judgment {
+                Judgment::Objective | Judgment::Capturable => objective,
+                Judgment::Splits => splits,
+            },
+            _ => Judged::ByClass,
+        };
+        match stated {
+            Judged::Always => Ok(None),
+            Judged::Never => Ok(Some(type_)),
+            Judged::ByClass if judgment.of_class(class) => Ok(None),
+            Judged::ByClass => Ok(Some(type_)),
+            Judged::At(position) => {
+                let arguments = node.arguments.unwrap_or(Arguments::NONE);
+                if u32::from(position) >= arguments.count {
+                    return Err(Wrong::Malformed.into());
+                }
+                let argument = self
+                    .state
+                    .region
+                    .value(arguments.start + u32::from(position))
+                    .ok_or(Wrong::Malformed)?;
+                self.judge_part(judgment, argument, facts, walk)
+            }
+        }
+    }
+
+    /// A `match` that waits: each branch, the same `match` met again
+    /// inside one holding.
+    fn judge_match(
+        &mut self,
+        judgment: Judgment,
+        type_: Value<R::Unknown>,
+        facts: &mut JudgedFacts<'_, 's, R>,
+        walk: &mut Walk,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let Value::Neutral(neutral) = type_ else {
+            return Err(Wrong::Malformed.into());
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let Some(Elimination::Match(closure)) = node.elimination else {
+            return Err(Wrong::Malformed.into());
+        };
+        let closure = self.state.region.closures[closure.0];
+        if walk
+            .matches
+            .iter()
+            .any(|met| self.state.same_term(*met, closure))
+        {
+            return Ok(None);
+        }
+        let former = match node.eliminated() {
+            Some(scrutinee) => match self.type_of_waiting(scrutinee)? {
+                Some(scrutinee_type) => match self.weak_head(scrutinee_type)? {
+                    Value::Rigid(former) => Some(self.state.region.rigids[former.0]),
+                    _ => None,
+                },
+                None => None,
+            },
+            None => None,
+        };
+        // A `match` whose scrutinee's type is no `type` is read by what
+        // only a fact says, as a variable is.
+        let Some(former) = former else {
+            return Ok(Some(type_));
+        };
+        walk.matches.push(closure);
+        let constructors = self.state.constructor_mentions(&self.run, former.mention);
+        let (written, default) = self.state.match_branches(&self.run, closure)?;
+        let mut arms: Vec<(Arm, Vec<Value<R::Unknown>>)> = Vec::new();
+        for (number, _) in written {
+            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
+            let constructed = self.constructed(former, constructor, closure.environment)?;
+            let bound = constructed
+                .fields
+                .into_iter()
+                .map(|field| field.0)
+                .collect();
+            arms.push((Arm::Constructor(number), bound));
+        }
+        if default {
+            arms.push((Arm::Default, Vec::new()));
+        }
+        for (arm, bound) in arms {
+            let branch = self.state.enter_branch(&self.run, closure, arm, &bound)?;
+            if let Some(part) = self.judge_part(judgment, branch, facts, walk)? {
+                return Ok(Some(part));
+            }
+        }
+        Ok(None)
+    }
+
+    /// A fact of function type at values for its binders: the instance a
+    /// search found for a part, whose type is the fact's result there.
+    ///
+    /// # Errors
+    ///
+    /// What applying the fact refuses.
+    pub fn instance(
+        &mut self,
+        fact: Value<R::Unknown>,
+        values: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let arguments = self.values(values);
+        self.state.applied(&self.run, fact, arguments)
+    }
+}

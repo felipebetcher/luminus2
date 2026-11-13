@@ -409,7 +409,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   a type and never has its type found.
 - `known.rs` is the names the rules know. A block states which of its
   members are `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
-  `Objective` and `Computes`, the types of numbers `Natural`, `Integer`,
+  `Objective`, `Splits`, `Capturable` and `Computes`, a declared former
+  the judgments read otherwise than by its class (`Former`), the types of numbers `Natural`, `Integer`,
   `List`, `Sign`, `Width` and `FixedInteger`, and the functions computed
   in binary (`Computed`), each with the members its rule produces, and
   `stated_known` checks the shape the rule reads: nothing is taken on
@@ -458,6 +459,14 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   (`stated_fraction_function`, `stated_fraction_order`). A reading lists the calls it read as a
   product, a quotient or a remainder (`Reading::calls`), for group 2 of
   the hypotheses the checker makes.
+- `judgment.rs` is a judgment read off a type, `Objective`, `Splits` and
+  `Capturable`: one walk, which an elaborator runs to search and the
+  rule of a decided term to check, asking whoever runs it at each part
+  whether a fact holds there (`JudgedFacts`). A `type` met again inside
+  its reading holds (coinduction), and so does one met at other type
+  arguments that have the property. A decided term of a judgment has no
+  certificate: its hypotheses are the instances of the facts used, and
+  the kernel reads the type again with their types as the facts.
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states (`luminus_terms`,
@@ -676,9 +685,10 @@ a level "only in a proof" is told where the term is in a type of a
 in what such a member is called on, and in the proof of a `cast` and in
 an `ap`. Of positivity: a
 declared former is positive in each argument of a sort, but one the
-rules know to read a property of a type, `Objective`, which is positive
-in none; the other formers of the library that read a type so are known
-with the phases that give them their rules. Of termination: `unbounded` and what may not
+rules know to read a property of a type, `Objective`, `Splits` and
+`Capturable`, which is positive in none (`Known::reads_a_property`);
+`Trade`, the wand and `NoMask` are known with the phase that gives them
+their rules. Of termination: `unbounded` and what may not
 end; a function in a body that calls itself, whose term is that of a
 `loop`. Of conversion and equality, there: propositions and the
 conversion of two proofs, lemmas, tokens, two `match`es that wait, `Equal`

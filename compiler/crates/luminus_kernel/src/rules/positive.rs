@@ -342,8 +342,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // sort, by assumption: its declaration is the trust
                 // boundary. One the rules know to read a property of the
                 // type, and no value of it, is positive in none.
-                let reads_a_property =
-                    self.known_name(node.global()) == Some(luminus_terms::Known::Objective);
+                let reads_a_property = self
+                    .known_name(node.global())
+                    .is_some_and(luminus_terms::Known::reads_a_property);
                 let mut telescope = self.telescope_of(closure)?;
                 for position in 0..given.count {
                     let value = argument(self, position)?;

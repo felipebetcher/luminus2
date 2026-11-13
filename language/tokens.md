@@ -593,6 +593,7 @@ public Allocator = free type {
         plain: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part, plain: NoMask(T))
             -> NoMask(Owned(instance, at, part)) = _,
         objective: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Objective(Owned(instance, at, part)) = _,
+        splits: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Splits(Owned(instance, at, part)) = _,
         shallow: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part)
             -> depth(Owned(instance, at, part)) < .Successor(depth(T)) = _,
         objective_instance: Objective(Instance) = _,
@@ -626,10 +627,11 @@ public malloc: Allocator = .(
   by the key a call fixes: a token is found where the call ends
   ([Application](syntax.md#application)), and a value is written.
 - `home` gives the instance where a type names none. `plain`, `objective`,
-  `shallow` and `objective_instance` are laws, which an instance leaves out
-  and a hole decides.
+  `splits`, `shallow` and `objective_instance` are laws, which an instance
+  leaves out and a hole decides.
 - `Owned` has a part, and `split` and `join` are its moves, so `Splits` holds
-  of it ([`Splits`](proofs.md#splits)). The `Owned` of two allocators are two
+  of it, by the law `splits` ([`Splits`](proofs.md#splits)): `A.Owned` is a
+  field of a variable, which only a fact in scope answers for. The `Owned` of two allocators are two
   formers, and a token over another keeps its constructor private
   ([Private constructors](#private-constructors)).
 

@@ -1454,6 +1454,7 @@ public Allocator = free type {
         plain: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part, plain: NoMask(T))
             -> NoMask(Owned(instance, at, part)) = _,
         objective: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Objective(Owned(instance, at, part)) = _,
+        splits: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part) -> Splits(Owned(instance, at, part)) = _,
         shallow: function (instance: Instance, T: Type = _, at: Pointer(T), part: Part)
             -> depth(Owned(instance, at, part)) < .Successor(depth(T)) = _,
         objective_instance: Objective(Instance) = _,

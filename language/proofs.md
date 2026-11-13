@@ -914,10 +914,10 @@ depth, has a part, so an access to a cell of `T` may be split by part
 ([The search for tokens](tokens.md#the-search-for-tokens)). A hole of it is
 decided by looking at `T`:
 
-- an `Allocation`, a `Stake`, a `Seen`, a `Shell` and
-  `A.Owned(instance, at, part)` of an `Allocator`
-  ([Traits and instances](tokens.md#traits-and-instances)) split; an `Access`
-  to a cell of `U` splits when `U` does;
+- an `Allocation`, a `Stake`, a `Seen` and a `Shell` split, and
+  `A.Owned(instance, at, part)` of an `Allocator` by the fact `splits` the
+  trait holds ([Traits and instances](tokens.md#traits-and-instances)); an
+  `Access` to a cell of `U` splits when `U` does;
 - any other declared type of class `tracked` does not: an `Effects`, a
   `Prophecy`, an `Own`, a `Trade`, a `Cell`, a `SequentialCell`, a `Turn`;
 - a declared type of class `free`, `linear` or `ghost` splits, an `Array(T, n)`

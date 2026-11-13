@@ -10,6 +10,7 @@ mod elaboration;
 mod equality;
 mod expression;
 mod front;
+mod judgment;
 mod library;
 mod literals;
 mod local;

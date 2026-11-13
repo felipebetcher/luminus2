@@ -1,6 +1,9 @@
 //! The names the rules know (`language/theory.md`, Conversion and
-//! equality): `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient` and
-//! `Objective`, and `Computes`, which is a definition.
+//! equality): `Unit`, `Empty`, `Equal`, `Equivalent`, `Quotient`,
+//! `Objective`, `Splits` and `Capturable`, and `Computes`, which is a
+//! definition. A declared former the judgments read otherwise than by
+//! its class is stated with how (`Known::Former`): its declaration is
+//! the trust boundary, and the statement is checked for shape alone.
 //!
 //! A block states which of its members are these (`luminus_terms`,
 //! `Known`). Nothing is taken on trust: `stated_known` checks that the
@@ -13,7 +16,7 @@
 //! Time: O(the binders and the constructors of the member) to check a
 //! shape, once for each block; O(1) to ask what a member is.
 
-use luminus_terms::{Class, Computed, Declaration, Known, Member, Read, Target};
+use luminus_terms::{Class, Computed, Declaration, Judged, Known, Member, Read, Target};
 
 use crate::rules::check::Check;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
@@ -127,7 +130,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.is_known(equivalent, |known| known == Known::Equivalent)
                     && self.is_quotient(global, equivalent)?
             }
-            Known::Objective => self.is_objective(global)?,
+            Known::Objective | Known::Splits | Known::Capturable => {
+                self.reads_a_property(global)?
+            }
+            Known::Former { objective, splits } => {
+                self.is_judged_former(global, [objective, splits])?
+            }
             Known::Computes { equal } => {
                 let equal = self.companion(global, equal)?;
                 self.is_known(equal, |known| matches!(known, Known::Equal { .. }))
@@ -962,7 +970,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A declared former of one type.
-    fn is_objective(&mut self, global: Global) -> Rule<'s, bool, R> {
+    /// Whether a member is a declared former that a judgment reads, each
+    /// position it names a binder of a sort. O(the binders).
+    fn is_judged_former(&mut self, global: Global, judged: [Judged; 2]) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let mut type_ = self.state.type_by_rule(&self.run, global)?;
+        let mut binders = Vec::new();
+        if matches!(self.weak_head(type_)?, Value::FunctionType(_)) {
+            let mut telescope = self.telescope(type_)?;
+            while telescope.given() < telescope.count() {
+                binders.push(self.parameter(&telescope)?);
+                self.bind(&mut telescope)?;
+            }
+            type_ = self.result(&telescope)?;
+        }
+        if !matches!(self.weak_head(type_)?, Value::Sort(..)) {
+            return Ok(false);
+        }
+        for judged in judged {
+            if let Judged::At(position) = judged {
+                let Some(&binder) = binders.get(usize::from(position)) else {
+                    return Ok(false);
+                };
+                if !matches!(self.weak_head(binder)?, Value::Sort(..)) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a member is a declared former of one type to a sort, as
+    /// a former that reads a property of a type is. O(1).
+    fn reads_a_property(&mut self, global: Global) -> Rule<'s, bool, R> {
         if !matches!(
             self.state.declaration(&self.run, global, Part::Kind),
             Some(Declaration::External { .. })

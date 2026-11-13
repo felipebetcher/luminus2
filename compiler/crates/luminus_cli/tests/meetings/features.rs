@@ -140,7 +140,7 @@ impl Feature {
             | Self::Tuple
             | Self::Field => &["elaboration"],
             // A goal the checker decides is a `_`.
-            Self::Hole => &["elaboration", "arithmetic"],
+            Self::Hole => &["elaboration", "arithmetic", "judgments"],
             Self::DeclaredAhead | Self::Cycle | Self::Recursion => &["termination"],
             Self::AnotherModule => &["modules"],
             Self::IndexedType | Self::SomeType => &["inductive"],

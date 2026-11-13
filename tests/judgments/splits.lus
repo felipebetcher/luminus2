@@ -1,0 +1,17 @@
+// `Splits` decided by looking at the type (`proofs.md`, `Splits`).
+
+external Token: function (n: Natural) -> tracked Type;
+Digit = free type { Zero, One };
+Tree = type (T: Type) { Leaf, Node(left: Self(T), value: T, right: Self(T)) };
+
+// A type of the program and a `type` of what splits.
+numbers: Splits(Tree(Natural)) = _;
+function_type: Splits((make: function (n: Natural) -> Token(n))) = _;
+array: Splits(Array(Digit, 2)) = _;
+
+// A variable of sort `free Type` or `ghost Type` splits.
+of_free = function (T: free Type) -> Splits(Tree(T)) { _ };
+of_ghost = function (T: ghost Type) -> Splits(Tree(T)) { _ };
+
+// Any other answers by a fact.
+fact = function (T: Type, splits: Splits(T)) -> Splits(Tree(T)) { _ };

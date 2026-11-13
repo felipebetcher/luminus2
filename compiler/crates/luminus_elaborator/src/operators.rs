@@ -68,9 +68,12 @@
 //! instances, each a member of the module of the former of the type, read
 //! whether or not it exports it (`member_for`).
 //!
+//! `!=` deciding two numbers is `decide_not` of the decision of `==`,
+//! whose `Objective` of the proposition is a hole the checker decides
+//! (`judgment.rs`).
+//!
 //! Not read yet: the operators on floats and on addresses, the rows and
-//! the instances at the floats, whose domain comes with `floats.lus`, and
-//! `!=` deciding two numbers, which goes through `decide_not`.
+//! the instances at the floats, whose domain comes with `floats.lus`.
 //!
 //! Time: O(1) beside the walk of the operands and the rule of the call;
 //! a row and an instance are each one match and one lookup of a name,
@@ -516,21 +519,18 @@ fn decision(relation: Relation, domain: Domain) -> Option<Name> {
         Domain::Natural => match relation {
             Relation::Less => Some(Name::DecideNaturalLess),
             Relation::LessOrEqual => Some(Name::DecideNaturalLessOrEqual),
-            Relation::Equal => Some(Name::DecideNaturalEqual),
-            // `!=` deciding two numbers goes through `decide_not`.
-            Relation::NotEqual => None,
+            // `!=` deciding two numbers is `decide_not` of `==`.
+            Relation::Equal | Relation::NotEqual => Some(Name::DecideNaturalEqual),
         },
         Domain::Integer => match relation {
             Relation::Less => Some(Name::DecideIntegerLess),
             Relation::LessOrEqual => Some(Name::DecideIntegerLessOrEqual),
-            Relation::Equal => Some(Name::DecideIntegerEqual),
-            Relation::NotEqual => None,
+            Relation::Equal | Relation::NotEqual => Some(Name::DecideIntegerEqual),
         },
         Domain::Part(_) => match relation {
             Relation::Less => Some(Name::DecidePartLess),
             Relation::LessOrEqual => Some(Name::DecidePartLessOrEqual),
-            Relation::Equal => Some(Name::DecidePartEqual),
-            Relation::NotEqual => None,
+            Relation::Equal | Relation::NotEqual => Some(Name::DecidePartEqual),
         },
         // A rational is decided nowhere: it is never in the program.
         Domain::Rational(_) => None,
@@ -1200,6 +1200,19 @@ fn comparison<'s>(
         };
         call_written(check, node, function, given)
     };
+    if relation == Relation::NotEqual
+        && matches!(
+            name,
+            Name::DecideNaturalEqual | Name::DecideIntegerEqual | Name::DecidePartEqual
+        )
+    {
+        // `a != b` deciding two numbers is `decide_not` of the decision
+        // of `a == b`, its `Objective` a hole the checker decides.
+        let part = check.walked_apart(called)?;
+        let function = library(check, node, Name::DecideNot, spelling.form())?;
+        let decided = Operand::Walked { node, part };
+        return call_written(check, node, function, vec![(Some("decided"), decided)]);
+    }
     if relation != Relation::NotEqual || name != Name::Equal {
         return called(check);
     }

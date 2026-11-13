@@ -48,3 +48,9 @@ Through = ghost type {
 Judged = type {
     Judged(objective: Objective(Self)), //~ ERROR LUS5004
 };
+Split = type {
+    Split(splits: Splits(Self)), //~ ERROR LUS5004
+};
+Captured = type {
+    Captured(capturable: Capturable(Self)), //~ ERROR LUS5004
+};

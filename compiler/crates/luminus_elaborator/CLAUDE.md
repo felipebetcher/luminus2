@@ -102,6 +102,14 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   fixed point, with LUS5003 where code had to end (`holds_of_part`).
 - `decided`: the stage that decides a goal of arithmetic, at the end of
   a statement, from every hypothesis in scope.
+- `judgment`: the stage that decides `Objective`, `Splits` and
+  `Capturable` by the kernel's walk of the type (`luminus_kernel`,
+  `judgment.rs`), answering at each part from the facts of the scope: a
+  fact of the judgment's head, or one of function type whose binders are
+  new unknowns its result fixes, kept by the head of that result
+  (`unify.rs`, `Hypotheses`). The term holds the instances used and no
+  certificate; LUS3007, and LUS4019 for `Splits`, where a part does not
+  hold.
 - `equality`: decided equality. A goal `Equal` at any type, `Empty`, or
   a function type to one of those, that the arithmetic does not read or
   does not refute, read with the equations, the differences and the
@@ -367,8 +375,7 @@ and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the
-decisions of block 4 past arithmetic over the `Natural`, the
-`Integer` and fraction types and decided equality, which phase 21 builds; the value unification
+`depth` of a type, which phase 21 builds; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
@@ -376,13 +383,10 @@ any scrutinee that is no name; a part whose walk waited on an unknown and that t
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; of the inferred measure, an
-order of measures, whose first fuel owes two `Objective` holes (phase
-21), and `nodes(x)` of an inductive type, which the reading does not
-know; the edge to `std.memory` of a file that writes a
+order of measures and `nodes(x)` of an inductive type (phase 21); the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
-`memory.lus`, with the operators on floats and on addresses; `!=`
-deciding two numbers, which goes through `decide_not`; the rows of the
+`memory.lus`, with the operators on floats and on addresses; the rows of the
 table of instances at the floats; a function the
 checker runs, `-> constant U`, which waits for the checker's memory
 (phase 22); a name of a binder standing unapplied, which is checked
@@ -399,7 +403,8 @@ the rows of a `match`, refinement, `else` and two `match`es that wait,
 of `tests/propositions/` for proofs that convert, hypotheses in scope,
 rule 4 and the classical module, of `tests/literals/` for numbers,
 lists, the functions computed on closed numbers and the arithmetic of
-conversion, of `tests/arithmetic/` for decided arithmetic, of `tests/operators/` for the operators at the numbers, as
+conversion, of `tests/arithmetic/` for decided arithmetic, of `tests/judgments/`
+for `Objective`, `Splits` and `Capturable`, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients, equal types and decided equality, of `tests/constants/` for
 keys, constants and what the checker computes, of `tests/traits/` for

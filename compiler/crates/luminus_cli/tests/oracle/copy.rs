@@ -113,6 +113,8 @@ pub enum Edit {
     SortClass(Option<Class>),
     /// A decided hole whose certificate lacks its last step.
     ShorterCertificate,
+    /// A decided hole without its last hypothesis.
+    FewerFacts,
 }
 
 /// The one change of a copy.
@@ -1051,10 +1053,13 @@ impl<'b> Copy<'b> {
                 certificate,
             } => {
                 let goal = self.typed(|copy| copy.term(goal));
-                let hypotheses: Vec<Term> = hypotheses
+                let mut hypotheses: Vec<Term> = hypotheses
                     .iter()
                     .map(|hypothesis| self.term(hypothesis))
                     .collect();
+                if edit == Some(Edit::FewerFacts) {
+                    hypotheses.pop();
+                }
                 let mut words = certificate.to_vec();
                 if edit == Some(Edit::ShorterCertificate) {
                     let read = luminus_terms::arithmetic::Certificate::from_words(certificate);

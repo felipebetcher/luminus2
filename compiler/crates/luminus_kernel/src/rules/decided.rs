@@ -1,8 +1,12 @@
 //! The rule of a hole the checker decided (`language/proofs.md`,
 //! Proofs, The `decided` term): its goal is a type, each hypothesis is
 //! typed, and the certificate refutes what the goal and the types of the
-//! hypotheses read (`reading.rs`, `certificate.rs`). The term is a proof
-//! of its goal; its parts stand where nothing runs.
+//! hypotheses read (`reading.rs`, `certificate.rs`). A goal of a
+//! judgment read off a type, `Objective`, `Splits` or `Capturable`, has
+//! no certificate: the type is read again with the types of the
+//! hypotheses as the facts (`judgment.rs`), each an instance `J(X)` that
+//! holds at a part converting with `X`. The term is a proof of its goal;
+//! its parts stand where nothing runs.
 //!
 //! As a value it is a new variable of its goal, a proof nothing opens:
 //! two proofs of one proposition convert, so two holes with one goal are
@@ -15,8 +19,10 @@ use luminus_terms::Term;
 use luminus_terms::arithmetic::Certificate;
 
 use crate::rules::check::Check;
+use crate::rules::judgment::Judgment;
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Over, Typed};
+use crate::rules::value::Value;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// The rule of a decided hole: `goal` gives the goal, a type, and
@@ -52,6 +58,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let (goal, hypotheses) = parts?;
         let goal_value = self.value(&goal).map_err(Refusal::from)?;
         let types: Vec<_> = hypotheses.iter().map(Typed::type_).collect();
+        if let Some((judgment, part)) = self.judgment_goal(goal_value).map_err(Refusal::from)? {
+            if !certificate.is_empty() || !self.judged(judgment, part, &types)? {
+                return Err(Refusal::from(Wrong::NotRefuted).into());
+            }
+            let goal_term = self.here(&goal);
+            let terms: Vec<Term> = hypotheses.iter().map(|part| self.here(part)).collect();
+            return Ok(self.typed(node, goal_value, None, |builder| {
+                builder.decided(goal_term, &terms, certificate)
+            }));
+        }
         let reading = self
             .read_hole(&types, goal_value)
             .map_err(Refusal::from)?
@@ -67,5 +83,28 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(self.typed(node, goal_value, None, |builder| {
             builder.decided(goal_term, &terms, certificate)
         }))
+    }
+
+    /// Whether `part` has the property `judgment` with the types of the
+    /// hypotheses as the facts: a fact `J(X)` holds at a part that
+    /// converts with `X`.
+    fn judged(
+        &mut self,
+        judgment: Judgment,
+        part: Value<R::Unknown>,
+        types: &[Value<R::Unknown>],
+    ) -> Result<bool, Refusal<R::Unknown>> {
+        let mut facts = |check: &mut Self, asked: Value<R::Unknown>| {
+            for &type_ in types {
+                let Some((fact, of)) = check.judgment_goal(type_)? else {
+                    continue;
+                };
+                if judgment.answered_by(fact) && check.converts_as_it_stands(of, asked)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        Ok(self.judge_type(judgment, part, &mut facts)?.is_none())
     }
 }

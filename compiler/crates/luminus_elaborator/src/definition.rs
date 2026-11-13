@@ -766,6 +766,27 @@ fn state_proofs(check: &mut Ck<'_>, declared: usize) {
     }
 }
 
+/// How the judgments read a declared former of the library whose answer
+/// is not that of its class (`language/proofs.md`, `Splits`,
+/// `Objective`).
+fn judged_former(name: Name) -> Known {
+    use luminus_terms::Judged::{Always, At, ByClass, Never};
+    let (objective, splits) = match name {
+        Name::Stake | Name::Allocation => (Always, Always),
+        Name::At
+        | Name::Own
+        | Name::Cell
+        | Name::SequentialCell
+        | Name::Prophecy
+        | Name::Thread => (Always, ByClass),
+        Name::Frozen | Name::In | Name::Acquires | Name::Releases => (Never, ByClass),
+        Name::Array => (At(0), At(0)),
+        Name::Seen | Name::Shell => (ByClass, Always),
+        _ => (ByClass, At(0)),
+    };
+    Known::Former { objective, splits }
+}
+
 /// The member `fraction` of the fraction type a name of it is of.
 fn fraction_of(name: Name) -> Name {
     match name {
@@ -813,6 +834,24 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         Name::Empty => Some(Known::Empty),
         Name::Equivalent => Some(Known::Equivalent),
         Name::Objective => Some(Known::Objective),
+        Name::Splits => Some(Known::Splits),
+        Name::Capturable => Some(Known::Capturable),
+        Name::At
+        | Name::Stake
+        | Name::Own
+        | Name::Allocation
+        | Name::Cell
+        | Name::SequentialCell
+        | Name::Prophecy
+        | Name::Frozen
+        | Name::In
+        | Name::Acquires
+        | Name::Releases
+        | Name::Thread
+        | Name::Array
+        | Name::Seen
+        | Name::Shell
+        | Name::Access => Some(judged_former(name)),
         Name::Natural => Some(Known::Natural),
         Name::List => Some(Known::List),
         Name::Sign => Some(Known::Sign),
@@ -972,6 +1011,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Transitivity
         | Name::Congruence
         | Name::Not
+        | Name::DecideNot
         | Name::Lexicographic
         | Name::PartTop
         | Name::PartBottom

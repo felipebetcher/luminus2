@@ -117,6 +117,9 @@ fn decided_in(
     kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
 ) -> Elab<Decided> {
     let unknown = own.unknown();
+    if let Some(decided) = crate::judgment::decided(check, own, goal, at, asked)? {
+        return Ok(decided);
+    }
     if let Some(decided) = lexicographic(check, own, goal, at, asked)? {
         return Ok(decided);
     }
@@ -458,6 +461,14 @@ fn decided_from(
     }
 }
 
+/// Keeps a hole that waits on `on` with the hypotheses of the scope of
+/// its unknown, to be decided again there once `on` is solved.
+pub(crate) fn wait_in_scope(check: &mut Ck<'_>, own: &Own, at: At, on: Unknown) -> Elab<()> {
+    let hypotheses = crate::unify::hypotheses_in_scope(check, own)?;
+    wait_on(check, own, &hypotheses, at, on);
+    Ok(())
+}
+
 /// What a proof is to the term of a hole it would stand in.
 enum Danger {
     /// It holds the hole: the term would hold itself.
@@ -676,7 +687,7 @@ fn constructor_of(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<Option<u32>
 ///
 /// O(what is read times the scope), and for the order O(the binders
 /// times what their types read through values).
-fn read_locals(
+pub(crate) fn read_locals(
     check: &mut Ck<'_>,
     _: &Own,
     goal: Value<Unknown>,

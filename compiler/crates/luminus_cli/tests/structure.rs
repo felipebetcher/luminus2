@@ -384,6 +384,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_elaborator/src/expression.rs free unapplied",
                 "a fit tried and given up: whether a name stands for the function expected",
             ),
+            (
+                "luminus_elaborator/src/judgment.rs free instance",
+                "a fit tried and given up: whether a fact of function type holds at a part, \
+                 its binders the unknowns the fit solves",
+            ),
         ],
     ),
     (".has_type(", "luminus_elaborator/", &[]),
