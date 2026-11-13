@@ -5,6 +5,7 @@
 //! `Writes`, and its `Writing` is `Reads`.
 
 pub(crate) mod builder;
+pub(crate) mod proof;
 pub(crate) mod quote;
 pub(crate) mod ranks;
 pub(crate) mod rule_stands;

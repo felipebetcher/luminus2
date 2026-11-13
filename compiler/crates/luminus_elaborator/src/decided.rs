@@ -133,6 +133,12 @@ fn decided_in(
         return Ok(decided);
     }
     if !check.is_decided_goal(goal)? {
+        // A goal of decided equality the arithmetic does not read.
+        if let Some(decided) =
+            crate::equality::decided(check, unknown, goal, at, asked, kept, true)?
+        {
+            return Ok(decided);
+        }
         // A goal that waits on an unknown may be one once it is solved:
         // it is decided then, from the hypotheses of its scope.
         if asked == Asked::Waiting
@@ -282,6 +288,21 @@ fn lexicographic(
     ))
 }
 
+/// Decides a goal of arithmetic from hypotheses, quietly: what the
+/// closure of decided equality asks of two numbers (`equality.rs`).
+pub(crate) fn decided_from_hypotheses(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    goal: Value<Unknown>,
+    at: At,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+) -> Elab<Decided> {
+    Ok(
+        decided_from(check, unknown, goal, at, Asked::Quietly, hypotheses)?
+            .unwrap_or(Decided::NotAGoal),
+    )
+}
+
 /// Decides a goal from hypotheses, each a value and its type; where the
 /// term cannot be written in the scope of the unknown, why.
 fn decided_from(
@@ -326,7 +347,17 @@ fn decided_from(
         }
     };
     let hypotheses = hypotheses.as_slice();
-    match decide(&reading.problem, PIVOTS) {
+    let answer = decide(&reading.problem, PIVOTS);
+    // Where the arithmetic finds no refutation, the closure of the
+    // equations may: constructors that meet, a difference whose sides it
+    // makes equal, or an equation it proves.
+    if !matches!(answer, Answer::Refuted(_))
+        && let Some(Decided::Filled) =
+            crate::equality::decided(check, unknown, goal, at, asked, Some(scope), false)?
+    {
+        return Ok(Ok(Decided::Filled));
+    }
+    match answer {
         Answer::Refuted(certificate) => {
             let used = used(&reading, &certificate);
             // A proof the certificate uses that holds the hole would make
@@ -437,7 +468,7 @@ fn danger(check: &mut Ck<'_>, proof: Value<Unknown>, hole: Unknown) -> Elab<Dang
 /// hypotheses and is decided again once that unknown is solved
 /// (`unify.rs`, `drain`), or when the definition ends. O(the hypotheses),
 /// asked only of a goal that does not hold.
-fn waits(
+pub(crate) fn waits(
     check: &mut Ck<'_>,
     hole: Unknown,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],

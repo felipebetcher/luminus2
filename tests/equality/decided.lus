@@ -1,0 +1,106 @@
+// A hole of `Equal` at any type is decided by the congruence closure of the
+// equations in scope, constructors taken apart and disjoint, numbers by the
+// arithmetic, and a value is not its own part.
+
+Option = type (T: Type) {
+    None,
+    Some(value: T),
+};
+
+Tree = type {
+    Leaf,
+    Node(left: Self, right: Self),
+};
+
+Bound = ghost type {
+    (at: Natural),
+};
+
+external Map: free Type;
+
+external at: function (m: Map, k: Natural) -> Option(Natural);
+
+// Congruence through a call.
+congruent = function (m: Map, l: Map, k: Natural, same: Equal(m, l)) -> Equal(at(m, k), at(l, k)) { _ };
+
+// Symmetry and transitivity.
+through = function (a: Map, b: Map, c: Map, ab: Equal(a, b), cb: Equal(c, b)) -> Equal(a, c) { _ };
+
+// A constructor taken apart.
+apart = function (a: Natural, b: Natural, same: Equal(Option.Some(a), Option.Some(b))) -> Equal(a, b) { _ };
+
+// Two constructors of one type are disjoint: any goal holds.
+disjoint = function (x: Option(Map), m: Map, none: Equal(x, .None), some: Equal(x, .Some(m))) -> Equal(m, m) { _ };
+
+// A difference whose sides the closure makes equal.
+differ = function (x: Option(Natural), some: Not(Equal(x, .None))) -> Natural {
+    match x {
+        .None { absurd() }
+        .Some(value = v) { v }
+    }
+};
+
+// A goal `Not(Equal)`: with the equation added, a difference meets.
+not_equal = function (a: Map, b: Map, k: Natural, differ: Not(Equal(at(a, k), at(b, k)))) -> Not(Equal(a, b)) {
+    _
+};
+
+// No value is its own part, through two equations.
+cycle = function (t: Tree, u: Tree, h: Equal(t, .Node(u, .Leaf)), k: Equal(u, .Node(.Leaf, t))) -> Empty { _ };
+
+// And through a call that is no variable.
+external grow: function (t: Tree) -> Tree;
+
+cycle_of_a_call = function (t: Tree, h: Equal(grow(t), .Node(.Node(grow(t), .Leaf), .Leaf))) -> Empty { _ };
+
+// Two numbers inside calls, equal by the arithmetic.
+numbers = function (m: Map, i: Natural, j: Natural, same: Equal(i + 1, j + 1)) -> Equal(at(m, i), at(m, j)) { _ };
+
+// A value of a type of one constructor is that constructor at its fields.
+bound_join = function (a: Bound, b: Bound) -> Bound {
+    match a { .(m) { match b { .(n) { .(n + truncated_difference(m, n)) } } } }
+};
+
+bound_join_with_itself = function (a: Bound = _) -> Equal(bound_join(a, a), a) {
+    match a { .(n) { _ } }
+};
+
+// A call stuck on a variable stays the call, and its arguments are compared.
+join = function (left: Tree, right: Tree) -> Tree {
+    match left {
+        .Leaf { right }
+        .Node(l, r) { .Node(l, self(r, right)) }
+    }
+};
+
+joins = function (a: Tree, b: Tree, c: Tree, d: Tree, ab: Equal(a, b), cd: Equal(c, d)) -> Equal(join(a, c), join(b, d)) {
+    _
+};
+
+// A recursion whose branch knows the call it is on.
+equal_trees = ghost function (a: Tree, b: Tree = _) -> Decision(Equal(a, b)) {
+    match a {
+        .Leaf {
+            match b {
+                .Leaf { .Yes }
+                .Node(_, _) { .No(refutation = function (same) { absurd() }) }
+            }
+        }
+        .Node(l, r) {
+            match b {
+                .Leaf { .No(refutation = function (same) { absurd() }) }
+                .Node(k, s) {
+                    match self(l, b = k) {
+                        .No(refutation = differ) { .No(refutation = function (same) { absurd() }) }
+                        .Yes(proof = left) {
+                            match self(r, b = s) {
+                                .Yes(proof = right) { .Yes }
+                                .No(refutation = differ) { .No(refutation = function (same) { absurd() }) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};

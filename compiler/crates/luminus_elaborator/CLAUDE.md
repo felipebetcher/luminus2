@@ -98,6 +98,19 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   fixed point, with LUS5003 where code had to end (`holds_of_part`).
 - `decided`: the stage that decides a goal of arithmetic, at the end of
   a statement, from every hypothesis in scope.
+- `equality`: decided equality. A goal `Equal` at any type, `Empty`, or
+  a function type to one of those, that the arithmetic does not read or
+  does not refute, read with the equations and the differences in scope
+  into the nodes of the closure (`luminus_decide`, `closure.rs`): each
+  value computed one step at a time, a call kept where what it opens to
+  is stuck, a value of a record read as its constructor at its fields,
+  the positions of a head read off its type at its own mention. Numbers
+  inside calls are asked of the arithmetic, quietly. The explanation is
+  written by the kernel as a sequence of steps (`luminus_kernel`,
+  `proof.rs`): `symmetry`, `transitivity`, `congruence` over a function
+  of one argument, a field of an equation of constructors, and the
+  `match` with no branch for a contradiction; LUS3002 where the goal is
+  not proved.
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder
@@ -323,7 +336,7 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the
 decisions of block 4 past arithmetic over the `Natural` and the
-`Integer`, which phases 18 to 21 build; the value unification
+`Integer` and decided equality, which phases 20 and 21 build; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
@@ -356,7 +369,7 @@ rule 4 and the classical module, of `tests/literals/` for numbers,
 lists, the functions computed on closed numbers and the arithmetic of
 conversion, of `tests/arithmetic/` for decided arithmetic, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
-`Equal`, casts, quotients and equal types, of `tests/constants/` for
+`Equal`, casts, quotients, equal types and decided equality, of `tests/constants/` for
 keys, constants and what the checker computes, of `tests/traits/` for
 the table of instances, the functions of operations and a name standing
 unapplied, and of

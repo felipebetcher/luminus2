@@ -401,6 +401,19 @@ numbers the reading reads by its rule is stated by the block
 (`Known::Interpreted`), and the kernel checks the statement with the
 reading at each run of constructors of its operands.
 
+A hole of `Equal` at any type, or one the arithmetic does not refute,
+is decided by the congruence closure of the equations in scope
+(`luminus_elaborator`, `equality.rs`). The elaborator reads the goal and
+the hypotheses into nodes, `luminus_decide` closes them and explains
+what it found (`closure.rs`), and the explanation is written as a term
+of the lemmas of the prelude, one statement for each step, which the
+kernel writes and types where the hole stands (`luminus_kernel`,
+`proof.rs`). Nothing of the closure is trusted: the kernel types the
+proof in the frozen block as any term, and taking constructors apart,
+two constructors that meet and a value that is its own part are each a
+rule it has already, the rows of `Equal` and the unification of a
+`match`.
+
 ## Traits and instances
 
 A trait is a `type` of the library, and an instance a value of it,

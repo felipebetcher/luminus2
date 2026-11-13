@@ -472,6 +472,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a bound: the pivots a search makes, past which it refuses with LUS9002",
     ),
     (
+        "luminus_elaborator/src/equality.rs",
+        &["MERGES"],
+        "a bound: the merges the closure of one goal makes, past which it refuses with LUS9002",
+    ),
+    (
         "luminus_terms/src/form.rs",
         &["ABSOLUTE"],
         "a mark: a start of the sites that is absolute, not relative",

@@ -365,6 +365,10 @@ pub(crate) struct Elaboration<'s> {
     /// Each hole of decided arithmetic that waits on a hypothesis of its
     /// scope, with what it is decided again from (`decided.rs`, `Kept`).
     pub(crate) kept_decisions: HashMap<Unknown, crate::decided::Kept, WordBuildHasher>,
+    /// Whether the closure of decided equality is asking the arithmetic
+    /// of two numbers (`equality.rs`): that hole does not ask the closure
+    /// again.
+    pub(crate) closing: bool,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
@@ -534,6 +538,7 @@ impl<'s> Elaboration<'s> {
             unsettled: Vec::new(),
             unsettled_walks: Vec::new(),
             kept_decisions: HashMap::default(),
+            closing: false,
             result_parameters: None,
             signature_holes: Vec::new(),
             waiting: Vec::new(),

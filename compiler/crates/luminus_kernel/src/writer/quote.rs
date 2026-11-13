@@ -120,6 +120,10 @@ struct Quote {
     /// value where it is mentioned: a term closed over its locals
     /// (`quote_closed`).
     defines: bool,
+    /// Whether the builder already stands in the scope of the unknown the
+    /// target names, under binders of `naming`: the term is written
+    /// there, with no detaching (`quote_within`).
+    in_place: bool,
 }
 
 /// Writes a value as a term of a scope.
@@ -151,10 +155,36 @@ pub fn quote_naming<'s, R: Writes<'s>>(
         named: Vec::new(),
         abstracted: None,
         defines: false,
+        in_place: false,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
     term
+}
+
+/// Writes a value as a term of the scope of an unknown, where the builder
+/// already stands in that scope under the binders of `naming`, each local
+/// of which is written as the binder at the level beside it: a proof
+/// written as the solution of the unknown (`proof.rs`). Every other local
+/// is checked against the unknown's scope.
+pub fn quote_within<'s, R: Writes<'s>>(
+    check: &mut Check<'s, R>,
+    value: Value<Unknown>,
+    unknown: Unknown,
+    naming: &[(Local<Unknown>, u32)],
+) -> Result<Term, Escape> {
+    Quote {
+        target: Target::ScopeOf(unknown),
+        hidden: Vec::new(),
+        read: None,
+        bound: naming.to_vec(),
+        naming: naming.len(),
+        named: Vec::new(),
+        abstracted: None,
+        defines: false,
+        in_place: true,
+    }
+    .write(check, value)
 }
 
 /// Writes a value as a term closed over the locals of `naming`, each
@@ -177,6 +207,7 @@ pub fn quote_closed<'s, R: Writes<'s>>(
         named: Vec::new(),
         abstracted: None,
         defines: true,
+        in_place: false,
     }
     .write(check, value)
 }
@@ -199,6 +230,7 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
         named: Vec::new(),
         abstracted: None,
         defines: false,
+        in_place: false,
     }
     .write(check, value)
 }
@@ -225,6 +257,7 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
         named: Vec::new(),
         abstracted: Some((scrutinee, level)),
         defines: false,
+        in_place: false,
     }
     .write(check, type_)
 }
@@ -243,6 +276,14 @@ impl Quote {
     ) -> Result<Term, Escape> {
         match self.target {
             Target::Here => {
+                let depth = Self::builder(check).depth();
+                let term = self.value(check, value);
+                if term.is_err() {
+                    Self::builder(check).abandon(depth);
+                }
+                term
+            }
+            Target::ScopeOf(_) if self.in_place => {
                 let depth = Self::builder(check).depth();
                 let term = self.value(check, value);
                 if term.is_err() {

@@ -89,6 +89,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that writes a block with unknowns reaches (`Writes`): an unknown, a
   value written back as a term, the statements a sequence binds in front
   of the one in work, and the solution of an unknown.
+- `writer/proof.rs` writes a proof a proposer found as the solution of a
+  hole: steps over values and the steps before them (`ProofPart`), each a
+  statement of one sequence, under the binders of a goal of function
+  type, read where the hole stands before it is solved. Decided equality
+  writes its explanation so (`luminus_elaborator`, `equality.rs`); the
+  kernel types it as any term and trusts nothing of it. `head_type` is
+  the type of the member at the head of a value as its mention reads it,
+  and `quote_within` writes a value in the scope of the hole where the
+  builder already stands there under binders of its own.
 - A call is shown every argument. Its rule hands the driver each binder
   as a `Parameter`, with its default as a value under the arguments
   before it, so a driver that reads a source which leaves a binder out

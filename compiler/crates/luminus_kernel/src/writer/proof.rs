@@ -1,0 +1,302 @@
+//! A proof a proposer found, written as the solution of a hole: the steps
+//! of an explanation of decided equality (`language/proofs.md`, Decided
+//! equality), each a statement of one sequence, named once and mentioned
+//! by the steps after it. The proposer says what each step is, over
+//! values and the steps before it (`ProofPart`); the writer writes the terms,
+//! and the term is read where the hole stands as the kernel's driver
+//! reads it, so a step the rules refuse is refused here, before the hole
+//! is solved. Nothing of it is trusted: the kernel types the term in the
+//! frozen block as any other.
+//!
+//! Time: O(the parts written), each value by its quote. Space: the term.
+
+use luminus_terms::{Binder, Bound, Default, Kind, Term, Unknown, Variable};
+
+use crate::rules::check::Check;
+use crate::rules::run::{Refusal, Wrong};
+use crate::rules::value::{Local, Value};
+use crate::writer::quote::{Escape, Target, quote, quote_within};
+use crate::writer::writes::Writes;
+
+/// A part of a step of a proof.
+#[derive(Clone, Debug)]
+pub enum ProofPart {
+    /// A value, written back: a hypothesis, a member, a type.
+    Value(Value<Unknown>),
+    /// The step in that place.
+    Step(usize),
+    /// A value applied to parts.
+    Apply(Box<ProofPart>, Vec<ProofPart>),
+    /// The field of that number of a part.
+    Field(Box<ProofPart>, u32),
+    /// A function of the binders, each a new variable (`proof_binder`)
+    /// of its type, which the values of the body and of the types after
+    /// it may mention.
+    Function {
+        binders: Vec<(Local<Unknown>, ProofPart)>,
+        body: Box<ProofPart>,
+    },
+    /// A function type of the binders, as `Function`.
+    FunctionType {
+        binders: Vec<(Local<Unknown>, ProofPart)>,
+        result: Box<ProofPart>,
+    },
+    /// The `match` with no branch on a part, at the type `motive`: a part
+    /// of `Empty`, or of an equation no constructor fits.
+    NoBranch {
+        scrutinee: Box<ProofPart>,
+        motive: Box<ProofPart>,
+    },
+}
+
+/// A step: the statement `name: type_ = value`.
+#[derive(Clone, Debug)]
+pub struct ProofStep {
+    pub type_: ProofPart,
+    pub value: ProofPart,
+}
+
+impl<'s, R: Writes<'s>> Check<'s, R> {
+    /// A new variable of a type, for a binder of a function a proof
+    /// writes (`ProofPart::Function`).
+    pub fn proof_binder(&mut self, type_: Value<Unknown>) -> Local<Unknown> {
+        match self.new_variable(type_) {
+            Value::Local(local) => local,
+            _ => unreachable!("a new variable is a local"),
+        }
+    }
+
+    /// The declared type of the member at the head of a value, a member
+    /// that never unfolds at its arguments or a call of a definition, as
+    /// the mention the value holds reads it, at its instance and its
+    /// site: for the head a proposer reads off a value. None for any
+    /// other value.
+    ///
+    /// # Errors
+    ///
+    /// What reading the declared type refuses.
+    pub fn head_type(&mut self, value: Value<Unknown>) -> Result<Option<Value<Unknown>>, Wrong> {
+        let (global, at, site) = match self.state.force(&self.run, value)? {
+            Value::Rigid(rigid) => {
+                let node = self.state.region.rigids[rigid.0];
+                (node.global, node.at, node.site)
+            }
+            Value::Neutral(neutral) => match self.state.region.neutrals[neutral.0].head {
+                crate::rules::value::Head::Definition { global, at, site } => (global, at, site),
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        Ok(Some(self.state.declared_type(&self.run, global, at, site)?))
+    }
+
+    /// Solves a hole by a proof: under the binders of `parameters`, where
+    /// its type is a function type and they are its binders, the
+    /// sequence of the steps whose value is `result`. The term is read
+    /// where the hole stands as the kernel's driver reads it, and solves
+    /// the hole where it is typed; what writing did is given up where it
+    /// is not.
+    ///
+    /// # Errors
+    ///
+    /// What the rules refuse of the term written: a fault of whoever
+    /// proposed it.
+    pub fn solve_proof(
+        &mut self,
+        unknown: Unknown,
+        parameters: &[(Local<Unknown>, Value<Unknown>)],
+        steps: &[ProofStep],
+        result: &ProofPart,
+    ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
+        let goal = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        let trial = R::attempt(self);
+        let written = self.written_proof(unknown, goal, parameters, steps, result);
+        let term = match written {
+            Ok(term) => term,
+            Err(escape) => {
+                R::give_up(self, trial);
+                return match escape {
+                    Escape::Wrong(wrong) => Err(wrong.into()),
+                    other => Ok(Err(other)),
+                };
+            }
+        };
+        let home = self.run.home(unknown);
+        self.enter_erased();
+        let read = self.infer(term, home);
+        self.leave();
+        match read {
+            Ok(_) => {
+                R::keep(self, trial);
+                self.solve_unknown(unknown, term);
+                Ok(Ok(()))
+            }
+            Err(refusal) => {
+                R::give_up(self, trial);
+                Err(refusal)
+            }
+        }
+    }
+
+    /// The term of a proof, in the scope of the hole: the function of the
+    /// parameters, bound under the type of the hole, where there are any.
+    fn written_proof(
+        &mut self,
+        unknown: Unknown,
+        goal: Value<Unknown>,
+        parameters: &[(Local<Unknown>, Value<Unknown>)],
+        steps: &[ProofStep],
+        result: &ProofPart,
+    ) -> Result<Term, Escape> {
+        let depth = self.run.writing().builder.unknown_depth(unknown);
+        let detached = self.run.writing().builder.detach(depth);
+        let written = (|| -> Result<Term, Escape> {
+            let mut naming: Vec<(Local<Unknown>, u32)> = Vec::new();
+            let mut binders = Vec::with_capacity(parameters.len());
+            for (local, type_) in parameters {
+                let type_ = self.part(unknown, &ProofPart::Value(*type_), &naming, &[])?;
+                let variable = self.run.writing().builder.bind();
+                let level = self.run.writing().builder.depth() - 1;
+                naming.push((*local, level));
+                binders.push((variable, binder(type_)));
+            }
+            let mut statements = Vec::with_capacity(steps.len());
+            let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
+                Vec::with_capacity(steps.len());
+            let mut variables = Vec::with_capacity(steps.len());
+            for step in steps {
+                let type_ = self.part(unknown, &step.type_, &naming, &variables)?;
+                let value = self.part(unknown, &step.value, &naming, &variables)?;
+                let variable = self.run.writing().builder.bind();
+                variables.push(variable);
+                names.push((variable, None));
+                statements.push(Bound::Bind {
+                    type_,
+                    mark: None,
+                    constant: false,
+                    value,
+                });
+            }
+            let result = self.part(unknown, result, &naming, &variables)?;
+            let builder = &mut self.run.writing().builder;
+            let body = if steps.is_empty() {
+                result
+            } else {
+                builder.sequence(&statements, &names, result)
+            };
+            if parameters.is_empty() {
+                return Ok(body);
+            }
+            Ok(builder.function(Kind::Erased, &binders, body))
+        })();
+        self.run.writing().builder.attach(detached);
+        let term = written?;
+        if parameters.is_empty() {
+            return Ok(term);
+        }
+        let type_term = quote(self, goal, Target::ScopeOf(unknown))?;
+        Ok(self.bound_with_type(unknown, term, type_term))
+    }
+
+    /// A part written where the builder stands, each local of `naming`
+    /// as the binder at the level beside it and each step as its name.
+    fn part(
+        &mut self,
+        unknown: Unknown,
+        part: &ProofPart,
+        naming: &[(Local<Unknown>, u32)],
+        steps: &[Variable],
+    ) -> Result<Term, Escape> {
+        // A part nests as the proof the proposer wrote nests: a level of
+        // the stack for each.
+        self.nested(|check| check.part_level(unknown, part, naming, steps))
+    }
+
+    fn part_level(
+        &mut self,
+        unknown: Unknown,
+        part: &ProofPart,
+        naming: &[(Local<Unknown>, u32)],
+        steps: &[Variable],
+    ) -> Result<Term, Escape> {
+        match part {
+            ProofPart::Value(value) => quote_within(self, *value, unknown, naming),
+            ProofPart::Step(place) => {
+                let variable = *steps.get(*place).ok_or(Wrong::Malformed)?;
+                Ok(self.run.writing().builder.variable(variable))
+            }
+            ProofPart::Apply(callee, arguments) => {
+                let callee = self.part(unknown, callee, naming, steps)?;
+                let mut written = Vec::with_capacity(arguments.len());
+                for argument in arguments {
+                    written.push(self.part(unknown, argument, naming, steps)?);
+                }
+                Ok(self.run.writing().builder.application(callee, &written))
+            }
+            ProofPart::Field(of, field) => {
+                let of = self.part(unknown, of, naming, steps)?;
+                Ok(self.run.writing().builder.projection(of, *field))
+            }
+            ProofPart::Function { binders, body } => {
+                let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
+                let body = self.part(unknown, body, &naming, steps)?;
+                Ok(self
+                    .run
+                    .writing()
+                    .builder
+                    .function(Kind::Erased, &binders, body))
+            }
+            ProofPart::FunctionType { binders, result } => {
+                let (binders, naming) = self.part_binders(unknown, binders, naming, steps)?;
+                let result = self.part(unknown, result, &naming, steps)?;
+                Ok(self
+                    .run
+                    .writing()
+                    .builder
+                    .function_type(Kind::Erased, &binders, result))
+            }
+            ProofPart::NoBranch { scrutinee, motive } => {
+                let scrutinee = self.part(unknown, scrutinee, naming, steps)?;
+                let variable = self.run.writing().builder.bind();
+                let motive = self.part(unknown, motive, naming, steps)?;
+                let builder = &mut self.run.writing().builder;
+                let motive = builder.branch(&[(variable, None)], motive);
+                Ok(builder.match_(scrutinee, motive, &[], None))
+            }
+        }
+    }
+
+    /// The binders of a function or a function type a part writes, each
+    /// bound after its type, and the naming with them.
+    #[allow(clippy::type_complexity)]
+    fn part_binders(
+        &mut self,
+        unknown: Unknown,
+        binders: &[(Local<Unknown>, ProofPart)],
+        naming: &[(Local<Unknown>, u32)],
+        steps: &[Variable],
+    ) -> Result<(Vec<(Variable, Binder)>, Vec<(Local<Unknown>, u32)>), Escape> {
+        let mut naming = naming.to_vec();
+        let mut written = Vec::with_capacity(binders.len());
+        for (local, type_) in binders {
+            let type_ = self.part(unknown, type_, &naming, steps)?;
+            let variable = self.run.writing().builder.bind();
+            let level = self.run.writing().builder.depth() - 1;
+            naming.push((*local, level));
+            written.push((variable, binder(type_)));
+        }
+        Ok((written, naming))
+    }
+}
+
+/// A binder of a function a proof writes: erased, with no name and no
+/// default.
+fn binder(type_: Term) -> Binder {
+    Binder {
+        type_,
+        name: None,
+        mark: None,
+        constant: false,
+        default: Default::Written,
+    }
+}

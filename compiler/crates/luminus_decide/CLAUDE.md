@@ -28,6 +28,17 @@ into the problem and checks the certificate (`luminus_terms`,
   to the bounded directions of the recession cone), or a whole point of
   the facts where every bounded direction is whole. A split is a
   `Split` on a whole form, so the certificate gains no step.
+- `closure`: the congruence closure of decided equality, over nodes the
+  elaborator interns, a leaf or a head applied to nodes, each head saying
+  what congruence does at each argument and whether it is a constructor.
+  Union-find by moving the smaller class, a table of signatures, a proof
+  forest; constructors taken apart and disjoint, a difference met and a
+  cycle under constructors are its contradictions. Its explanation is a
+  flat array of steps, each pair proved once, walked as a loop over a
+  stack; it is no certificate, but what the elaborator writes a term
+  from, which the kernel types. It names the pairs of numbers that would
+  make two calls one, which the elaborator asks the arithmetic of and
+  gives back as equations. A budget of merges only refuses.
 
 The two sorts share no unknown, so one tableau holds both: branch and
 bound and the reduction read the integer sort alone, and a difference of
@@ -36,4 +47,5 @@ rationals splits strictly. A budget of pivots only refuses:
 is refuted, bounded or not, and every other has its point found.
 
 It depends on `luminus_terms` and `luminus_structures`, and its tests
-on `luminus_kernel` for the check of what it gives.
+on `luminus_kernel` for the check of what it gives. The closure's
+tests replay each step of an explanation against its nodes.

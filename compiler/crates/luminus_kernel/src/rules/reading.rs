@@ -457,7 +457,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// `P` of a function type from one `P` to `Empty`.
-    fn negated(&mut self, type_: Value<R::Unknown>) -> Result<Option<Value<R::Unknown>>, Wrong> {
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn negated(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<Value<R::Unknown>>, Wrong> {
         let Value::FunctionType(closure) = self.weak_head(type_)? else {
             return Ok(None);
         };

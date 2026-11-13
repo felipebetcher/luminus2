@@ -7,6 +7,7 @@ mod call;
 mod decided;
 mod definition;
 mod elaboration;
+mod equality;
 mod expression;
 mod front;
 mod library;

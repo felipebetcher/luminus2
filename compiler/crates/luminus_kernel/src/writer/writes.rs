@@ -616,7 +616,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
     /// written by quote in that scope; where it cannot be, the term is
     /// as it was. O(the type) for a function or a tuple, and nothing
     /// otherwise.
-    fn bound_with_type(&mut self, unknown: Unknown, term: Term, type_term: Term) -> Term {
+    pub(crate) fn bound_with_type(
+        &mut self,
+        unknown: Unknown,
+        term: Term,
+        type_term: Term,
+    ) -> Term {
         let builder = &mut self.run.writing().builder;
         let depth = builder.unknown_depth(unknown);
         let detached = builder.detach(depth);

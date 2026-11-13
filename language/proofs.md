@@ -444,7 +444,13 @@ call is not injective.
   **contradiction**, giving `Empty` by the `match` with no branch on it, and it
   decides every goal of [Decided arithmetic](#decided-arithmetic) and
   [Decided equality](#decided-equality) in scope.
-- Both hold of what the closure makes equal, read again until nothing is new;
+- No value is its own part: an equation that makes a value equal to a term
+  that holds it under constructors only, at fields whose type reads no other
+  field, is a contradiction, as for two constructors (`Equal(t, .Node(u,
+  .Leaf))` with `Equal(u, .Node(.Leaf, t))`). It is the cycle of the
+  unification of a `match` ([`match`](syntax.md#match)), refuted over the
+  value as a variable.
+- These hold of what the closure makes equal, read again until nothing is new;
   each equation taken apart spends the work of the definition (LUS9002 where it
   runs out).
 - What the constructors say of a hypothesis is a fact of the scope, held by a

@@ -1,0 +1,26 @@
+// A goal of decided equality that the equations in scope do not prove is
+// LUS3002.
+
+Option = type (T: Type) {
+    None,
+    Some(value: T),
+};
+
+external Map: free Type;
+
+external at: function (m: Map, k: Natural) -> Option(Natural);
+
+// The keys are not known to be one.
+other_key = function (m: Map, k: Natural, j: Natural) -> Equal(at(m, k), at(m, j)) {
+    _ //~ ERROR LUS3002
+};
+
+// A function call is not injective.
+not_injective = function (m: Map, l: Map, k: Natural, same: Equal(at(m, k), at(l, k))) -> Equal(m, l) {
+    _ //~ ERROR LUS3002
+};
+
+// The fields of two constructors that meet are equal, not their types' other values.
+fields = function (a: Map, b: Map, c: Map, same: Equal(Option.Some(a), Option.Some(b))) -> Equal(a, c) {
+    _ //~ ERROR LUS3002
+};

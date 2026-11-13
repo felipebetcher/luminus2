@@ -96,6 +96,10 @@ names! {
     NotDifferingValues = "not_differing_values_are_equal_integers",
     EqualUnsigned = "equal_unsigned_have_equal_naturals",
     EqualValues = "equal_values_have_equal_integers",
+    // The lemmas a proof of decided equality is written with.
+    Symmetry = "symmetry",
+    Transitivity = "transitivity",
+    Congruence = "congruence",
     // What the checker writes for a form of the language.
     Not = "Not",
     Accessible = "Accessible",
