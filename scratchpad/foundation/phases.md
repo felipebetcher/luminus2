@@ -1,8 +1,8 @@
 # Phases
 
-The compiler is written one phase at a time, each by one session, in the
-order below. Session #494 coordinates: it starts each session, agrees its
-plan and reads what it built.
+The compiler is written one phase at a time, in the order below. Session
+#494 coordinates: it starts the sessions, agrees their plans and reads
+what they built.
 
 ## How a phase runs
 
@@ -103,15 +103,12 @@ by the kernel and the elaborator, and how a test runs.
     arithmetic. The plan and the choice of the engine are in
     `phase-17.md` beside this file.
 
-18. Done. Decided arithmetic, second part. Parts A to C and D1 are built in a
-    first session; `phase-18.md` beside this file holds the engine chosen,
-    the defects met and the design of part D.
+18. Done. Decided arithmetic, second part. `phase-18.md` beside this file
+    holds the engine chosen and the defects met; what is left is owed by
+    phases 20, 21 and 23.
 
-    The second session built what the first left (`phase-18.md`, Second
-    session). What is left of it is owed by phases 21 and 23.
-
-19. Done. Decided equality, equal types, no size. `proofs.md`. Three
-    sessions; `phase-19.md` beside this file holds what each built.
+19. Done. Decided equality, equal types, no size. `proofs.md`.
+    `phase-19.md` beside this file holds what was built.
 
 20. Two shapes of phase 19, and `Part` and `Rational`. The plan is in
     `phase-20.md` beside this file. `Valid` moved to phase 23a: it reads
