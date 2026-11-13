@@ -344,6 +344,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         true
     }
 
+    /// Holds back the function the body in work awaits while its declared
+    /// type is walked: a function written inside that type, as an order
+    /// given unapplied, is no body. Says whether one was awaited, for
+    /// `body_awaited_again`.
+    pub(crate) fn hold_body(&mut self) -> bool {
+        self.recursion
+            .callers
+            .last_mut()
+            .is_some_and(|caller| std::mem::take(&mut caller.awaits_function))
+    }
+
+    /// The declared type is walked: the function the body is comes next.
+    pub(crate) fn body_awaited_again(&mut self, held: bool) {
+        if held && let Some(caller) = self.recursion.callers.last_mut() {
+            caller.awaits_function = true;
+        }
+    }
+
     /// Gives the body in work a new list of parameters, which the binders
     /// of the function or the function type whose rule starts fill.
     fn fresh_parameters(&mut self) {

@@ -1,0 +1,12 @@
+// A function written inside the declared type of a definition is not its
+// body: here `Less`, given unapplied to `Accessible`, is a lambda of the
+// type, and the call in the lambda of the body is read against the
+// parameters of the definition, where `n1` is a piece of `n`
+// (syntax.md, Termination; `self` in a lambda).
+
+reach = function (n: Natural, m: Natural = _, smaller: m < n) -> Accessible(Less, m) {
+    match n {
+        .Zero { match smaller { } }
+        .Successor(n1) { .(function (lower) { self(n1, _) }) }
+    }
+};

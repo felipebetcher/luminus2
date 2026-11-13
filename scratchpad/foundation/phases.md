@@ -112,9 +112,7 @@ by the kernel and the elaborator, and how a test runs.
     - The rational sort and `Part` (part D): its design is in
       `phase-18.md`.
     - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
-      checker writes, whose calls owe `m' < m`, a decided hole. The call
-      at `library/prelude.lus` 1703 is LUS5001: `self` inside the lambda
-      there is read against the lambda's binders.
+      checker writes, whose calls owe `m' < m`, a decided hole.
     - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
       goal fails, and it is the library's: `b + borrow` can overflow at
       `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008: it

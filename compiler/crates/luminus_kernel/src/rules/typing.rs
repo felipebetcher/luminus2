@@ -2473,6 +2473,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // The binders of the declared type of a member in work are the
         // parameters the calls in it are read against.
         let of_signature = self.signature_of_caller();
+        // A function written inside the declared type is not the body.
+        let held = of_signature && self.hold_body();
         let mut bound = |check: &mut Self, position: usize, local: Value<R::Unknown>| {
             if of_signature {
                 check.parameter_of_caller(local);
@@ -2499,6 +2501,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Ok(result)
             });
         self.leave();
+        self.body_awaited_again(held);
         self.run.writing().stand_in(node, environment);
         let result = typed?;
         let result_level = self.is_sort(result.type_())?;
