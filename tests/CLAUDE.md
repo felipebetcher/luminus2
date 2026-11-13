@@ -87,7 +87,10 @@ stacks on a thread of that size. No answer depends on how a check runs,
 so the report must be the same; where a run has a smaller bound, a
 budget passed may stand for an answer. A memo or a shortcut added to the
 kernel gets its switch in `Shortcuts`, and a knob added to `Tuning` does
-not compile in `tunings` until it is run there.
+not compile in `tunings` until it is run there. A collection at every
+turn costs about seven times the check, so the run before a commit
+takes it only on the programs of `computation/` and `loops/`, and
+`tunings=all` on every program.
 
 ## The oracle
 
@@ -106,7 +109,15 @@ argument, and is read once.
 cd compiler
 cargo test -p luminus_cli --test oracle
 cargo test -p luminus_cli --test oracle -- usage/ operator=exchange
+cargo test -p luminus_cli --test oracle -- tunings=all
 ```
+
+A mutant costs a check of its whole block, so a block of one large
+member is most of the run: the work is spread over the threads by runs
+of mutants, not by program. Before a commit each mutant is shown to the
+kernel as the compiler runs it; `tunings=all` shows it to a kernel with
+no shortcut too, which costs about three times as much and finds a rule
+that is wrong only where a shortcut stands in for it.
 
 `refusals.rs` says, for every reason the kernel refuses for, the mutant
 that reaches it, the one owed, or why no block can. A reason added to
@@ -140,17 +151,17 @@ statement the compiler refuses is not rewritten.
 cd compiler
 cargo test -p luminus_cli --test meetings -- matching/ rewrite=tuple
 cargo test -p luminus_cli --test meetings
-cargo test -p luminus_cli --test meetings -- pairs
+cargo test -p luminus_cli --test meetings -- matching/ pairs
 ```
 
 The first is for while you work: a part of a path and a part of the
 name of a rewrite, a second or two. The second is every rewrite over
-every program, about 1,300 checks in 7 seconds. The third adds each
-rewrite applied to what another gave, on the three smallest programs
-that have a place for both, 2,100 checks in 20 seconds: run it once
-before a commit, with the suite. `pairs=all` takes every program for
-every pair, 14,800 checks in a minute and a half, and is for when a
-block of phases closes.
+every program, and each rewrite applied to what another gave on the
+smallest program that has a place for both: about 2,500 checks, and the
+suite runs it. The third adds the pairs to a run that names programs or
+rewrites. `pairs=all` takes every program for every pair, and is for
+the run that closes a phase. The checks of all the programs are spread
+over the threads, those of the programs that take longest first.
 
 A failure is written with the fewest places of the rewrite that still
 fail, as the statements that changed. Read it. It is one of two things:
@@ -197,3 +208,20 @@ itself:
   places, and what it declares at the top of a file. Run it over the
   suite and read each failure once;
 - take out of `waits.txt` the lines that name the phase, by fixing them.
+
+## The run that closes a phase
+
+Before each commit the suite runs every net, each with what finds most
+for its cost (`CLAUDE.md`). What it leaves out runs when a phase
+closes, before its report, so the phase that broke it finds it:
+
+```text
+cd compiler
+cargo test -p luminus_cli --test programs -- tunings=all
+cargo test -p luminus_cli --test oracle -- tunings=all
+cargo test -p luminus_cli --test meetings -- pairs=all
+```
+
+The first adds a collection at every turn on every program, the second
+a kernel with no shortcut for every mutant, the third every pair of
+rewrites on every program that has a place for both.

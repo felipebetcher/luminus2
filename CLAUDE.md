@@ -18,7 +18,10 @@ is your call, and you will keep building on it.
 - While you iterate, run the one test a change concerns; run the whole
   suite once, before a commit: `cargo test --no-fail-fast` and `cargo
   clippy --all-targets -- -D warnings`. Without `--no-fail-fast` a failing
-  test binary hides the ones after it.
+  test binary hides the ones after it. The suite takes about a minute
+  and a half with other work on the machine, `meetings` 40 s of it. When
+  a phase closes, its closing run (`tests/CLAUDE.md`) takes about ten
+  minutes.
 - A run that proves a point takes seconds, so give each command a limit
   of a minute or less. A run that reaches it is the finding: something
   costs more than it should.

@@ -3,11 +3,13 @@
 //! must say of it (`tests/CLAUDE.md`).
 //!
 //! ```text
-//! cargo test -p luminus_cli --test programs -- [FILTER]...
+//! cargo test -p luminus_cli --test programs -- [FILTER]... [tunings=all]
 //! ```
 //!
 //! A filter is a part of a path under `tests/`, so it names one program or
-//! one folder; with none, every program runs.
+//! one folder; with none, every program runs. `tunings=all` checks each
+//! program under every tuning of `runner::tunings`, as the run that closes
+//! a phase does.
 //!
 //! What a program is to a run and how it is checked is `runner`. The
 //! programs run on every thread of the machine, each taking the next
@@ -41,10 +43,11 @@ use std::process::ExitCode;
 
 use luminus_cli::{available_threads, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
-use runner::{Checked, Program, caught, programs, real, severity_word};
+use runner::{Checked, Program, Tunings, caught, programs, real, severity_word};
 
 fn main() -> ExitCode {
-    let filters: Vec<String> = std::env::args().skip(1).collect();
+    let mut filters: Vec<String> = std::env::args().skip(1).collect();
+    let tunings = Tunings::take(&mut filters);
     if let Some(option) = filters.iter().find(|filter| filter.starts_with('-')) {
         eprintln!("unknown option `{option}`: an argument is a part of the path of a program");
         return ExitCode::from(2);
@@ -58,7 +61,7 @@ fn main() -> ExitCode {
     // A panic is written with its program, not when it happens.
     std::panic::set_hook(Box::new(|_| {}));
     let outcomes = in_parallel(&programs, available_threads(), |(name, path)| {
-        caught(|| run(name, path))
+        caught(|| run(name, path, tunings))
             .unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")))
     });
 
@@ -78,14 +81,14 @@ fn main() -> ExitCode {
 }
 
 /// Runs one program, and says how it failed where it did.
-fn run(name: &str, path: &Path) -> Result<(), String> {
+fn run(name: &str, path: &Path, tunings: Tunings) -> Result<(), String> {
     let program = Program::new(name, path)?;
     let mut marks = Vec::new();
     for file in &program.files {
         let text = std::fs::read_to_string(file).map_err(|error| format!("  {error}\n"))?;
         marks.extend(runner::marks(&real(file), &text)?);
     }
-    let checked = Checked::new(&program, &HashMap::new())?;
+    let checked = Checked::new(&program, &HashMap::new(), tunings)?;
 
     let mut how = String::new();
     marks.sort();
@@ -112,7 +115,7 @@ fn run(name: &str, path: &Path) -> Result<(), String> {
         checked.write(diagnostic, &mut how);
     }
 
-    fixes_hold(&program, &checked, &mut how)?;
+    fixes_hold(&program, &checked, tunings, &mut how)?;
     if how.is_empty() { Ok(()) } else { Err(how) }
 }
 
@@ -121,7 +124,12 @@ fn run(name: &str, path: &Path) -> Result<(), String> {
 /// it to, and a new diagnostic that has a fix of its own. Anything else is
 /// written to `how`: a fix that left its diagnostic, or a round that
 /// brought an error with no fix, which `--fix` would take back.
-fn fixes_hold(program: &Program, before: &Checked<'_>, how: &mut String) -> Result<(), String> {
+fn fixes_hold(
+    program: &Program,
+    before: &Checked<'_>,
+    tunings: Tunings,
+    how: &mut String,
+) -> Result<(), String> {
     let diagnostics = before.report.diagnostics();
     let round = FixRound::choose(diagnostics);
     let mut texts = HashMap::new();
@@ -132,7 +140,7 @@ fn fixes_hold(program: &Program, before: &Checked<'_>, how: &mut String) -> Resu
     if texts.is_empty() {
         return Ok(());
     }
-    let after = Checked::new(program, &texts)?;
+    let after = Checked::new(program, &texts, tunings)?;
     let path = |checked: &Checked<'_>, place: Location| {
         real(Path::new(checked.sources.source(place.file).path))
     };

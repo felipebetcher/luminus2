@@ -36,12 +36,14 @@ mod runner;
 mod features;
 mod rewrites;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use features::{Declared, Feature, NO_FEATURE, REWRITTEN, Table, WRITTEN};
 use luminus_cli::{available_threads, in_parallel};
@@ -65,10 +67,13 @@ struct Options {
     write_table: bool,
 }
 
-/// How many programs a pair of rewrites runs on where a run says
-/// `pairs`: the same ones each time, so a failure is repeated by its
-/// name.
-const SAMPLE: usize = 3;
+/// How many programs a pair of rewrites runs on in a whole run, or one
+/// that says `pairs`: the smallest, the same each time, so a failure is
+/// repeated by its name. A check costs about the same whatever the
+/// program, most of it the prelude, so each program more for every pair
+/// is about 350 checks more, a sixth of the rewrites alone; `pairs=all`
+/// takes every program.
+const SAMPLE: usize = 1;
 
 fn main() -> ExitCode {
     let mut filters = Vec::new();
@@ -105,6 +110,10 @@ fn main() -> ExitCode {
         })
         .collect();
     options.whole = filters.is_empty() && named.is_empty();
+    // A whole run takes each pair on its smallest program.
+    if options.whole && options.pairs.is_none() {
+        options.pairs = Some(SAMPLE);
+    }
     let mut programs = programs(&filters);
     // A program of `syntax/` is about what the parser says of it.
     programs.retain(|(name, _)| !name.starts_with("syntax/"));
@@ -125,47 +134,69 @@ fn main() -> ExitCode {
         failures: vec![format!("FAILED {name}\n  the test panicked: {message}\n")],
         ..Outcome::default()
     };
-    let outcomes = in_parallel(&programs, available_threads(), |(name, path)| {
-        caught(|| meet(name, path, &options, &waits, &[]))
-            .unwrap_or_else(|message| failed(name, message))
+    // Each program is checked as written, and its sites found. Then the
+    // checks of every program are spread over the threads, those of the
+    // programs that take longest first: a program can hold many checks,
+    // and taken last, its checks would end the run on one thread.
+    let read = in_parallel(&programs, available_threads(), |(name, path)| {
+        caught(|| Original::read(name, path, &options, &waits))
+            .unwrap_or_else(|message| Err(failed(name, message)))
     });
     let mut total = Outcome::default();
+    let mut originals = Vec::new();
+    for result in read {
+        match result {
+            Ok((original, mut outcome)) => {
+                let pairs = std::mem::take(&mut outcome.pairs);
+                originals.push((original, pairs, outcome.bytes));
+                total.join(outcome);
+            }
+            Err(outcome) => total.join(outcome),
+        }
+    }
+    let mut jobs = Vec::new();
+    for (program, (original, _, _)) in originals.iter().enumerate() {
+        for (rewrite, sites) in original.sites.iter().enumerate() {
+            if sites.is_empty() {
+                continue;
+            }
+            if options.rewrites[rewrite].one_at_a_time() {
+                for site in 0..sites.len() {
+                    jobs.push(Job::Rewrite(program, rewrite, vec![site]));
+                }
+            } else {
+                jobs.push(Job::Rewrite(program, rewrite, (0..sites.len()).collect()));
+            }
+        }
+    }
     // The pairs a run takes: for each, the smallest programs it has a
     // site in.
-    let mut chosen: Vec<Vec<(Rewrite, Rewrite)>> = vec![Vec::new(); programs.len()];
     if let Some(sample) = options.pairs {
         let mut by_pair: BTreeMap<(Rewrite, Rewrite), Vec<(usize, usize)>> = BTreeMap::new();
-        for (program, outcome) in outcomes.iter().enumerate() {
-            for pair in &outcome.pairs {
-                by_pair
-                    .entry(*pair)
-                    .or_default()
-                    .push((outcome.bytes, program));
+        for (program, (_, pairs, bytes)) in originals.iter().enumerate() {
+            for pair in pairs {
+                by_pair.entry(*pair).or_default().push((*bytes, program));
             }
         }
         for (pair, mut found) in by_pair {
             found.sort_unstable();
             for (_, program) in found.into_iter().take(sample) {
-                chosen[program].push(pair);
+                jobs.push(Job::Pair(program, pair));
             }
         }
     }
+    let originals: Vec<Original> = originals
+        .into_iter()
+        .map(|(original, _, _)| original)
+        .collect();
+    jobs.sort_by_key(|job| Reverse(originals[job.program()].took));
+    let outcomes = in_parallel(&jobs, available_threads(), |job| {
+        let original = &originals[job.program()];
+        caught(|| original.run(job, &options, &waits))
+            .unwrap_or_else(|message| failed(&original.name, message))
+    });
     for outcome in outcomes {
         total.join(outcome);
-    }
-    if options.pairs.is_some() {
-        let work: Vec<_> = programs
-            .iter()
-            .zip(&chosen)
-            .filter(|(_, pairs)| !pairs.is_empty())
-            .collect();
-        let outcomes = in_parallel(&work, available_threads(), |((name, path), pairs)| {
-            caught(|| meet(name, path, &options, &waits, pairs))
-                .unwrap_or_else(|message| failed(name, message))
-        });
-        for outcome in outcomes {
-            total.join(outcome);
-        }
     }
 
     if options.whole {
@@ -806,8 +837,8 @@ fn smallest(count: usize, mut fails: impl FnMut(&[usize]) -> bool) -> Vec<usize>
 /// A program with what the compiler says of it as written.
 struct Met<'run> {
     name: &'run str,
-    statements: Statements,
-    before: Answer,
+    statements: &'run Statements,
+    before: &'run Answer,
     waits: &'run Waits,
     options: &'run Options,
     outcome: Outcome,
@@ -911,7 +942,7 @@ impl Met<'_> {
         let all: Vec<usize> = (0..count).collect();
         let stage = give(&all);
         self.outcome.checks += 1;
-        let compared = compare(&stage, expectation, &self.before, &self.statements);
+        let compared = compare(&stage, expectation, self.before, self.statements);
         if !compared.fails() {
             // The table is of the rewrites alone, so that it is the same
             // whichever pairs a run takes.
@@ -928,121 +959,164 @@ impl Met<'_> {
             let mut checks = 0;
             let least = smallest(count, |chosen| {
                 checks += 1;
-                compare(&give(chosen), expectation, &self.before, &self.statements).fails()
+                compare(&give(chosen), expectation, self.before, self.statements).fails()
             });
             self.outcome.checks += checks;
             let stage = give(&least);
-            let compared = compare(&stage, expectation, &self.before, &self.statements);
+            let compared = compare(&stage, expectation, self.before, self.statements);
             writeln!(failure, "  with {} of {count} sites:", least.len()).unwrap();
             failure.push_str(&compared.said());
-            failure.push_str(&compared.shown(&stage, &self.before, &self.statements));
+            failure.push_str(&compared.shown(&stage, self.before, self.statements));
         }
         self.outcome.failures.push(failure);
         false
     }
 }
 
-/// Puts one program through the rewrites of the run, or, where `pairs`
-/// names some, through those pairs of rewrites alone.
-fn meet(
-    name: &str,
-    path: &Path,
-    options: &Options,
-    waits: &Waits,
-    pairs: &[(Rewrite, Rewrite)],
-) -> Outcome {
-    let fails = |how: String| Outcome {
-        failures: vec![format!("FAILED {name}\n  {how}\n")],
-        ..Outcome::default()
+/// A program as written, with what the compiler says of it and the
+/// sites of each rewrite of the run in it.
+struct Original {
+    name: String,
+    stage: Stage,
+    statements: Statements,
+    before: Answer,
+    /// How long its check took: the work of the run is ordered by it.
+    took: Duration,
+    /// The sites of each rewrite of the run, in the order of the run.
+    sites: Vec<Vec<(usize, Site)>>,
+}
+
+/// One check of the run, with the checks that narrow its failure: a
+/// rewrite of a program at some of its sites, or a pair of rewrites.
+enum Job {
+    /// The program, the rewrite by its place in the run, and the sites.
+    Rewrite(usize, usize, Vec<usize>),
+    Pair(usize, (Rewrite, Rewrite)),
+}
+
+impl Job {
+    fn program(&self) -> usize {
+        match self {
+            Self::Rewrite(program, ..) | Self::Pair(program, _) => *program,
+        }
+    }
+}
+
+/// A stage with every site of a rewrite at once, but for a rewrite whose
+/// sites are each a program of their own: its first.
+fn whole(stage: &Stage, rewrite: Rewrite, sites: &[(usize, Site)]) -> Stage {
+    let all: Vec<usize> = (0..sites.len()).collect();
+    let first = if rewrite.one_at_a_time() {
+        &all[..1]
+    } else {
+        &all[..]
     };
-    let original = match Stage::original(name, path) {
-        Ok(original) => original,
-        Err(how) => return fails(how),
-    };
-    let statements = Statements::new(&original);
-    let before = match check(&original) {
-        Ok(checked) => answer(&original, &checked, &statements),
-        Err(how) => return fails(how),
-    };
-    let mut met = Met {
-        name,
-        statements,
-        before,
-        waits,
-        options,
-        outcome: Outcome {
-            checks: 1,
-            bytes: original
-                .files
-                .iter()
-                .map(|file| file.tree.text().len())
-                .sum(),
+    stage.apply(rewrite, sites, first)
+}
+
+impl Original {
+    /// Checks a program as written, and finds the sites of the rewrites
+    /// of the run in it and the pairs of rewrites it has a site for.
+    fn read(
+        name: &str,
+        path: &Path,
+        options: &Options,
+        waits: &Waits,
+    ) -> Result<(Self, Outcome), Outcome> {
+        let fails = |how: String| Outcome {
+            failures: vec![format!("FAILED {name}\n  {how}\n")],
             ..Outcome::default()
-        },
-    };
-    // Every site of a rewrite at once, but for a rewrite whose sites are
-    // each a program of their own: its first.
-    let whole = |stage: &Stage, rewrite: Rewrite, sites: &[(usize, Site)]| {
-        let all: Vec<usize> = (0..sites.len()).collect();
-        let first = if rewrite.one_at_a_time() {
-            &all[..1]
-        } else {
-            &all[..]
         };
-        stage.apply(rewrite, sites, first)
-    };
-    if !pairs.is_empty() {
-        for &(first, second) in pairs {
-            let sites = met.sites(&original, first);
-            let stage = whole(&original, first, &sites);
-            let sites = met.sites(&stage, second);
-            let rewrites = format!("{}+{}", first.name(), second.name());
-            let count = if second.one_at_a_time() {
-                1
-            } else {
-                sites.len()
-            };
-            met.expect(&rewrites, second.expects(), count, &|chosen| {
-                stage.apply(second, &sites, chosen)
-            });
-        }
-        return met.outcome;
-    }
-    // What the program itself is marked with and owes.
-    for (line, wait) in waits.lines.iter().enumerate() {
-        let reported = met.before.codes.iter().any(|(file, statement, code)| {
-            *code == wait.code && met.statements.name(*file, *statement) == wait.statement
-        });
-        if wait.program == name && wait.rewrite == "-" && reported {
-            met.outcome.waited.insert(line);
-        }
-    }
-    met.count(&original, WRITTEN);
-    for &rewrite in &options.rewrites {
-        let sites = met.sites(&original, rewrite);
-        if sites.is_empty() {
-            continue;
-        }
-        let groups: Vec<Vec<usize>> = if rewrite.one_at_a_time() {
-            (0..sites.len()).map(|site| vec![site]).collect()
-        } else {
-            vec![(0..sites.len()).collect()]
+        let stage = Stage::original(name, path).map_err(fails)?;
+        let statements = Statements::new(&stage);
+        let start = Instant::now();
+        let before = match check(&stage) {
+            Ok(checked) => answer(&stage, &checked, &statements),
+            Err(how) => return Err(fails(how)),
         };
-        for group in groups {
-            met.expect(rewrite.name(), rewrite.expects(), group.len(), &|chosen| {
-                let chosen: Vec<usize> = chosen.iter().map(|index| group[*index]).collect();
-                original.apply(rewrite, &sites, &chosen)
+        let took = start.elapsed();
+        let mut met = Met {
+            name,
+            statements: &statements,
+            before: &before,
+            waits,
+            options,
+            outcome: Outcome {
+                checks: 1,
+                bytes: stage.files.iter().map(|file| file.tree.text().len()).sum(),
+                ..Outcome::default()
+            },
+        };
+        // What the program itself is marked with and owes.
+        for (line, wait) in waits.lines.iter().enumerate() {
+            let reported = met.before.codes.iter().any(|(file, statement, code)| {
+                *code == wait.code && met.statements.name(*file, *statement) == wait.statement
             });
-        }
-        if options.pairs.is_none() {
-            continue;
-        }
-        let stage = whole(&original, rewrite, &sites);
-        for &second in &options.rewrites {
-            if second != rewrite && !met.sites(&stage, second).is_empty() {
-                met.outcome.pairs.push((rewrite, second));
+            if wait.program == name && wait.rewrite == "-" && reported {
+                met.outcome.waited.insert(line);
             }
         }
+        met.count(&stage, WRITTEN);
+        let mut sites = Vec::new();
+        for &rewrite in &options.rewrites {
+            let found = met.sites(&stage, rewrite);
+            if options.pairs.is_some() && !found.is_empty() {
+                let given = whole(&stage, rewrite, &found);
+                for &second in &options.rewrites {
+                    if second != rewrite && !met.sites(&given, second).is_empty() {
+                        met.outcome.pairs.push((rewrite, second));
+                    }
+                }
+            }
+            sites.push(found);
+        }
+        let outcome = met.outcome;
+        Ok((
+            Self {
+                name: name.to_owned(),
+                stage,
+                statements,
+                before,
+                took,
+                sites,
+            },
+            outcome,
+        ))
     }
-    met.outcome
+
+    /// Runs one check of the program and says what it found.
+    fn run(&self, job: &Job, options: &Options, waits: &Waits) -> Outcome {
+        let mut met = Met {
+            name: &self.name,
+            statements: &self.statements,
+            before: &self.before,
+            waits,
+            options,
+            outcome: Outcome::default(),
+        };
+        match job {
+            Job::Rewrite(_, rewrite, group) => {
+                let (rewrite, sites) = (options.rewrites[*rewrite], &self.sites[*rewrite]);
+                met.expect(rewrite.name(), rewrite.expects(), group.len(), &|chosen| {
+                    let chosen: Vec<usize> = chosen.iter().map(|index| group[*index]).collect();
+                    self.stage.apply(rewrite, sites, &chosen)
+                });
+            }
+            Job::Pair(_, (first, second)) => {
+                let sites = met.sites(&self.stage, *first);
+                let stage = whole(&self.stage, *first, &sites);
+                let sites = met.sites(&stage, *second);
+                let rewrites = format!("{}+{}", first.name(), second.name());
+                let count = if second.one_at_a_time() {
+                    1
+                } else {
+                    sites.len()
+                };
+                met.expect(&rewrites, second.expects(), count, &|chosen| {
+                    stage.apply(*second, &sites, chosen)
+                });
+            }
+        }
+        met.outcome
+    }
 }

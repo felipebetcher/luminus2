@@ -1,7 +1,7 @@
 //! The test of the oracle: the kernel refuses what it must, on its own.
 //!
 //! ```text
-//! cargo test -p luminus_cli --test oracle -- [FILTER]... [operator=NAME]...
+//! cargo test -p luminus_cli --test oracle -- [FILTER]... [operator=NAME]... [tunings=all]
 //! ```
 //!
 //! Every program of `tests/` that the compiler accepts is checked by a
@@ -14,8 +14,9 @@
 //!
 //! Each block is also written again with no change, which must be
 //! admitted, and with its names changed, which must be admitted too. Each
-//! block and each mutant is shown again to a kernel with no shortcut, no
-//! collection and the smallest stacks, which must answer the same.
+//! copy, and with `tunings=all` each mutant, is shown again to a kernel
+//! with no shortcut, no collection and the smallest stacks, which must
+//! answer the same.
 //!
 //! Every reason the kernel refuses for is in `reached` (`refusals.rs`),
 //! matched with no rest: a reason the kernel gains does not compile here
@@ -28,7 +29,15 @@
 //! `tests/std`, is mutated once. A program the compiler refuses in part
 //! is mutated too: the blocks it admitted are admitted blocks.
 //!
-//! Time: for each mutant, one copy of its block and two checks of it.
+//! The programs are checked on every thread, each block they admit taken
+//! once with its mutants; then the runs of mutants of every block are
+//! spread over the threads, those of the largest blocks first.
+//!
+//! Time: for each mutant, one copy of its block and one check of it, two
+//! with `tunings=all`. A mutant is refused where its change stands, so a
+//! member of n places costs O(n^2) over its mutants. The kernel checks a
+//! member by a walk whose state is in the frames of the thread, so a
+//! check cannot be taken up at the place of a change.
 
 #[path = "../runner/mod.rs"]
 mod runner;
@@ -37,9 +46,11 @@ mod copy;
 mod mutants;
 mod refusals;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -53,11 +64,13 @@ use luminus_terms::{Block, Class, Read, Target, TermBuilder};
 use copy::{Change, Others, copy, walk};
 use mutants::{Mutant, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
-use runner::{Program, caught, programs};
+use runner::{Program, Tunings, caught, programs};
 
 struct Options {
     filters: Vec<String>,
     operators: Vec<String>,
+    /// Whether each mutant is also shown to a kernel with no shortcut.
+    tunings: Tunings,
 }
 
 impl Options {
@@ -79,12 +92,60 @@ struct Found {
     blocks: usize,
 }
 
+impl Found {
+    fn join(&mut self, other: Self) {
+        for (reason, count) in other.reasons {
+            *self.reasons.entry(reason).or_default() += count;
+        }
+        for (operator, (tried, refused)) in other.tried {
+            let entry = self.tried.entry(operator).or_default();
+            entry.0 += tried;
+            entry.1 += refused;
+        }
+        self.failures.extend(other.failures);
+        self.blocks += other.blocks;
+    }
+}
+
+/// A block admitted, to be mutated, with the kernel that admitted it
+/// and the mutants the run tries of it.
+struct Unit {
+    program: String,
+    block: Arc<Block>,
+    print: u64,
+    kernel: Arc<Kernel>,
+    others: Arc<Others>,
+    mutants: Vec<Mutant>,
+}
+
+/// A piece of the work on a unit: the checks of its block that are no
+/// mutant, or a run of its mutants.
+enum Piece {
+    Block(usize),
+    Mutants(usize, Range<usize>),
+}
+
+impl Piece {
+    fn unit(&self) -> usize {
+        match self {
+            Self::Block(unit) | Self::Mutants(unit, _) => *unit,
+        }
+    }
+}
+
+/// How many mutants a piece of work holds: enough that a piece costs
+/// more than the thread it runs on, few enough that the largest block
+/// is spread over every thread.
+const RUN: usize = 32;
+
 fn main() -> ExitCode {
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options {
         filters: Vec::new(),
         operators: Vec::new(),
+        tunings: Tunings::take(&mut arguments),
     };
-    for argument in std::env::args().skip(1) {
+    for argument in arguments {
         if let Some(operator) = argument.strip_prefix("operator=") {
             options.operators.push(operator.to_lowercase());
         } else if argument.starts_with('-') {
@@ -102,25 +163,51 @@ fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));
     let seen: Mutex<HashSet<u64>> = Mutex::new(HashSet::new());
     let found: Mutex<Found> = Mutex::new(Found::default());
-    in_parallel(&programs, available_threads(), |(name, path)| {
-        // The copy nests as the terms do.
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(1 << 30)
-                .spawn_scoped(scope, || {
-                    if let Err(message) = caught(|| program(name, path, &options, &seen, &found)) {
-                        found
-                            .lock()
-                            .unwrap()
-                            .failures
-                            .push(format!("{name}: the test panicked: {message}"));
-                    }
-                })
-                .expect("a thread starts")
-                .join()
-                .expect("a panic is caught");
-        });
+
+    // The programs are checked, each block they admit taken once with
+    // its mutants. Then the pieces of work on every block are spread
+    // over the threads: one block can be most of a run, since each of
+    // its mutants is a check of all of it.
+    let units = in_parallel(&programs, available_threads(), |(name, path)| {
+        on_large_stack(|| {
+            caught(|| program(name, path, &options, &seen, &found)).unwrap_or_else(|message| {
+                let failure = format!("{name}: the test panicked: {message}");
+                found.lock().unwrap().failures.push(failure);
+                Vec::new()
+            })
+        })
     });
+    let units: Vec<Unit> = units.into_iter().flatten().collect();
+    let mut pieces = Vec::new();
+    for (index, unit) in units.iter().enumerate() {
+        pieces.push(Piece::Block(index));
+        for start in (0..unit.mutants.len()).step_by(RUN) {
+            pieces.push(Piece::Mutants(
+                index,
+                start..(start + RUN).min(unit.mutants.len()),
+            ));
+        }
+    }
+    // The pieces of the largest blocks first, which cost the most each:
+    // taken last, one would end the run alone.
+    pieces.sort_by_key(|piece| Reverse(units[piece.unit()].mutants.len()));
+    in_parallel(&pieces, available_threads(), |piece| {
+        let unit = &units[piece.unit()];
+        let mut mine = Found::default();
+        on_large_stack(|| {
+            if let Err(message) = caught(|| match piece {
+                Piece::Block(_) => block(unit, &options, &mut mine),
+                Piece::Mutants(_, run) => mutate(unit, run.clone(), &options, &mut mine),
+            }) {
+                mine.failures.push(format!(
+                    "{}, block {:x}: the test panicked: {message}",
+                    unit.program, unit.print
+                ));
+            }
+        });
+        found.lock().unwrap().join(mine);
+    });
+
     let found = found.into_inner().unwrap();
     let mut failures = found.failures;
     if whole {
@@ -164,6 +251,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// Runs a piece of work on a thread with the stack the copy needs: it
+/// nests as the terms do.
+fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn_scoped(scope, work)
+            .expect("a thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// The bounds of a check with no shortcut, no collection and the
 /// smallest stacks.
 fn plain() -> Limits {
@@ -205,15 +305,19 @@ fn poison(kernel: &mut Kernel) -> Arc<Block> {
     shown.block
 }
 
-/// Mutates the blocks of one program.
+/// Checks one program, and gives each block it admitted that no other
+/// program gave before, with its mutants.
 fn program(
     name: &str,
     path: &std::path::Path,
     options: &Options,
     seen: &Mutex<HashSet<u64>>,
     found: &Mutex<Found>,
-) {
-    let fail = |message: String| found.lock().unwrap().failures.push(message);
+) -> Vec<Unit> {
+    let fail = |message: String| {
+        found.lock().unwrap().failures.push(message);
+        Vec::new()
+    };
     let program = match Program::new(name, path) {
         Ok(program) => program,
         Err(error) => return fail(format!("{name}: {error}")),
@@ -238,20 +342,32 @@ fn program(
             .nth(index)
             .expect("poison has three members")
     };
-    let others = Others {
+    let others = Arc::new(Others {
         poison_type: (Arc::clone(&poison), member(0)),
         poison: (Arc::clone(&poison), member(1)),
         once: (Arc::clone(&poison), member(2)),
         unit: unit_of(&blocks),
-    };
-    for block in &blocks {
-        let print = fingerprint(block, &others);
+    });
+    let kernel = Arc::new(kernel);
+    let mut units = Vec::new();
+    for block in blocks {
+        let print = fingerprint(&block, &others);
         if !seen.lock().unwrap().insert(print) {
             continue;
         }
-        found.lock().unwrap().blocks += 1;
-        mutate(name, block, print, &kernel, &others, options, found);
+        let mut chosen = mutants(&block, &others);
+        chosen.retain(|mutant| options.wants(mutant.operator));
+        units.push(Unit {
+            program: name.to_owned(),
+            block,
+            print,
+            kernel: Arc::clone(&kernel),
+            others: Arc::clone(&others),
+            mutants: chosen,
+        });
     }
+    found.lock().unwrap().blocks += units.len();
+    units
 }
 
 /// A hash of what a block holds, so that one block that several programs
@@ -263,21 +379,20 @@ fn fingerprint(block: &Block, others: &Others) -> u64 {
     hasher.finish()
 }
 
-/// Shows a block's copy and each of its mutants to kernels beside the
-/// one that admitted the block.
-fn mutate(
-    program: &str,
-    block: &Arc<Block>,
-    print: u64,
-    kernel: &Kernel,
-    others: &Others,
-    options: &Options,
-    found: &Mutex<Found>,
-) {
-    let fail = |message: String| {
+/// The checks of a block that are no mutant of it: its copies, which
+/// must be admitted, at a bound of no step, shown to a kernel that
+/// admitted none of its imports, and with a rank lowered.
+fn block(unit: &Unit, options: &Options, found: &mut Found) {
+    let Unit {
+        program,
+        block,
+        print,
+        kernel,
+        others,
+        ..
+    } = unit;
+    let fail = |found: &mut Found, message: String| {
         found
-            .lock()
-            .unwrap()
             .failures
             .push(format!("{program}, block {print:x}: {message}"));
     };
@@ -287,7 +402,7 @@ fn mutate(
     ] {
         for limits in [Limits::default(), plain()] {
             if let Err(why) = shown(kernel, block, &change, others, limits, None) {
-                fail(format!("{said} is refused ({why:?})"));
+                fail(found, format!("{said} is refused ({why:?})"));
             }
         }
     }
@@ -308,7 +423,10 @@ fn mutate(
         let verdict = shown(kernel, block, &Change::Nothing, others, at_no_step, None);
         record(found, Operator::Bound, &[verdict]);
         if verdict != Err(Wrong::Bound) {
-            fail(format!("at a bound of no step it answers {verdict:?}"));
+            fail(
+                found,
+                format!("at a bound of no step it answers {verdict:?}"),
+            );
         }
     }
     if block.imports().next().is_some() && options.wants(Operator::NotAdmitted) {
@@ -323,37 +441,17 @@ fn mutate(
         );
         record(found, Operator::NotAdmitted, &[verdict]);
         if verdict != Err(Wrong::NotAdmitted) {
-            fail(format!(
-                "shown to a kernel that admitted none of its imports it answers {verdict:?}"
-            ));
-        }
-    }
-    let mut chosen: Vec<Mutant> = mutants(block, others);
-    chosen.retain(|mutant| options.wants(mutant.operator));
-    let lowered = options.wants(Operator::Ranks);
-    for mutant in &chosen {
-        let mut verdicts = Vec::new();
-        for limits in [Limits::default(), plain()] {
-            verdicts.push(shown(kernel, block, &mutant.change, others, limits, None));
-        }
-        record(found, mutant.operator, &verdicts);
-        if verdicts.iter().any(Result::is_ok) {
-            fail(format!(
-                "a mutant is admitted: {:?}, {:?} ({}){}",
-                mutant.operator,
-                mutant.change,
-                if verdicts[0].is_ok() {
-                    "by the kernel"
-                } else {
-                    "with no shortcut"
-                },
-                place(block, &mutant.change, others),
-            ));
+            fail(
+                found,
+                format!(
+                    "shown to a kernel that admitted none of its imports it answers {verdict:?}"
+                ),
+            );
         }
     }
     // The ranks the block is admitted with, one lowered, where one is
     // above zero.
-    if lowered {
+    if options.wants(Operator::Ranks) {
         let lowered = Arc::new(AtomicBool::new(false));
         let verdict = shown(
             kernel,
@@ -366,12 +464,56 @@ fn mutate(
         if lowered.load(Ordering::Relaxed) {
             record(found, Operator::Ranks, &[verdict]);
             if verdict.is_ok() {
-                fail(format!(
-                    "a rank lowered is admitted\n    the block states {:?}\n    with the ranks {:?}",
-                    block.levels().edges(),
-                    block.levels().ranks()
-                ));
+                fail(
+                    found,
+                    format!(
+                        "a rank lowered is admitted\n    the block states {:?}\n    with the ranks {:?}",
+                        block.levels().edges(),
+                        block.levels().ranks()
+                    ),
+                );
             }
+        }
+    }
+}
+
+/// Shows a run of the mutants of a block to kernels beside the one that
+/// admitted it: each must be refused by the kernel, and, in a run of
+/// every tuning, by a kernel with no shortcut too. That second check
+/// costs about three times the first and finds only a rule wrong where
+/// a shortcut stands in for it, so the run before a commit leaves it to
+/// the run that closes a phase.
+fn mutate(unit: &Unit, run: Range<usize>, options: &Options, found: &mut Found) {
+    let Unit {
+        program,
+        block,
+        print,
+        kernel,
+        others,
+        mutants,
+    } = unit;
+    let limits: &[Limits] = match options.tunings {
+        Tunings::All => &[Limits::default(), plain()],
+        Tunings::Commit => &[Limits::default()],
+    };
+    for mutant in &mutants[run] {
+        let verdicts: Vec<_> = limits
+            .iter()
+            .map(|limits| shown(kernel, block, &mutant.change, others, *limits, None))
+            .collect();
+        record(found, mutant.operator, &verdicts);
+        if verdicts.iter().any(Result::is_ok) {
+            found.failures.push(format!(
+                "{program}, block {print:x}: a mutant is admitted: {:?}, {:?} ({}){}",
+                mutant.operator,
+                mutant.change,
+                if verdicts[0].is_ok() {
+                    "by the kernel"
+                } else {
+                    "with no shortcut"
+                },
+                place(block, &mutant.change, others),
+            ));
         }
     }
 }
@@ -396,8 +538,7 @@ fn place(block: &Block, change: &Change, others: &Others) -> String {
     said
 }
 
-fn record(found: &Mutex<Found>, operator: Operator, verdicts: &[Result<(), Wrong>]) {
-    let mut found = found.lock().unwrap();
+fn record(found: &mut Found, operator: Operator, verdicts: &[Result<(), Wrong>]) {
     let entry = found.tried.entry(operator).or_default();
     entry.0 += 1;
     if let Err(reason) = verdicts[0] {

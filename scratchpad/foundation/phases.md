@@ -26,7 +26,8 @@ programs the language accepts: research, decide, and write the decision
 and its reason where it belongs. Ask the user, through the coordinator,
 only where what you would decide contradicts what the user said.
 
-The phase is done when what it owes is built and committed. A report sent
+The phase is done when what it owes is built and committed, and the
+run that closes a phase passes (`tests/CLAUDE.md`). A report sent
 while something is still open says what blocks it. The report is read by
 someone who saw none of your work: what exists now, what you decided and
 why, what is left, and the defects you met with what in the structure
@@ -316,8 +317,10 @@ by the kernel and the elaborator, and how a test runs.
       the path order of LUS2051 compares. A record kept for another run
       needs the order of two modules by height and path, not that number.
     - A checked module is not shared between the programs of the test run:
-      each checks `tests/std` again, about ten milliseconds, so
-      `pairs=all` takes minutes. Standing a frozen module beside
+      each checks `tests/std` again, 40 ms for the prelude and 70 ms with
+      `memory`, about half of each of the 2,500 checks of `meetings` and
+      of the 1,000 of `programs` before a commit, so `pairs=all` takes
+      minutes. Standing a frozen module beside
       (`Kernel::beside`) needs the number of a file not to be the place of
       its module in a run.
     - A block exports its `Levels`; a path is a list of sites, numbered by

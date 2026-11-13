@@ -227,13 +227,14 @@ impl<'program> Checked<'program> {
     }
 
     /// Checks a program as `once` does, and again under each tuning of
-    /// `tunings`, each on a thread of the room its stacks are said to
-    /// have: no answer depends on how a check runs, so the report is the
-    /// same. Where a tuning runs within a smaller bound, a budget
-    /// passed may stand for an answer: a bound only refuses.
+    /// `tunings` the run takes, each on a thread of the room its stacks
+    /// are said to have: no answer depends on how a check runs, so the
+    /// report is the same. Where a tuning runs within a smaller bound, a
+    /// budget passed may stand for an answer: a bound only refuses.
     pub fn new(
         program: &'program Program,
         texts: &HashMap<PathBuf, String>,
+        run: Tunings,
     ) -> Result<Self, String> {
         let checked = Self::once(program, texts)?;
         if program.name.starts_with("syntax/") {
@@ -246,7 +247,7 @@ impl<'program> Checked<'program> {
                 .filter(|diagnostic| diagnostic.code == Code::BudgetPassed)
                 .count()
         };
-        for (limits, said) in tunings() {
+        for (limits, said) in tunings(run, &program.name) {
             // On a thread of the room the stacks are said to have, named
             // after the program: a walk that nests with no guard
             // overflows it, and the message names the program.
@@ -352,11 +353,47 @@ pub fn severity_word(severity: Severity) -> &'static str {
     }
 }
 
-/// The limits each program is checked under beside the default, each
-/// with how a failure says it: every field of `Tuning` and of
-/// `Shortcuts` at its extremes. `Tuning` is destructured with no rest,
-/// so a field added does not compile until it is run here.
-pub fn tunings() -> Vec<(Limits, &'static str)> {
+/// Which tunings a run checks a program again under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tunings {
+    /// The run before each commit: every tuning, but a collection at
+    /// every turn only on the programs about computing.
+    Commit,
+    /// Every tuning on every program: the run that closes a phase.
+    All,
+}
+
+impl Tunings {
+    /// The tunings a run asks for among its arguments, which it takes
+    /// out: `tunings=all`, or none for those of a commit.
+    pub fn take(arguments: &mut Vec<String>) -> Self {
+        let before = arguments.len();
+        arguments.retain(|argument| argument != "tunings=all");
+        if arguments.len() < before {
+            Self::All
+        } else {
+            Self::Commit
+        }
+    }
+}
+
+/// Whether a program is about how the machine computes: those are the
+/// programs a run before a commit checks with a collection at every
+/// turn. That check costs a collection for each turn of the machine,
+/// about seven times the check itself on every program, so the
+/// programs that run the machine the most at the least cost take it
+/// at every commit, and the run that closes a phase takes it on all.
+fn about_computing(program: &str) -> bool {
+    ["computation/", "loops/"]
+        .iter()
+        .any(|folder| program.starts_with(folder))
+}
+
+/// The limits a program is checked under beside the default, each with
+/// how a failure says it: every field of `Tuning` and of `Shortcuts` at
+/// its extremes. `Tuning` is destructured with no rest, so a field added
+/// does not compile until it is run here.
+pub fn tunings(run: Tunings, program: &str) -> Vec<(Limits, &'static str)> {
     let Tuning {
         collection: _,
         shortcuts:
@@ -387,11 +424,14 @@ pub fn tunings() -> Vec<(Limits, &'static str)> {
         },
         stacks: Stacks::SMALLEST,
     };
-    vec![
-        // A collection at every turn of the machine, and at every turn it
-        // may run at where a run wrote an older cell several times
-        // between two: no rule holds a value a collection moves.
-        (tuned(often(0)), "where collections run at every turn"),
+    let mut tunings = Vec::new();
+    // A collection at every turn of the machine, and at every turn it
+    // may run at where a run wrote an older cell several times between
+    // two: no rule holds a value a collection moves.
+    if run == Tunings::All || about_computing(program) {
+        tunings.push((tuned(often(0)), "where collections run at every turn"));
+    }
+    tunings.extend([
         (tuned(often(1)), "where collections run often"),
         // No shortcut, no collection, and the walks on the smallest
         // stacks, crossing to another often.
@@ -401,10 +441,12 @@ pub fn tunings() -> Vec<(Limits, &'static str)> {
         ),
         // A function computed in binary that has a definition answers by
         // it: on the numbers the programs write, in more steps than a
-        // test waits for, so within a smaller bound.
+        // test waits for, so within a smaller bound. The programs that
+        // pass it pass 2^22 steps too, so a greater one would only be
+        // paid for in steps that are then not compared.
         (
             Limits {
-                steps: 1 << 22,
+                steps: 1 << 18,
                 ..tuned(Tuning {
                     shortcuts: Shortcuts {
                         computing: false,
@@ -415,5 +457,6 @@ pub fn tunings() -> Vec<(Limits, &'static str)> {
             },
             "where a function computed in binary answers by its definition",
         ),
-    ]
+    ]);
+    tunings
 }
