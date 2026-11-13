@@ -624,12 +624,43 @@ fn is_arithmetic(check: &Ck<'_>, node: Node) -> bool {
     )
 }
 
-/// An operand walked, where it has a type of its own.
+/// An operand walked, where it has a type of its own. One that takes its
+/// type from where it stands is walked once the operation is known.
 fn typed(check: &mut Ck<'_>, operand: Operand) -> Elab<Operand> {
     match operand {
-        Operand::Node(node) if is_literal(check, &operand).is_none() => walked(check, node),
+        Operand::Node(node) if !takes_its_type(check, node) => walked(check, node),
         other => Ok(other),
     }
+}
+
+/// Whether a part has no type of its own but the one where it stands: a
+/// number or a constructor written as it stands, an operator of
+/// arithmetic over such parts, and a block that is only its value, one
+/// of those. A loop over a stack of its own.
+fn takes_its_type(check: &Ck<'_>, node: Node) -> bool {
+    let statement = check.run().statement;
+    let mut work = vec![node];
+    while let Some(node) = work.pop() {
+        if is_literal(check, &Operand::Node(node)).is_some() {
+            continue;
+        }
+        match statement.expression(node) {
+            Expression::Operation { operands, level }
+                if level != luminus_syntax::Level::Comparison =>
+            {
+                work.extend(operands.map(|(_, part)| part));
+            }
+            Expression::Block {
+                mut items,
+                has_value: true,
+            } => match (items.next(), items.next()) {
+                (Some(value), None) => work.push(value),
+                _ => return false,
+            },
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// What the type of a walked operand is to a number; none for an
