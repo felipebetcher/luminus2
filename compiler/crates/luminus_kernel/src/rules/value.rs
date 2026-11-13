@@ -104,7 +104,7 @@ use luminus_terms::{Class, Member, Read as _, Site, Term};
 use crate::rules::action::Ran;
 
 use crate::rules::class::TypeClass;
-use crate::rules::collect::{Written, Young};
+use crate::rules::collect::{Collecting, Written, Young};
 use crate::rules::level::{Found, Level, LevelNode};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -910,6 +910,9 @@ pub struct Region<U> {
     /// that the run wrote: what is older reaches what the run made only
     /// through these.
     pub(crate) written: Vec<Written<U>>,
+    /// The memory of the last collection, for the next; none while one
+    /// is in work, or before the first.
+    pub(crate) collecting: Option<Collecting<U>>,
     /// How many times an opening read what may rest on a refinement: a
     /// variable a refinement defined, a cell a rule that compares
     /// filled, an answer kept under a refinement (`evaluate.rs`,
@@ -981,6 +984,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             checkpoints: 0,
             young: None,
             written: Vec::new(),
+            collecting: None,
             dependent: 0,
             refinements: Table::new(),
             in_force: Vec::new(),

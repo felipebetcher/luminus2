@@ -10,7 +10,8 @@
 //! 2006, sections 3.1 and 3.2: a mark bit vector and an offset vector).
 //!
 //! Time: O(1) to mark, to ask and to place an entry; O(the entries over
-//! 64) to count. Space: one bit an entry and 32 bits for each 64.
+//! 64) to count and to start again. Space: one bit an entry and 32 bits
+//! for each 64, kept from one use to the next by `reset`.
 
 pub struct Marks {
     base: usize,
@@ -31,6 +32,18 @@ impl Marks {
             before: Vec::new(),
             kept: 0,
         }
+    }
+
+    /// No mark, over the entries from `base` to `length`, in the memory
+    /// of the marks before: a collector that runs often allocates nothing
+    /// once its tables stop growing.
+    pub fn reset(&mut self, base: usize, length: usize) {
+        self.base = base;
+        self.bits.clear();
+        self.bits
+            .resize(length.saturating_sub(base).div_ceil(64), 0);
+        self.before.clear();
+        self.kept = 0;
     }
 
     /// The first entry that may move: those before it are all kept

@@ -274,6 +274,58 @@ struct Marked {
     values: Marks,
 }
 
+impl Default for Marked {
+    fn default() -> Self {
+        let none = || Marks::new(0, 0);
+        Self {
+            closures: none(),
+            rigids: none(),
+            tuples: none(),
+            literals: none(),
+            locals: none(),
+            neutrals: none(),
+            suspensions: none(),
+            flexibles: none(),
+            casts: none(),
+            aps: none(),
+            frames: none(),
+            values: none(),
+        }
+    }
+}
+
+/// The memory a collection works in, which the region keeps from one
+/// collection to the next: a collection allocates nothing once the
+/// tables stop growing. Allocated afresh, it was about a fifth of the
+/// time of a check with a collection at every turn.
+pub(crate) struct Collecting<U> {
+    marked: Marked,
+    work: Vec<Work<U>>,
+    seen: Vec<u32>,
+    followed: Marks,
+    followed_older: std::collections::HashSet<u32, luminus_structures::WordBuildHasher>,
+    way: Vec<Neutral<U>>,
+    /// The neutrals of the definitions mentioned in the run.
+    mentioned: Vec<Neutral<U>>,
+    /// The answers kept through older neutrals.
+    older: Vec<Value<U>>,
+}
+
+impl<U> Default for Collecting<U> {
+    fn default() -> Self {
+        Self {
+            marked: Marked::default(),
+            work: Vec::new(),
+            seen: Vec::new(),
+            followed: Marks::new(0, 0),
+            followed_older: std::collections::HashSet::default(),
+            way: Vec::new(),
+            mentioned: Vec::new(),
+            older: Vec::new(),
+        }
+    }
+}
+
 impl Marked {
     fn count(&mut self) {
         for marks in [
@@ -884,45 +936,71 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
         if self.rows.len() != young.rows {
             return;
         }
-        let marked = Marked {
-            closures: Marks::new(young.closures, self.closures.len()),
-            rigids: Marks::new(young.rigids, self.rigids.len()),
-            tuples: Marks::new(young.tuples, self.tuples.len()),
-            literals: Marks::new(young.literals, self.literals.len()),
-            locals: Marks::new(young.locals, self.locals.len()),
-            neutrals: Marks::new(young.neutrals, self.neutrals.len()),
-            suspensions: Marks::new(young.suspensions, self.suspensions.len()),
-            flexibles: Marks::new(young.flexibles, self.flexibles.len()),
-            casts: Marks::new(young.casts, self.casts.len()),
-            aps: Marks::new(young.aps, self.aps.len()),
-            frames: Marks::new(young.frames, self.frames.len()),
-            values: Marks::new(young.values, self.values.len()),
-        };
+        let Collecting {
+            mut marked,
+            work,
+            mut seen,
+            mut followed,
+            mut followed_older,
+            way,
+            mut mentioned,
+            mut older,
+        } = self.collecting.take().unwrap_or_default();
+        marked.closures.reset(young.closures, self.closures.len());
+        marked.rigids.reset(young.rigids, self.rigids.len());
+        marked.tuples.reset(young.tuples, self.tuples.len());
+        marked.literals.reset(young.literals, self.literals.len());
+        marked.locals.reset(young.locals, self.locals.len());
+        marked.neutrals.reset(young.neutrals, self.neutrals.len());
+        marked
+            .suspensions
+            .reset(young.suspensions, self.suspensions.len());
+        marked
+            .flexibles
+            .reset(young.flexibles, self.flexibles.len());
+        marked.casts.reset(young.casts, self.casts.len());
+        marked.aps.reset(young.aps, self.aps.len());
+        marked.frames.reset(young.frames, self.frames.len());
+        marked.values.reset(young.values, self.values.len());
+        seen.clear();
+        seen.resize(self.frames.len() - young.frames, 0);
+        followed.reset(young.neutrals, self.neutrals.len());
+        followed_older.clear();
         let mut marker = Marker {
-            seen: vec![0; self.frames.len() - young.frames],
-            followed: Marks::new(young.neutrals, self.neutrals.len()),
-            followed_older: std::collections::HashSet::default(),
-            way: Vec::new(),
+            seen,
+            followed,
+            followed_older,
+            way,
             through: self.through.len() > young.through,
             region: self,
             marked,
-            work: Vec::new(),
+            work,
         };
         roots(&mut marker);
         // A definition mentioned in the run is one neutral from then on.
-        let mentioned: Vec<_> = marker.region.mentions.since(young.mentions).collect();
-        for (_, mut neutral) in mentioned {
-            marker.neutral(&mut neutral);
+        mentioned.clear();
+        mentioned.extend(
+            marker
+                .region
+                .mentions
+                .since(young.mentions)
+                .map(|(_, neutral)| neutral),
+        );
+        for neutral in &mut mentioned {
+            marker.neutral(neutral);
         }
         // An answer kept through an older neutral.
-        let older: Vec<_> = marker
-            .region
-            .through
-            .since(young.through)
-            .filter(|(neutral, _)| neutral.0.index() < young.neutrals)
-            .collect();
-        for (_, mut answer) in older {
-            marker.value(&mut answer);
+        older.clear();
+        older.extend(
+            marker
+                .region
+                .through
+                .since(young.through)
+                .filter(|(neutral, _)| neutral.0.index() < young.neutrals)
+                .map(|(_, answer)| answer),
+        );
+        for answer in &mut older {
+            marker.value(answer);
         }
         marker.drain();
         // A cell given a weak head on the way is written too, so the
@@ -934,7 +1012,16 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             marker.drain();
             at += 1;
         }
-        let mut marked = marker.marked;
+        let Marker {
+            mut marked,
+            work,
+            mut way,
+            seen,
+            followed,
+            followed_older,
+            ..
+        } = marker;
+        way.clear();
         // A cell written twice is renamed once.
         self.written.sort_unstable();
         self.written.dedup();
@@ -1060,5 +1147,15 @@ impl<U: Copy + Eq + Ord + std::hash::Hash> Region<U> {
             }
         }
         self.values.truncate(to);
+        self.collecting = Some(Collecting {
+            marked,
+            work,
+            seen,
+            followed,
+            followed_older,
+            way,
+            mentioned,
+            older,
+        });
     }
 }
