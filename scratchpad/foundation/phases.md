@@ -117,25 +117,8 @@ by the kernel and the elaborator, and how a test runs.
     `Valid` moved to phase 23a: it reads layouts, `Filled`, addresses and
     arrays, which phases 22 and 23 build.
 
-21. Depth, `Splits`, `Objective`. `proofs.md`.
-
-    Owes:
-
-    - `!=` deciding two numbers goes through `decide_not`
-      (`operators.rs`), which takes an `Objective(P)`: it stands once a
-      hole of `Objective` is decided.
-
-    - A former of the library that reads a property of a type is positive
-      in no argument where the rules know it, as `Objective` is
-      (`positive.rs`, `strictly_applied`). `Splits` has no way to say so
-      today: a declared former is positive in each argument of a sort.
-    - Taken from phase 18, of the inferred measure (`values.md`, How it
-      ends; `luminus_elaborator`, `measure.rs`): an order of measures,
-      whose first fuel, `lexicographic_pairs_are_accessible`, owes two
-      `Objective` holes (`prelude.lus` 1812 is the same block); and
-      `nodes(x)` of an inductive type, which the reading reads as one
-      for the constructor and the nodes of each field, as it will read
-      `depth`.
+21. Done. Depth, `Splits`, `Objective`. `proofs.md`. `phase-21.md`
+    beside this file holds what was built.
 
 ### Block 5: memory and tokens
 
