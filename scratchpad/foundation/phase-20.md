@@ -311,16 +311,23 @@ Then the four items the coordinator gave back, in four commits:
 
 The library at the end: 146 errors, 897.4 G instructions.
 
-What is left:
+Then two more, from the coordinator's answer:
 
-- A product by a closed part that is not whole: `q < 1/2` gives `p * q <
-  p` LUS3008. The `1/2` is an unknown `c` with `2c = 1`, and the facts of
-  products multiply once, so `p·c` never meets `p/2`. Rational
-  coefficients in the reading's polynomials would read `1/2` as a number.
-- `p * 1/2` is `(p * 1) / 2` as the parser groups it, and `/` is no
-  operation of parts. `values.md` says `m/n` is one literal; regrouping
-  it would change `x * 1/2` at the `Natural` from `(x * 1) / 2` to `x *
-  0`, which is for the language to say.
+- **A part divided is LUS2058** (`f65f23c`): `m/n` is one literal where it
+  stands as a whole operand, and the operators group as usual around it,
+  so `p * 1/2` is `(p * 1) / 2`; the error says to write `p * { 1/2 }`
+  (parentheses do not group in Luminus; a block does). `values.md` says
+  so. The coordinator then asked to hold this, since the user is weighing
+  another way to write a part; it was already committed and stays as it
+  is until that answer.
+- **Rational coefficients** (`b48aa4c`): a closed value of a fraction type
+  is the constant `t/b`, the half `x · 1/2`, and a form is made whole by
+  the least common multiple of its denominators. `p * q < p` from `q <
+  1/2` holds. The library: the same 146 errors, 903.6 G instructions
+  (0.7% more, rational arithmetic in every polynomial).
+
+What is left: nothing that the phase or the coordinator gave it, but the
+answer on how a part is written.
 
 Defects met, and what in the structure let them be written:
 
