@@ -294,3 +294,50 @@ whose arguments the closure proves equal to a closed number, gives the
 equation of the call with that number in its place. Products and
 quotients are no atoms of a reading, so this walks the goal and the
 hypotheses for those calls; `of_atoms` is where it goes.
+
+## The second session
+
+What the first session left is built, in seven commits from `b323d7a`
+to `3b74e11`. The library goes from 156 errors to 146, in the same time.
+
+- **The LUS7001 of `rounding.lus` were two defects of the compiler**,
+  both older than this phase:
+  - `one_value` built the constructor of a record found through the row
+    of an `Equal` at the instance and the site of the `Equal`: one site
+    named two blocks (Malformed). A `Record` now holds its constructor as
+    the mention of its former reads it (`b323d7a`).
+  - Quote wrote a stuck `match` on a variable that a computation had given
+    a value as a `match` on that value, where the rule asks hypotheses no
+    branch states (FieldCount, all nine). It now writes the function of
+    the variable the `match` was typed in, bound with its type and called
+    on the value, as Agda keeps a pattern lambda (`0d041b2`).
+  - `rounding.lus` 3274 then needed the closure to read a record of facts
+    by its fields (`4f3908a`).
+- **The default branch's hypotheses** (`e5d53c1`), checked by reading
+  (`states_exclusion`) and read by the closure as excluded constructors.
+  A file that knows no `Equal` or `Empty` states none, so a default
+  branch states all of them or none.
+- **The facts of a row reached on two paths** (`358cd2b`): binders of its
+  join point with `= _`, proved at each leaf with the hypotheses of its
+  path.
+- **Cases** (`1eb0066`): a refutation that waits on a `match` on a
+  variable of a `type` with no index, split by `Check::probe`, its proof
+  `ProofPart::Cases`.
+- **Group 2, last kind** (`3b74e11`): products and quotients.
+
+What is left:
+
+- A statement that takes apart a variable a computation gave a value is
+  not written back (quote refuses, LUS9003): the function of the
+  variable would need the type of the rest of its sequence, which a
+  sequence that stopped does not hold.
+- The default branch of a `type` with an index has no hypothesis.
+- Cases split a variable only: a `match` stuck on a call has the
+  equation in each branch, which the stuck `match` does not reduce by.
+- A remainder in group 2: its equation is refused by the kernel in the
+  decided term of a hole in a block (`luminus_kernel`, `typing.rs`,
+  `check`, at an argument of a call).
+- Older than this phase and outside it: a hole decided by a quotient by
+  a term inside a `loop` is refused by the kernel (Recursion), for
+  example `function (n: Natural, d: Natural, h: d == 2) -> n / d <= n {
+  { m: n / d <= n = loop l { l.break({ _ }) }; m } }`.

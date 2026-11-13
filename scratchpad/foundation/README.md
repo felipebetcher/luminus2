@@ -163,16 +163,10 @@ built yet, and what is open.
     side is written with a constructor, which a refinement changes: what
     is kept would be forgotten with each refinement and wrapped again at
     each opening. No count shows the openings repeating.
-  - The branch of every other constructor, `_ { }`, has no hypothesis:
-    `syntax.md` gives a row reached on two paths the fact that the
-    scrutinee is none of the earlier rows made only of constructors.
-    The kernel's part is one erased name of the default branch for each
-    constructor that has a branch of its own, of type `function (fields,
-    Equal(scrutinee, .C(fields))) -> Empty`, stated in the term as the
-    other hypotheses are; the fact of a row is then a function the
-    elaborator writes from those on its path. It is for phase 19, whose
-    decided equality is what reads a disequality of constructors, with
-    the row checked once (phase 16).
+  - The default branch of a `type` with an index has no hypothesis:
+    `Equal(scrutinee, .C(fields))` is no type there, and the exclusion
+    would be stated over the indices and the value together, as `Equal`
+    at a tuple type is.
   - A cast that waits between two function types is compared with
     another value that waits by calling both
     (`tests/equality/casts_open.lus`).
