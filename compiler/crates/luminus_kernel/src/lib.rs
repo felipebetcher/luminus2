@@ -23,7 +23,7 @@ pub use rules::matching::{
     BranchPart, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Taking,
 };
 pub use rules::numbers::integer_spelling;
-pub use rules::reading::{FixedRelation, Reading, Relation, Source, StandsFor};
+pub use rules::reading::{FixedRelation, NumberRead, Reading, Relation, Source, StandsFor};
 pub use rules::rules_in_force::{Rule, Rules, Symbol};
 pub use rules::run::{
     Collection, Conversion, KindQuestion, Limits, Part, Refusal, Run, Shortcuts, Tuning, Wrong,

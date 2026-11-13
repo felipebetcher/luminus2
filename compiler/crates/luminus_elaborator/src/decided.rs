@@ -131,7 +131,10 @@ fn lexicographic(
                 Err(_) => return Ok(None),
             };
             made.push(field);
-            if !matches!(decided(check, field, type_, at, true)?, Decided::Filled) {
+            // A `Lexicographic` of more measures nests one in another: a
+            // level of the stack for each.
+            let answer = check.nested(|check| decided(check, field, type_, at, true))?;
+            if !matches!(answer, Decided::Filled) {
                 holds = false;
                 break;
             }
@@ -271,7 +274,8 @@ fn built_in(
         let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
             continue;
         };
-        let Some((signed, arguments)) = check.number_read(*atom)? else {
+        let Some(luminus_kernel::NumberRead { signed, arguments }) = check.number_read(*atom)?
+        else {
             continue;
         };
         let mut lemmas: Vec<(Name, &[Value<Unknown>])> = Vec::new();

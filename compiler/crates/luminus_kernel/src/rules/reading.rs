@@ -103,6 +103,15 @@ pub struct Reading<U> {
     pub unknowns: Vec<StandsFor<U>>,
 }
 
+/// A call of the number of an integer of a fixed type: whether it is
+/// `integer`, and its arguments, sign and width first and the integer
+/// last.
+#[derive(Clone, Debug)]
+pub struct NumberRead<U> {
+    pub signed: bool,
+    pub arguments: Vec<Value<U>>,
+}
+
 /// How a hypothesis relates two values of a fixed integer type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Relation {
@@ -530,7 +539,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub fn number_read(
         &mut self,
         value: Value<R::Unknown>,
-    ) -> Result<Option<(bool, Vec<Value<R::Unknown>>)>, Wrong> {
+    ) -> Result<Option<NumberRead<R::Unknown>>, Wrong> {
         let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
             return Ok(None);
         };
@@ -545,7 +554,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let arguments = (0..call.first + call.operands)
             .map(|position| self.state.argument_of(&call, position))
             .collect::<Result<_, _>>()?;
-        Ok(Some((signed, arguments)))
+        Ok(Some(NumberRead { signed, arguments }))
     }
 
     /// Whether a type is a goal the checker decides, as it stands.
