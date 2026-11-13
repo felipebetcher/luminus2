@@ -20,10 +20,11 @@ Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library.
 
 Send your plan to the coordinator (#494) before you build, and end that
-turn: it reads the plan for a wrong direction and answers. The decisions
-are yours. Bring to the coordinator only what changes which programs the
-language accepts with no clear right answer, or what contradicts what the
-user said.
+turn: it reads the plan, questions it and points to where to look; it
+does not decide for you. The decisions are yours, including which
+programs the language accepts: research, decide, and write the decision
+and its reason where it belongs. Ask the user, through the coordinator,
+only where what you would decide contradicts what the user said.
 
 The phase is done when what it owes is built and committed. A report sent
 while something is still open says what blocks it. The report is read by
