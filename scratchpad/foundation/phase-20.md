@@ -246,3 +246,60 @@ top and bottom, a new unknown `c` with `b·c = t`. An order is the strict
 or weak fact of the difference; `Equal` at `F` two facts, and as a goal
 only where `OneSpelling` is read. The negation of a goal over rationals
 is strict where the fact was not, and weak where it was.
+
+## What is built
+
+Four commits, in the order of the plan. The library check: 143 errors and
+889.5 G instructions before the phase; 154 errors and 897.1 G after.
+
+- **A, a mention is its reading and its member** (`de5f7d4`). A rigid and
+  the head of a definition hold a `Mention` with no public field, made
+  from a term, by a rule at no site, or from a mention of the same block
+  and a member its declarations name. Quote writes a site from the
+  reading alone (`written_site`). A `Global` pairs a member with its
+  block only where a target is resolved or a declaration names it, which
+  `structure.rs` lists. Measured against the baseline binary on the same
+  load: 0.1% fewer instructions, 1.3% more time; the same 143 errors.
+  The reading is made when a mention is evaluated; what cost was
+  `constructor_mention` building the whole list of constructors to pick
+  one, now read in place.
+- **B, an unknown carries the scope it was made in** (`5476891`). Each
+  unknown holds a `Standing`; what decides an unknown from a scope takes
+  an `Own`, made only by `in_own_scope`. A kept walk and a fuel call
+  stand where their unknown was made, and a waiting hole keeps only its
+  hypotheses. Three programs the kernel refused (LUS7001, Recursion) now
+  stand: a hole inside a `loop` that is the value of a block
+  (`tests/arithmetic/in_a_loop.lus`), the case `df5ee58` fixed for a
+  statement. 0.1% more instructions.
+- **C1, the values of a part** (`e41c8aa`). `Known::Part`; every module of
+  the root `std` may state known names. `+`, `*`, the orders, their
+  decisions and the instances of `Order`, `Addition`, `Multiplication`
+  at a part are members of the module of `Part` (`library_member_in`);
+  `1` and `m/n` are `part_fraction(m, n)`, LUS2039 at a zero. The twelve
+  errors about parts in `memory.lus` are gone, and 57 definitions that
+  waited on them are checked, whose own errors are of later phases:
+  155 errors.
+- **C2, the reading of fractions** (`0064234`), as designed above. The
+  library: four definitions of `memory.lus` pass their holes over parts
+  and stop at later steps of Cells and paths: 154 errors.
+
+What is left:
+
+- `m/n` where nothing is expected is the quotient of two `Natural`;
+  `values.md` says it waits to be a part where anything ties it to one.
+- The facts of products over the rational sort: `p * q < p` from `q < 1`
+  is LUS3008, since the search does not multiply rational facts.
+- `rational_negation` and `rational_difference` are not read by rule:
+  the negation is a `match`, no fraction of cross products.
+
+Defects met, and what in the structure let them be written:
+
+- Positivity read a member of another block under `(at, no site)`,
+  dropping the site of the mention (`positive.rs`); the list's `.Prepend`
+  was read at the site of its type by pairing two fields. Both were the
+  three loose fields of a mention, which A removes.
+- The holes of B: the stages read the scope where the walk stood, not the
+  unknown's.
+- Met, not of this phase: `device.lus` 64 to 137, LUS4001 on `.() =
+  device`, a statement that takes a record of no field apart, which the
+  count does not take as a use. It was not checked before C1.
