@@ -110,24 +110,28 @@ by the kernel and the elaborator, and how a test runs.
     The second session built what the first left (`phase-18.md`, Second
     session). What is left of it is owed by phases 21 and 23.
 
-19. Decided equality, equal types, no size. `proofs.md`. A first session
-    built the congruence closure, the cycle, group 2 but its last kind,
-    the casts and quotients; `phase-19.md` beside this file holds it and
-    the design of what is left.
+19. Decided equality, equal types, no size. `proofs.md`. Two sessions
+    built the congruence closure, the cycle, group 2, the casts and
+    quotients, the default branch's hypotheses, the row on two paths and
+    the split into cases; `phase-19.md` beside this file holds them.
 
-    Owes, for its second session:
+    Owes, for its third session:
 
-    - First, `library/rounding.lus` 2591: the kernel refuses a lemma the
-      elaborator accepted (LUS7001), and 3274 now leans on it. A
-      disagreement of the two is a defect of the compiler: find which of
-      them reads the rule otherwise, at its cause.
-    - The hypotheses of the default branch `_ { }`, and from them the fact
-      of a row reached on two paths (`phase-19.md`, What is left; then
-      `syntax.md` says the default branch binds them).
-    - A refutation split into cases, with the scrutinee refined under each
-      constructor while the proof is searched.
-    - Group 2, last kind: products and quotients with an argument the
-      closure proves equal to a closed number.
+    - First, a hole decided with a quotient by a term inside a `loop` is
+      LUS7001 (the kernel answers Recursion), older than this phase:
+      `function (n: Natural, d: Natural, h: d == 2) -> n / d <= n { { m:
+      n / d <= n = loop l { l.break({ _ }) }; m } }`. Find which of the
+      two reads the rule otherwise, at its cause; then the program of
+      group 2's last kind covers quotients too.
+    - A statement that takes apart a variable a computation gave a value
+      is not written back: quote refuses it (LUS9003), since the function
+      it would be written as needs the type of the rest of a sequence that
+      stopped.
+    - The default branch of a type with an index states no hypothesis,
+      since `Equal(scrutinee, .C(fields))` is no type there.
+    - Cases split a variable only; a `match` stuck on a call is not split.
+    - Remainders in group 2's last kind: with a divisor the closure proves
+      closed, the kernel refuses their equation for a hole inside a block.
 
 20. `Valid` and bytes. `proofs.md`: `Valid`.
 21. Depth, `Splits`, `Objective`. `proofs.md`.
