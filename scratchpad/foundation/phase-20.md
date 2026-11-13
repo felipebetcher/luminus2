@@ -283,14 +283,44 @@ Four commits, in the order of the plan. The library check: 143 errors and
   library: four definitions of `memory.lus` pass their holes over parts
   and stop at later steps of Cells and paths: 154 errors.
 
+Then the four items the coordinator gave back, in four commits:
+
+- **A record of no field taken apart is used** (`707f8db`). Opening a
+  record used nothing of it, each field carrying the use through its
+  name; a record of no field has none, so `.() = device` left `device`
+  unused (LUS4001, `device.lus`). Opening one now uses it whole. That
+  showed the kernel refusing what the elaborator accepted: a parameter
+  of a constructor was given at the binder of the constructor's type,
+  where a value must exist, so an erased `at: Pointer(T)` as the
+  parameter of `Device(at)` was ErasedUsed. A value of a constructor
+  holds no parameter of its former, so the rule of a call that builds
+  gives each parameter where nothing runs (`typing.rs`, `fill`).
+  `device.lus` checks clean: 146 errors.
+- **`rational_negation` and `rational_difference` by rule** (`e599fd8`).
+  A negation is checked at each constructor of its type (the top negated,
+  the bottom kept), which needs no law; a difference by its body, the
+  stated sum at the stated negation.
+- **The facts of products over rationals** (`bde0313`). They were
+  multiplied but pushed as facts at least zero; a product of two strict
+  facts is strict. A closed value's top and bottom are computed to
+  numbers before they are read, and a whole ratio is its number, so the
+  literal `1` of a part is `1`. `p * q < p` from `q < 1` holds.
+- **`m/n` waits** (`7b16bc6`): where nothing runs and nothing gives its
+  type, as a number does, a part where anything ties it to one and the
+  quotient of two `Natural` otherwise.
+
+The library at the end: 146 errors, 897.4 G instructions.
+
 What is left:
 
-- `m/n` where nothing is expected is the quotient of two `Natural`;
-  `values.md` says it waits to be a part where anything ties it to one.
-- The facts of products over the rational sort: `p * q < p` from `q < 1`
-  is LUS3008, since the search does not multiply rational facts.
-- `rational_negation` and `rational_difference` are not read by rule:
-  the negation is a `match`, no fraction of cross products.
+- A product by a closed part that is not whole: `q < 1/2` gives `p * q <
+  p` LUS3008. The `1/2` is an unknown `c` with `2c = 1`, and the facts of
+  products multiply once, so `p·c` never meets `p/2`. Rational
+  coefficients in the reading's polynomials would read `1/2` as a number.
+- `p * 1/2` is `(p * 1) / 2` as the parser groups it, and `/` is no
+  operation of parts. `values.md` says `m/n` is one literal; regrouping
+  it would change `x * 1/2` at the `Natural` from `(x * 1) / 2` to `x *
+  0`, which is for the language to say.
 
 Defects met, and what in the structure let them be written:
 
@@ -300,6 +330,6 @@ Defects met, and what in the structure let them be written:
   three loose fields of a mention, which A removes.
 - The holes of B: the stages read the scope where the walk stood, not the
   unknown's.
-- Met, not of this phase: `device.lus` 64 to 137, LUS4001 on `.() =
-  device`, a statement that takes a record of no field apart, which the
-  count does not take as a use. It was not checked before C1.
+- `.() = device`: the count let a use rest on the names of the fields
+  alone, so a record with none lost it; and the elaborator and the
+  kernel counted a constructor's parameters at two places.
