@@ -23,6 +23,11 @@ product_below = function (p: Part, q: Part, below: q < 1) -> p * q < p { _ };
 product_above = function (p: Part, q: Part, above: 1 < q) -> p < p * q { _ };
 product_at_most = function (p: Part, q: Part, below: q <= 1) -> p * q <= p { _ };
 
+// A closed part is the rational its spelling computes to, a coefficient
+// of the facts.
+half_below = function (p: Part, q: Part, below: q < 1/2) -> p * q < part_half(p) { _ };
+thirds = function (p: Part) -> p * { 1/3 } + p * { 2/3 } == p { _ };
+
 // A literal is the ratio its spelling computes to.
 closed = function () -> 1/2 < 1 { _ };
 quarters = function () -> 1/4 + 1/4 == 1/2 { _ };

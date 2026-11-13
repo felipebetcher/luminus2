@@ -261,12 +261,11 @@ coefficient for each unknown; over the integer sort both are whole.
   `Natural` and `Integer`, `a <= b` is `b - a >= 0`, `a < b` is `b - a - 1 >=
   0`, their negations `a - b - 1 >= 0` and `a - b >= 0`, and `Equal(a, b)` the
   two facts `a - b >= 0` and `b - a >= 0`. `Not(Not(P))` is read as `P`.
-- A fact over parts stays whole: a closed part `t/b` is a new unknown `c`
-  with `b·c - t = 0`, and `part_half(p)` a new unknown `h` with `2h - p = 0`.
-  `PartLessOrEqual(p, 1/2)` is `c - p >= 0` with `2c - 1 = 0`, and
-  `PartLess(part_half(p), q)` is `q - h > 0` with `2h - p = 0`. An order of
-  parts or of rationals is read too as what its definition says of the cross
-  products, which says the same.
+- A fact over parts is multiplied by the least common multiple of its
+  denominators, and by nothing else: `PartLessOrEqual(p, 1/2)` is `1 - 2p >=
+  0`, `PartLess(part_half(p), q)` is `2q - p > 0`. An order of parts or of
+  rationals is read too as what its definition says of the cross products,
+  which says the same.
 - A **difference** `t` means `t != 0`, in either sort: `Not(Equal(a, b))` is `a
   - b`.
 - A **guarded fact**, over integers only, is guards and terms: where every

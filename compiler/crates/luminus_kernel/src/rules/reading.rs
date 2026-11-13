@@ -57,12 +57,12 @@
 //! every top above zero each atom is an unknown above zero, and so is a
 //! product of those; with the ratio `fraction` keeps, a function of the
 //! type is its rule over its operands (`FractionFunction`, checked by its
-//! body), the half a new unknown `h` with `2h = x`; a negation, checked at
+//! body), the half `x · 1/2`; a negation, checked at
 //! each constructor of the type to negate the top and keep the bottom,
 //! needs only the bottoms above zero; a value written with
 //! constructors whose top and bottom compute to closed numbers is their
-//! ratio, a number where it is whole and a new unknown `c` with `b·c = t`
-//! otherwise, and one whose top and bottom are those of
+//! ratio, a rational constant (a form is made whole by the least common
+//! multiple of its denominators), and one whose top and bottom are those of
 //! a field of another fraction type, or their negation, is that field,
 //! as `.Negative(p)` is `-p`. An `Equal` of two values is two facts, and
 //! a goal only with their one spelling. The negation of a goal over
@@ -80,7 +80,7 @@
 
 use std::collections::HashMap;
 
-use luminus_structures::Integer;
+use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Computed, FractionFunction, FractionLaw, Interpreted, Known};
 
@@ -226,8 +226,9 @@ struct FractionSort {
 }
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;
-/// the empty product is the constant.
-type Polynomial = HashMap<Vec<u32>, Integer>;
+/// the empty product is the constant. A coefficient is rational, as the
+/// value of a closed part is; a form is whole (`Reader::form`).
+type Polynomial = HashMap<Vec<u32>, Rational>;
 
 /// What a proposition says.
 enum Said {
@@ -416,7 +417,20 @@ impl<U: Copy> Reader<U> {
     /// The form of a polynomial: each product of two unknowns or more
     /// an unknown of its own.
     fn form(&mut self, polynomial: Polynomial) -> Form {
-        let mut entries: Vec<(Vec<u32>, Integer)> = polynomial.into_iter().collect();
+        // A rational coefficient is made whole by the least common
+        // multiple of the denominators, which keeps the sign of a fact
+        // and whether it is zero.
+        let mut common = Integer::ONE;
+        for coefficient in polynomial.values() {
+            let denominator = coefficient.denominator();
+            let gcd = common.gcd(denominator);
+            common = common.times(denominator).floor_divided(&gcd).0;
+        }
+        let common = Rational::whole(common);
+        let mut entries: Vec<(Vec<u32>, Integer)> = polynomial
+            .into_iter()
+            .map(|(product, coefficient)| (product, coefficient.times(&common).floor()))
+            .collect();
         entries.sort();
         let mut constant = Integer::ZERO;
         let mut terms = Vec::with_capacity(entries.len());
@@ -460,6 +474,11 @@ impl<U: Copy> Reader<U> {
 }
 
 fn constant(value: Integer) -> Polynomial {
+    ratio(Rational::whole(value))
+}
+
+/// A rational constant.
+fn ratio(value: Rational) -> Polynomial {
     let mut polynomial = Polynomial::new();
     if !value.is_zero() {
         polynomial.insert(Vec::new(), value);
@@ -469,15 +488,16 @@ fn constant(value: Integer) -> Polynomial {
 
 fn single(unknown: u32) -> Polynomial {
     let mut polynomial = Polynomial::new();
-    polynomial.insert(vec![unknown], Integer::ONE);
+    polynomial.insert(vec![unknown], Rational::whole(Integer::ONE));
     polynomial
 }
 
 fn add(polynomial: &mut Polynomial, other: Polynomial, times: &Integer) {
+    let times = Rational::whole(times.clone());
     for (product, coefficient) in other {
         let sum = polynomial.get(&product).map_or_else(
-            || coefficient.times(times),
-            |known| known.plus(&coefficient.times(times)),
+            || coefficient.times(&times),
+            |known| known.plus(&coefficient.times(&times)),
         );
         if sum.is_zero() {
             polynomial.remove(&product);
@@ -1267,19 +1287,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     add(&mut difference, read[1].clone(), &Integer::from(-1));
                     difference
                 }
-                FractionFunction::Half => {
-                    // `h` with `2h = x`.
-                    let half = reader.new_rational(StandsFor::Made);
-                    let mut twice = constant(Integer::ZERO);
-                    add(&mut twice, single(half), &Integer::from(2));
-                    add(&mut twice, read[0].clone(), &Integer::from(-1));
-                    let form = reader.form(twice);
-                    let source = std::mem::replace(&mut reader.source, Source::Made);
-                    reader.fact(form.negated());
-                    reader.fact(form);
-                    reader.source = source;
-                    single(half)
-                }
+                FractionFunction::Half => multiplied(
+                    &read[0],
+                    &ratio(Rational::new(Integer::ONE, Integer::from(2))),
+                ),
             }));
         }
         // A value written with a constructor, of a closed ratio.
@@ -1306,20 +1317,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     top = top.negated();
                 }
                 let bottom = Integer::from_natural(&bottom);
-                // A whole ratio is its number.
-                let (whole, left) = top.floor_divided(&bottom);
-                if left.is_zero() {
-                    return Ok(Ok(constant(whole)));
-                }
-                let closed = reader.new_rational(StandsFor::Made);
-                let mut scaled = constant(top.negated());
-                add(&mut scaled, single(closed), &bottom);
-                let form = reader.form(scaled);
-                let source = std::mem::replace(&mut reader.source, Source::Made);
-                reader.fact(form.negated());
-                reader.fact(form);
-                reader.source = source;
-                return Ok(Ok(single(closed)));
+                return Ok(Ok(ratio(Rational::new(top, bottom))));
             }
             let top = self.nested(|check| check.read_number(reader, top, number))?;
             let bottom = self.nested(|check| check.read_number(reader, bottom, Sort::Natural))?;
@@ -2330,7 +2328,7 @@ fn polynomial_of<U: Copy>(reader: &Reader<U>, form: &Form) -> Polynomial {
             _ => vec![*unknown],
         };
         let mut term = Polynomial::new();
-        term.insert(monomial, Integer::ONE);
+        term.insert(monomial, Rational::whole(Integer::ONE));
         add(&mut polynomial, term, coefficient);
     }
     polynomial
