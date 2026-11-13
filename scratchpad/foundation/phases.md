@@ -107,25 +107,8 @@ by the kernel and the elaborator, and how a test runs.
     first session; `phase-18.md` beside this file holds the engine chosen,
     the defects met and the design of part D.
 
-    Owes, for its second session:
-
-    - First, a shape the first session fixed in three places: a step of
-      evaluation kept in a neutral's cell (`Pending::Opened`,
-      `Pending::Unfolded`, `Pending::Through`) is kept only if nothing it
-      read depended on a refinement, and each variant checks that by
-      itself. The kept step outlived the refinement it read
-      (`tests/matching/refined_then_lifted.lus`). Make the one place a step
-      is kept the place that checks what it read, so a new variant cannot
-      leave the check out.
-    - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
-      checker writes, whose calls owe `m' < m`, a decided hole. The design
-      is in `phase-18.md`.
-    - `library/rationals.lus` 862 is LUS3008 where its goal follows
-      linearly over products of four factors: find what is read wrong.
-    - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the goal
-      fails because `b + borrow` can overflow at `b = 2^w - 1`,
-      `borrow = 1`. The library is wrong there: write the function so that
-      it does what its statement says.
+    The second session built what the first left (`phase-18.md`, Second
+    session). What is left of it is owed by phases 21 and 23.
 
 19. Decided equality, equal types, no size. `proofs.md`.
 
@@ -175,6 +158,13 @@ by the kernel and the elaborator, and how a test runs.
       in no argument where the rules know it, as `Objective` is
       (`positive.rs`, `strictly_applied`). `Splits` has no way to say so
       today: a declared former is positive in each argument of a sort.
+    - Taken from phase 18, of the inferred measure (`values.md`, How it
+      ends; `luminus_elaborator`, `measure.rs`): an order of measures,
+      whose first fuel, `lexicographic_pairs_are_accessible`, owes two
+      `Objective` holes (`prelude.lus` 1812 is the same block); and
+      `nodes(x)` of an inductive type, which the reading reads as one
+      for the constructor and the nodes of each field, as it will read
+      `depth`.
 
 ### Block 5: memory and tokens
 

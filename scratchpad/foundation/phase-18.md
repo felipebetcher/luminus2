@@ -249,23 +249,6 @@ above: `Part` atoms as rationals above zero, `part_sum`, `part_half`,
 `part_product` and the two orders read by rule, each stated with the
 lemmas and checked by the shape of their types.
 
-**The inferred measure (LUS5005): not built.** A definition whose calls
-are not structural is given a fuel binder by the checker, `fuel:
-Accessible(Less, m) = every_natural_is_accessible()` for the first
-candidate measure `m` of `values.md`, How it ends, that goes down at every
-call; a call from outside leaves it out, and each call of the cycle
-passes `fuel.below(p)`, `p` a decided `m' < m` under the hypotheses where
-the call stands. A loop binds the fuel as a written variable, written
-each turn before it calls. Where no candidate goes down, LUS5005 with the
-counterexample of the best. It touches the call rule (the binder left
-out), the walk of a definition (the binder added), termination (the
-fuel is then the structural list) and `loops.rs`.
-
-**`rationals.lus` 862 (LUS3008).** Its goal follows linearly over the
-monomials of four factors from `scaled`, `left` and `right`; that it is
-not decided says a hypothesis is read otherwise than it should be, not
-that a product is missing. Not looked at further.
-
 ## Second session: the plan
 
 Four items, in this order.
@@ -325,3 +308,49 @@ cases `values.md`, How it ends, gives to the inferred measure.
 leaf of the proposition over numbers, a sum of two words that can
 overflow. Written as `difference + b + borrow == ...`, each word is a
 leaf read by `natural`, which is what the statement says.
+
+## Second session: what was built
+
+- **One place keeps a step** (`14b62fc`). The mark an opening takes is a
+  type, `Since`, made only by the region; `Region::keep_step` and
+  `keep_weak_head` are the only writers of a cell evaluation reaches, and
+  each asks what was read since.
+- **`fixed_integers.lus` 848** (`65df897`). `{ b + borrow }` was a block,
+  one leaf of the proposition over numbers, a sum of words that overflows.
+  The statement now writes each word as a leaf.
+- **`rationals.lus` 862** (`40fcb64`), two causes, both an unknown kept to
+  the end of the definition (`x` of `magnitude_same`, fixed by comparing two
+  calls of `IntegerLessOrEqual`):
+  - a hypothesis whose type holds such an unknown is not read, and the hole
+    failed without it. Such a hole now keeps the hypotheses of its scope and
+    where it stood, waits on the unknown, and is decided again with them;
+  - where the hole's own name was used, every proof that held any unknown
+    was set aside. Only a proof that holds the hole can make a cycle.
+  `logical.lus` 927 passes too.
+- **The inferred measure** (LUS5005) for a `loop` and a function written in
+  a body (`luminus_elaborator`, `measure.rs`). The join point has a fuel
+  binder from the start, `Accessible(Natural, Less, m)` with `m` an unknown;
+  its calls leave the fuel out and are kept where they stand; at the end,
+  `m` is `0` where a list goes down, or the first candidate decided at
+  every call, back in its scope. Candidates: the tests `a < b` with a side
+  that leaves, `natural(x)`, `x`, `length(x)`. The fuel's type is written
+  by the rule of a call (a lambda cannot be written back from a value).
+  The test of the oracle took the mark of a join point's function before
+  copying its binders, so the lambda in the fuel's type took it
+  (`copy.rs`).
+
+**Top-level recursion stays LUS5001.** Whether a body needs a fuel is
+known once it is walked, and it is walked once; a definition of the top
+level would have to be written as a join point with a fuel whether it
+needs one or not, and the rules read some definitions by their shape (the
+equations of a function computed in binary, the reading at the
+constructors of one stated `Interpreted`). `values.md` and `syntax.md` say
+so.
+
+**Left, and where:** the order of measures and `nodes(x)` to phase 21
+(`phases.md`); part D2 and D3 to phase 23.
+
+**Met, not owed here:** `rationals.lus` 630 (`absurd()` under `x !=
+.Zero`) waits for decided equality (phase 19). The midpoint of two words,
+`lower + { upper - lower } / 2` under `lower < upper`, is LUS3001 outside
+any loop.
