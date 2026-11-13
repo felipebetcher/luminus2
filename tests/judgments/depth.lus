@@ -28,3 +28,7 @@ erased = function (thread: ThreadId) -> depth((make: ghost function (n: Natural)
 // A type variable is an atom, which a fact in scope bounds.
 generic = function (T: Type, deep: depth(T) < 3) -> depth(Pair(T, Natural)) < 3 { _ };
 bounded = function (T: Type, thread: ThreadId, deep: depth(T) <= 6) -> depth(Pair(T, Mask(thread, .At(4)))) < 7 { _ };
+
+// A `type` met again at a field made in place of one made before.
+Tagged = type (n: Natural) { End, Cons(m: Natural, rest: Self(m)) };
+tagged: depth(Tagged(0)) == 0 = _;

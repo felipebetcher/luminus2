@@ -46,9 +46,14 @@
 //! the block states replaces the reading by fields, as an explicit impl
 //! does. A walk is one conjunction, so what it found while assuming a
 //! type around it holds is kept for the rest of the walk: were that type
-//! not to hold, the walk fails anyway. A `type` met at other parameters
-//! is read again where it stands; a chain that does not end stops at the
-//! bound of the stack (`Bound`, which only refuses).
+//! not to hold, the walk fails anyway. A `type` met again whose
+//! arguments differ only in which fields of the walk they name, each made
+//! at the same field of the same constructor as the one before, is the
+//! same statement over that field: the two are compared with the later
+//! variables defined as the earlier ones, one to one (`renamed_alike`).
+//! A `type` met at other parameters is read again where it stands; a
+//! chain that does not end stops at the bound of the stack (`Bound`,
+//! which only refuses).
 //!
 //! **The facts** are whoever runs the walk's: the kernel's are the types
 //! of the hypotheses of the decided term, each `J(X)` holding at a part
@@ -64,7 +69,7 @@ use luminus_terms::{Class, Declaration, Judged, Kind, Known, Reach};
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
-use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, RigidNode, Value};
+use crate::rules::value::{Arguments, ClosureNode, Elimination, Global, Local, RigidNode, Value};
 
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
@@ -134,18 +139,27 @@ pub enum Bound<U> {
     Top,
 }
 
+/// Where a field is: the former, the number of its constructor, and the
+/// number of the field.
+type FieldPlace = (Global, u32, u32);
+
+/// A variable the walk made, and the one made before at its field that
+/// it stands for.
+type Renamed<U> = (Local<U>, Value<U>);
+
 /// What a walk keeps while it reads.
 struct Walk<U> {
     /// The `type`s being read or read to their end, with their
-    /// arguments: either holds where it is met again.
-    formers: Vec<(Global, Option<Arguments>)>,
+    /// arguments and how many variables the walk had made when each was
+    /// met: either holds where it is met again.
+    formers: Vec<(Global, Option<Arguments>, usize)>,
     /// The `match`es being read or read to their end.
     matches: Vec<ClosureNode>,
     /// The bounds reached, in the order of the type, for `Depth`.
     bounds: Vec<Bound<U>>,
     /// The variables the walk made for binders and fields inside the
-    /// type.
-    inside: Vec<Value<U>>,
+    /// type, each with its place where it is a field of a constructor.
+    inside: Vec<(Value<U>, Option<FieldPlace>)>,
 }
 
 impl<U> Default for Walk<U> {
@@ -224,7 +238,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let (Bound::Number(value) | Bound::Part(value)) = bound else {
                 continue;
             };
-            for &inside in &walk.inside {
+            for &(inside, _) in &walk.inside {
                 if let Value::Local(local) = inside
                     && self.names_local(*value, local)?
                 {
@@ -276,7 +290,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     let binder = self.parameter(&telescope)?;
                     self.judge_part(judgment, binder, facts, walk)?;
                     let variable = self.state.region.local(binder);
-                    walk.inside.push(variable);
+                    walk.inside.push((variable, None));
                     self.give(&mut telescope, variable)?;
                 }
                 let result = self.result(&telescope)?;
@@ -285,13 +299,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Sort(..) | Value::FunctionType(_) | Value::Over(_) => holds,
             Value::TupleType(closure) => {
                 let telescope = self.telescope_of(closure)?;
-                self.judge_fields(judgment, telescope, facts, walk)
+                self.judge_fields(judgment, telescope, None, facts, walk)
             }
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
                 match self.state.declaration(&self.run, node.global(), Part::Kind) {
                     Some(Declaration::Former { .. }) => {
-                        if judgment != Judgment::Splits && self.class_of(type_)?.proposition {
+                        // Of sort `proposition` as its declaration states:
+                        // its class by its fields is no question here.
+                        if judgment != Judgment::Splits
+                            && self.stated_class(node)? == Some(Class::Proposition)
+                        {
                             return holds;
                         }
                         self.judge_fields_of_type(judgment, node, facts, walk)
@@ -356,16 +374,20 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         judgment: Judgment,
         mut telescope: crate::rules::typing::Telescope,
+        of: Option<(Global, u32)>,
         facts: &mut JudgedFacts<'_, 's, R>,
         walk: &mut Walk<R::Unknown>,
     ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let mut number = 0;
         while telescope.given() < telescope.count() {
             let field = self.parameter(&telescope)?;
             if let Some(part) = self.judge_part(judgment, field, facts, walk)? {
                 return Ok(Some(part));
             }
             let variable = self.state.region.local(field);
-            walk.inside.push(variable);
+            let place = of.map(|(former, constructor)| (former, constructor, number));
+            walk.inside.push((variable, place));
+            number += 1;
             self.give(&mut telescope, variable)?;
         }
         Ok(None)
@@ -382,18 +404,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
         let parameters = self.state.parameters(&self.run, node.global())?;
         for at in 0..walk.formers.len() {
-            let (global, arguments) = walk.formers[at];
+            let (global, arguments, opened) = walk.formers[at];
             if self.state.same_global(global, node.global())
-                && self.met_again(judgment, arguments, node, parameters, facts, walk)?
+                && (self.renamed_alike(arguments, node, parameters, opened, walk)?
+                    || self.met_again(judgment, arguments, node, parameters, facts, walk)?)
             {
                 return Ok(None);
             }
         }
-        walk.formers.push((node.global(), node.arguments));
+        walk.formers
+            .push((node.global(), node.arguments, walk.inside.len()));
         let constructors = self.state.constructor_mentions(&self.run, node.mention);
-        for &constructor in &constructors {
+        for (number, &constructor) in constructors.iter().enumerate() {
+            let of = Some((node.global(), number as u32));
             if let (Some(telescope), _) = self.fields_of(node, constructor)?
-                && let Some(part) = self.judge_fields(judgment, telescope, facts, walk)?
+                && let Some(part) = self.judge_fields(judgment, telescope, of, facts, walk)?
             {
                 return Ok(Some(part));
             }
@@ -454,6 +479,95 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.give(&mut telescope, other)?;
         }
         Ok(true)
+    }
+
+    /// Whether a `type` met at `node` is the one met before at `before`
+    /// but for which variables of the walk its arguments name: each
+    /// variable made since, a field of a constructor, renamed to the one
+    /// made before it at the same field, the two of one type and the
+    /// renaming one to one on what is met now. Both are then one
+    /// statement over a field, read once (`language/proofs.md`, Depth:
+    /// "where its parameters differ only in which binders inside the type
+    /// they name"). O(the variables made since, and the arguments).
+    fn renamed_alike(
+        &mut self,
+        before: Option<Arguments>,
+        node: RigidNode,
+        parameters: u32,
+        opened: usize,
+        walk: &Walk<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        let now = node.arguments.unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(now.count.min(parameters) as usize);
+        for position in 0..now.count.min(parameters) {
+            let argument = self.state.region.value(now.start + position);
+            arguments.push(argument.ok_or(Wrong::Malformed)?);
+        }
+        // The variables made since that what is met now names, each with
+        // the one made before at the same field.
+        let mut renamed: Vec<Renamed<R::Unknown>> = Vec::new();
+        for &(variable, place) in &walk.inside[opened.min(walk.inside.len())..] {
+            let (Value::Local(local), Some(place)) = (variable, place) else {
+                continue;
+            };
+            let mut named = false;
+            for &argument in &arguments {
+                named |= self.names_local(argument, local)?;
+            }
+            if !named {
+                continue;
+            }
+            let Some(&(earlier, _)) = walk.inside[..opened.min(walk.inside.len())]
+                .iter()
+                .rev()
+                .find(|(_, at)| {
+                    at.is_some_and(|(former, constructor, field)| {
+                        (constructor, field) == (place.1, place.2)
+                            && self.state.same_global(former, place.0)
+                    })
+                })
+            else {
+                return Ok(false);
+            };
+            if renamed.iter().any(|&(_, to)| to == earlier) {
+                return Ok(false);
+            }
+            renamed.push((local, earlier));
+        }
+        if renamed.is_empty() {
+            return Ok(false);
+        }
+        // One to one: what is met now names none of the variables the
+        // renaming gives.
+        for &(_, earlier) in &renamed {
+            let Value::Local(earlier) = earlier else {
+                return Ok(false);
+            };
+            for &argument in &arguments {
+                if self.names_local(argument, earlier)? {
+                    return Ok(false);
+                }
+            }
+        }
+        let outer = self.state.region.refined();
+        for &(local, earlier) in &renamed {
+            self.state.region.refine(local, earlier);
+        }
+        let alike = (|| {
+            for &(local, earlier) in &renamed {
+                let type_ = self.state.region.locals[local.0].type_;
+                let Value::Local(earlier) = earlier else {
+                    return Ok(false);
+                };
+                let earlier_type = self.state.region.locals[earlier.0].type_;
+                if self.convert(type_, earlier_type)? != crate::rules::run::Conversion::Equal {
+                    return Ok(false);
+                }
+            }
+            self.same_arguments(before, node.arguments, parameters)
+        })();
+        self.state.region.restore(outer);
+        Ok(alike?)
     }
 
     /// A declared former: as the block states it, or by its class.
@@ -619,7 +733,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .into_iter()
                 .map(|field| field.0)
                 .collect();
-            walk.inside.extend(bound.iter().copied());
+            walk.inside
+                .extend(bound.iter().map(|&variable| (variable, None)));
             arms.push((Arm::Constructor(number), bound));
         }
         if default {

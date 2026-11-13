@@ -42,3 +42,9 @@ called = function () -> Natural { read(Natural, value = .Zero) };
 // `Capturable`: a token counts, held at `ghost`; an `Objective` answers.
 token: Capturable(Token(.Zero)) = _;
 answered = function (T: Type, objective: Objective(T)) -> Capturable(Tree(T)) { _ };
+
+// A `type` met again at a field the walk made in place of the one made
+// before at the same field is one statement over that field: read once.
+Tagged = type (n: Natural) { End, Cons(m: Natural, rest: Self(m)) };
+tagged: Objective(Tagged(0)) = _;
+tagged_splits: Splits(Tagged(0)) = _;

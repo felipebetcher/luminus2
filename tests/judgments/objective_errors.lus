@@ -18,3 +18,7 @@ open = function (T: Type) -> Objective(Tree(T)) { _ }; //~ ERROR LUS3007
 
 // `Capturable` refuses a fact of one thread too.
 captured = function (v: View) -> Capturable(In(v)) { _ }; //~ ERROR LUS3007
+
+// Read once, a token at each field still counts.
+Held = type (n: Natural) { End, Cons(m: Natural, token: Token(m), rest: Self(m)) };
+held: Objective(Held(0)) = _; //~ ERROR LUS3007
