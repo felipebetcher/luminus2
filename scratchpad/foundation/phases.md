@@ -105,11 +105,11 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
-    - A `decided` term holds its goal and its hypotheses in the scope it
-      stands in. `proofs.md` makes it closed over the locals it reads,
-      applied to them, so that one answer serves wherever its shape
-      stands: written as a function of those locals around it, for the
-      cache (phases 31 and 32).
+    - A `decided` term is closed over the locals it reads where its
+      reading does not need their definitions (42 of the library's 91).
+      Where it does, as a binding or a variable a branch defined, it
+      stands open: `proofs.md` reads such a local as its definition,
+      which needs the local written as its value inside the closed term.
 
 18. Decided arithmetic, second part.
 

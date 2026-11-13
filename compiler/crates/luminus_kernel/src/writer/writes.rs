@@ -159,8 +159,30 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         unknown: Unknown,
         hypotheses: &[Value<Unknown>],
         certificate: &[u32],
+        locals: &[crate::rules::value::Local<Unknown>],
     ) -> Result<Result<(), Escape>, Refusal<Unknown>> {
         let type_ = self.run.unknown_type(unknown).ok_or(Wrong::Malformed)?;
+        // Closed over the locals it reads (`language/proofs.md`, The
+        // `decided` term): a function of them, applied to them. Where a
+        // local's definition is what the reading needs, as a binding or a
+        // variable a branch defined, the closed term reads otherwise, and
+        // the term stands open in its scope.
+        if !locals.is_empty() {
+            let trial = R::attempt(self);
+            let closed = self.closed_decided(unknown, type_, hypotheses, certificate, locals);
+            if let Ok(term) = closed {
+                let home = self.run.home(unknown);
+                self.enter_erased();
+                let read = self.infer(term, home);
+                self.leave();
+                if read.is_ok() {
+                    R::keep(self, trial);
+                    self.solve_unknown(unknown, term);
+                    return Ok(Ok(()));
+                }
+            }
+            R::give_up(self, trial);
+        }
         let trial = R::attempt(self);
         let mut parts = Vec::with_capacity(hypotheses.len() + 1);
         for value in std::iter::once(&type_).chain(hypotheses) {
@@ -195,6 +217,75 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 Err(refusal)
             }
         }
+    }
+
+    /// The decided term as a function of the locals it reads, applied to
+    /// them, written in the scope of the unknown. The function is bound by
+    /// a statement under its type, which only a rule can type: `{ proof:
+    /// function (l: L, ..) -> G = function (l, ..) { decided }; proof(l,
+    /// ..) }`. Each local is a binder of its type, written over those
+    /// before it, and the goal and the hypotheses are written over all;
+    /// the function and its type mention nothing of the scope. O(the
+    /// locals and the terms written).
+    fn closed_decided(
+        &mut self,
+        unknown: Unknown,
+        goal: Value<Unknown>,
+        hypotheses: &[Value<Unknown>],
+        certificate: &[u32],
+        locals: &[crate::rules::value::Local<Unknown>],
+    ) -> Result<Term, Escape> {
+        let depth = self.run.writing().builder.unknown_depth(unknown);
+        let detached = self.run.writing().builder.detach(depth);
+        let written = (|| {
+            let mut naming = Vec::with_capacity(locals.len());
+            let mut types = Vec::with_capacity(locals.len());
+            let mut opened = Vec::with_capacity(locals.len());
+            for local in locals {
+                let type_ = self.state.region.locals[local.0].type_;
+                types.push(quote_naming(self, type_, Target::Here, &naming, &mut Vec::new())?);
+                opened.push(self.run.writing().builder.bind());
+                let level = self.run.writing().builder.depth() - 1;
+                naming.push((*local, level));
+            }
+            let mut parts = Vec::with_capacity(hypotheses.len() + 1);
+            for value in std::iter::once(&goal).chain(hypotheses) {
+                parts.push(quote_naming(self, *value, Target::Here, &naming, &mut Vec::new())?);
+            }
+            let binder = |type_| luminus_terms::Binder {
+                type_,
+                name: None,
+                mark: None,
+                constant: false,
+                default: luminus_terms::Default::Written,
+            };
+            let builder = &mut self.run.writing().builder;
+            let binders: Vec<_> = opened.iter().zip(&types).map(|(at, type_)| (*at, binder(*type_))).collect();
+            let function_type =
+                builder.function_type(luminus_terms::Kind::Erased, &binders, parts[0]);
+            // The same binders again, at the same levels, for the function.
+            let opened: Vec<_> = types.iter().map(|_| builder.bind()).collect();
+            let binders: Vec<_> = opened.iter().zip(&types).map(|(at, type_)| (*at, binder(*type_))).collect();
+            let body = builder.decided(parts[0], &parts[1..], certificate);
+            let function = builder.function(luminus_terms::Kind::Erased, &binders, body);
+            let name = builder.bind();
+            let mut arguments = Vec::with_capacity(locals.len());
+            for local in locals {
+                arguments.push(quote(self, Value::Local(*local), Target::Here)?);
+            }
+            let builder = &mut self.run.writing().builder;
+            let callee = builder.variable(name);
+            let result = builder.application(callee, &arguments);
+            let statement = Bound::Bind {
+                type_: function_type,
+                mark: None,
+                constant: false,
+                value: function,
+            };
+            Ok(builder.sequence(&[statement], &[(name, None)], result))
+        })();
+        self.run.writing().builder.attach(detached);
+        written
     }
 
     /// A function or a tuple that solves an unknown, with the type of the

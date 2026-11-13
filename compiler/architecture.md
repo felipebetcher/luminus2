@@ -388,8 +388,13 @@ problems. A closed number is read as what it computes to, whatever was
 computed before, for the same reason.
 
 The hole is a `decided` term: the goal, the hypotheses the certificate
-names and the certificate. It stands where the hole stood, and its
-hypotheses are terms of that scope. As a value it is a proof nothing
+names and the certificate. It is closed over the locals it reads: a
+statement binds a function of them, under its function type, to the
+`decided` term written over its binders, and the hole is that function
+applied to the locals, so one structure serves wherever its shape
+stands. Where the reading needs a local's definition (a binding, or a
+variable a branch defined), the closed term reads another problem, and
+the `decided` term stands open in the scope of the hole. As a value it is a proof nothing
 opens, so two decided holes with one goal are one value. A function of
 the `Integer` the reading reads by its rule is stated by the block
 (`Known::Interpreted`), and the kernel checks the statement with the

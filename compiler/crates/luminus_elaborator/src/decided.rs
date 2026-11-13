@@ -104,7 +104,8 @@ fn decided_from(
                 },
                 None => return Err(fault(check, at)),
             };
-            match check.solve_decided(unknown, &values, &words) {
+            let locals = read_locals(check, goal, &values, &types)?;
+            match check.solve_decided(unknown, &values, &words, &locals) {
                 Ok(Ok(())) => Ok(Ok(Decided::Filled)),
                 Ok(Err(escape)) => Ok(Err(escape)),
                 Err(Refusal::Stuck(_)) => Ok(Ok(Decided::NotAGoal)),
@@ -136,6 +137,42 @@ fn decided_from(
             Message::new("the search for this goal passed its budget; this says nothing of the program"),
         )),
     }
+}
+
+/// The locals of the scope the goal, the hypotheses and their types read,
+/// and those the types of these read, in the order of the scope: what a
+/// decided term is closed over. O(the scope times what is read).
+fn read_locals(
+    check: &mut Ck<'_>,
+    goal: Value<Unknown>,
+    values: &[Value<Unknown>],
+    types: &[Value<Unknown>],
+) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+    let mut read: Vec<Value<Unknown>> = std::iter::once(goal)
+        .chain(values.iter().copied())
+        .chain(types.iter().copied())
+        .collect();
+    let mut locals = Vec::new();
+    // A local's type reads only those before it: from the innermost out,
+    // each local taken adds its type to what is read.
+    for position in (0..check.run().scope.len()).rev() {
+        let Value::Local(local) = check.run().scope[position].local else {
+            continue;
+        };
+        let mut named = false;
+        for value in &read {
+            if check.names_any(*value, &[local])? {
+                named = true;
+                break;
+            }
+        }
+        if named {
+            locals.push(local);
+            read.push(check.local_type(local));
+        }
+    }
+    locals.reverse();
+    Ok(locals)
 }
 
 /// The places of the hypotheses whose statements a certificate names,

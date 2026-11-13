@@ -207,9 +207,9 @@ of one former (`unify.rs`, `Hypotheses`). Then decided arithmetic
 default, whose type is a goal the kernel's reading decides, is read with
 every hypothesis in scope. `luminus_decide` searches the problem. On a
 refutation the unknown is the `decided` term of the hypotheses the
-certificate names, read and searched again alone, written in the scope
-of the unknown and read there as the kernel reads it
-(`Check::solve_decided`). A hypothesis whose proof holds the hole itself,
+certificate names, read and searched again alone, closed over the locals
+they and the goal read where it reads alike so, and read where the
+unknown stands as the kernel reads it (`Check::solve_decided`). A hypothesis whose proof holds the hole itself,
 as the name a statement binds to it, is set aside. A goal that holds
 under the values found is LUS3001 with those values. It is LUS3008 where
 those values give a product of unknowns another value than its factors'.
