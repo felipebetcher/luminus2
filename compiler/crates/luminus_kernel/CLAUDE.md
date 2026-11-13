@@ -363,10 +363,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the term states for it, which the rule checks to be the known `Equal`
   of that equation; a branch for a constructor that does not fit binds
   the equations it began with. The default branch binds one erased
-  variable for each constructor with a branch of its own, of a `type`
-  with no index, of the type the term states, which the rule checks to
-  be `function (fields, Equal(scrutinee, .C(fields))) -> Empty`
-  (`states_exclusion`). Evaluation gives a hypothesis a new variable of
+  variable for each constructor with a branch of its own, of the type
+  the term states, which the rule checks to be `function (fields,
+  Equal(scrutinee, .C(fields))) -> Empty`, and of a `type` with an index
+  `function (fields, Equal((indices, scrutinee), (its indices,
+  .C(fields)))) -> Empty` at the tuple type of the indices and of the
+  type at them (`states_exclusion`). Evaluation gives a hypothesis a new variable of
   the stated type where a `match` takes its branch.
 - A `match` on a class of a quotient whose type is no proposition holds
   the proof that its branch gives one value for related values, under

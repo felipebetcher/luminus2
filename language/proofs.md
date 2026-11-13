@@ -461,7 +461,9 @@ call is not injective.
 [Decided arithmetic](#decided-arithmetic) does not read, and a hypothesis of
 a default branch, `function (fields, Equal(e, .C(fields))) -> Empty`
 ([`match`](syntax.md#match)), as `e` being no value of `.C`: a contradiction
-where the closure makes `e` equal to one. A goal
+where the closure makes `e` equal to one. Of a `type` with an index the
+equation is of the tuples of the indices and the value, and the indices of
+two values the closure makes equal are proved equal by it or convert. A goal
 `Not(Equal(a, b))` holds where, with `Equal(a, b)` added, the closure makes the
 two sides of such a hypothesis equal. A `Not(Equal(c, d))` whose sides the
 closure makes equal is a contradiction for every goal of

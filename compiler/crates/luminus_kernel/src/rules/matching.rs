@@ -185,7 +185,8 @@ pub enum Stated<'a, U> {
     Equation(&'a Equation<U>),
     /// Of the default branch: the scrutinee is no value of a constructor
     /// that has a branch of its own, `function (fields, Equal(scrutinee,
-    /// .C(fields))) -> Empty`.
+    /// .C(fields))) -> Empty`, of the tuples of the indices and the value
+    /// where the type has an index.
     Excluded(Exclusion<U>),
 }
 
@@ -209,6 +210,11 @@ pub struct Exclusion<U> {
     pub scrutinee: Value<U>,
     pub scrutinee_type: Value<U>,
 }
+
+/// Of an exclusion of a `type` with an index: the binders of the indices
+/// of its former, its parameters given, and the indices of the type of
+/// the scrutinee.
+pub type IndexedExclusion<U> = (Telescope, Vec<Value<U>>);
 
 /// A statement that took a value apart, until the end of its sequence
 /// (`Check::take_ends`).
@@ -736,10 +742,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// a branch of its own, an erased variable of the type the driver
     /// states for it, or none where the driver states none, that the scrutinee is no value of it
     /// (`Stated::Excluded`), which the rule checks by reading
-    /// (`states_exclusion`). Of a `type` with an index there are none: a
-    /// value of the constructor is of the type at its own indices, and
-    /// an `Equal` of the scrutinee and of it is no type. O(the
-    /// constructors excluded and their fields).
+    /// (`states_exclusion`). O(the constructors excluded and their fields
+    /// and indices).
     fn bind_exclusions<E: From<Refusal<R::Unknown>>>(
         &mut self,
         environment: Environment,
@@ -760,8 +764,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .state
             .parameters(&self.run, former.global)
             .map_err(refusal)?;
-        let indexed = former.arguments.map_or(0, |given| given.count) != parameters;
-        if numbers.is_empty() || indexed {
+        if numbers.is_empty() || former.arguments.map_or(0, |given| given.count) < parameters {
             return Ok((environment, Vec::new()));
         }
         let frame = self.state.region.frame(environment, numbers.len());
@@ -816,7 +819,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// for each field of the constructor, at the type of that field given
     /// the binders before it, then one of the known `Equal` of the
     /// scrutinee and the constructor at those binders, to the known
-    /// `Empty`. Levels aside: an equality is at every level.
+    /// `Empty`. Of a `type` with an index the `Equal` is of the tuples
+    /// `(indices, scrutinee)` and `(its indices, .C(fields))`, at the
+    /// tuple type of the indices and of the type at them, which the
+    /// kernel opens as the equality of the indices and of the values cast
+    /// along it (Cockx, Devriese and Piessens's telescopic equality).
+    /// Levels aside: an equality is at every level.
     fn states_exclusion(
         &mut self,
         stated: Value<R::Unknown>,
@@ -853,10 +861,48 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::HypothesisType.into());
         };
         let value = self.excluded_value(exclusion, &variables)?;
+        let sides = match self.exclusion_indices(exclusion)? {
+            None => [exclusion.scrutinee_type, exclusion.scrutinee, value],
+            // Of a `type` with an index, the equality of the tuples of the
+            // indices and the value, at the tuple type of the indices and
+            // of the type at them: the constructor is of the type at its
+            // own indices.
+            Some((mut family, indices)) => {
+                let Value::TupleType(closure) = self.weak_head(equality.of)? else {
+                    return Err(Wrong::HypothesisType.into());
+                };
+                let mut tuple = self.telescope_of(closure)?;
+                if tuple.count() != indices.len() as u32 + 1 {
+                    return Err(Wrong::HypothesisType.into());
+                }
+                let mut bound = Vec::with_capacity(indices.len());
+                for _ in 0..indices.len() {
+                    let (stated, own) = (self.parameter(&tuple)?, self.parameter(&family)?);
+                    answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+                    let variable = self.bind(&mut tuple)?;
+                    self.give(&mut family, variable)?;
+                    bound.push(variable);
+                }
+                let stated = self.parameter(&tuple)?;
+                let own = self.excluded_family(exclusion, &bound)?;
+                answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+                let mut left = indices;
+                left.push(exclusion.scrutinee);
+                let mut right = self.excluded_indices(exclusion, &variables)?;
+                right.push(value);
+                let left = self.values(&left);
+                let right = self.values(&right);
+                let (left, right) = (
+                    self.state.region.tuple(left),
+                    self.state.region.tuple(right),
+                );
+                [equality.of, left, right]
+            }
+        };
         for (stated, of) in [
-            (equality.of, exclusion.scrutinee_type),
-            (equality.left, exclusion.scrutinee),
-            (equality.right, value),
+            (equality.of, sides[0]),
+            (equality.left, sides[1]),
+            (equality.right, sides[2]),
         ] {
             answer = answer.and(self.levels_aside(|check| check.convert(stated, of))?);
         }
@@ -901,12 +947,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         exclusion: &Exclusion<R::Unknown>,
         fields: &[Value<R::Unknown>],
     ) -> Result<Value<R::Unknown>, Wrong> {
-        let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
-        let mut arguments = Vec::with_capacity(given.count as usize + fields.len());
-        for position in 0..given.count {
-            let parameter = self.state.region.value(given.start + position);
-            arguments.push(parameter.ok_or(Wrong::Malformed)?);
-        }
+        let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
         arguments.extend_from_slice(fields);
         let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
         Ok(self.state.region.rigid(RigidNode {
@@ -914,6 +955,115 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             arguments,
             ..exclusion.former
         }))
+    }
+
+    /// The parameters of the type of the scrutinee of an exclusion, and
+    /// its indices.
+    fn exclusion_arguments(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+    ) -> Result<[Vec<Value<R::Unknown>>; 2], Wrong> {
+        let parameters = self.state.parameters(&self.run, exclusion.former.global)?;
+        let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(given.count as usize);
+        for position in 0..given.count {
+            let argument = self.state.region.value(given.start + position);
+            arguments.push(argument.ok_or(Wrong::Malformed)?);
+        }
+        if arguments.len() < parameters as usize {
+            return Err(Wrong::Malformed);
+        }
+        let indices = arguments.split_off(parameters as usize);
+        Ok([arguments, indices])
+    }
+
+    /// Of an exclusion of a `type` with an index: the binders of the
+    /// indices of its former, its parameters given, and the indices of
+    /// the type of the scrutinee. None where it has no index.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the former is no function type.
+    pub fn exclusion_indices(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+    ) -> Result<Option<IndexedExclusion<R::Unknown>>, Wrong> {
+        let [parameters, indices] = self.exclusion_arguments(exclusion)?;
+        if indices.is_empty() {
+            return Ok(None);
+        }
+        let former = exclusion.former;
+        let declared =
+            self.state
+                .declared_type(&self.run, former.global, former.at, former.site)?;
+        let Value::FunctionType(closure) = self.weak_head(declared)? else {
+            return Err(Wrong::Malformed);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        for parameter in parameters {
+            self.give(&mut telescope, parameter)
+                .map_err(|_| Wrong::Malformed)?;
+        }
+        Ok(Some((telescope, indices)))
+    }
+
+    /// The type of the scrutinee of an exclusion at other indices.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a parameter has no value.
+    pub fn excluded_family(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+        indices: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let [mut arguments, _] = self.exclusion_arguments(exclusion)?;
+        arguments.extend_from_slice(indices);
+        let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
+        Ok(self.state.region.rigid(RigidNode {
+            arguments,
+            ..exclusion.former
+        }))
+    }
+
+    /// The indices the constructor of an exclusion gives its value at
+    /// values of its fields.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where the result of the constructor is no value of
+    /// its former.
+    pub fn excluded_indices(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+        fields: &[Value<R::Unknown>],
+    ) -> Result<Vec<Value<R::Unknown>>, Wrong> {
+        let parameters = self.state.parameters(&self.run, exclusion.former.global)?;
+        let (telescope, declared) = self.fields_of(exclusion.former, exclusion.constructor)?;
+        let result = match telescope {
+            Some(mut telescope) => {
+                for &field in fields {
+                    self.give(&mut telescope, field)
+                        .map_err(|_| Wrong::Malformed)?;
+                }
+                self.result(&telescope).map_err(|_| Wrong::Malformed)?
+            }
+            None => declared,
+        };
+        let Value::Rigid(rigid) = self.weak_head(result)? else {
+            return Err(Wrong::Malformed);
+        };
+        let given = self.state.region.rigids[rigid.0]
+            .arguments
+            .unwrap_or(Arguments::NONE);
+        (parameters..given.count)
+            .map(|position| {
+                self.state
+                    .region
+                    .value(given.start + position)
+                    .ok_or(Wrong::Malformed)
+            })
+            .collect()
     }
 
     /// What a `match` on a class of a quotient owes where its type is no

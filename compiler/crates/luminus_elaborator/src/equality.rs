@@ -954,6 +954,16 @@ fn exclusion(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<[Value<Un
     let Some([of, scrutinee, call]) = check.equal_sides(equation)? else {
         return Ok(None);
     };
+    // Of a `type` with an index, the equation is of the tuples of the
+    // indices and the value: the scrutinee and the constructor are the
+    // last fields.
+    let [of, scrutinee, call] = match check.weak_head(of)? {
+        Value::TupleType(_) => match indexed_last(check, [of, scrutinee, call])? {
+            Some(last) => last,
+            None => return Ok(None),
+        },
+        _ => [of, scrutinee, call],
+    };
     check.bind(&mut telescope)?;
     let result = check.result(&telescope)?;
     if !matches!(check.known_head(result)?, Some(luminus_terms::Known::Empty)) {
@@ -973,6 +983,31 @@ fn exclusion(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<[Value<Un
         }
     }
     Ok(Some([of, scrutinee, call]))
+}
+
+/// Of an equation of two tuples, the type of the last field and the last
+/// field of each; none where the type has no field.
+fn indexed_last(
+    check: &mut Ck<'_>,
+    [of, left, right]: [Value<Unknown>; 3],
+) -> Elab<Option<[Value<Unknown>; 3]>> {
+    let Some((fields, _)) = crate::expression::field_signs(check, of)? else {
+        return Ok(None);
+    };
+    let (Some(mut telescope), Some(last)) = (fields.telescope, fields.count.checked_sub(1)) else {
+        return Ok(None);
+    };
+    for field in 0..last {
+        let value = check.field_of(left, field as u32)?;
+        check.give(&mut telescope, value)?;
+    }
+    let type_ = check.parameter(&telescope)?;
+    let last = last as u32;
+    Ok(Some([
+        type_,
+        check.field_of(left, last)?,
+        check.field_of(right, last)?,
+    ]))
 }
 
 /// The node of a value of a type, brought to its normal form one level at
@@ -2223,17 +2258,76 @@ fn refuted(
                 .constructor
                 .as_ref()
                 .ok_or(luminus_kernel::Wrong::Malformed)?;
-            let mut parts: Vec<Part> = arguments
+            let fields: Vec<Value<Unknown>> = arguments
                 .iter()
                 .zip(&constructor.fields)
                 .filter(|(_, field)| **field)
-                .map(|(node, _)| Part::Value(reader.nodes[node.0 as usize].value))
+                .map(|(node, _)| reader.nodes[node.0 as usize].value)
                 .collect();
-            parts.push(Part::Step(proof));
+            let equality =
+                excluded_equality(check, reader, lemmas, writing, exclusion, &fields, proof)?;
+            let mut parts: Vec<Part> = fields.into_iter().map(Part::Value).collect();
+            parts.push(equality);
             Ok(Part::Apply(Box::new(Part::Value(exclusion.proof)), parts))
         }
         Conflict::Cycle(cycle) => cycle_refuted(check, reader, lemmas, writing, cycle),
     }
+}
+
+/// The proof of the equation an exclusion takes at the fields of a value
+/// of its constructor, given the step that proves the scrutinee that
+/// value: that step itself, or of a `type` with an index the tuple of
+/// the equalities of the indices and that step, the value cast along
+/// indices that convert being the value. Each index is proved as the
+/// closure proves its two sides equal, or by `.Reflexivity` where they
+/// convert.
+fn excluded_equality(
+    check: &mut Ck<'_>,
+    reader: &mut Reader,
+    lemmas: &Lemmas,
+    writing: &mut Writing,
+    exclusion: Given,
+    fields: &[Value<Unknown>],
+    proof: usize,
+) -> Elab<Part> {
+    let mut telescope = check.telescope(exclusion.type_)?;
+    for &field in fields {
+        check.give(&mut telescope, field)?;
+    }
+    let equation = check.parameter(&telescope)?;
+    let Some([of, left, right]) = check.equal_sides(equation)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    if !matches!(check.weak_head(of)?, Value::TupleType(_)) {
+        return Ok(Part::Step(proof));
+    }
+    let Some((signs, _)) = crate::expression::field_signs(check, of)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let mut tuple = signs.telescope.ok_or(luminus_kernel::Wrong::Malformed)?;
+    let mut equalities = Vec::with_capacity(signs.count);
+    for field in 0..signs.count.saturating_sub(1) as u32 {
+        let type_ = check.parameter(&tuple)?;
+        let (one, other) = (check.field_of(left, field)?, check.field_of(right, field)?);
+        check.give(&mut tuple, one)?;
+        let (one_node, other_node) = (
+            intern(check, reader, one, type_)?,
+            intern(check, reader, other, type_)?,
+        );
+        if reader.closure.equal(one_node, other_node) {
+            let step = proof_of(check, reader, lemmas, writing, one_node, other_node)?;
+            equalities.push(Part::Step(step));
+        } else {
+            let reflexive = check.member_applied(lemmas.equal, &[type_, one, one])?.0;
+            let reflexivity = check
+                .constructor_fields(reflexive, 0, &[])?
+                .and_then(|at| at.value)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            equalities.push(Part::Value(reflexivity));
+        }
+    }
+    equalities.push(Part::Step(proof));
+    Ok(Part::Tuple(equalities))
 }
 
 /// The step that proves two nodes of one class equal, written with the

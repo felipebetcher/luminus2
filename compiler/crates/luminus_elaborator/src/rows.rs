@@ -2077,13 +2077,20 @@ fn excluded(
                     check.parameter(fields.as_ref().ok_or(Wrong::Malformed)?)?
                 } else {
                     let value = check.excluded_value(&exclusion, bound)?;
-                    let sides = [exclusion.scrutinee_type, exclusion.scrutinee, value];
+                    let sides = match check.exclusion_indices(&exclusion)? {
+                        None => [exclusion.scrutinee_type, exclusion.scrutinee, value],
+                        Some((family, indices)) => {
+                            indexed_sides(check, &exclusion, family, indices, bound, value)?
+                        }
+                    };
                     crate::expression::equal_in_file(check, node, sides)?
                 }
             };
+            // Nothing runs in it: a field of a type used once is no use
+            // of a value.
             Ok::<_, Stop>(BinderPart {
                 name: None,
-                mark: None,
+                mark: Some(luminus_terms::Class::Ghost),
                 constant: false,
                 type_: check.written_typed(type_)?,
             })
@@ -2107,6 +2114,62 @@ fn excluded(
     check.run_mut().leave(depth);
     let (typed, _) = typed?;
     Ok(check.value(&typed)?)
+}
+
+/// The sides of the `Equal` an exclusion of a `type` with an index
+/// states: the tuple type of the indices and of the type at them, the
+/// tuple of the indices of the scrutinee and of it, and the tuple of the
+/// indices the constructor gives and of its value at `fields`. O(the
+/// indices).
+fn indexed_sides(
+    check: &mut Ck<'_>,
+    exclusion: &Exclusion<Unknown>,
+    family: luminus_kernel::Telescope,
+    indices: Vec<Value<Unknown>>,
+    fields: &[Value<Unknown>],
+    value: Value<Unknown>,
+) -> Elab<[Value<Unknown>; 3]> {
+    let count = indices.len();
+    let depth = check.run().scope.len();
+    let state = std::sync::Mutex::new((family, Vec::with_capacity(count)));
+    let typed = check.tuple_type(
+        Fresh::NEW,
+        count + 1,
+        |check, position, _| {
+            let type_ = {
+                let (family, bound) = &*state.lock().map_err(|_| Wrong::Malformed)?;
+                if position < count {
+                    check.parameter(family)?
+                } else {
+                    check.excluded_family(exclusion, bound)?
+                }
+            };
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, position, local| {
+            if position < count
+                && let Ok(mut guard) = state.lock()
+            {
+                let (family, bound) = &mut *guard;
+                let _ = check.give(family, local);
+                bound.push(local);
+            }
+            check.run_mut().enter(None, local);
+        },
+    );
+    check.run_mut().leave(depth);
+    let of = check.value(&typed?)?;
+    let mut left = indices;
+    left.push(exclusion.scrutinee);
+    let mut right = check.excluded_indices(exclusion, fields)?;
+    right.push(value);
+    Ok([of, check.tuple_value(&left), check.tuple_value(&right)])
 }
 
 /// Checks a pattern that opens a record against its type: a tuple

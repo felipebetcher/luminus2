@@ -66,3 +66,53 @@ taken = function (s: Shape) -> Natural {
     };
     r
 };
+
+// Of a `type` with an index, the hypothesis is the equality of the tuples
+// of the indices and the value, `Equal((n, s), (k, .C(fields)))`: the
+// constructor is of the type at its own indices.
+Tree = type (T: Type, depth: Natural) {
+    Leaf: Self(T, 0),
+    Node(d: Natural, value: T, left: Self(T, d), right: Self(T, d)): Self(T, .Successor(d)),
+    Wide(d: Natural, items: List(T)): Self(T, d),
+};
+
+external grow: function (T: Type, n: Natural, t: Tree(T, n)) -> Tree(T, n);
+
+indexed = function (n: Natural, t: Tree(Natural, n)) -> Natural {
+    match grow(Natural, n, t) {
+        .Node(e, w, a, b) { 1 }
+        .Wide(e, items) { 2 }
+        _ {
+            match grow(Natural, n, t) {
+                .Node(f, x, c, g) { absurd() }
+                .Wide(f, more) { absurd() }
+                _ { 3 }
+            }
+        }
+    }
+};
+
+indexed_variable = function (n: Natural, t: Tree(Natural, n)) -> Natural {
+    match t {
+        .Node(e, w, a, b) { 1 }
+        _ {
+            match t {
+                .Node(f, x, c, g) { absurd() }
+                _ { 2 }
+            }
+        }
+    }
+};
+
+// What is not excluded is not refuted.
+indexed_other = function (n: Natural, t: Tree(Natural, n)) -> Natural {
+    match grow(Natural, n, t) {
+        .Node(e, w, a, b) { 1 }
+        _ {
+            match grow(Natural, n, t) {
+                .Wide(f, more) { absurd() } //~ ERROR LUS3001
+                _ { 2 }
+            }
+        }
+    }
+};
