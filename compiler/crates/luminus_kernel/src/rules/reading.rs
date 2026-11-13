@@ -60,8 +60,9 @@
 //! body), the half a new unknown `h` with `2h = x`; a negation, checked at
 //! each constructor of the type to negate the top and keep the bottom,
 //! needs only the bottoms above zero; a value written with
-//! constructors whose top and bottom compute to closed numbers is a new
-//! unknown `c` with `b·c = t`, and one whose top and bottom are those of
+//! constructors whose top and bottom compute to closed numbers is their
+//! ratio, a number where it is whole and a new unknown `c` with `b·c = t`
+//! otherwise, and one whose top and bottom are those of
 //! a field of another fraction type, or their negation, is that field,
 //! as `.Negative(p)` is `-p`. An `Equal` of two values is two facts, and
 //! a goal only with their one spelling. The negation of a goal over
@@ -1283,6 +1284,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         // A value written with a constructor, of a closed ratio.
         let weak = self.weak_head(met)?;
+
         if fraction.bottom_positive
             && matches!(weak, Value::Rigid(_))
             && self.state.constructor_of(&self.run, weak)?.is_some()
@@ -1294,28 +1296,37 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             };
             let top = self.member_called(fraction.top, &[weak])?;
             let bottom = self.member_called(fraction.bottom, &[weak])?;
+            // A closed ratio: the top and the bottom computed to numbers.
+            if let (Some((negative, top)), Some((false, bottom))) =
+                (self.closed_integer(top)?, self.closed_integer(bottom)?)
+                && !bottom.is_empty()
+            {
+                let mut top = Integer::from_natural(&top);
+                if negative {
+                    top = top.negated();
+                }
+                let bottom = Integer::from_natural(&bottom);
+                // A whole ratio is its number.
+                let (whole, left) = top.floor_divided(&bottom);
+                if left.is_zero() {
+                    return Ok(Ok(constant(whole)));
+                }
+                let closed = reader.new_rational(StandsFor::Made);
+                let mut scaled = constant(top.negated());
+                add(&mut scaled, single(closed), &bottom);
+                let form = reader.form(scaled);
+                let source = std::mem::replace(&mut reader.source, Source::Made);
+                reader.fact(form.negated());
+                reader.fact(form);
+                reader.source = source;
+                return Ok(Ok(single(closed)));
+            }
             let top = self.nested(|check| check.read_number(reader, top, number))?;
             let bottom = self.nested(|check| check.read_number(reader, bottom, Sort::Natural))?;
-            if let (Ok(top), Ok(bottom)) = (top, bottom) {
-                if let Some(field) = self.fraction_field(reader, weak, fraction, &top, &bottom)? {
-                    return Ok(Ok(field));
-                }
-                let (top, bottom) = (reader.form(top), reader.form(bottom));
-                if top.is_constant()
-                    && bottom.is_constant()
-                    && !bottom.constant.is_negative()
-                    && !bottom.constant.is_zero()
-                {
-                    let closed = reader.new_rational(StandsFor::Made);
-                    let mut scaled = constant(top.constant.negated());
-                    add(&mut scaled, single(closed), &bottom.constant);
-                    let form = reader.form(scaled);
-                    let source = std::mem::replace(&mut reader.source, Source::Made);
-                    reader.fact(form.negated());
-                    reader.fact(form);
-                    reader.source = source;
-                    return Ok(Ok(single(closed)));
-                }
+            if let (Ok(top), Ok(bottom)) = (top, bottom)
+                && let Some(field) = self.fraction_field(reader, weak, fraction, &top, &bottom)?
+            {
+                return Ok(Ok(field));
             }
         }
         // An atom: the value as it was met.

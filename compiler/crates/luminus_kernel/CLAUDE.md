@@ -705,6 +705,7 @@ types as any other. The hypotheses the checker makes by the closure of decided e
 proofs it writes into the term, typed as any other. Decided
 arithmetic over a fraction type, `Part` and `Rational`, is there: its
 atoms, orders, equations, the functions of it stated, closed values and
-values over a field of another fraction type. Not there yet: the facts
-of products over the rational sort.
+values over a field of another fraction type. Not there yet: a product
+by a closed part that is not whole, whose unknown the facts of products
+multiply once.
 Not there yet: floats, addresses and arrays, with their rows.

@@ -409,6 +409,25 @@ fn a_rational_strictly_above_and_not_above_zero_is_refuted() {
 }
 
 #[test]
+fn a_product_of_strict_rational_facts_is_strict() {
+    // `p > 0`, `1 - q > 0` and `pq - p >= 0`, `pq` the product of `p` and
+    // `q`, of the rational sort: `p · (1 - q) > 0` is `p - pq > 0`.
+    let problem = Problem {
+        unknowns: 3,
+        facts: vec![
+            form(0, &[(0, 1)]),
+            form(1, &[(1, -1)]),
+            form(0, &[(0, -1), (2, 1)]),
+        ],
+        products: vec![(2, vec![0, 1])],
+        rational: vec![true, true, true],
+        strict: vec![true, true, false],
+        ..Problem::default()
+    };
+    refuted(&problem);
+}
+
+#[test]
 fn a_rational_between_zero_and_one_has_a_value() {
     // `3x - 1 > 0` and `1 - 2x > 0`: `x` between a third and a half, no
     // whole number, and a rational.

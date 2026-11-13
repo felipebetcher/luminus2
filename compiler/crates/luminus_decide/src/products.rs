@@ -167,11 +167,18 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
         FactRef::NonNegative(unknown) => Form::unknown(unknown),
         FactRef::Derived(_) => Form::default(),
     };
+    // A product of two facts above zero is above zero.
+    let strict = |fact: FactRef| match fact {
+        FactRef::Problem(index) => problem.is_strict(index as usize),
+        FactRef::NonNegative(_) | FactRef::Derived(_) => false,
+    };
     let mut extended = problem.clone();
+    extended.strict.resize(extended.facts.len(), false);
     for (left, right) in &pairs {
         extended
             .facts
             .push(table.multiplied(&fact_of(*left), &fact_of(*right)));
+        extended.strict.push(strict(*left) && strict(*right));
     }
     let mut guards = Vec::with_capacity(guarded.len());
     for (guard, divisor) in &guarded {

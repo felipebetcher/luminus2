@@ -19,7 +19,8 @@ into the problem and checks the certificate (`luminus_terms`,
 - `products`: where the values found give a product another value than
   that of its factors, the facts of products, read off the problem, are
   derived at the root as `Multiply` steps after `Product` steps that name
-  every product they bring, and the problem is searched once more. A
+  every product they bring, and the problem is searched once more; a
+  product of two strict facts is strict. A
   guard times a divisor is a guarded fact of the problem searched, which
   the search uses by multiplying the fact in hand for the guard. Neither
   step is cut.
