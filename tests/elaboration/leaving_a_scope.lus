@@ -1,0 +1,24 @@
+// An unknown is solved to a value that mentions a local out of its scope
+// where opening a definition drops the local: `T` is `Same(y)`, which is
+// `Natural`, and no `y` stands in it.
+Same = function (a: Natural) -> Type { Natural };
+use = function (T: Type, f: function (y: Natural) -> T) -> Natural { 0 };
+dropped = use(_, function (y: Natural) -> Same(y) { 0 });
+
+// Each call is opened once: `Next` keeps `y`, so each of the thirty is
+// opened in vain, and only `Same` drops it.
+Next = function (a: Natural) -> Natural { .Successor(a) };
+nested = use(_, function (y: Natural) -> Same(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(Next(y))))))))))))))))))))))))))))))) { 0 });
+
+// A definition that recurses on what is in the scope keeps `y` at every
+// opening: the openings one inside another are bounded, and past the bound
+// the check stops.
+Count = function (n: Natural, a: Natural) -> Type {
+    match n {
+        .Zero { Natural }
+        .Successor(k) { self(k, a) }
+    }
+};
+kept = function (n: Natural, f: function (y: Natural) -> Count(n, y)) -> Natural {
+    use(_, function (y: Natural) -> Count(n, y) { f(y) }) //~ ERROR LUS9002
+};

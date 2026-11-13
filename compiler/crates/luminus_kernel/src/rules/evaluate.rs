@@ -115,6 +115,9 @@ pub(crate) struct State<'s, U> {
     /// The bytes the region and the stack of the machine may hold after
     /// a collection, and when a collection runs.
     pub(crate) space: usize,
+    /// How many definitions a quote may open one inside another
+    /// (`Limits::unfoldings`).
+    pub(crate) unfoldings: u32,
     /// Whether a function the rules compute is read as one: computed in
     /// binary, and a head of the arithmetic of conversion. The check of
     /// the equations that define such a function turns it off, so that
@@ -361,6 +364,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             stack: GrowingStack::new(limits.stack, limits.tuning.stacks),
             pending: Vec::new(),
             space: limits.space,
+            unfoldings: limits.unfoldings,
             computing: true,
             shortcuts: limits.tuning.shortcuts,
             collection: limits.tuning.collection,

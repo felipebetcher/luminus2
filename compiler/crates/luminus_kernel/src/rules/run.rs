@@ -539,6 +539,12 @@ pub struct Limits {
     /// machine may hold once what nothing reaches is dropped
     /// (`collect.rs`). It is asked while the machine runs.
     pub space: usize,
+    /// How many definitions a value written back may open one inside
+    /// another to leave a scope (`writer/quote.rs`): where a local out of
+    /// the scope stands under a call, the call is opened, and opening may
+    /// meet another such call, without end where a definition recurses
+    /// on what stays out of the scope. A quote past it is refused.
+    pub unfoldings: u32,
     /// How the check runs. It is no bound: no answer depends on it.
     pub tuning: Tuning,
 }
@@ -644,6 +650,7 @@ impl Default for Limits {
             steps: 1 << 28,
             stack: 2 << 30,
             space: 16 << 30,
+            unfoldings: 1 << 10,
             tuning: Tuning::default(),
         }
     }

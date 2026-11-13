@@ -6,7 +6,13 @@
 //! written, a mention and its arguments, and opened only where a variable
 //! out of scope stands under it, which opening may compute away
 //! (smalltt, `README.md`: a solution is quoted with no definition
-//! unfolded). A mention keeps the site its value stands at: the site as
+//! unfolded; Lean's `checkAssignment` opens a call the same way where a
+//! variable out of scope stands under it). A neutral found not written,
+//! opened as far as it opens, escapes at once where the quote meets it
+//! again, so each is opened once; and the definitions opened one inside
+//! another are bounded (`Limits::unfoldings`), since one that recurses
+//! on what stays in the scope keeps the variable at every opening, and
+//! past the bound the quote is refused (`Wrong::Bound`). A mention keeps the site its value stands at: the site as
 //! written for a mention of the block in work, and for a mention read
 //! inside another block the path of that reading and the site
 //! (`scratchpad/foundation/levels.md`); none where the reading stands
@@ -38,8 +44,13 @@
 //!
 //! Time: O(the size of the value as a tree), and for each variable and
 //! each unknown O(1); a `match` written over its variable again adds the
-//! values of the frames copied. Space: the term.
+//! values of the frames copied, and a neutral opened to leave a scope
+//! what it opens to, once. Space: the term, and the neutrals that
+//! escaped.
 
+use std::collections::HashSet;
+
+use luminus_structures::WordBuildHasher;
 use luminus_terms::{
     Binder, Bound, Default, JoinEnds, Kind, Site, Target as Mention, Term, TermBuilder, Unknown,
 };
@@ -138,6 +149,11 @@ struct Quote {
     /// target names, under binders of `naming`: the term is written
     /// there, with no detaching (`quote_within`).
     in_place: bool,
+    /// The neutrals found not to be written in the scope, opened as far
+    /// as they open: what the quote meets again of them escapes at once.
+    escaped: HashSet<Value<Unknown>, WordBuildHasher>,
+    /// How many definitions stand opened one inside another.
+    unfolding: u32,
 }
 
 /// Writes a value as a term of a scope.
@@ -170,6 +186,8 @@ pub fn quote_naming<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
     };
     let term = state.write(check, value);
     named.append(&mut state.named);
@@ -197,6 +215,8 @@ pub fn quote_within<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: true,
+        escaped: HashSet::default(),
+        unfolding: 0,
     }
     .write(check, value)
 }
@@ -222,6 +242,8 @@ pub fn quote_closed<'s, R: Writes<'s>>(
         abstracted: None,
         defines: true,
         in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
     }
     .write(check, value)
 }
@@ -245,6 +267,8 @@ pub fn quote_renamed<'s, R: Writes<'s>>(
         abstracted: None,
         defines: false,
         in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
     }
     .write(check, value)
 }
@@ -272,6 +296,8 @@ pub fn quote_abstracting<'s, R: Writes<'s>>(
         abstracted: Some((scrutinee, level)),
         defines: false,
         in_place: false,
+        escaped: HashSet::default(),
+        unfolding: 0,
     }
     .write(check, type_)
 }
@@ -408,15 +434,30 @@ impl Quote {
                 environment,
             } => self.unknown(check, unknown, environment),
             Shape::Neutral(neutral) => {
+                if self.escaped.contains(&Value::Neutral(neutral)) {
+                    return Err(Escape::OutOfScope);
+                }
                 let (depth, bound) = (Self::builder(check).depth(), self.bound.len());
                 match self.of_neutral(check, neutral) {
                     Err(Escape::OutOfScope) => {
                         Self::builder(check).abandon(depth);
                         self.bound.truncate(bound);
-                        match check.unfold(neutral)? {
-                            Some(opened) => self.value(check, opened),
+                        let opened = match check.unfold(neutral)? {
+                            Some(opened) => {
+                                if self.unfolding >= check.state.unfoldings {
+                                    return Err(Wrong::Bound.into());
+                                }
+                                self.unfolding += 1;
+                                let opened = self.value(check, opened);
+                                self.unfolding -= 1;
+                                opened
+                            }
                             None => Err(Escape::OutOfScope),
+                        };
+                        if let Err(Escape::OutOfScope) = opened {
+                            self.escaped.insert(Value::Neutral(neutral));
                         }
+                        opened
                     }
                     term => term,
                 }

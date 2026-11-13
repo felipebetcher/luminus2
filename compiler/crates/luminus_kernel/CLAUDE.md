@@ -95,6 +95,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   branches were typed under the variable refined, and so is the rest of
   a sequence from a statement that takes such a variable apart, at the
   type of the sequence the statement states (`take_over_variable`).
+  A call with a variable out of the scope under it is opened, once,
+  and the openings one inside another stop at `Limits::unfoldings`
+  with `Bound`.
 - `writer/proof.rs` writes a proof a proposer found as the solution of a
   hole: steps over values and the steps before them (`ProofPart`), each a
   statement of one sequence, under the binders of a goal of function

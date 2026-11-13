@@ -359,10 +359,20 @@ an unknown above a mention, so a goal that named a local and held an
 unknown named none, and the decided term was closed over too few locals.
 Its quote then met a local out of scope and unfolded definitions to
 compute it away; on `part_fraction`, which recurses on what it divides,
-that never ends. The first is fixed; the second is still in the
-structure: quote's fallback on a local out of scope (`Shape::Neutral`,
-`check.unfold`, then quote again) has no bound but the stack, and costs
-the whole value again at each level it backs out of.
+that never ends. The first is fixed. The second was the structure of
+quote's fallback on a local out of scope (`Shape::Neutral`, open the
+call, quote again): no bound but the stack, and the whole value written
+again at each level it backed out of. No program of the suite and
+nothing in the library reaches it, but it is a rule (an unknown solved
+to `Same(y)` with `y` out of its scope is `Natural`), as in smalltt and
+Lean's `checkAssignment`. Each neutral is now opened once per quote,
+one found not written escaping at once when met again, and the openings
+one inside another stop at `Limits::unfoldings` (1024) with `Bound`
+(LUS9002). `tests/elaboration/leaving_a_scope.lus`: thirty calls opened
+in vain under `Same` (with twenty-four, 2.0 s before against 0.05 s now,
+and 0.7 s with twenty), and a definition that recurses on what is in the scope, which
+did not end before and now stops at the bound. The library: 146 errors,
+1301.43 G instructions.
 
 Defects met, and what in the structure let them be written:
 
