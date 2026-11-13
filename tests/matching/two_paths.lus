@@ -1,0 +1,46 @@
+// A row reached on two paths has, on each, that the scrutinee is none of
+// the rows before it made only of constructors.
+
+Shape = type {
+    Point,
+    Circle(radius: Natural),
+};
+
+external measure: function (s: Shape) -> Shape;
+
+// `_` is reached when `a` is no `.Zero` and when `a` is `.Zero` and `b`
+// is not: on each path the pair is not `(.Zero, .Zero)`.
+both = function (a: Natural, b: Natural) -> Natural {
+    match (a, b) {
+        (.Zero, .Zero) { 0 }
+        _ {
+            no: Not(Equal((a, b), (Natural.Zero, Natural.Zero))) = _;
+            1
+        }
+    }
+};
+
+// On a value that waits.
+waiting = function (s: Shape, t: Shape) -> Natural {
+    p = measure(s);
+    q = measure(t);
+    match (p, q) {
+        (.Point, .Point) { 0 }
+        _ {
+            no: Not(Equal((p, q), (Shape.Point, Shape.Point))) = _;
+            1
+        }
+    }
+};
+
+// Two rows before, one of them with a name, which says nothing.
+two = function (a: Natural, b: Natural) -> Natural {
+    match (a, b) {
+        (.Zero, .Zero) { 0 }
+        (.Successor(k), .Zero) { k }
+        _ {
+            no: Not(Equal((a, b), (Natural.Zero, Natural.Zero))) = _;
+            1
+        }
+    }
+};

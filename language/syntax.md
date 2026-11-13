@@ -904,7 +904,7 @@ constructor, `_ { }`, has one for each constructor with a branch of its
 own, that the scrutinee is no value of it: `function (fields,
 Equal(e, .C(fields))) -> Empty`, the fields at the type of the scrutinee;
 of a `type` with an index it has none, since there `.C(fields)` is of the
-type at its own indices. They are read by a binder left out
+type at its own indices, nor in a file that knows no `Equal` or `Empty`. They are read by a binder left out
 ([Application](#application)), [Decided arithmetic](proofs.md#decided-arithmetic),
 [Decided equality](proofs.md#decided-equality) and the casts of
 [Equal types](proofs.md#equal-types). A field matched by `_` or left out gets a

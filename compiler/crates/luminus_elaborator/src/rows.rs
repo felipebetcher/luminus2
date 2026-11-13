@@ -37,7 +37,10 @@
 //! take each body is exact (`reach`). A body two or more take is a join
 //! point bound in front of the statement in work, whose binders are the
 //! names of its row and the values used once around it that it names
-//! (`join_row`); each leaf that is code calls it. A body one leaf takes
+//! (`join_row`), then, for each row before its own made only of
+//! constructors, the fact that the scrutinee is not that row, which the
+//! checker finds (`= _`, `facts`); each leaf that is code calls it, and
+//! proves those facts where it stands, from the hypotheses of its path. A body one leaf takes
 //! is written at its leaf and keeps the refinement of its path. OCaml
 //! counts the uses of a shared action after compiling and inlines one
 //! used once (`Simplif.simplify_exits`), which its named variables allow;
@@ -166,6 +169,16 @@ struct Join {
 /// names.
 type Named = (Token, Value<Unknown>, Value<Unknown>);
 
+/// What the binders of the join point of a body are: the names of its
+/// row with their texts, the values used once around it that it names,
+/// and the facts of its paths.
+type JoinBinders<'a, 's> = (
+    &'a [Named],
+    &'a [&'s str],
+    &'a [&'s str],
+    &'a [Value<Unknown>],
+);
+
 /// What a body is reached by, counted before the tree is written: how
 /// many leaves that are code take it, and, from the first, each name
 /// its row binds with the type and the value of the place it names.
@@ -236,7 +249,7 @@ pub(crate) fn match_rows<'s>(
     if !shared.is_empty()
         && let Some(mut writing) = front::take(check)
     {
-        let joined = rows.join_rows(check, &mut writing, shared, expected);
+        let joined = rows.join_rows(check, &mut writing, (&written, shared), expected);
         front::put(check, writing);
         joined?;
     }
@@ -300,7 +313,7 @@ pub(crate) fn bind_rows<'s>(
     let shared = Rows::taken_twice(reached);
     if !shared.is_empty() {
         let expected = check.sequence_type(&mut writing.sequence)?;
-        rows.join_rows(check, writing, shared, expected)?;
+        rows.join_rows(check, writing, (&written, shared), expected)?;
     }
     match sides {
         true => {
@@ -1088,7 +1101,11 @@ impl Rows {
             return Err(Wrong::Malformed.into());
         };
         let function = check.variable(Fresh::NEW, local)?;
+        // The facts of the path, which the call leaves out, are proved
+        // here, where the hypotheses of the path are in scope.
+        let since = crate::unify::Since::begin(check);
         let called = call_with(check, body, function, subject, operands)?;
+        crate::unify::settle_statement(check, since)?;
         crate::expression::checked(check, body, called, expected)
     }
 
@@ -1124,14 +1141,46 @@ impl Rows {
         &mut self,
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
-        shared: Vec<(Node, Reached)>,
+        (rows, shared): (&[Row], Vec<(Node, Reached)>),
         expected: Expected<Unknown>,
     ) -> Elab<()> {
         for (body, reached) in shared {
-            let join = Self::join_row(check, writing, body, &reached.names, expected)?;
+            let facts = self.facts(check, rows, body)?;
+            let join = Self::join_row(check, writing, body, (&reached.names, &facts), expected)?;
             self.joins.insert(body, join);
         }
         Ok(())
+    }
+
+    /// What a body several leaves take has on each path: that the
+    /// scrutinee is none of the rows before its own made only of
+    /// constructors (`language/syntax.md`, Rows), each `Not(Equal(
+    /// scrutinee, row))`. Each is a binder of its join point that the
+    /// checker finds (`= _`), so each leaf that calls it proves it where
+    /// it stands, from the hypotheses of its path. None in a file that
+    /// knows no `Equal` or `Empty`. O(the rows before it and their
+    /// patterns).
+    fn facts(&mut self, check: &mut Ck<'_>, rows: &[Row], body: Node) -> Elab<Vec<Value<Unknown>>> {
+        let Some(own) = rows.iter().position(|row| row.gives == Gives::Body(body)) else {
+            return Ok(Vec::new());
+        };
+        for name in [crate::library::Name::Equal, crate::library::Name::Empty] {
+            if !crate::expression::knows(check, name) {
+                return Ok(Vec::new());
+            }
+        }
+        let Place { type_, value, .. } = self.places[0];
+        let mut facts = Vec::new();
+        for row in &rows[..own] {
+            let [(0, pattern)] = row.tests[..] else {
+                continue;
+            };
+            let Some(of_row) = pattern_value(check, pattern, type_)? else {
+                continue;
+            };
+            facts.push(difference(check, self.node, [type_, value, of_row])?);
+        }
+        Ok(facts)
     }
 
     /// The join point of a body several leaves take, bound in front of
@@ -1147,7 +1196,7 @@ impl Rows {
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
         body: Node,
-        names: &[Named],
+        (names, facts): (&[Named], &[Value<Unknown>]),
         expected: Expected<Unknown>,
     ) -> Elab<Join> {
         let statement = check.run().statement;
@@ -1158,7 +1207,13 @@ impl Rows {
         let carried = crate::loops::carried(check, body, &texts)?;
         let at = writing.statement;
         let local = check.in_front(at, (), |check, ()| {
-            Self::join_in(check, writing, body, (names, &texts, &carried), expected)
+            Self::join_in(
+                check,
+                writing,
+                body,
+                (names, &texts, &carried, facts),
+                expected,
+            )
         })?;
         Ok(Join {
             local,
@@ -1172,7 +1227,7 @@ impl Rows {
         check: &mut Ck<'s>,
         writing: &mut Writing<'s>,
         body: Node,
-        (names, texts, carried): (&[Named], &[&'s str], &[&'s str]),
+        (names, texts, carried, facts): JoinBinders<'_, 's>,
         expected: Expected<Unknown>,
     ) -> Elab<Value<Unknown>> {
         let kind = match check.standing() {
@@ -1182,7 +1237,7 @@ impl Rows {
         let all: Vec<&'s str> = texts.iter().chain(carried).copied().collect();
         writing.reserve(check, 1);
         let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-            Self::join_signature(check, kind, body, (names, carried), (expected, true))
+            Self::join_signature(check, kind, body, (names, carried, facts), (expected, true))
         })?;
         check.run_mut().enter(None, binding.name());
         let inside = check.run().scope.len();
@@ -1190,15 +1245,17 @@ impl Rows {
             Fresh::NEW,
             binding.expected(),
             Some(kind),
-            all.len(),
+            all.len() + facts.len(),
             |check, position, _, _| {
-                let name = Some(check.run_mut().writer.name(all[position]));
+                let name = all
+                    .get(position)
+                    .map(|name| check.run_mut().writer.name(name));
                 Ok::<_, Stop>(luminus_kernel::Binds::Stated { name })
             },
             |check, position, local, mark| {
                 check
                     .run_mut()
-                    .enter_marked(Some(all[position]), local, mark);
+                    .enter_marked(all.get(position).copied(), local, mark);
             },
             |check, _, asked| front::body(check, asked, |check| check_against(check, body, asked)),
         );
@@ -1220,7 +1277,7 @@ impl Rows {
         check: &mut Ck<'s>,
         kind: luminus_terms::Kind,
         body: Node,
-        (names, carried): (&[Named], &[&'s str]),
+        (names, carried, facts): (&[Named], &[&'s str], &[Value<Unknown>]),
         (expected, over_binders): (Expected<Unknown>, bool),
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
@@ -1258,10 +1315,25 @@ impl Rows {
         };
         let typed = check.function_type(
             Fresh::NEW,
-            given.len(),
+            given.len() + facts.len(),
             Some(kind),
             false,
             |check, position, _| {
+                // A fact of the paths, after the names, is no name.
+                if let Some(&fact) = position
+                    .checked_sub(given.len())
+                    .and_then(|at| facts.get(at))
+                {
+                    let type_ = check
+                        .written_typed_naming(fact, &naming(given.len()))
+                        .map_err(|_| paths_disagree(check, body))?;
+                    return Ok(BinderPart {
+                        name: None,
+                        mark: None,
+                        constant: false,
+                        type_,
+                    });
+                }
                 let (name, type_, mark) = given[position];
                 let type_ = check
                     .written_typed_naming(type_, &naming(position))
@@ -1274,8 +1346,16 @@ impl Rows {
                     type_,
                 })
             },
-            |_, _, _, _| Ok(DefaultPart::Written),
-            |check, position, local| check.run_mut().enter(Some(given[position].0), local),
+            |_, position, _, _| {
+                Ok(match position < given.len() {
+                    true => DefaultPart::Written,
+                    false => DefaultPart::Found,
+                })
+            },
+            |check, position, local| {
+                let name = given.get(position).map(|(name, _, _)| *name);
+                check.run_mut().enter(name, local);
+            },
             // A join point gives its type over its binders; a label gives
             // the type of its sequence.
             |check, _| {
@@ -1526,7 +1606,13 @@ impl Rows {
             writing.reserve(check, all.len() + 1);
             let binding =
                 check.label_begins(Fresh::NEW, &mut writing.sequence, None, |check, _| {
-                    Self::join_signature(check, kind, node, (&names, &carried), (expected, false))
+                    Self::join_signature(
+                        check,
+                        kind,
+                        node,
+                        (&names, &carried, &[]),
+                        (expected, false),
+                    )
                 })?;
             check.run_mut().enter(None, binding.name());
             self.rest = Some(Join {
@@ -2016,18 +2102,7 @@ fn excluded(
             }
             check.run_mut().enter(None, local);
         },
-        |check, _| {
-            let empty = crate::expression::known_name(check, crate::library::Name::Empty)?;
-            empty.ok_or_else(|| {
-                check.run_mut().error(
-                    Code::UnknownName,
-                    at_node(node),
-                    Message::new(
-                        "the checker states an `Empty` here: declare `Empty`, with `Unit` and `Equal`, before it",
-                    ),
-                )
-            })
-        },
+        |check, _| empty(check, node),
     );
     check.run_mut().leave(depth);
     let (typed, _) = typed?;
@@ -2134,4 +2209,126 @@ fn paths_disagree(check: &mut Ck<'_>, at: Node) -> Stop {
             "this body is taken on several paths, and the type of a name its row binds names what one path has of its own: name the parts in each branch",
         ),
     )
+}
+
+/// The value a pattern made only of constructors stands for, at a type:
+/// a constructor at the values of its fields, by position, or a tuple of
+/// them; none for any other pattern. O(the pattern).
+fn pattern_value(
+    check: &mut Ck<'_>,
+    pattern: Node,
+    type_: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    let statement = check.run().statement;
+    match statement.pattern(pattern) {
+        Pattern::Constructor { name, fields } => {
+            let weak = check.weak_head(type_)?;
+            let (Shape::Rigid(mentioned, _), _) = check.shape(weak)? else {
+                return Ok(None);
+            };
+            let written = statement.token_text(name);
+            let Some(number) = check
+                .run()
+                .constructors(mentioned.block, mentioned.member)
+                .and_then(|known| {
+                    known
+                        .iter()
+                        .position(|constructor| constructor.name.as_deref() == Some(written))
+                })
+            else {
+                return Ok(None);
+            };
+            let mut values = Vec::new();
+            for field in fields.into_iter().flatten() {
+                let entry = statement.entry(field);
+                if entry.name.is_some() {
+                    return Ok(None);
+                }
+                let Some(at) = check.constructor_fields(type_, number, &values)? else {
+                    return Ok(None);
+                };
+                let Some(&of) = at.fields.get(values.len()) else {
+                    return Ok(None);
+                };
+                match check.nested(|check| pattern_value(check, entry.value, of))? {
+                    Some(value) => values.push(value),
+                    None => return Ok(None),
+                }
+            }
+            Ok(check
+                .constructor_fields(type_, number, &values)?
+                .and_then(|at| at.value))
+        }
+        Pattern::Tuple { fields } => {
+            let Some(luminus_kernel::Fields {
+                telescope: Some(mut telescope),
+                count,
+                ..
+            }) = check.fields(type_)?
+            else {
+                return Ok(None);
+            };
+            let entries: Vec<_> = fields
+                .into_iter()
+                .map(|field| statement.entry(field))
+                .collect();
+            if entries.len() != count || entries.iter().any(|entry| entry.name.is_some()) {
+                return Ok(None);
+            }
+            let mut values = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let of = check.parameter(&telescope)?;
+                match check.nested(|check| pattern_value(check, entry.value, of))? {
+                    Some(value) => {
+                        check.give(&mut telescope, value)?;
+                        values.push(value);
+                    }
+                    None => return Ok(None),
+                }
+            }
+            Ok(Some(check.tuple_value(&values)))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// `function (Equal(left, right)) -> Empty` at a type, written by the
+/// rule of a function type.
+fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Elab<Value<Unknown>> {
+    let depth = check.run().scope.len();
+    let typed = check.function_type(
+        Fresh::NEW,
+        1,
+        Some(luminus_terms::Kind::Erased),
+        false,
+        |check, _, _| {
+            let equal = crate::expression::equal_in_file(check, node, sides)?;
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(equal)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, _, local| check.run_mut().enter(None, local),
+        |check, _| empty(check, node),
+    );
+    check.run_mut().leave(depth);
+    let (typed, _) = typed?;
+    Ok(check.value(&typed)?)
+}
+
+/// The known `Empty`, mentioned.
+fn empty(check: &mut Ck<'_>, node: Node) -> Elab<Typed<Unknown>> {
+    let empty = crate::expression::known_name(check, crate::library::Name::Empty)?;
+    empty.ok_or_else(|| {
+        check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "the checker states an `Empty` here: declare `Empty`, with `Unit` and `Equal`, before it",
+            ),
+        )
+    })
 }

@@ -457,6 +457,12 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.applied(&self.run, member, arguments)
     }
 
+    /// The tuple of values. O(the values).
+    pub fn tuple_value(&mut self, fields: &[Value<Unknown>]) -> Value<Unknown> {
+        let fields = self.values(fields);
+        self.state.region.tuple(fields)
+    }
+
     /// The constructors of the `type` a value is of at its arguments, where
     /// it is one: for each, the type of each field, given the fields
     /// before it as `fields` says, and the value of the constructor at
@@ -486,9 +492,20 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         };
         let parameters = self.state.parameters(&self.run, former.global)?;
         let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
+            // A constructor with no binder is its value.
+            let given = former
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let value = fields.is_empty().then(|| {
+                self.state.region.rigid(crate::rules::value::RigidNode {
+                    global: constructor,
+                    arguments: (given.count > 0).then_some(given),
+                    ..former
+                })
+            });
             return Ok(Some(ConstructorAt {
                 fields: Vec::new(),
-                value: None,
+                value,
             }));
         };
         let count = telescope.count() - parameters;

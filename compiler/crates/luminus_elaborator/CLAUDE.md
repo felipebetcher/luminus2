@@ -41,7 +41,8 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   with the rows that test nothing there in the default branch. A body
   that more than one leaf that is code takes, counted exactly before the
   tree is written, is a join point in front of the statement, called at
-  each such leaf. A binding
+  each such leaf, which proves there the facts of its path: that the
+  scrutinee is none of the rows before made only of constructors. A binding
   by a pattern is the same rows with one that goes on with the block,
   each split a statement that takes the value apart. A binding whose
   pattern has sides is the `match` of its sides, each giving the tuple
