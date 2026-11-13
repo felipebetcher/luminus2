@@ -101,6 +101,10 @@ pub struct Reading<U> {
     pub differences: Vec<Source>,
     pub guarded: Vec<Source>,
     pub unknowns: Vec<StandsFor<U>>,
+    /// The calls read as a product or a quotient, each as it was met: what
+    /// a literal in the place of an operand reads linearly
+    /// (`language/proofs.md`, Hypotheses the checker makes, group 2).
+    pub calls: Vec<Value<U>>,
 }
 
 /// A call of the number of an integer of a fixed type: whether it is
@@ -192,6 +196,8 @@ struct Reader<U> {
     products: HashMap<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
     made: HashMap<(u8, Vec<Form>), u32>,
+    /// The calls read as a product or a quotient.
+    calls: Vec<Value<U>>,
     /// Where what is read now comes from.
     source: Source,
     /// A member that is not read by its rule: the one whose statement
@@ -210,6 +216,7 @@ impl<U: Copy> Reader<U> {
             atoms: Vec::new(),
             products: HashMap::new(),
             made: HashMap::new(),
+            calls: Vec::new(),
             source: Source::Goal,
             excluded,
         }
@@ -418,6 +425,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             differences: reader.differences,
             guarded: reader.guarded,
             unknowns: reader.unknowns,
+            calls: reader.calls,
         }))
     }
 
@@ -1017,6 +1025,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         return Ok(Ok(difference));
                     }
                     Computed::Product { .. } => {
+                        reader.calls.push(value);
                         let left = next();
                         return Ok(Ok(multiplied(&left, &next())));
                     }
@@ -1070,6 +1079,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 && let Some((function, operands)) = self.interpreted_call(reader, neutral)?
                 && function != Interpreted::LessOrEqual
             {
+                if matches!(
+                    function,
+                    Interpreted::Product
+                        | Interpreted::NaturalQuotient
+                        | Interpreted::IntegerQuotient
+                        | Interpreted::FlooredQuotient
+                ) {
+                    reader.calls.push(value);
+                }
                 let mut read = Vec::with_capacity(operands.len());
                 for (operand, sort) in operands.into_iter().zip(sorts(function)) {
                     match self.nested(|check| check.read_number(reader, operand, *sort))? {

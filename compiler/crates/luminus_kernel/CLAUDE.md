@@ -430,7 +430,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   holds changes no reading. A member stated `Interpreted` is read by its
   rule; its statement is checked by the reading itself at each run of
   constructors of its operands, of the `Integer` or the `Natural`
-  (`stated_interpreted`).
+  (`stated_interpreted`). A reading lists the calls it read as a
+  product or a quotient (`Reading::calls`), for group 2 of the
+  hypotheses the checker makes.
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states (`luminus_terms`,

@@ -26,3 +26,7 @@ lengths = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> l
 too_long = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> length(items) == 5 {
     _ //~ ERROR LUS3001
 };
+
+// A product with an operand the closure proves equal to a literal is the
+// product with the literal in its place.
+product = function (k: Natural, x: Natural, same: Equal(Option.Some(k), Option.Some(4))) -> k * x <= 4 * x { _ };

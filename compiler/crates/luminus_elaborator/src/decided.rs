@@ -361,7 +361,7 @@ fn decided_from(
                 _ => None,
             })
             .collect();
-        let of_closure = crate::equality::of_atoms(check, &atoms, &hypotheses)?;
+        let of_closure = crate::equality::of_atoms(check, (&atoms, &reading.calls), &hypotheses)?;
         if !of_closure.is_empty() {
             hypotheses.extend(of_closure);
             let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();

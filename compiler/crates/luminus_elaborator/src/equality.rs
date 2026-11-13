@@ -235,16 +235,19 @@ pub(crate) fn decided(
 /// closure of the equations in scope (`language/proofs.md`, Hypotheses
 /// the checker makes, group 2), each a proof and its type: of the atoms
 /// of one class, that each is the first; of an atom whose class holds a
-/// closed number, that it is that number; and of a call whose arguments
+/// closed number, that it is that number; of a call whose arguments
 /// the closure proves equal to closed values, that it is the number the
-/// call on those computes to. Each proof is a hole the closure solves.
-/// `atoms` holds each atom with whether it is of the `Integer`.
+/// call on those computes to; and of a product or a quotient the reading
+/// read (`calls`), with an operand the closure proves equal to a closed
+/// number, that it is the call with that number in its place.
+/// Each proof is a hole the closure solves. `atoms` holds each atom with
+/// whether it is of the `Integer`.
 pub(crate) fn of_atoms(
     check: &mut Ck<'_>,
-    atoms: &[(Value<Unknown>, bool)],
+    (atoms, calls): ReadAtoms<'_>,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
-    if atoms.is_empty() || check.run().closing {
+    if (atoms.is_empty() && calls.is_empty()) || check.run().closing {
         return Ok(Vec::new());
     }
     let mut equations = Vec::new();
@@ -273,6 +276,16 @@ pub(crate) fn of_atoms(
             return Ok(Vec::new());
         };
         nodes.push(intern(check, &mut reader, atom, type_)?);
+    }
+    // The products and quotients read, each of its type.
+    let mut read_calls = Vec::with_capacity(calls.len());
+    for &call in calls {
+        if let Some(type_) = check.type_of_waiting(call)? {
+            let node = intern(check, &mut reader, call, type_)?;
+            if !read_calls.contains(&node) {
+                read_calls.push(node);
+            }
+        }
     }
     for (proof, type_) in equations {
         given(check, &mut reader, proof, type_)?;
@@ -312,12 +325,24 @@ pub(crate) fn of_atoms(
         if closed_in_class(check, &reader, node)?.is_some() {
             continue;
         }
-        if let Some(proof) = computed_on_closed(check, &mut reader, &lemmas, node)? {
+        if let Some(proof) = on_closed(check, &mut reader, &lemmas, node, true)? {
+            made.push(proof);
+        }
+    }
+    // Last, a product or a quotient with an operand the closure proves
+    // equal to a closed number: the call with that number in its place,
+    // which the reading reads by a literal.
+    for &node in &read_calls {
+        if let Some(proof) = on_closed(check, &mut reader, &lemmas, node, false)? {
             made.push(proof);
         }
     }
     Ok(made)
 }
+
+/// The atoms of a reading, each with whether it is of the `Integer`, and
+/// the products and quotients it read.
+pub(crate) type ReadAtoms<'a> = (&'a [(Value<Unknown>, bool)], &'a [Value<Unknown>]);
 
 /// A reader with nothing read.
 fn new_reader(check: &mut Ck<'_>) -> Reader {
@@ -418,15 +443,16 @@ fn solved_hole(
     }
 }
 
-/// Where an atom is a call some of whose compared arguments the closure
-/// proves equal to closed values, and the call on those computes to a
-/// number: the proof that the atom is that number, a congruence the type
-/// of the hole reads by computation, and its type.
-fn computed_on_closed(
+/// Where a call has compared arguments the closure proves equal to
+/// closed values: the proof that it is the call on those, a congruence,
+/// and its type. Where `computes`, only where the call on those computes
+/// to a number, which the type of the hole reads by computation.
+fn on_closed(
     check: &mut Ck<'_>,
     reader: &mut Reader,
     lemmas: &Lemmas,
     node: Node,
+    computes: bool,
 ) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
     let Some((head, arguments)) = reader.closure.applied(node) else {
         return Ok(None);
@@ -459,11 +485,16 @@ fn computed_on_closed(
     };
     let on_closed = check.member_applied(import, &right_values)?.0;
     let of = reader.nodes[node.0 as usize].type_;
-    let computed_node = intern(check, reader, on_closed, of)?;
-    if !closed(check, reader, computed_node)? {
-        return Ok(None);
-    }
-    let number = reader.nodes[computed_node.0 as usize].value;
+    let number = match computes {
+        true => {
+            let computed_node = intern(check, reader, on_closed, of)?;
+            if !closed(check, reader, computed_node)? {
+                return Ok(None);
+            }
+            reader.nodes[computed_node.0 as usize].value
+        }
+        false => on_closed,
+    };
     let read = &reader.nodes[node.0 as usize];
     let (of, atom) = (read.type_, read.value);
     let Some(callee) = read.callee else {
