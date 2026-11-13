@@ -491,22 +491,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     node.global(),
                     node.arguments,
                 ));
+                // The fields of each constructor at the parameters of the
+                // type; its indices are no binder of a constructor.
                 let constructors = self.state.constructor_mentions(&self.run, node.mention);
-                let parameters = node
-                    .arguments
-                    .unwrap_or(crate::rules::value::Arguments::NONE);
                 for constructor in constructors {
-                    let declared = self.state.declared_type(&self.run, constructor)?;
-                    let Value::FunctionType(closure) = self.weak_head(declared)? else {
-                        continue;
-                    };
-                    let mut telescope = self.telescope_of(closure)?;
-                    for position in 0..parameters.count {
-                        let value = self.state.region.value(parameters.start + position);
-                        self.give(&mut telescope, value.ok_or(Wrong::Malformed)?)
-                            .map_err(|_| Wrong::FieldCount)?;
-                    }
-                    if self.fields_hold_code(telescope)? {
+                    if let (Some(telescope), _) = self.fields_of(node, constructor)?
+                        && self.fields_hold_code(telescope)?
+                    {
                         return Ok(true);
                     }
                 }
