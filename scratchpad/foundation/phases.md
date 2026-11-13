@@ -103,7 +103,7 @@ by the kernel and the elaborator, and how a test runs.
     arithmetic. The plan and the choice of the engine are in
     `phase-17.md` beside this file.
 
-18. Decided arithmetic, second part. Parts A to C and D1 are built in a
+18. Done. Decided arithmetic, second part. Parts A to C and D1 are built in a
     first session; `phase-18.md` beside this file holds the engine chosen,
     the defects met and the design of part D.
 
