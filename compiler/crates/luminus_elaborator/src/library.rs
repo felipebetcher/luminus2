@@ -84,6 +84,11 @@ names! {
     Modulo = "modulo",
     IntegerMinimum = "integer_minimum",
     IntegerMaximum = "integer_maximum",
+    // The facts the checker states of the number of a fixed integer.
+    UnsignedValueIsBelowPowerOfTwo = "unsigned_value_is_below_power_of_two",
+    IntegerRangeLow = "integer_range_low",
+    IntegerRangeHigh = "integer_range_high",
+    IntegerNatural = "integer_natural",
     // What the checker writes for a form of the language.
     Not = "Not",
     Replicate = "replicate",

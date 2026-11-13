@@ -497,6 +497,13 @@ impl<'s, U: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> State<'s, U> {
     }
 
     /// The argument of a call at an operand.
+    /// An argument of a call, a number or not, by its place.
+    pub(crate) fn argument_of(&self, call: &Call<U>, position: u32) -> Result<Value<U>, Wrong> {
+        self.region
+            .value(call.arguments.start + position)
+            .ok_or(Wrong::Malformed)
+    }
+
     pub(crate) fn operand(&self, call: &Call<U>, position: u32) -> Result<Value<U>, Wrong> {
         self.region
             .value(call.arguments.start + call.first + position)

@@ -24,8 +24,8 @@ use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
 use luminus_structures::Integer;
-use luminus_terms::Unknown;
 use luminus_terms::arithmetic::{Certificate, FactRef, Step};
+use luminus_terms::{Read as _, Unknown};
 
 use crate::elaboration::{Ck, Elab, Stop, blame};
 use crate::names::At;
@@ -95,6 +95,21 @@ fn decided_from(
     let Some(reading) = check.read_hole(&types, goal)? else {
         return Ok(Ok(Decided::NotAGoal));
     };
+    // The facts the checker states of the atoms read, after those of the
+    // scope, and the problem read again with them.
+    let made = built_in(check, &reading)?;
+    let mut hypotheses = hypotheses.to_vec();
+    let reading = if made.is_empty() {
+        reading
+    } else {
+        hypotheses.extend(made);
+        let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+        match check.read_hole(&types, goal)? {
+            Some(reading) => reading,
+            None => return Ok(Ok(Decided::NotAGoal)),
+        }
+    };
+    let hypotheses = hypotheses.as_slice();
     match decide(&reading.problem, PIVOTS) {
         Answer::Refuted(certificate) => {
             let used = used(&reading, &certificate);
@@ -147,6 +162,68 @@ fn decided_from(
             ),
         )),
     }
+}
+
+/// The built-in facts of the numbers of fixed integers a reading met as
+/// atoms (`language/proofs.md`, Decided arithmetic, Built in): of each
+/// `natural(x)`, `unsigned_value_is_below_power_of_two(x)`; of each
+/// `integer(x)`, `integer_range_low(x)` and `integer_range_high(x)`, and
+/// `integer_natural(x)` where its type is unsigned. Each is the lemma at
+/// the arguments of the atom, which are its own binders, and it stands as
+/// a hypothesis whose proof is that call. O(the atoms).
+fn built_in(
+    check: &mut Ck<'_>,
+    reading: &Reading<Unknown>,
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    use crate::library::Name;
+    let mut made = Vec::new();
+    for stands in &reading.unknowns {
+        let (StandsFor::Natural(atom) | StandsFor::Above(atom)) = stands else {
+            continue;
+        };
+        let Some((signed, arguments)) = check.number_read(*atom)? else {
+            continue;
+        };
+        let mut lemmas: Vec<(Name, &[Value<Unknown>])> = Vec::new();
+        if signed {
+            lemmas.push((Name::IntegerRangeLow, &arguments));
+            lemmas.push((Name::IntegerRangeHigh, &arguments));
+            if let Some(sign) = arguments.first()
+                && is_unsigned(check, *sign)?
+            {
+                lemmas.push((Name::IntegerNatural, &arguments[1..]));
+            }
+        } else {
+            lemmas.push((Name::UnsignedValueIsBelowPowerOfTwo, &arguments));
+        }
+        for (name, at) in lemmas {
+            let Some((block, member)) = check.run_mut().library_member(name, None) else {
+                continue;
+            };
+            let target = check.run_mut().import(block, member);
+            if let Ok(applied) = check.member_applied(target, at) {
+                made.push(applied);
+            }
+        }
+    }
+    Ok(made)
+}
+
+/// Whether a sign is `.Unsigned`, the first constructor of the `Sign`
+/// (`library/fixed_integers.lus`).
+fn is_unsigned(check: &mut Ck<'_>, sign: Value<Unknown>) -> Elab<bool> {
+    let weak = check.weak_head(sign)?;
+    let (luminus_kernel::Shape::Rigid(mentioned, None), _) = check.shape(weak)? else {
+        return Ok(false);
+    };
+    let declaration = match mentioned.block {
+        Some(block) => block.declaration(mentioned.member),
+        None => check.run().writer.declaration(mentioned.member),
+    };
+    Ok(matches!(
+        declaration,
+        Some(luminus_terms::Declaration::Constructor { number: 0, .. })
+    ))
 }
 
 /// The locals of the scope that the goal, the hypotheses and their types

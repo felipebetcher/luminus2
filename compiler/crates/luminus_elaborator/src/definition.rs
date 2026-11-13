@@ -867,7 +867,11 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
             .zip(companion(Name::FixedInteger))
             .map(|(integer, fixed)| Known::Computed(Computed::IntegerOf { integer, fixed })),
         // Names the compiler reads, that no rule of the kernel knows.
-        Name::Not
+        Name::UnsignedValueIsBelowPowerOfTwo
+        | Name::IntegerRangeLow
+        | Name::IntegerRangeHigh
+        | Name::IntegerNatural
+        | Name::Not
         | Name::Replicate
         | Name::NaturalDifference
         | Name::NaturalQuotient

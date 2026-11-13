@@ -388,6 +388,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }))
     }
 
+    /// The arguments of a call of the number of an integer of a fixed
+    /// type, `natural` or `integer`, where a value is one, and whether it
+    /// is `integer`: what the checker states built-in facts of
+    /// (`language/proofs.md`, Decided arithmetic, Built in).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn number_read(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Option<(bool, Vec<Value<R::Unknown>>)>, Wrong> {
+        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+            return Ok(None);
+        };
+        let Some(call) = self.state.computed_call(&self.run, neutral) else {
+            return Ok(None);
+        };
+        let signed = match call.computed {
+            Computed::NaturalOf { .. } => false,
+            Computed::IntegerOf { .. } => true,
+            _ => return Ok(None),
+        };
+        let arguments = (0..call.first + call.operands)
+            .map(|position| self.state.argument_of(&call, position))
+            .collect::<Result<_, _>>()?;
+        Ok(Some((signed, arguments)))
+    }
+
     /// Whether a type is a goal the checker decides, as it stands.
     ///
     /// # Errors

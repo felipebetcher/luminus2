@@ -437,6 +437,52 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         self.state.applied(&self.run, member, arguments)
     }
 
+    /// A member of another block applied to values, and its type there:
+    /// the made hypotheses of a decided hole, a lemma at the arguments of
+    /// what it states a fact of. O(the binders of its type).
+    ///
+    /// # Errors
+    ///
+    /// `ArgumentCount` where the values are not one for each binder.
+    pub fn member_applied(
+        &mut self,
+        target: Import,
+        values: &[Value<Unknown>],
+    ) -> Result<(Value<Unknown>, Value<Unknown>), Wrong> {
+        let site = match target {
+            Import::Own(_) => None,
+            Import::Imported(import) => {
+                let (block, _) = self.run.imported(import);
+                match block.has_levels() {
+                    true => Some(self.new_site()?),
+                    false => None,
+                }
+            }
+        };
+        let root = self.state.root;
+        let member = self.state.mention(&self.run, root, target, site)?;
+        // A made hypothesis stands where nothing runs.
+        self.enter_erased();
+        let type_ = self.mention_type(target, site);
+        self.leave();
+        let mut type_ = type_?;
+        let value = if values.is_empty() {
+            member
+        } else {
+            let Value::FunctionType(closure) = self.weak_head(type_)? else {
+                return Err(Wrong::ArgumentCount);
+            };
+            let mut telescope = self.telescope_of(closure)?;
+            for value in values {
+                self.give(&mut telescope, *value)?;
+            }
+            type_ = self.result(&telescope)?;
+            let arguments = self.values(values);
+            self.state.applied(&self.run, member, arguments)?
+        };
+        Ok((value, type_))
+    }
+
     /// Fills an unknown that stood for a part whose walk waited: the
     /// part, walked in the unknown's scope, is its solution. The type of
     /// the part is the driver's to compare with the unknown's.

@@ -78,6 +78,27 @@ public external integer_range_low: function (sign: Sign = _, width: Width = _, x
 public external integer_range_high: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
     -> x < range_high(sign, width);
 
+// One more than n is its successor: the sum of Natural counts down its first operand.
+sum_with_one_is_successor = function (n: Natural = _) -> n + 1 == Natural.Successor(n) {
+    match n {
+        .Zero { .Reflexivity }
+        .Successor(m) { congruence(function (k) { Natural.Successor(k) }, self()) }
+    }
+};
+
+// The bound of an unsigned type, which decided arithmetic reads off natural(x)
+// (lang.md 3.1): integer_range_high read through integer_natural, a term with no hole, so
+// that no goal of 3.1 stands under the bound it states.
+public unsigned_value_is_below_power_of_two = function (width: Width = _, x: FixedInteger(.Unsigned, width))
+    -> x < power_of_two(bits(width)) {
+    below = cast(
+        Family = function (v: Integer) -> Type { v < .NonNegative(power_of_two(bits(width))) },
+        value = integer_range_high(x),
+        equal = integer_natural(x),
+    );
+    cast(Family = function (k) { k <= power_of_two(bits(width)) }, value = below, equal = sum_with_one_is_successor(n = x))
+};
+
 
 public pattern = function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> Natural {
     match sign {
