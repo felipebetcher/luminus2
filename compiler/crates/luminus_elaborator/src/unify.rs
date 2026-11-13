@@ -432,19 +432,30 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
             return drain(check);
         }
     }
+    // The decisions of proofs read the hypotheses of the scope the
+    // unknown was made in.
     if at_last {
         let asked = crate::decided::Asked::Last;
-        if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
+        if decides(&role)
+            && in_own_scope(check, unknown, |check| {
+                decided_here(check, unknown, type_, at, refined, asked)
+            })?
+        {
             return drain(check);
         }
         return Ok(());
     }
-    if matches!(role, Role::Binder { .. } | Role::Hole { .. }) && hypothesis(check, unknown, type_)?
+    if matches!(role, Role::Binder { .. } | Role::Hole { .. })
+        && in_own_scope(check, unknown, |check| hypothesis(check, unknown, type_))?
     {
         return drain(check);
     }
     let asked = crate::decided::Asked::Waiting;
-    if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
+    if decides(&role)
+        && in_own_scope(check, unknown, |check| {
+            decided_here(check, unknown, type_, at, refined, asked)
+        })?
+    {
         return drain(check);
     }
     let (owed, code) = match role {
@@ -483,6 +494,37 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         ));
     }
     Ok(())
+}
+
+/// Runs a stage that reads the hypotheses of the scope where an unknown
+/// was made, standing there. Its statement ends in another scope: one
+/// that a branch, a body or a loop closed since left, or one with names
+/// bound in front of the statement after the unknown was made. A name of
+/// those is none of its scope, and a value found through it may read
+/// what the unknown cannot stand on: the result of a loop, bound in front
+/// of the statement the loop is the value of, taken as the proof of a
+/// hole inside the loop's own body is a call of the loop that does not
+/// go down. O(the binders between the two scopes).
+fn in_own_scope<'s, T>(
+    check: &mut Ck<'s>,
+    unknown: Unknown,
+    stage: impl FnOnce(&mut Ck<'s>) -> T,
+) -> T {
+    let run = check.run();
+    let entry = &run.unknowns[unknown.index()];
+    if run.here() == entry.top {
+        return stage(check);
+    }
+    let there = crate::elaboration::Surroundings {
+        scope: entry.top,
+        depth: run.writer.unknown_depth(unknown),
+        environment: entry.home,
+        self_value: run.self_value,
+        self_type: run.self_type,
+        aliases: run.aliases,
+        parts: crate::elaboration::Parts::Apart,
+    };
+    crate::elaboration::elsewhere(check, there, stage)
 }
 
 /// Whether the decisions of proofs answer for an unknown of a role: a

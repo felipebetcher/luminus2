@@ -231,7 +231,9 @@ a call through such a type waits as a step of the walk.
 The end of a statement fills what the statement left open, in stages
 that each have one place in `unify.rs`: the value of a type that has
 one, the search for a token, the table of instances, the decisions of
-proofs with the hypotheses in scope, and the default. The second has no
+proofs with the hypotheses of the scope the unknown was made in, where
+the stage stands for them (`unify.rs`, `in_own_scope`), and the
+default. The second has no
 filler yet; the table is asked again when the definition ends, where
 the number it reads was open. Two decisions are built. First the
 hypothesis in scope: an unknown whose type is a proposition, or a fact
