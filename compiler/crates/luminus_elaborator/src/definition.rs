@@ -774,6 +774,8 @@ fn fraction_of(name: Name) -> Name {
         | Name::RationalsOfEqualCrossProductsAreEqual
         | Name::RationalSum
         | Name::RationalProduct
+        | Name::RationalNegation
+        | Name::RationalDifference
         | Name::RationalLess
         | Name::RationalLessOrEqual => Name::RationalFraction,
         _ => Name::PartFraction,
@@ -859,10 +861,14 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::PartHalf
         | Name::PartProduct
         | Name::RationalSum
-        | Name::RationalProduct => {
+        | Name::RationalProduct
+        | Name::RationalNegation
+        | Name::RationalDifference => {
             let function = match name {
                 Name::PartSum | Name::RationalSum => luminus_terms::FractionFunction::Sum,
                 Name::PartHalf => luminus_terms::FractionFunction::Half,
+                Name::RationalNegation => luminus_terms::FractionFunction::Negation,
+                Name::RationalDifference => luminus_terms::FractionFunction::Difference,
                 _ => luminus_terms::FractionFunction::Product,
             };
             companion(fraction_of(name)).map(|of| Known::FractionFunction { function, of })

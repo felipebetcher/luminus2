@@ -130,7 +130,8 @@ problem**, below).
   fraction, and `part_sum`, `part_half` and `part_product` are interpreted.
   Over `Rational`, `.Zero` and a value over closed numbers are their
   fraction, `.Positive(p)` is the part `p` and `.Negative(p)` its negation,
-  `rational_sum` and `rational_product` are interpreted, and
+  `rational_sum`, `rational_difference`, `rational_negation` and
+  `rational_product` are interpreted, and
   `RationalLessOrEqual` and `RationalLess` are goal forms; an atom of type
   `Rational` is an unknown of the rational sort of either sign. Each rests on
   the laws of the type the library states (`part_bottom_is_positive`,

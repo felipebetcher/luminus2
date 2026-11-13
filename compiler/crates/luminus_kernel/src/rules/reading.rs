@@ -57,7 +57,9 @@
 //! every top above zero each atom is an unknown above zero, and so is a
 //! product of those; with the ratio `fraction` keeps, a function of the
 //! type is its rule over its operands (`FractionFunction`, checked by its
-//! body), the half a new unknown `h` with `2h = x`; a value written with
+//! body), the half a new unknown `h` with `2h = x`; a negation, checked at
+//! each constructor of the type to negate the top and keep the bottom,
+//! needs only the bottoms above zero; a value written with
 //! constructors whose top and bottom compute to closed numbers is a new
 //! unknown `c` with `b·c = t`, and one whose top and bottom are those of
 //! a field of another fraction type, or their negation, is that field,
@@ -1229,13 +1231,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if self.state.flexible(met).is_some() {
             return Ok(Err(Unread));
         }
-        if fraction.functions
-            && let Value::Neutral(neutral) = met
+        if let Value::Neutral(neutral) = met
             && let Some((global, operands)) = self.defined_call(reader, neutral)?
             && let Some(Known::FractionFunction { function, of }) = self.known_name(global)
             && let of = self.companion(global, of)?
             && self.state.same_global(of, fraction.fraction)
-            && operands.len() == usize::from(function != FractionFunction::Half) + 1
+            && operands.len() == arity(function)
+            // A negation keeps the bottom, and reads no ratio `fraction`
+            // keeps; every other function does.
+            && (fraction.functions
+                || (function == FractionFunction::Negation && fraction.bottom_positive))
         {
             let mut read = Vec::with_capacity(operands.len());
             for operand in operands {
@@ -1251,6 +1256,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     sum
                 }
                 FractionFunction::Product => multiplied(&read[0], &read[1]),
+                FractionFunction::Negation => {
+                    let mut negation = constant(Integer::ZERO);
+                    add(&mut negation, read[0].clone(), &Integer::from(-1));
+                    negation
+                }
+                FractionFunction::Difference => {
+                    let mut difference = read[0].clone();
+                    add(&mut difference, read[1].clone(), &Integer::from(-1));
+                    difference
+                }
                 FractionFunction::Half => {
                     // `h` with `2h = x`.
                     let half = reader.new_rational(StandsFor::Made);
@@ -1766,17 +1781,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: FractionFunction,
         of: Global,
     ) -> Result<bool, Wrong> {
+        match function {
+            FractionFunction::Negation => return self.stated_negation(global, of),
+            FractionFunction::Difference => return self.stated_difference(global, of),
+            FractionFunction::Sum | FractionFunction::Half | FractionFunction::Product => {}
+        }
         let fraction = of;
         let Some((_, _, _, signed)) = self.fraction_parts(fraction)? else {
             return Ok(false);
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let mut reader = Reader::new(Some(global));
-        let count = if function == FractionFunction::Half {
-            1
-        } else {
-            2
-        };
+        let count = arity(function) as u32;
         let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, count)?
         else {
             return Ok(false);
@@ -1816,9 +1832,109 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 (multiplied(top_x, top_y), multiplied(bottom_x, bottom_y))
             }
+            FractionFunction::Negation | FractionFunction::Difference => return Ok(false),
         };
         Ok(reader.form(made_top) == reader.form(expected_top)
             && reader.form(made_bottom) == reader.form(expected_bottom))
+    }
+
+    /// Whether a member is the negation of a fraction type: at each
+    /// constructor of the type over new variables for its fields, the top
+    /// of its result is the negated top of the value and its bottom the
+    /// same bottom. Every value is written with a constructor, so these
+    /// fix the ratio. O(the constructors, each a reading).
+    fn stated_negation(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let Some((former, top, bottom, signed)) = self.fraction_parts(of)? else {
+            return Ok(false);
+        };
+        let number = if signed { Sort::Integer } else { Sort::Natural };
+        let mut reader = Reader::new(Some(global));
+        if self
+            .fraction_variables(&mut reader, global, of, 1)?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let former = self.state.bare(former)?;
+        let former = self.state.region.rigids[former.0];
+        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+            let (telescope, _) = self.fields_of(former, constructor)?;
+            let mut fields = Vec::new();
+            if let Some(mut telescope) = telescope {
+                while telescope.given() < telescope.count() {
+                    fields.push(self.bind(&mut telescope)?);
+                }
+            }
+            let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
+            let value = self.state.region.rigid(crate::rules::value::RigidNode {
+                mention: constructor,
+                arguments,
+            });
+            let negated = self.member_called(global, &[value])?;
+            let mut reader = Reader::new(Some(global));
+            let mut read = |check: &mut Self, member, at, sort| {
+                let called = check.member_called(member, &[at])?;
+                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
+            };
+            let (Some(top_value), Some(bottom_value), Some(top_negated), Some(bottom_negated)) = (
+                read(self, top, value, number)?,
+                read(self, bottom, value, Sort::Natural)?,
+                read(self, top, negated, number)?,
+                read(self, bottom, negated, Sort::Natural)?,
+            ) else {
+                return Ok(false);
+            };
+            let mut negation = constant(Integer::ZERO);
+            add(&mut negation, top_value, &Integer::from(-1));
+            if reader.form(top_negated) != reader.form(negation)
+                || reader.form(bottom_negated) != reader.form(bottom_value)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a member is the difference of a fraction type: its body, at
+    /// two new variables, is the sum of the type at the first and the
+    /// negation of the type at the second. O(1) past opening the body.
+    fn stated_difference(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let mut reader = Reader::new(Some(global));
+        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
+            return Ok(false);
+        };
+        // A call of the function of the type that a member is stated to be.
+        let stated = |check: &mut Self, value, function| {
+            let Value::Neutral(neutral) = check.state.force(&check.run, value)? else {
+                return Ok::<_, Wrong>(None);
+            };
+            let Some((called, operands)) = check.defined_call(&reader, neutral)? else {
+                return Ok(None);
+            };
+            let Some(Known::FractionFunction {
+                function: found,
+                of: stated,
+            }) = check.known_name(called)
+            else {
+                return Ok(None);
+            };
+            let stated = check.companion(called, stated)?;
+            Ok((found == function && check.state.same_global(stated, of)).then_some(operands))
+        };
+        let Some(sum) = stated(self, opened, FractionFunction::Sum)? else {
+            return Ok(false);
+        };
+        let [first, second] = sum[..] else {
+            return Ok(false);
+        };
+        let Some(negation) = stated(self, second, FractionFunction::Negation)? else {
+            return Ok(false);
+        };
+        let [negated] = negation[..] else {
+            return Ok(false);
+        };
+        Ok(self.converts_as_it_stands(first, values[0])?
+            && self.converts_as_it_stands(negated, values[1])?)
     }
 
     /// Whether a member is an order of a fraction type: its body, at two
@@ -2060,6 +2176,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 difference
             }
         }))
+    }
+}
+
+/// How many operands a function of a fraction type takes.
+fn arity(function: FractionFunction) -> usize {
+    match function {
+        FractionFunction::Half | FractionFunction::Negation => 1,
+        FractionFunction::Sum | FractionFunction::Product | FractionFunction::Difference => 2,
     }
 }
 

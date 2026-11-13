@@ -573,6 +573,12 @@ pub enum FractionFunction {
     Half,
     /// `x · y`: `fraction(top(x)·top(y), bottom(x)·bottom(y))`.
     Product,
+    /// `-x`: at each constructor of the type, the top of the result is
+    /// the negated top of the operand and its bottom the same bottom.
+    Negation,
+    /// `x - y`: its body is the sum of the type at `x` and the negation
+    /// of the type at `y`.
+    Difference,
 }
 
 /// A function of the library that the rules compute in binary. A member

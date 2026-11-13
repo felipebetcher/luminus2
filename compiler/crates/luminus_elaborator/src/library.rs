@@ -150,6 +150,8 @@ names! {
     RationalFraction = "rational_fraction",
     RationalSum = "rational_sum",
     RationalProduct = "rational_product",
+    RationalNegation = "rational_negation",
+    RationalDifference = "rational_difference",
     RationalLess = "RationalLess",
     RationalLessOrEqual = "RationalLessOrEqual",
     RationalBottomIsPositive = "rational_bottom_is_positive",

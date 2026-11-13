@@ -2,7 +2,10 @@
 // the rational `top / bottom`, read by the laws `std.memory` and
 // `std.rationals` state, and its functions and orders by their rules.
 (Part, part_half) = std.memory;
-(Rational, rational_sum, rational_product, RationalLess, RationalLessOrEqual) = std.rationals;
+(
+    Rational, rational_sum, rational_product, rational_negation, rational_difference, RationalLess,
+    RationalLessOrEqual,
+) = std.rationals;
 
 // A part is above zero, so a sum grows.
 grows = function (p: Part, q: Part) -> p < p + q { _ };
@@ -28,6 +31,13 @@ positive_part = function (p: Part) -> RationalLess(.Zero, .Positive(p)) { _ };
 signs = function (p: Part, q: Part) -> RationalLess(.Negative(p), .Positive(q)) { _ };
 summed = function (p: Part, q: Part)
     -> RationalLess(.Positive(p), rational_sum(.Positive(p), .Positive(q))) { _ };
+
+// The negation and the difference of rationals.
+negated = function (x: Rational, positive: RationalLess(.Zero, x))
+    -> RationalLess(rational_negation(x), .Zero) { _ };
+differs = function (x: Rational, y: Rational, below: RationalLess(y, x))
+    -> RationalLess(.Zero, rational_difference(x, y)) { _ };
+cancels = function (x: Rational, y: Rational) -> rational_difference(rational_sum(x, y), y) == x { _ };
 
 // What does not follow is refused.
 not_ordered = function (p: Part, q: Part) -> p < q { _ }; //~ ERROR LUS3001

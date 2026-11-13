@@ -706,6 +706,5 @@ proofs it writes into the term, typed as any other. Decided
 arithmetic over a fraction type, `Part` and `Rational`, is there: its
 atoms, orders, equations, the functions of it stated, closed values and
 values over a field of another fraction type. Not there yet: the facts
-of products over the rational sort, and `rational_negation` and
-`rational_difference`.
+of products over the rational sort.
 Not there yet: floats, addresses and arrays, with their rows.
