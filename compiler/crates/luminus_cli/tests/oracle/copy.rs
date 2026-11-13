@@ -769,6 +769,9 @@ impl<'b> Copy<'b> {
                 body,
             } => {
                 let kind = kind_of(kind, edit.as_ref());
+                // Taken before the binders are copied: a function in the
+                // type of one is not the join point's.
+                let join = std::mem::take(&mut self.join_next);
                 let mut written = self.typed(|copy| {
                     copy.binders(
                         (0..binders.len()).map(|index| binders.get(index)),
@@ -781,7 +784,6 @@ impl<'b> Copy<'b> {
                     let type_ = self.other(Other::PoisonType);
                     written.push((self.builder.bind(), plain(type_)));
                 }
-                let join = std::mem::take(&mut self.join_next);
                 self.kinds.push(kind);
                 self.join_bodies += usize::from(join);
                 let body = self.term(body);
