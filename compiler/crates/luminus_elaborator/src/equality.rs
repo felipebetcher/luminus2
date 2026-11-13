@@ -33,6 +33,9 @@
 //! proof of its sides, or the equation of a node with a term built over it
 //! under constructors, refuted inside a function of that node, where it
 //! is a variable, as the kernel's unification refutes a cycle.
+//! A goal of the arithmetic that is none of these is decided here only
+//! where the equations alone contradict each other (`contradicted`): the
+//! `match` with no branch at that goal.
 //!
 //! Time: the reading of the goal and of the hypotheses that are
 //! equations or differences, each value once a level; the closure; and
@@ -64,7 +67,9 @@ const MERGES: u64 = 1_000_000;
 /// a limit of the compiler, which only refuses (LUS9002).
 const SPLITS: u32 = 64;
 
-/// The form of a goal: an equation, or `Empty`.
+/// The form of a goal: an equation, `Empty`, or any other goal, which
+/// only a contradiction of the equations decides: two constructors that
+/// meet, or a value its own part (`language/proofs.md`, Constructors).
 #[derive(Clone, Copy)]
 enum Goal {
     Equal {
@@ -73,6 +78,7 @@ enum Goal {
         right: Value<Unknown>,
     },
     Empty,
+    Absurd(Value<Unknown>),
 }
 
 /// A goal opened: the binders of a goal of function type, each a new
@@ -152,6 +158,9 @@ struct Reader {
     differences: Vec<Given>,
     /// The proof and the type of each exclusion given, by its place.
     exclusions: Vec<Given>,
+    /// Whether only the equations are given: a difference or an
+    /// exclusion decides no goal of `Goal::Absurd`.
+    equations_only: bool,
 }
 
 /// Decides a goal the arithmetic does not, where it is a goal of decided
@@ -167,14 +176,49 @@ pub(crate) fn decided(
     kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
     report: bool,
 ) -> Elab<Option<Decided>> {
-    let unknown = own.unknown();
     if check.run().closing || check.holds_unknown(goal)? {
         return Ok(None);
     }
-    let Some(lemmas) = lemmas(check)? else {
+    let Some(opened) = opened(check, goal)? else {
         return Ok(None);
     };
-    let Some(opened) = opened(check, goal)? else {
+    decided_as(check, own, &opened, (at, asked), kept, report)
+}
+
+/// Decides a goal of arithmetic, or any goal that is none of decided
+/// equality, where the equations in scope contradict each other: two
+/// constructors that meet or a value its own part decide every goal
+/// (`language/proofs.md`, Constructors). A difference whose sides meet
+/// decides no such goal: the program brings its `Empty` in. `Filled`
+/// where it is decided, none otherwise.
+pub(crate) fn contradicted(
+    check: &mut Ck<'_>,
+    own: &crate::unify::Own,
+    goal: Value<Unknown>,
+    (at, asked): (At, Asked),
+    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
+) -> Elab<Option<Decided>> {
+    if check.run().closing || check.holds_unknown(goal)? {
+        return Ok(None);
+    }
+    let opened = Opened {
+        parameters: Vec::new(),
+        goal: Goal::Absurd(goal),
+    };
+    decided_as(check, own, &opened, (at, asked), kept, false)
+}
+
+/// Decides a goal opened, as `decided` says.
+fn decided_as(
+    check: &mut Ck<'_>,
+    own: &crate::unify::Own,
+    opened: &Opened,
+    (at, asked): (At, Asked),
+    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
+    report: bool,
+) -> Elab<Option<Decided>> {
+    let unknown = own.unknown();
+    let Some(lemmas) = lemmas(check)? else {
         return Ok(None);
     };
     let hypotheses = match kept {
@@ -182,7 +226,7 @@ pub(crate) fn decided(
         None => crate::unify::hypotheses_in_scope(check, own)?,
     };
     let hypotheses = hypotheses.as_slice();
-    match proved(check, &lemmas, unknown, &opened, hypotheses)? {
+    match proved(check, &lemmas, unknown, opened, hypotheses)? {
         Outcome::Proved => Ok(Some(Decided::Filled)),
         Outcome::Occurs => {
             // A hypothesis whose proof holds the hole would make the term
@@ -193,7 +237,7 @@ pub(crate) fn decided(
                     kept.push((proof, type_));
                 }
             }
-            match proved(check, &lemmas, unknown, &opened, &kept)? {
+            match proved(check, &lemmas, unknown, opened, &kept)? {
                 Outcome::Proved => Ok(Some(Decided::Filled)),
                 _ => Ok(Some(Decided::NotAGoal)),
             }
@@ -222,7 +266,9 @@ pub(crate) fn decided(
                     "the two sides are not proved equal by the equations in scope: they differ {place}",
                 )
                 .with("place", luminus_diagnostics::Value::Text(place)),
-                Goal::Empty => Message::new("the hypotheses in scope do not contradict each other"),
+                Goal::Empty | Goal::Absurd(_) => {
+                    Message::new("the hypotheses in scope do not contradict each other")
+                }
             };
             Err(check
                 .run_mut()
@@ -367,6 +413,7 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
         equations: Vec::new(),
         differences: Vec::new(),
         exclusions: Vec::new(),
+        equations_only: false,
     }
 }
 
@@ -667,13 +714,14 @@ fn search(
     splits: &mut u32,
 ) -> Elab<Searched> {
     let mut reader = new_reader(check);
+    reader.equations_only = matches!(opened.goal, Goal::Absurd(_));
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {
             let left = intern(check, &mut reader, left, of)?;
             let right = intern(check, &mut reader, right, of)?;
             Some((left, right))
         }
-        Goal::Empty => None,
+        Goal::Empty | Goal::Absurd(_) => None,
     };
     let parameters = opened
         .parameters
@@ -740,6 +788,10 @@ fn search(
                         motive: Box::new(Part::Value(motive)),
                     }
                 }
+                Goal::Absurd(motive) => Part::NoBranch {
+                    scrutinee: Box::new(empty),
+                    motive: Box::new(Part::Value(motive)),
+                },
             }
         }
         (None, Some((left, right))) if left == right => {
@@ -752,6 +804,10 @@ fn search(
         }
         (None, Some((left, right))) => {
             return Ok(Searched::Unproved(differ_at(&reader, left, right)));
+        }
+        // A goal no contradiction decided is no refutation to split.
+        (None, None) if matches!(opened.goal, Goal::Absurd(_)) => {
+            return Ok(Searched::Unproved(String::new()));
         }
         (None, None) => {
             return Ok(
@@ -1040,7 +1096,9 @@ fn given(
             continue;
         }
         if let Some(equation) = check.negated(type_)? {
-            if let Some([of, left, right]) = check.equal_sides(equation)? {
+            if let Some([of, left, right]) = check.equal_sides(equation)?
+                && !reader.equations_only
+            {
                 let left = intern(check, reader, left, of)?;
                 let right = intern(check, reader, right, of)?;
                 reader.closure.difference(left, right);
@@ -1055,7 +1113,9 @@ fn given(
                 let form = reader.closure.head_form(head).constructor.as_ref()?;
                 Some((form.of, form.number))
             });
-            if let Some((of, number)) = excluded {
+            if let Some((of, number)) = excluded
+                && !reader.equations_only
+            {
                 reader.closure.excluded(scrutinee, of, number);
                 reader.exclusions.push(Given { proof, type_ });
             }

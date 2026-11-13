@@ -364,12 +364,17 @@ fn decided_from(
     let hypotheses = hypotheses.as_slice();
     // Where the arithmetic finds no refutation, the closure of the
     // equations may: constructors that meet, a difference whose sides it
-    // makes equal, or an equation it proves.
-    if !matches!(answer, Answer::Refuted(_))
-        && let Some(Decided::Filled) =
-            crate::equality::decided(check, own, goal, at, asked, Some(scope), false)?
-    {
-        return Ok(Ok(Decided::Filled));
+    // makes equal, or an equation it proves; of a goal of no decided
+    // equality, a contradiction of the equations alone.
+    if !matches!(answer, Answer::Refuted(_)) {
+        let closed =
+            match crate::equality::decided(check, own, goal, at, asked, Some(scope), false)? {
+                None => crate::equality::contradicted(check, own, goal, (at, asked), Some(scope))?,
+                decided => decided,
+            };
+        if let Some(Decided::Filled) = closed {
+            return Ok(Ok(Decided::Filled));
+        }
     }
     match answer {
         Answer::Refuted(certificate) => {

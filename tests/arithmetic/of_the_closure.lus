@@ -35,3 +35,27 @@ product = function (k: Natural, x: Natural, same: Equal(Option.Some(k), Option.S
 quotient = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x / d * 4 <= x { _ };
 
 remainder = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x % d * x <= 3 * x { _ };
+
+// Equations that contradict each other decide every goal: two
+// constructors that meet, or a value its own part.
+Tree = type {
+    Leaf,
+    Node(left: Self, right: Self),
+};
+
+external grow: function (t: Tree) -> Tree;
+
+meet = function (m: Map, x: Option(Natural), none: Equal(x, .None), some: Equal(x, .Some(1))) -> size(m) <= 3 { _ };
+
+own_part = function (m: Map, t: Tree, h: Equal(grow(t), .Node(.Node(grow(t), .Leaf), .Leaf))) -> size(m) <= 3 { _ };
+
+// A difference whose sides meet does not: the program brings its `Empty`
+// in.
+apart = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> size(m) <= 3 {
+    _ //~ ERROR LUS3001
+};
+
+brought = function (m: Map, t: Tree, h: Not(Equal(t, t))) -> size(m) <= 3 {
+    none: Empty = _;
+    _
+};
