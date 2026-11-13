@@ -1,0 +1,9 @@
+#!/bin/sh
+# A commit is refused when cargo fmt would change the Rust it holds.
+if git diff --cached --name-only | grep -q '^compiler/.*\.rs$'; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    (cd compiler && cargo fmt --check >/dev/null 2>&1) || {
+        echo "cargo fmt would change the code: run cargo fmt in compiler/ and stage it." >&2
+        exit 1
+    }
+fi
