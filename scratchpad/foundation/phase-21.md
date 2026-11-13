@@ -249,3 +249,64 @@ A, then B, then C, each committed whole, with the suite and clippy
 before each commit, and the library measured before and after each.
 None changes a program the language accepted: each accepts what
 `proofs.md` and `values.md` already say.
+
+## What is built
+
+Five commits after the plan. The library: 146 errors before the phase,
+142 after, in the same time (40 s).
+
+- **A rule-6 defect** (`4c8043d`): `holds_code_head` (`action.rs`) gave
+  every argument of a `type`, indices included, to the telescope of each
+  constructor, which binds the parameters alone. A call whose type
+  reached a `Decision` of an `Equal` was LUS2008. It reads the fields
+  through `fields_of` now, as the class does. Found by `!=`, which needs
+  `decide_not(P, decided, _)`.
+- **A, the judgments** (`32452d4`), as planned: `judgment.rs` in the
+  kernel, the stage `judgment.rs` in the elaborator, `Known::Splits`,
+  `Known::Capturable`, `Known::Former`, positivity by
+  `Known::reads_a_property`, `!=` through `decide_not`, the `splits` law
+  of `Allocator` and its line in `proofs.md` and `tokens.md`, the oracle
+  operator `Fact`. One addition to the plan: a `type` met again at other
+  type arguments that have the property holds, as `class.rs` does for
+  classes, so `Nest(T)` holding `Nest((T, T))` is read once; for `depth`
+  it is read again, as `proofs.md` says. Library: `prelude.lus` 1812,
+  `classical.lus` 36 and `atomic.lus` 1078 stand.
+- **B, depth** (`9d4fa89`): `reach` in the same walk, `Known::Depth`,
+  `Mask`, `Trade` and `Invariant` as `Known::Former`. Changed from the
+  plan: `depth(P)` is read everywhere as the nested `natural_maximum` of
+  its bounds, so `depth(P) < level` is one certificate refuted case by
+  case, in place of a goal form with a certificate per bound and a new
+  layout of the certificate words. `proofs.md` says so. LUS3006 where a
+  goal that reads a depth fails.
+- **C, part** (`b7658ee`): `nodes` (`Known::Nodes`, read on a value
+  written with a constructor, an atom at a proposition or a quotient)
+  and the candidate `nodes(x)`; the label of a definition's function
+  names the definition inside its body, lambdas included, which was
+  bound nowhere (`prelude.lus` 1766, LUS1004).
+
+What is left:
+
+- **The order of measures.** Its fuel is `Accessible(less, m)` at a
+  nested pair with the `Lexicographic` of the order for `less`, so the
+  fuel's type must leave `T` and `less` unknown until the body is walked,
+  as it leaves `m`. Built so (holes for all three, solved from the type
+  of what the entry passes, the table of calls by candidates and the
+  greedy choice of GuessLex), it broke every loop with a fuel: the
+  comparisons that waited on those unknowns during the body, `Unknown`
+  against `Accessible(..)`, are refused `Malformed` once they are
+  solved, whether by `fits` or by `solve_to`, in any order. Not found
+  why; backed out, and not kept.
+- A fact of function type that bounds the `depth` of a part is not
+  matched; a plain fact is read by the arithmetic.
+- A `type` met again at parameters that differ only in which binders of
+  the walk they name is read again, and ends at the bound of the stack.
+
+Defects met, and what in the structure let them be written:
+
+- `holds_code_head` read the fields of a constructor by hand, a second
+  copy of `fields_of`, and got the parameters wrong.
+- An unknown made by `hole_of` inside an attempt is not on the trail, so
+  an attempt given up leaves it live, and the definition ends with
+  LUS2002 at it. The stage of judgments marks such holes dead, as
+  `equality.rs` does; the maker should put them on the trail.
+- The label of a top-level function was parsed and read by no one.
