@@ -117,8 +117,11 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   of one argument, or of the tuple of the arguments that differ and the
   propositions that read them, the tuple of the equalities of two tuples,
   a field of an equation of constructors, and the
-  `match` with no branch for a contradiction; LUS3002 where the goal is
-  not proved.
+  `match` with no branch for a contradiction; a refutation not found
+  that waits on a `match` on a variable of a `type` with no index is
+  searched again under each constructor (`Check::probe`), its proof the
+  `match` on the variable (`by_cases`, a limit of splits that only
+  refuses); LUS3002 where the goal is not proved.
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder

@@ -1475,6 +1475,38 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
+    /// How many constructors a `match` on a value of a type takes it apart
+    /// by, where that is a `type` with no index that is no record and no
+    /// quotient: then each constructor fits, and refines a variable taken
+    /// apart to it with no hypothesis. None for any other type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn constructors_without_index(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<usize>, Wrong> {
+        let Value::Rigid(former) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[former.0];
+        let Some(Declaration::Former { parameters, .. }) =
+            self.state.declaration(&self.run, former.global, Part::Kind)
+        else {
+            return Ok(None);
+        };
+        if former.arguments.map_or(0, |given| given.count) != parameters
+            || self.is_known(former.global, |known| {
+                matches!(known, luminus_terms::Known::Quotient { .. })
+            })
+        {
+            return Ok(None);
+        }
+        let count = self.state.constructors(&self.run, former.global).len();
+        Ok((count != 1).then_some(count))
+    }
+
     /// The binders of the constructor of a number of a type, the
     /// parameters of the type given: its fields are those left. None for
     /// a constructor with no binder, and for a type that is no `type` or

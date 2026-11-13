@@ -46,8 +46,8 @@ use luminus_decide::closure::{
 };
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    EliminationShape, Escape, HeadShape, Local, Numeric, ProofPart as Part, ProofStep, Refusal,
-    Shape, Value,
+    EliminationShape, Escape, HeadShape, Local, Numeric, ProofCase, ProofPart as Part, ProofStep,
+    Refusal, Shape, Value,
 };
 use luminus_terms::{Member, Read as _, Target as Import, Unknown};
 
@@ -59,6 +59,10 @@ use crate::names::At;
 /// The merges the closure may make for one goal: a budget of the run,
 /// which only refuses (LUS9002).
 const MERGES: u64 = 1_000_000;
+
+/// The branches a proof by cases may make for one goal, at every depth:
+/// a limit of the compiler, which only refuses (LUS9002).
+const SPLITS: u32 = 64;
 
 /// The form of a goal: an equation, or `Empty`.
 #[derive(Clone, Copy)]
@@ -582,7 +586,8 @@ fn is_member(check: &mut Ck<'_>, value: Value<Unknown>, name: Name) -> Elab<bool
             .is_some_and(|of| std::sync::Arc::ptr_eq(of, block)))
 }
 
-/// The closure of the hypotheses and the goal, and the proof it finds.
+/// The closure of the hypotheses and the goal, and the proof it finds,
+/// which solves the hole.
 fn proved(
     check: &mut Ck<'_>,
     lemmas: &Lemmas,
@@ -590,6 +595,44 @@ fn proved(
     opened: &Opened,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Outcome> {
+    let mut splits = SPLITS;
+    let (steps, result) = match search(check, lemmas, opened, hypotheses, &mut splits)? {
+        Searched::Found(steps, result) => (steps, result),
+        Searched::Stopped => return Ok(Outcome::Stopped),
+        Searched::Unproved(place) => return Ok(Outcome::Unproved(place)),
+    };
+    match check.solve_proof(unknown, &opened.parameters, &steps, &result) {
+        Ok(Ok(())) => Ok(Outcome::Proved),
+        Ok(Err(Escape::Occurs)) => Ok(Outcome::Occurs),
+        Ok(Err(_)) => Ok(Outcome::Unproved(String::new())),
+        Err(Refusal::Stuck(_)) => Ok(Outcome::Unproved(String::new())),
+        Err(Refusal::Wrong(wrong)) => {
+            // The rules refuse a proof the closure wrote: a fault of the
+            // compiler, said where the hole stands.
+            Err(crate::elaboration::Stop::Refusal(Refusal::Wrong(wrong)))
+        }
+    }
+}
+
+/// What a search found.
+enum Searched {
+    /// The proof: its steps and its value.
+    Found(Vec<ProofStep>, Part),
+    /// A budget was spent: nothing is known.
+    Stopped,
+    /// Not proved: where the two sides differ, as a message says it.
+    Unproved(String),
+}
+
+/// The closure of the hypotheses and the goal, and the proof it finds; a
+/// refutation it does not find, by cases (`by_cases`).
+fn search(
+    check: &mut Ck<'_>,
+    lemmas: &Lemmas,
+    opened: &Opened,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    splits: &mut u32,
+) -> Elab<Searched> {
     let mut reader = new_reader(check);
     let goal = match opened.goal {
         Goal::Equal { of, left, right } => {
@@ -611,7 +654,7 @@ fn proved(
     let mut tried: Vec<(Node, Node)> = Vec::new();
     loop {
         match reader.closure.close(MERGES) {
-            Closed::Stopped => return Ok(Outcome::Stopped),
+            Closed::Stopped => return Ok(Searched::Stopped),
             Closed::Contradiction(_) => break,
             Closed::Consistent => {}
         }
@@ -645,7 +688,7 @@ fn proved(
     }
     let conflict = match reader.closure.close(MERGES) {
         Closed::Contradiction(conflict) => Some(conflict),
-        Closed::Stopped => return Ok(Outcome::Stopped),
+        Closed::Stopped => return Ok(Searched::Stopped),
         Closed::Consistent => None,
     };
     let mut writing = Writing {
@@ -675,21 +718,107 @@ fn proved(
             Part::Step(place)
         }
         (None, Some((left, right))) => {
-            return Ok(Outcome::Unproved(differ_at(&reader, left, right)));
+            return Ok(Searched::Unproved(differ_at(&reader, left, right)));
         }
-        (None, None) => return Ok(Outcome::Unproved(String::new())),
+        (None, None) => {
+            return Ok(
+                by_cases(check, lemmas, opened, hypotheses, &reader, splits)?
+                    .unwrap_or(Searched::Unproved(String::new())),
+            );
+        }
     };
-    match check.solve_proof(unknown, &opened.parameters, &writing.steps, &result) {
-        Ok(Ok(())) => Ok(Outcome::Proved),
-        Ok(Err(Escape::Occurs)) => Ok(Outcome::Occurs),
-        Ok(Err(_)) => Ok(Outcome::Unproved(String::new())),
-        Err(Refusal::Stuck(_)) => Ok(Outcome::Unproved(String::new())),
-        Err(Refusal::Wrong(wrong)) => {
-            // The rules refuse a proof the closure wrote: a fault of the
-            // compiler, said where the hole stands.
-            Err(crate::elaboration::Stop::Refusal(Refusal::Wrong(wrong)))
+    Ok(Searched::Found(writing.steps, result))
+}
+
+/// A refutation the closure does not find, where a value it read waits on
+/// a `match` on a variable of a `type` with no index: one branch for each
+/// constructor, the variable refined to it at new fields, in which the
+/// goal and the hypotheses that wait on the variable reduce, each
+/// searched again (`language/proofs.md`, Decided equality, Cases). The
+/// proof is the `match` on the variable. None where nothing waits so.
+/// The branches of all depths are `splits`, a limit that only refuses.
+fn by_cases(
+    check: &mut Ck<'_>,
+    lemmas: &Lemmas,
+    opened: &Opened,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    reader: &Reader,
+    splits: &mut u32,
+) -> Elab<Option<Searched>> {
+    let Some((variable, type_, count)) = waited_on(check, reader)? else {
+        return Ok(None);
+    };
+    let environment = check.run().writer.environment_now();
+    let mut branches = Vec::with_capacity(count);
+    for number in 0..count as u32 {
+        if *splits == 0 {
+            return Ok(Some(Searched::Stopped));
+        }
+        *splits -= 1;
+        let Some(probe) = check.probe(type_, Value::Local(variable), number, environment)? else {
+            continue;
+        };
+        let fields: Vec<Local<Unknown>> = probe
+            .fields
+            .iter()
+            .filter_map(|field| match field {
+                Value::Local(local) => Some(*local),
+                _ => None,
+            })
+            .collect();
+        let whole = fields.len() == probe.fields.len();
+        let searched = match whole {
+            true => check.nested(|check| search(check, lemmas, opened, hypotheses, splits)),
+            false => Ok(Searched::Unproved(String::new())),
+        };
+        check.unprobe(probe);
+        match searched? {
+            Searched::Found(steps, result) => branches.push(ProofCase {
+                number,
+                fields,
+                steps,
+                result,
+            }),
+            other => return Ok(Some(other)),
         }
     }
+    Ok(Some(Searched::Found(
+        Vec::new(),
+        Part::Cases {
+            scrutinee: variable,
+            motive: Box::new(Part::Value(lemmas.empty)),
+            branches,
+        },
+    )))
+}
+
+/// A variable a proof by cases takes apart, its type, and how many
+/// constructors take it apart.
+type WaitedOn = (Local<Unknown>, Value<Unknown>, usize);
+
+/// The first variable a value read waits on by a `match` on it, with its
+/// type and how many constructors take it apart, where that type is a
+/// `type` with no index (`Check::constructors_without_index`).
+fn waited_on(check: &mut Ck<'_>, reader: &Reader) -> Elab<Option<WaitedOn>> {
+    for read in &reader.nodes {
+        let Value::Neutral(neutral) = check.weak_head(read.value)? else {
+            continue;
+        };
+        let shape = check.neutral(neutral);
+        let (None, HeadShape::Local(local), Some(EliminationShape::Match(_))) =
+            (shape.of, shape.head, shape.elimination)
+        else {
+            continue;
+        };
+        if check.local_value(local).is_some() {
+            continue;
+        }
+        let type_ = check.local_type(local);
+        if let Some(count) = check.constructors_without_index(type_)? {
+            return Ok(Some((local, type_, count)));
+        }
+    }
+    Ok(None)
 }
 
 /// The proof of a goal whose two sides are one node: `.Reflexivity`.

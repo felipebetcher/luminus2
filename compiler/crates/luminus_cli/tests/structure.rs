@@ -473,8 +473,9 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_elaborator/src/equality.rs",
-        &["MERGES"],
-        "a bound: the merges the closure of one goal makes, past which it refuses with LUS9002",
+        &["MERGES", "SPLITS"],
+        "a bound: the merges the closure of one goal makes, and the branches of its proof by \
+         cases, past which it refuses with LUS9002",
     ),
     (
         "luminus_terms/src/form.rs",

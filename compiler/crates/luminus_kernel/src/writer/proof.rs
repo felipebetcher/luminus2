@@ -53,6 +53,25 @@ pub enum ProofPart {
         scrutinee: Box<ProofPart>,
         motive: Box<ProofPart>,
     },
+    /// A proof by cases: the `match` on a variable, at the type `motive`,
+    /// which reads no value of it, with a branch for each constructor, in
+    /// which the variable is that constructor at the fields.
+    Cases {
+        scrutinee: Local<Unknown>,
+        motive: Box<ProofPart>,
+        branches: Vec<ProofCase>,
+    },
+}
+
+/// A branch of a proof by cases: the number of its constructor, a new
+/// variable for each field, which its parts may mention, and the steps of
+/// its proof and its value, whose places are its own.
+#[derive(Clone, Debug)]
+pub struct ProofCase {
+    pub number: u32,
+    pub fields: Vec<Local<Unknown>>,
+    pub steps: Vec<ProofStep>,
+    pub result: ProofPart,
 }
 
 /// A step: the statement `name: type_ = value`.
@@ -175,34 +194,15 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 naming.push((*local, level));
                 binders.push((variable, binder(type_)));
             }
-            let mut statements = Vec::with_capacity(steps.len());
-            let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
-                Vec::with_capacity(steps.len());
-            let mut variables = Vec::with_capacity(steps.len());
-            for step in steps {
-                let type_ = self.part(unknown, &step.type_, &naming, &variables)?;
-                let value = self.part(unknown, &step.value, &naming, &variables)?;
-                let variable = self.run.writing().builder.bind();
-                variables.push(variable);
-                names.push((variable, None));
-                statements.push(Bound::Bind {
-                    type_,
-                    mark: None,
-                    constant: false,
-                    value,
-                });
-            }
-            let result = self.part(unknown, result, &naming, &variables)?;
-            let builder = &mut self.run.writing().builder;
-            let body = if steps.is_empty() {
-                result
-            } else {
-                builder.sequence(&statements, &names, result)
-            };
+            let body = self.proof_body(unknown, steps, result, &naming)?;
             if parameters.is_empty() {
                 return Ok(body);
             }
-            Ok(builder.function(Kind::Erased, &binders, body))
+            Ok(self
+                .run
+                .writing()
+                .builder
+                .function(Kind::Erased, &binders, body))
         })();
         self.run.writing().builder.attach(detached);
         let term = written?;
@@ -211,6 +211,41 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         let type_term = quote(self, goal, Target::ScopeOf(unknown))?;
         Ok(self.bound_with_type(unknown, term, type_term))
+    }
+
+    /// The steps of a proof, each a statement of one sequence, and its
+    /// value: the value alone where there is no step.
+    fn proof_body(
+        &mut self,
+        unknown: Unknown,
+        steps: &[ProofStep],
+        result: &ProofPart,
+        naming: &[(Local<Unknown>, u32)],
+    ) -> Result<Term, Escape> {
+        let mut statements = Vec::with_capacity(steps.len());
+        let mut names: Vec<(Variable, Option<luminus_terms::Name>)> =
+            Vec::with_capacity(steps.len());
+        let mut variables = Vec::with_capacity(steps.len());
+        for step in steps {
+            let type_ = self.part(unknown, &step.type_, naming, &variables)?;
+            let value = self.part(unknown, &step.value, naming, &variables)?;
+            let variable = self.run.writing().builder.bind();
+            variables.push(variable);
+            names.push((variable, None));
+            statements.push(Bound::Bind {
+                type_,
+                mark: None,
+                constant: false,
+                value,
+            });
+        }
+        let result = self.part(unknown, result, naming, &variables)?;
+        let builder = &mut self.run.writing().builder;
+        Ok(if steps.is_empty() {
+            result
+        } else {
+            builder.sequence(&statements, &names, result)
+        })
     }
 
     /// A part written where the builder stands, each local of `naming`
@@ -280,6 +315,47 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             ProofPart::TupleType { binders } => {
                 let (binders, _) = self.part_binders(unknown, binders, naming, steps)?;
                 Ok(self.run.writing().builder.tuple_type(&binders))
+            }
+            ProofPart::Cases {
+                scrutinee,
+                motive,
+                branches,
+            } => {
+                let scrutinee = self.part(
+                    unknown,
+                    &ProofPart::Value(Value::Local(*scrutinee)),
+                    naming,
+                    steps,
+                )?;
+                let variable = self.run.writing().builder.bind();
+                let motive = self.part(unknown, motive, naming, steps)?;
+                let motive = self
+                    .run
+                    .writing()
+                    .builder
+                    .branch(&[(variable, None)], motive);
+                let mut written = Vec::with_capacity(branches.len());
+                for case in branches {
+                    let mut naming = naming.to_vec();
+                    let mut fields = Vec::with_capacity(case.fields.len());
+                    for local in &case.fields {
+                        let variable = self.run.writing().builder.bind();
+                        let level = self.run.writing().builder.depth() - 1;
+                        naming.push((*local, level));
+                        fields.push((variable, None));
+                    }
+                    // The steps of a branch are its own.
+                    let body = self.nested(|check| {
+                        check.proof_body(unknown, &case.steps, &case.result, &naming)
+                    })?;
+                    let branch = self.run.writing().builder.branch(&fields, body);
+                    written.push((case.number, branch));
+                }
+                Ok(self
+                    .run
+                    .writing()
+                    .builder
+                    .match_(scrutinee, motive, &written, None))
             }
             ProofPart::NoBranch { scrutinee, motive } => {
                 let scrutinee = self.part(unknown, scrutinee, naming, steps)?;

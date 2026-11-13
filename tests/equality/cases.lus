@@ -1,0 +1,24 @@
+// A refutation that waits on a `match` on a variable of a `type` with no
+// index is decided by cases: one branch for each constructor.
+
+Color = type { Red, Green, Blue };
+
+flip = function (c: Color) -> Color {
+    match c {
+        .Red { .Green }
+        .Green { .Blue }
+        .Blue { .Red }
+    }
+};
+
+// No color is its own flip: each case refutes the equation.
+not_fixed = function (c: Color, h: Equal(flip(c), c)) -> Empty { _ };
+
+// The same as a difference.
+differs = function (c: Color) -> Not(Equal(flip(c), c)) { _ };
+
+// Two variables: cases inside cases.
+pair = function (c: Color, d: Color, h: Equal(flip(c), c), k: Equal(flip(d), d)) -> Empty { _ };
+
+// A goal that holds in no case is still refused.
+fixed = function (c: Color, h: Equal(flip(flip(flip(c))), c)) -> Empty { _ }; //~ ERROR LUS3001
