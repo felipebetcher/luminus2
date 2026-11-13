@@ -62,10 +62,15 @@ pub(crate) struct LocalMember<'s> {
 }
 
 /// Whether a function written in a body is a member of its own: it has a
-/// key.
+/// key. A function type with a key binder is a type, and no member.
 pub(crate) fn has_key(check: &Ck<'_>, node: Node) -> bool {
     let statement = check.run().statement;
-    let Expression::Function { binders, .. } = statement.expression(node) else {
+    let Expression::Function {
+        binders,
+        body: Some(_),
+        ..
+    } = statement.expression(node)
+    else {
         return false;
     };
     binders
