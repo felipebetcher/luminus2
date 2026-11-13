@@ -350,7 +350,21 @@ so.
 **Left, and where:** the order of measures and `nodes(x)` to phase 21
 (`phases.md`); part D2 and D3 to phase 23.
 
+**The midpoint of two words**, `lower + { upper - lower } / 2` under
+`lower < upper`, the step of every binary search (`tests/arithmetic/
+midpoint.lus`). Three holes were decided where nothing was known yet:
+- a goal that meets an unknown was read as no goal and decided again only
+  when the definition ended, where its scope was gone;
+- a local whose value is a statement reserved in front, still an
+  unknown, was written into the decided term as that unknown, which the
+  kernel cannot read (LUS9003);
+- the equation of a sum, the field of the statement reserved in front of
+  it, stood as a hypothesis of the sum's own `fits`: its proof is still an
+  unknown, which becomes the call that holds the hole (a wrong program
+  was refuted, and the kernel refused the term).
+Each now waits on the unknown, with the hypotheses of its scope, and is
+decided again back where it stood. `array_list.lus` 617 and `rounding.lus`
+5420 and 5443 pass too.
+
 **Met, not owed here:** `rationals.lus` 630 (`absurd()` under `x !=
-.Zero`) waits for decided equality (phase 19). The midpoint of two words,
-`lower + { upper - lower } / 2` under `lower < upper`, is LUS3001 outside
-any loop.
+.Zero`) waits for decided equality (phase 19).
