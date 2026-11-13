@@ -829,6 +829,17 @@ fn arithmetic<'s>(
         (None, Spelling::Function(block, member)) => {
             return function_called(check, node, block, member, left, right);
         }
+        (None, Spelling::Operator(_))
+            if matches!(domain, Domain::Part(_)) && operation == Operation::Quotient =>
+        {
+            return Err(check.run_mut().error(
+                Code::PartDivided,
+                at_node(node),
+                Message::new(
+                    "a part has no quotient: `m/n` is one literal only where it is a whole operand, and the operators around it group as usual; write `p * { 1/2 }`",
+                ),
+            ));
+        }
         (None, Spelling::Operator(_)) => {
             return Err(check.run_mut().error(
                 Code::TypeMismatch,

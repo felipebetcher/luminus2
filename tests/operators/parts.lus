@@ -25,6 +25,11 @@ untied = ghost function () -> Natural { left = 4/2; 2 };
 tied_by_an_equation = ghost function ()
     -> Equal(left = { half = 1/2; half }, right = part_half(1), T = Part) { _ };
 
+// `m/n` is one literal where it is a whole operand; around it the
+// operators group as usual, and a part has no quotient.
+halved = function (p: Part) -> Part { p * { 1/2 } };
+grouped_left = function (p: Part) -> Part { p * 1/2 }; //~ ERROR LUS2058
+
 // The table gives a part nothing else.
 difference = function (p: Part, q: Part) -> Part { p - q }; //~ ERROR LUS2001
 

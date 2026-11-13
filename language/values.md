@@ -215,10 +215,13 @@ A number right after a `.` is never a fraction: `pair.0.1` is a path.
 
 **Parts.** Where a `Part` is expected, `1` and `m/n` with `m` and `n` not zero
 are literals; `m/n` is one literal, no operator, so it stands in a type
-([Cells and paths](memory.md)). A zero in either place is LUS2039. Where
-nothing runs and nothing is expected, `m/n` waits: it is a `Part` where
-anything ties it to one by the end of its definition, and the quotient of two
-`Natural` otherwise. In code that runs it is `/` of two literals.
+([Cells and paths](memory.md)). It is one literal where it stands as a whole
+operand, and the operators around it group as usual: `p * 1/2` is `(p * 1) /
+2`, and a part divided is LUS2058, so the product is written `p * { 1/2 }`.
+A zero in either place is LUS2039. Where nothing runs and nothing is
+expected, `m/n` waits: it is a `Part` where anything ties it to one by the end
+of its definition, and the quotient of two `Natural` otherwise. In code that
+runs it is `/` of two literals.
 
 **Strings.** A string literal is a `Pointer(Text)`: the address of its bytes,
 ending in a zero byte, in read-only static data. In an erased position it is
