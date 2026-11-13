@@ -312,3 +312,52 @@ fn equations_with_no_whole_point_are_refuted_and_those_with_one_are_not() {
         ..Problem::default()
     });
 }
+
+#[test]
+fn an_unbounded_strip_with_no_whole_point_is_refuted() {
+    // Unbounded along (1, 1, 1), with no equation and each fact divided
+    // by its gcd already: branch and bound on the unknowns never ends.
+    let problem = Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, -3), (1, 2), (2, 1)]),
+            form(0, &[(1, 1), (2, -1)]),
+            form(1, &[(0, 2), (1, -3), (2, 1)]),
+        ],
+        differences: Vec::new(),
+        guarded: Vec::new(),
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn an_unbounded_problem_with_a_whole_point_gives_one() {
+    // `3x - 3y + 2z >= 1` and `x - y <= 0`: unbounded every way the
+    // first leaves open, and fractional where the simplex stops.
+    let problem = Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, 3), (1, -3), (2, 2)]),
+            form(0, &[(0, -1), (1, 1)]),
+            form(-1, &[(0, 2), (1, 2), (2, -3)]),
+        ],
+        differences: Vec::new(),
+        guarded: Vec::new(),
+    };
+    holds(&problem);
+}
+
+#[test]
+fn a_slab_between_two_parallel_facts_with_no_whole_point_is_refuted() {
+    // `1 <= 2x - 2y + 4z <= 1` over three unbounded unknowns.
+    let problem = Problem {
+        unknowns: 3,
+        facts: vec![
+            form(-1, &[(0, 2), (1, -2), (2, 4)]),
+            form(1, &[(0, -2), (1, 2), (2, -4)]),
+        ],
+        differences: Vec::new(),
+        guarded: Vec::new(),
+    };
+    refuted(&problem);
+}

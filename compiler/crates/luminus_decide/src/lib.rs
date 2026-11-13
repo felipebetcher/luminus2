@@ -3,6 +3,7 @@
 //! arithmetic). It reads no term: the kernel reads the goal and its
 //! hypotheses into the problem, and checks the certificate.
 
+mod bounded;
 mod search;
 mod simplex;
 

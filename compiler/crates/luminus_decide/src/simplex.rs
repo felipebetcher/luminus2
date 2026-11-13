@@ -40,9 +40,13 @@ struct Bound {
     reason: Reason,
 }
 
-/// A variable whose two bounds are one value: its form over the
-/// unknowns, that value, and the facts of its lower and upper bound.
-pub(crate) type Equation = (Vec<(u32, Integer)>, Integer, Reason, Reason);
+/// A variable with a bound in force: its form over the unknowns, whole
+/// coefficients with no common factor, and which of its bounds are.
+pub(crate) struct Bounded {
+    pub(crate) form: Vec<(u32, Integer)>,
+    pub(crate) lower: bool,
+    pub(crate) upper: bool,
+}
 
 /// A bound set, and the one it replaced.
 struct Trail {
@@ -195,30 +199,32 @@ impl Tableau {
         Some((variable, factor))
     }
 
-    /// Each variable whose two bounds are one value: its form over the
-    /// unknowns, that value, and the facts of its lower and its upper
-    /// bound. O(the variables).
-    pub(crate) fn equalities(&self) -> Vec<Equation> {
+    /// The bounds in force: for each variable that has one, its form over
+    /// the unknowns and which bounds it has. These are the facts in hand,
+    /// each divided by the gcd of its coefficients. O(the variables).
+    pub(crate) fn bounds(&self) -> Vec<Bounded> {
         let mut found = Vec::new();
         for variable in 0..self.values.len() {
-            let (Some(lower), Some(upper)) = (&self.lower[variable], &self.upper[variable]) else {
-                continue;
-            };
-            if lower.value != upper.value {
+            let (lower, upper) = (&self.lower[variable], &self.upper[variable]);
+            if lower.is_none() && upper.is_none() {
                 continue;
             }
             let form = match variable.checked_sub(self.unknowns) {
                 Some(slack) => self.slack_forms[slack].clone(),
                 None => vec![(variable as u32, Integer::ONE)],
             };
-            found.push((
+            found.push(Bounded {
                 form,
-                lower.value.clone(),
-                lower.reason.clone(),
-                upper.reason.clone(),
-            ));
+                lower: lower.is_some(),
+                upper: upper.is_some(),
+            });
         }
         found
+    }
+
+    /// Whether an unknown has an upper bound in force.
+    pub(crate) fn bounded_above(&self, unknown: u32) -> bool {
+        self.upper[unknown as usize].is_some()
     }
 
     /// Asserts a fact, which `reason` names: a bound on the variable of
