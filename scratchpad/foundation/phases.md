@@ -109,14 +109,16 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
-    - The rational sort and `Part` (part D): its design is in
-      `phase-18.md`.
+    - `Part` and `Rational` read by rule (parts D2 and D3), which wait for
+      the ratio lemmas of `memory.lus` to be admitted: they need a path
+      refined as it stands (phase 23). The rational sort and strict facts
+      are built (D1); the design is in `phase-18.md`.
     - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
       checker writes, whose calls owe `m' < m`, a decided hole.
     - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
       goal fails, and it is the library's: `b + borrow` can overflow at
-      `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008: it
-      reads equations of products of four factors.
+      `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008 where
+      its goal follows linearly over products of four factors.
 
 19. Decided equality, equal types, no size. `proofs.md`.
 

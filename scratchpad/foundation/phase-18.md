@@ -233,3 +233,35 @@ constructors `.Zero`, `.Positive(p)` and `.Negative(p)` over the parts,
 and checked by the reading at those constructors as the integer ones
 are. `memory.lus`, which `Part` lives in, is read only in part today, so
 part D starts by making `Part` and its lemmas checked there.
+
+## What is left, and what blocks it
+
+**Part D2 and D3: blocked by phase 23.** The statements of `Part`'s
+functions rest on its ratio lemmas (`part_fraction_keeps_ratio`,
+`above_of_keeps_ratio`, `memory.lus` 342 and 410), which are refused: in
+the `.Successor(r)` branch of `match natural_total_remainder(t, b)`, the
+hypothesis `known.below: natural_total_remainder(t, b) < b` is given
+where `.Successor(r) < b` is asked. That is a path refined as it stands,
+which phase 23 owes. D1 is built: the rational sort, strict facts, the
+certificate and the search read them, with tests of `luminus_decide`
+whose certificates the kernel checks. What D2 adds on it is the design
+above: `Part` atoms as rationals above zero, `part_sum`, `part_half`,
+`part_product` and the two orders read by rule, each stated with the
+lemmas and checked by the shape of their types.
+
+**The inferred measure (LUS5005): not built.** A definition whose calls
+are not structural is given a fuel binder by the checker, `fuel:
+Accessible(Less, m) = every_natural_is_accessible()` for the first
+candidate measure `m` of `values.md`, How it ends, that goes down at every
+call; a call from outside leaves it out, and each call of the cycle
+passes `fuel.below(p)`, `p` a decided `m' < m` under the hypotheses where
+the call stands. A loop binds the fuel as a written variable, written
+each turn before it calls. Where no candidate goes down, LUS5005 with the
+counterexample of the best. It touches the call rule (the binder left
+out), the walk of a definition (the binder added), termination (the
+fuel is then the structural list) and `loops.rs`.
+
+**`rationals.lus` 862 (LUS3008).** Its goal follows linearly over the
+monomials of four factors from `scaled`, `left` and `right`; that it is
+not decided says a hypothesis is read otherwise than it should be, not
+that a product is missing. Not looked at further.
