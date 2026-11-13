@@ -295,6 +295,18 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
             // A walk taken up may solve what wakes the next, which is
             // then taken up inside it.
             Waits::Walk(_) => check.nested(|check| take_up(check, kept, false))?,
+            Waits::Decision(hole) => {
+                check.run_mut().waiting[kept as usize].what = Waits::Done;
+                let entry = &check.run().unknowns[hole.index()];
+                if !entry.dead
+                    && check.run().writer.solution(hole).is_none()
+                    && let Some(type_) = entry.type_
+                {
+                    let (at, refined) = (entry.place.at, entry.refined);
+                    let asked = crate::decided::Asked::Waiting;
+                    check.nested(|check| decided_here(check, hole, type_, at, refined, asked))?;
+                }
+            }
         }
     }
     Ok(())
@@ -421,7 +433,8 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
     }
     if at_last {
-        if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
+        let asked = crate::decided::Asked::Last;
+        if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
             return drain(check);
         }
         return Ok(());
@@ -430,7 +443,8 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     {
         return drain(check);
     }
-    if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
+    let asked = crate::decided::Asked::Waiting;
+    if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
         return drain(check);
     }
     let (owed, code) = match role {
@@ -487,9 +501,10 @@ fn decided_here(
     type_: Value<Unknown>,
     at: At,
     refined: Option<luminus_kernel::Refinement<Unknown>>,
+    asked: crate::decided::Asked,
 ) -> Elab<bool> {
     let from = stand_under(check, refined);
-    let answer = crate::decided::decided(check, unknown, type_, at, false);
+    let answer = crate::decided::decided(check, unknown, type_, at, asked);
     stand_under(check, from);
     Ok(matches!(answer?, crate::decided::Decided::Filled))
 }
@@ -694,7 +709,8 @@ pub(crate) fn settle_hypotheses(check: &mut Ck<'_>, since: Since) -> Elab<()> {
             drain(check)?;
             continue;
         }
-        if decides(&role) && decided_here(check, unknown, type_, at, refined)? {
+        let asked = crate::decided::Asked::Waiting;
+        if decides(&role) && decided_here(check, unknown, type_, at, refined, asked)? {
             drain(check)?;
         }
     }

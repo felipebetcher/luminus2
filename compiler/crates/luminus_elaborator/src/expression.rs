@@ -3714,7 +3714,13 @@ fn decided_equation(
         let typed = check.written_typed(goal)?;
         let expected = check.as_expected(&typed)?;
         let (unknown, hole) = unknown_at(check, expected, at_node(node), Role::Made)?;
-        let decided = crate::decided::decided(check, unknown, goal, at_node(node), true)?;
+        let decided = crate::decided::decided(
+            check,
+            unknown,
+            goal,
+            at_node(node),
+            crate::decided::Asked::Quietly,
+        )?;
         Ok::<_, Stop>((decided, hole))
     })();
     match made {

@@ -275,6 +275,9 @@ pub(crate) enum Waits<'s> {
     /// The kind of a function type, asked again once a class it reads
     /// is known.
     Kind(KindQuestion<Unknown>),
+    /// A hole of decided arithmetic, decided again once a hypothesis of
+    /// its scope can be read (`decided.rs`, `Asked::Waiting`).
+    Decision(Unknown),
     /// Nothing: it was answered, or taken up.
     Done,
 }
@@ -359,6 +362,9 @@ pub(crate) struct Elaboration<'s> {
     /// at those made since it began, and takes them off.
     pub(crate) unsettled: Vec<u32>,
     pub(crate) unsettled_walks: Vec<u32>,
+    /// Each hole of decided arithmetic that waits on a hypothesis of its
+    /// scope, with what it is decided again from (`decided.rs`, `Kept`).
+    pub(crate) kept_decisions: HashMap<Unknown, crate::decided::Kept, WordBuildHasher>,
     /// Where the binders of the function type whose result is written
     /// next start in the scope: a bare name of that result names one.
     pub(crate) result_parameters: Option<usize>,
@@ -521,6 +527,7 @@ impl<'s> Elaboration<'s> {
             unknowns: Vec::new(),
             unsettled: Vec::new(),
             unsettled_walks: Vec::new(),
+            kept_decisions: HashMap::default(),
             result_parameters: None,
             signature_holes: Vec::new(),
             waiting: Vec::new(),
@@ -593,6 +600,7 @@ impl<'s> Elaboration<'s> {
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unsettled.clear();
         self.unsettled_walks.clear();
+        self.kept_decisions.clear();
         self.statements_open.clear();
         self.result_parameters = None;
         self.signature_holes.clear();

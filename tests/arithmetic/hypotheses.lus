@@ -62,3 +62,37 @@ bound = function (a: Natural) -> Natural {
     above: a < b = _;
     b
 };
+
+// `x` of `same` is fixed by comparing two calls of `IntegerLessOrEqual`,
+// which waits to the end of the definition, so the type of `whole` holds
+// an unknown until then.
+same = function (x: Integer = _, least: 0 <= x) -> Integer.NonNegative(magnitude(x)) == x {
+    match x {
+        .NonNegative(a) { .Reflexivity }
+        .Negative(p) { absurd() }
+    }
+};
+
+// A proof that holds an unknown not solved yet stays a hypothesis where
+// its type holds none: `left` and `right` are read, though their proofs
+// wait on `x` of `same`, and the goal follows from them and `scaled`.
+proof_waits = function (
+    a: Integer, b: Integer, t: Integer, m: Natural, n: Natural, k: Natural,
+    above: 0 <= t,
+    scaled: a * .NonNegative(n) * .NonNegative(magnitude(t) * k) <= b * .NonNegative(m) * .NonNegative(magnitude(t) * k),
+) -> Unit {
+    whole = same(above);
+    factor = congruence(function (u) { u * Integer.NonNegative(k) }, whole);
+    left: a * .NonNegative(n) * { Integer.NonNegative(magnitude(t)) * .NonNegative(k) } == a * .NonNegative(n) * { t * .NonNegative(k) } = congruence(function (v) { a * .NonNegative(n) * v }, factor);
+    right: b * .NonNegative(m) * { Integer.NonNegative(magnitude(t)) * .NonNegative(k) } == b * .NonNegative(m) * { t * .NonNegative(k) } = congruence(function (v) { b * .NonNegative(m) * v }, factor);
+    crossed: a * t * .NonNegative(n * k) <= b * t * .NonNegative(m * k) = _;
+    .()
+};
+
+// A hole whose hypotheses wait on an unknown is decided with them once it
+// is solved.
+type_waits = function (t: Integer, above: 0 <= t) -> Unit {
+    whole = same(above);
+    shifted: Integer.NonNegative(magnitude(t)) + 1 == t + 1 = _;
+    .()
+};

@@ -41,6 +41,9 @@ use crate::rules::value::{
 pub(crate) enum Met<U> {
     Local(Local<U>),
     Global(Global),
+    /// An unknown with no solution: the walk goes on past it, and the
+    /// value waits on it.
+    Unknown(U),
 }
 
 /// How a value mentions what is looked for.
@@ -180,12 +183,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ))
     }
 
-    /// An unknown with no solution that a value holds, at any depth, as
-    /// written; none where it holds none.
-    pub(crate) fn unknown_held(
+    /// Whether a value holds `unknown`, with no solution, at any depth,
+    /// as written: through the solutions of the unknowns it holds, which
+    /// the walk reads in their place.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn holds_this_unknown(
         &mut self,
         value: Value<R::Unknown>,
-    ) -> Result<Option<R::Unknown>, Wrong> {
+        unknown: R::Unknown,
+    ) -> Result<bool, Wrong> {
+        let mut held = false;
+        let mut sought = |found: Met<R::Unknown>| {
+            held |= matches!(found, Met::Unknown(met) if met == unknown);
+            false
+        };
+        let mut walk = Walk::new(&mut sought);
+        self.mentions(&mut walk, value, false)?;
+        Ok(held)
+    }
+
+    /// An unknown with no solution that a value holds, at any depth, as
+    /// written; none where it holds none.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn unknown_held(&mut self, value: Value<R::Unknown>) -> Result<Option<R::Unknown>, Wrong> {
         let mut sought = |_: Met<R::Unknown>| false;
         let mut walk = Walk::new(&mut sought);
         Ok(match self.mentions(&mut walk, value, false)? {
@@ -233,9 +259,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.nested(|check| match value {
             Value::Sort(..) | Value::Suspended(_) => Ok(Mentions::No),
             Value::Local(local) => check.mentions_local(walk, local, under_constructors),
-            Value::Unknown(flexible) => Ok(Mentions::Waits(
-                check.state.region.flexibles[flexible.0].unknown,
-            )),
+            Value::Unknown(flexible) => {
+                let unknown = check.state.region.flexibles[flexible.0].unknown;
+                (walk.sought)(Met::Unknown(unknown));
+                Ok(Mentions::Waits(unknown))
+            }
             Value::Rigid(rigid) => {
                 let rigid = check.state.region.rigids[rigid.0];
                 if (walk.sought)(Met::Global(rigid.global)) {
@@ -314,7 +342,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     None => match node.head {
                         Head::Local(local) => check.mentions_local(walk, local, false)?,
                         Head::Unknown(flexible) => {
-                            Mentions::Waits(check.state.region.flexibles[flexible.0].unknown)
+                            let unknown = check.state.region.flexibles[flexible.0].unknown;
+                            (walk.sought)(Met::Unknown(unknown));
+                            Mentions::Waits(unknown)
                         }
                         Head::Definition { global, .. } => {
                             if (walk.sought)(Met::Global(global)) {

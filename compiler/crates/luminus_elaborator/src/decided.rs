@@ -16,6 +16,13 @@
 //! where the
 //! search spends its budget, LUS9002.
 //!
+//! A hypothesis whose type holds an unknown not solved yet says nothing,
+//! so a goal that does not hold then is no answer yet: the hole keeps the
+//! hypotheses of its scope and where it stood, and waits on the unknown
+//! as a comparison does (`Kept`, `Waits::Decision`). A comparison may be
+//! kept to the end of the definition, as one of two calls of a
+//! definition, so the unknown may be solved only then.
+//!
 //! Time: the reading of the goal and of every hypothesis in scope, the
 //! search, then the reading and the search again over what was used.
 //! Space: the problem.
@@ -43,37 +50,94 @@ pub(crate) enum Decided {
     NotAGoal,
 }
 
-/// Decides the goal an unknown stands for, where its type is one.
-/// `quiet` says a goal that does not hold is no error: whoever asked
-/// looks elsewhere, and the unknown stays open.
+/// What a goal that does not hold gives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// No error: whoever asked looks elsewhere, and the unknown stays
+    /// open.
+    Quietly,
+    /// An error, but where a hypothesis was not read because its type
+    /// holds an unknown not solved yet: the hole then keeps the
+    /// hypotheses of its scope and waits on that unknown, and is decided
+    /// again with them once it is solved, or when the definition ends.
+    Waiting,
+    /// An error: the definition ends, and nothing will be solved.
+    Last,
+}
+
+/// A hole that waits on a hypothesis of its scope, with what it is
+/// decided again from: the hypotheses of its scope, read where it stood,
+/// and where that was, to stand there again and write its term.
+#[derive(Clone)]
+pub(crate) struct Kept {
+    hypotheses: std::rc::Rc<[(Value<Unknown>, Value<Unknown>)]>,
+    scope: Option<u32>,
+    environment: luminus_kernel::Environment,
+    self_value: Option<luminus_terms::Member>,
+    self_type: Option<luminus_terms::Member>,
+    aliases: u32,
+}
+
+/// Decides the goal an unknown stands for, where its type is one, from
+/// the hypotheses of its scope: where it waited, those it kept, back
+/// where it stood; else those in scope now.
 pub(crate) fn decided(
     check: &mut Ck<'_>,
     unknown: Unknown,
     goal: Value<Unknown>,
     at: At,
-    quiet: bool,
+    asked: Asked,
 ) -> Elab<Decided> {
-    if let Some(decided) = lexicographic(check, unknown, goal, at, quiet)? {
+    let Some(kept) = check.run().kept_decisions.get(&unknown).cloned() else {
+        return decided_in(check, unknown, goal, at, asked, None);
+    };
+    let there = crate::elaboration::Surroundings {
+        scope: kept.scope,
+        depth: check.run().writer.unknown_depth(unknown),
+        environment: kept.environment,
+        self_value: kept.self_value,
+        self_type: kept.self_type,
+        aliases: kept.aliases,
+        parts: crate::elaboration::Parts::Apart,
+    };
+    crate::elaboration::elsewhere(check, there, |check| {
+        decided_in(check, unknown, goal, at, asked, Some(&kept.hypotheses))
+    })
+}
+
+fn decided_in(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    goal: Value<Unknown>,
+    at: At,
+    asked: Asked,
+    kept: Option<&[(Value<Unknown>, Value<Unknown>)]>,
+) -> Elab<Decided> {
+    if let Some(decided) = lexicographic(check, unknown, goal, at, asked)? {
         return Ok(decided);
     }
     if !check.is_decided_goal(goal)? {
         return Ok(Decided::NotAGoal);
     }
-    let hypotheses = crate::unify::hypotheses_in_scope(check)?;
-    match decided_from(check, unknown, goal, at, quiet, &hypotheses)? {
+    let hypotheses = match kept {
+        Some(kept) => kept.to_vec(),
+        None => crate::unify::hypotheses_in_scope(check)?,
+    };
+    match decided_from(check, unknown, goal, at, asked, &hypotheses)? {
         // A hypothesis whose proof holds this very hole, as the name a
         // statement binds to it, cannot stand in its term: the hole is
-        // decided again with every proof that holds an unknown not
-        // solved yet set aside.
+        // decided again with those set aside. A proof that holds another
+        // unknown stays: once the hole is solved, that unknown cannot be
+        // solved to a value that holds the hole, which would hold itself.
         Err(Escape::Occurs) => {
             let mut kept = Vec::with_capacity(hypotheses.len());
             for (value, type_) in hypotheses {
-                if !check.holds_unknown(value)? {
+                if !check.holds_this_unknown(value, unknown)? {
                     kept.push((value, type_));
                 }
             }
             Ok(
-                match decided_from(check, unknown, goal, at, quiet, &kept)? {
+                match decided_from(check, unknown, goal, at, asked, &kept)? {
                     Ok(decided) => decided,
                     Err(_) => Decided::NotAGoal,
                 },
@@ -95,7 +159,7 @@ fn lexicographic(
     unknown: Unknown,
     goal: Value<Unknown>,
     at: At,
-    quiet: bool,
+    asked: Asked,
 ) -> Elab<Option<Decided>> {
     let Some((block, member)) = check
         .run_mut()
@@ -131,9 +195,13 @@ fn lexicographic(
                 Err(_) => return Ok(None),
             };
             made.push(field);
+            // A field is decided from the hypotheses of the hole.
+            if let Some(kept) = check.run().kept_decisions.get(&unknown).cloned() {
+                check.run_mut().kept_decisions.insert(field, kept);
+            }
             // A `Lexicographic` of more measures nests one in another: a
             // level of the stack for each.
-            let answer = check.nested(|check| decided(check, field, type_, at, true))?;
+            let answer = check.nested(|check| decided(check, field, type_, at, Asked::Quietly))?;
             if !matches!(answer, Decided::Filled) {
                 holds = false;
                 break;
@@ -158,8 +226,17 @@ fn lexicographic(
             check.run_mut().unknowns[field.index()].dead = true;
         }
     }
-    if quiet {
+    if asked == Asked::Quietly {
         return Ok(Some(Decided::NotAGoal));
+    }
+    if asked == Asked::Waiting {
+        let hypotheses = match check.run().kept_decisions.get(&unknown) {
+            Some(kept) => kept.hypotheses.to_vec(),
+            None => crate::unify::hypotheses_in_scope(check)?,
+        };
+        if waits(check, unknown, &hypotheses, at)? {
+            return Ok(Some(Decided::NotAGoal));
+        }
     }
     Err(check.run_mut().error(
         Code::ArithmeticHoleFails,
@@ -177,9 +254,12 @@ fn decided_from(
     unknown: Unknown,
     goal: Value<Unknown>,
     at: At,
-    quiet: bool,
+    asked: Asked,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Result<Decided, Escape>> {
+    // The hypotheses of the scope, before what the checker makes of
+    // them: what a hole that waits keeps.
+    let scope = hypotheses;
     // What the checker makes of the equalities of fixed integers in
     // scope, after them.
     let mut hypotheses = hypotheses.to_vec();
@@ -226,7 +306,10 @@ fn decided_from(
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
-        Answer::Holds(_) | Answer::Stopped if quiet => Ok(Ok(Decided::NotAGoal)),
+        Answer::Holds(_) | Answer::Stopped if asked == Asked::Quietly => Ok(Ok(Decided::NotAGoal)),
+        Answer::Holds(_) if asked == Asked::Waiting && waits(check, unknown, scope, at)? => {
+            Ok(Ok(Decided::NotAGoal))
+        }
         Answer::Holds(values) => {
             let undecided = products_broken(&reading, &values);
             let shown = shown(check, &reading, &values);
@@ -255,6 +338,55 @@ fn decided_from(
             ),
         )),
     }
+}
+
+/// Whether a hole that does not hold waits, and makes it wait where it
+/// does: where the type of a hypothesis of its scope holds an unknown not
+/// solved yet, which the reading reads nothing of, the hole keeps those
+/// hypotheses and is decided again once that unknown is solved
+/// (`unify.rs`, `drain`), or when the definition ends. O(the hypotheses),
+/// asked only of a goal that does not hold.
+fn waits(
+    check: &mut Ck<'_>,
+    hole: Unknown,
+    hypotheses: &[(Value<Unknown>, Value<Unknown>)],
+    at: At,
+) -> Elab<bool> {
+    let mut on = None;
+    for (_, type_) in hypotheses {
+        if let Some(held) = check.unknown_held(*type_)?
+            && held != hole
+        {
+            on = Some(held);
+            break;
+        }
+    }
+    let Some(on) = on else {
+        return Ok(false);
+    };
+    let run = check.run_mut();
+    if !run.kept_decisions.contains_key(&hole) {
+        let kept = Kept {
+            hypotheses: hypotheses.into(),
+            scope: run.here(),
+            environment: run.writer.environment_now(),
+            self_value: run.self_value,
+            self_type: run.self_type,
+            aliases: run.aliases,
+        };
+        run.kept_decisions.insert(hole, kept);
+    }
+    let place = run.place(at);
+    let refined = run.refined;
+    run.waiting.push(crate::elaboration::Waiting {
+        what: crate::elaboration::Waits::Decision(hole),
+        place,
+        refined,
+        next: None,
+    });
+    let kept = run.waiting.len() as u32 - 1;
+    run.wait(on, kept);
+    Ok(true)
 }
 
 /// The built-in facts of the numbers of fixed integers a reading met as
