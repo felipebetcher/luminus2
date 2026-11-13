@@ -1,0 +1,18 @@
+// A `Lexicographic` goal is decided as its two cases (proofs.md, Decided
+// arithmetic, Goals): the first part goes down, or it stays and the second
+// goes down.
+
+first_down = function (a: Natural, b: Natural, c: Natural, d: Natural, less: a < c)
+    -> Lexicographic(function (x: Natural, y: Natural) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = c, second = d)) {
+    _
+};
+
+second_down = function (a: Natural, b: Natural, d: Natural, less: b < d)
+    -> Lexicographic(function (x: Natural, y: Natural) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = a, second = d)) {
+    _
+};
+
+neither = function (a: Natural, b: Natural, c: Natural, d: Natural)
+    -> Lexicographic(function (x: Natural, y: Natural) -> ghost Type { x < y }, function (x: Natural, y: Natural) -> ghost Type { x < y }, (first = a, second = b), (first = c, second = d)) {
+    _ //~ ERROR LUS3001
+};

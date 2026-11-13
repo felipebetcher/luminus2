@@ -53,6 +53,9 @@ pub(crate) fn decided(
     at: At,
     quiet: bool,
 ) -> Elab<Decided> {
+    if let Some(decided) = lexicographic(check, unknown, goal, at, quiet)? {
+        return Ok(decided);
+    }
     if !check.is_decided_goal(goal)? {
         return Ok(Decided::NotAGoal);
     }
@@ -79,6 +82,89 @@ pub(crate) fn decided(
         Err(_) => Ok(Decided::NotAGoal),
         Ok(decided) => Ok(decided),
     }
+}
+
+/// A `Lexicographic` goal, decided as its two cases (`language/proofs.md`,
+/// Decided arithmetic, Goals): `.LexicographicFirst` of a decided hole of
+/// its first order, else `.LexicographicSecond` of a decided equality of
+/// the first parts and a decided hole of the second order. Each field is a
+/// new unknown the stage decides, and a case that does not hold is given
+/// up whole. None where the goal is no `Lexicographic`.
+fn lexicographic(
+    check: &mut Ck<'_>,
+    unknown: Unknown,
+    goal: Value<Unknown>,
+    at: At,
+    quiet: bool,
+) -> Elab<Option<Decided>> {
+    let Some((block, member)) = check
+        .run_mut()
+        .library_member(crate::library::Name::Lexicographic, None)
+    else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(goal)?;
+    let (luminus_kernel::Shape::Rigid(mentioned, Some(_)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if mentioned.member != member
+        || mentioned
+            .block
+            .is_none_or(|of| !std::sync::Arc::ptr_eq(of, block))
+    {
+        return Ok(None);
+    }
+    for (number, count) in [(0usize, 1usize), (1, 2)] {
+        let trial = crate::elaboration::attempt(check);
+        let mut fields = Vec::with_capacity(count);
+        let mut made = Vec::with_capacity(count);
+        let mut holds = true;
+        for position in 0..count {
+            let Some(at_fields) = check.constructor_fields(goal, number, &fields)? else {
+                return Ok(None);
+            };
+            let Some(&type_) = at_fields.fields.get(position) else {
+                return Ok(None);
+            };
+            let (field, typed) = match check.hole_of(type_) {
+                Ok(made) => made,
+                Err(_) => return Ok(None),
+            };
+            made.push(field);
+            if !matches!(decided(check, field, type_, at, true)?, Decided::Filled) {
+                holds = false;
+                break;
+            }
+            fields.push(check.value(&typed)?);
+        }
+        let value = match holds {
+            true => check
+                .constructor_fields(goal, number, &fields)?
+                .and_then(|at| at.value),
+            false => None,
+        };
+        if let Some(value) = value
+            && matches!(check.solve_to(unknown, value, None)?, Ok(()))
+        {
+            crate::elaboration::keep(check, trial);
+            return Ok(Some(Decided::Filled));
+        }
+        crate::elaboration::give_up(check, trial);
+        // What the case made is no hole of the program.
+        for field in made {
+            check.run_mut().unknowns[field.index()].dead = true;
+        }
+    }
+    if quiet {
+        return Ok(Some(Decided::NotAGoal));
+    }
+    Err(check.run_mut().error(
+        Code::ArithmeticHoleFails,
+        at,
+        Message::new(
+            "the goal does not follow from the hypotheses in scope: neither of its two cases does",
+        ),
+    ))
 }
 
 /// Decides a goal from hypotheses, each a value and its type; where the

@@ -702,3 +702,19 @@ public maximum = function (T: free Type = _, decidable_order: constant Decidable
         .Greater { a }
     }
 };
+
+// Two measures, the first one counting more. A pair goes down when its first
+// part does, or when the first part stays and the second goes down. The second
+// constructor carries an equation and not a repeated index, so a hole decides
+// Lexicographic as "less, or equal and less" (lang.md 3.1).
+public Lexicographic = ghost type (
+    A: Type = _,
+    B: Type = _,
+    less_a: function (small: A, big: A) -> ghost Type,
+    less_b: function (small: B, big: B) -> ghost Type,
+    small: (first: A, second: B),
+    big: (first: A, second: B),
+) {
+    public LexicographicFirst(smaller: less_a(small.first, big.first)),
+    public LexicographicSecond(same: small.first == big.first, smaller: less_b(small.second, big.second)),
+};

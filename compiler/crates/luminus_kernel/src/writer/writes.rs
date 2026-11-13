@@ -21,6 +21,13 @@ use crate::writer::quote::{
     Escape, Renaming, Target, quote, quote_closed, quote_naming, quote_renamed,
 };
 
+/// A constructor of a `type` at its arguments: the types of its fields
+/// asked, and its value where every field was given.
+pub struct ConstructorAt {
+    pub fields: Vec<Value<Unknown>>,
+    pub value: Option<Value<Unknown>>,
+}
+
 /// A run that writes the block in work: an elaborator's. What a value
 /// written back as a term reads of the scope (`quote.rs`), and what it is
 /// told of what the writer made. `Kernel::admit`'s run is none, so it has
@@ -394,6 +401,19 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         Ok((unknown, self.written_here(term, expected.type_())))
     }
 
+    /// A new unknown of a type, in the scope where the writer stands: a
+    /// hole the checker fills itself. O(1).
+    ///
+    /// # Errors
+    ///
+    /// None yet: making an unknown refuses nothing.
+    pub fn hole_of(
+        &mut self,
+        type_: Value<Unknown>,
+    ) -> Result<(Unknown, Typed<Unknown>), Refusal<Unknown>> {
+        self.hole(Expected(type_))
+    }
+
     /// The rule of a hole where a type is asked: a new unknown that is
     /// some type. O(1).
     ///
@@ -435,6 +455,77 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         }
         let arguments = self.values(values);
         self.state.applied(&self.run, member, arguments)
+    }
+
+    /// The constructors of the `type` a value is of at its arguments, where
+    /// it is one: for each, the type of each field, given the fields
+    /// before it as `fields` says, and the value of the constructor at
+    /// fields. `fields` has a value for each field of the constructor
+    /// asked; a field it has none for yet is asked with `None`.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn constructor_fields(
+        &mut self,
+        of: Value<Unknown>,
+        number: usize,
+        fields: &[Value<Unknown>],
+    ) -> Result<Option<ConstructorAt>, Wrong> {
+        let Value::Rigid(rigid) = self.weak_head(of)? else {
+            return Ok(None);
+        };
+        let former = self.state.region.rigids[rigid.0];
+        let constructors = self.state.constructors(&self.run, former.global).to_vec();
+        let Some(&member) = constructors.get(number) else {
+            return Ok(None);
+        };
+        let constructor = crate::rules::value::Global {
+            source: former.global.source,
+            member,
+        };
+        let parameters = self.state.parameters(&self.run, former.global)?;
+        let (Some(mut telescope), _) = self.fields_of(former, constructor)? else {
+            return Ok(Some(ConstructorAt {
+                fields: Vec::new(),
+                value: None,
+            }));
+        };
+        let count = telescope.count() - parameters;
+        let mut types = Vec::with_capacity(count as usize);
+        for position in 0..count as usize {
+            types.push(self.parameter(&telescope)?);
+            match fields.get(position) {
+                Some(field) => self.give(&mut telescope, *field)?,
+                None => break,
+            }
+        }
+        let value = if fields.len() == count as usize {
+            let given = former
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            let mut arguments = Vec::with_capacity((parameters + count) as usize);
+            for position in 0..parameters {
+                arguments.push(
+                    self.state
+                        .region
+                        .value(given.start + position)
+                        .ok_or(Wrong::Malformed)?,
+                );
+            }
+            arguments.extend_from_slice(fields);
+            let arguments = self.state.run_of(&arguments);
+            Some(
+                self.state
+                    .constructed(&self.run, rigid, number, arguments)?,
+            )
+        } else {
+            None
+        };
+        Ok(Some(ConstructorAt {
+            fields: types,
+            value,
+        }))
     }
 
     /// A member of another block applied to values, and its type there:

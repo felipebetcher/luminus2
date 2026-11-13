@@ -98,6 +98,7 @@ names! {
     EqualValues = "equal_values_have_equal_integers",
     // What the checker writes for a form of the language.
     Not = "Not",
+    Lexicographic = "Lexicographic",
     Replicate = "replicate",
     // The operations at each number (`operators.rs`).
     NaturalDifference = "natural_difference",
