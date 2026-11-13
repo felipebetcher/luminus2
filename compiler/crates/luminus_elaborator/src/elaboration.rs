@@ -298,8 +298,10 @@ pub(crate) enum Waits<'s> {
     Done,
 }
 
-enum Undo {
+enum Undo<'s> {
     Solved(Unknown),
+    /// A step that waited, answered since, with what it was.
+    Settled(u32, Waits<'s>),
     /// The kind an unknown stood for before it was told another.
     Kind(Unknown, Option<(Kind, bool)>),
     Woke(Unknown, Option<u32>),
@@ -395,7 +397,7 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) signature_holes: Vec<(Node, u32, Local<Unknown>)>,
     pub(crate) waiting: Vec<Waiting<'s>>,
     pub(crate) ready: Vec<u32>,
-    trail: Vec<Undo>,
+    trail: Vec<Undo<'s>>,
     attempts: u32,
 
     /// The cycles of calls of the block (`termination.rs`).
@@ -481,6 +483,10 @@ pub(crate) struct Elaboration<'s> {
     /// Each join point of the definition that has a fuel, with the
     /// position of its fuel binder.
     pub(crate) fueled: Vec<(Local<Unknown>, usize)>,
+    /// What the entry of a join point with a fuel passes, at the measure
+    /// of the values it calls with: `every_natural_is_accessible`, or the
+    /// fuel of an order of measures (`measure.rs`).
+    pub(crate) fuel_makers: Vec<(Local<Unknown>, Value<Unknown>)>,
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `hypothesis`).
     pub(crate) hypotheses: crate::unify::Hypotheses,
@@ -600,6 +606,7 @@ impl<'s> Elaboration<'s> {
             selves: Vec::new(),
             fuels: Vec::new(),
             fueled: Vec::new(),
+            fuel_makers: Vec::new(),
             hypotheses: crate::unify::Hypotheses::default(),
             dependents: crate::loops::Dependents::default(),
             kinds_least: std::collections::HashSet::default(),
@@ -664,6 +671,7 @@ impl<'s> Elaboration<'s> {
         self.selves.clear();
         self.fuels.clear();
         self.fueled.clear();
+        self.fuel_makers.clear();
         self.defining = None;
         self.block_types.clear();
     }
@@ -958,6 +966,30 @@ impl<'s> Elaboration<'s> {
         self.waiting[waiting as usize].next = entry.waiting.replace(waiting);
     }
 
+    /// Marks a step that waited as answered, and gives back what it was.
+    /// An attempt given up makes it wait again, as it takes back what the
+    /// answer solved: a step answered only inside the attempt is not
+    /// lost.
+    pub(crate) fn settle(&mut self, kept: u32) -> Waits<'s> {
+        let what = std::mem::replace(&mut self.waiting[kept as usize].what, Waits::Done);
+        if self.attempts > 0 {
+            // A walk taken up is consumed where it is taken up.
+            let again = match &what {
+                Waits::Comparison { found, expected } => Some(Waits::Comparison {
+                    found: *found,
+                    expected: *expected,
+                }),
+                Waits::Kind(question) => Some(Waits::Kind(question.clone())),
+                Waits::Decision(hole) => Some(Waits::Decision(*hole)),
+                Waits::Walk(_) | Waits::Done => None,
+            };
+            if let Some(again) = again {
+                self.trail.push(Undo::Settled(kept, again));
+            }
+        }
+        what
+    }
+
     fn undo(&mut self, attempt: &Attempt) {
         for undo in self.trail.drain(attempt.trail..).rev() {
             match undo {
@@ -975,6 +1007,7 @@ impl<'s> Elaboration<'s> {
                 }
                 Undo::Woke(unknown, waiting) => self.unknowns[unknown.index()].waiting = waiting,
                 Undo::Made(unknown) => self.unknowns[unknown.index()].dead = true,
+                Undo::Settled(kept, what) => self.waiting[kept as usize].what = what,
             }
         }
         self.ready.truncate(attempt.ready);

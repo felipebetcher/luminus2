@@ -133,6 +133,7 @@ names! {
     DecideNot = "decide_not",
     Accessible = "Accessible",
     EveryNaturalIsAccessible = "every_natural_is_accessible",
+    NaturalFirstPairsAreAccessible = "natural_first_pairs_are_accessible",
     Length = "length",
     Lexicographic = "Lexicographic",
     Replicate = "replicate",

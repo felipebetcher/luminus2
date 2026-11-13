@@ -820,6 +820,92 @@ public Lexicographic = ghost type (
     public LexicographicSecond(same: small.first == big.first, smaller: less_b(small.second, big.second)),
 };
 
+// Pairs are accessible when both parts are. Recursion is on the fuel of the
+// first part, and inside it on the fuel of the second. When the first part
+// goes down the second starts again from anywhere, which is why `all_b` covers
+// every b and not just the one at hand. `inner` calls the outer function, so
+// the outer one keeps its label. The fuel that `Accessible.(...)` builds is a lambda whose
+// body speaks of the pair above: `objective_a` and `objective_b` say that
+// neither part holds a fact of a thread, which a lambda does not capture
+// (lang.md 2.5). A call writes `_` for each, and the checker decides them.
+public lexicographic_accessible = function lexicographic_accessible(
+    A: Type = _,
+    B: Type = _,
+    less_a: function (small: A, big: A) -> ghost Type = _,
+    less_b: function (small: B, big: B) -> ghost Type = _,
+    all_b: function (b: B = _) -> Accessible(less_b, b),
+    a: A = _,
+    fuel_a: Accessible(less_a, a),
+    b: B = _,
+    fuel_b: Accessible(less_b, b),
+    objective_a: Objective(A),
+    objective_b: Objective(B),
+) -> Accessible(
+    function (small, big) { Lexicographic(less_a, less_b, small, big) },
+    (first = a, second = b),
+    T = (first: A, second: B),
+) {
+    inner = function (b: B = _, fuel_b: Accessible(less_b, b)) -> Accessible(
+        function (small, big) { Lexicographic(less_a, less_b, small, big) },
+        (first = a, second = b),
+        T = (first: A, second: B),
+    ) {
+        // `y`, the pair below, is implicit: bound by name, to take it apart.
+        // The indices of `smaller` then speak of its two parts.
+        .(function (smaller, y = pair) {
+            (first, second) = pair;
+            match smaller {
+                .LexicographicFirst(down) {
+                    lexicographic_accessible(all_b, fuel_a.below(down), all_b(), _, _)
+                }
+                .LexicographicSecond(same, down) {
+                    .Reflexivity = same;
+                    self(fuel_b.below(down))
+                }
+            }
+        })
+    };
+    inner(fuel_b)
+};
+
+// What starts a fuel over two measures: lexicographic_pairs_are_accessible(wf_nat, wf_nat, _, _). The
+// checker decides `objective_a` and `objective_b` at the type of each measure.
+public lexicographic_pairs_are_accessible = function (
+    A: Type = _,
+    B: Type = _,
+    less_a: function (small: A, big: A) -> ghost Type = _,
+    less_b: function (small: B, big: B) -> ghost Type = _,
+    all_a: function (a: A = _) -> Accessible(less_a, a),
+    all_b: function (b: B = _) -> Accessible(less_b, b),
+    objective_a: Objective(A),
+    objective_b: Objective(B),
+    pair: (first: A, second: B),
+) -> Accessible(function (small, big) { Lexicographic(less_a, less_b, small, big) }, pair) {
+    (first, second) = pair;
+    lexicographic_accessible(all_b, all_a(), all_b(), objective_a, objective_b)
+};
+
+// What makes every measure of an order accessible, a Natural first and an
+// order `less_b` after it: the pairs whose first part is a Natural, as a
+// function of the pair. The checker nests an order of three measures or more
+// as (first = m1, second = (first = m2, ...)), so a part that stays is always
+// a Natural, and gives `all_b` of the rest with this (lang.md 2.14).
+public natural_first_pairs_are_accessible = function (
+    B: Type = _,
+    less_b: function (small: B, big: B) -> ghost Type = _,
+    all_b: function (b: B = _) -> Accessible(less_b, b),
+    objective_b: Objective(B),
+) -> {
+    function (pair: (first: Natural, second: B) = _) -> Accessible(
+        function (small, big) { Lexicographic(Less, less_b, small, big) },
+        pair,
+    )
+} {
+    function (pair = pair) {
+        lexicographic_pairs_are_accessible(every_natural_is_accessible, all_b, _, objective_b, pair)
+    }
+};
+
 public Result = type (T: Type, E: Type) {
     public Ok(value: T),
     public Error(reason: E),

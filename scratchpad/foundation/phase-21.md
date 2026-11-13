@@ -286,25 +286,8 @@ Five commits after the plan. The library: 146 errors before the phase,
 
 What is left:
 
-- **The order of measures**, in `phase-21-order.patch` beside this
-  file (applies on `d4c3bbd`): the fuel's type `Accessible(T, less, m)`
-  over three unknowns, solved by comparing it, in the scope where they
-  were made, with the type of what the entry passes; the table of
-  calls by candidates, "stays" read against the measure at the head of
-  the turn (over the function's binders, not the join type's); GuessLex's
-  greedy choice; the nested fuel built where the fuel's type stands, its
-  `Objective` decided; the entry's maker kept by join point; and the
-  lemmas of pairs added to `tests/std`. With it the suite passes and a
-  recursion that needs an order is found and goes down at every call,
-  but the definition ends with LUS2002 at the loop: while the body is
-  walked, a comparison at a call (`unify.rs`, `flexible`, from
-  `compare_heads`) solves `less` to a value with binders that names `m`,
-  and quote restricts `m` to a new unknown of `less`'s scope
-  (`quote.rs`, `restrict`), which nothing solves after. Next: find that
-  comparison and why `less` meets a value there before the body ends.
-  Two defects the search found are fixed: a site made with no mention
-  written (`d4c3bbd`), which made every such solution Malformed; and
-  the comparison of "stays" against the wrong binders.
+- Nothing of what `phases.md` owes for phase 21; see "The third
+  session" for the order of measures.
 
 Defects met, and what in the structure let them be written:
 
@@ -334,4 +317,19 @@ After the coordinator's answer, four items, in order:
 3. `7a3f6eb`: a fact of function type that ends in `depth(Q) <= e` or
    `depth(Q) < e` is matched at each `depth` of an atom the reading meets
    (`depth_bounds`), its instance one more hypothesis.
-4. The order of measures: not committed; see above.
+4. The order of measures: see the third session.
+
+## The third session
+
+The order of measures, on `main` after `57e047e`. The design is in
+`measure.rs`, `order`. Why it ended with LUS2002: writing the join
+point's function writes back its fuel binder's type, which names the
+fuel's unknowns before they can be written, so an unknown stands for it
+and a comparison waits to solve it (`stated_value`). The table of
+candidates is filled inside attempts that are given up, and the
+comparison, woken and answered inside one, was marked done with no
+record on the trail: giving the attempt up undid the solution and left
+the comparison done for good, so the unknown stayed open. A step that
+waited is now answered only through `Elaboration::settle`, which the
+trail undoes. Six places wrote `Waits::Done` by hand; five go through
+`settle`, and a walk taken up is consumed where it is taken up.

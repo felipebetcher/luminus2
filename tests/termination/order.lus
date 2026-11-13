@@ -1,0 +1,80 @@
+// An order of measures, the first counting most (`values.md`, How it
+// ends): where no list of the binders and no one measure goes down at
+// every call, at each call one goes down and each before it stays.
+
+// `a` goes down by a half, or stays while `b` does; `b` grows when `a`
+// goes down.
+pairs = function (m: Natural, n: Natural) -> Natural {
+    a = m;
+    b = n;
+    loop again {
+        match b {
+            .Zero {
+                match a {
+                    .Zero { 0 }
+                    .Successor(p) {
+                        mutable a = half(a);
+                        mutable b = a + 10;
+                        again()
+                    }
+                }
+            }
+            .Successor(q) {
+                mutable b = half(b);
+                again()
+            }
+        }
+    }
+};
+
+// The same order, of a function written in a body.
+written = function (m: Natural, n: Natural) -> Natural {
+    step = function (a: Natural, b: Natural) -> Natural {
+        match b {
+            .Zero {
+                match a {
+                    .Zero { 0 }
+                    .Successor(p) { self(half(a), a + 10) }
+                }
+            }
+            .Successor(q) { self(a, half(b)) }
+        }
+    };
+    step(m, n)
+};
+
+// Three measures: `c` goes down while `a` and `b` stay, `b` while `a`
+// stays and `c` grows, `a` while both grow.
+three = function (m: Natural) -> Natural {
+    a = m;
+    b = m;
+    c = m;
+    loop again {
+        match c {
+            .Successor(r) {
+                mutable c = half(c);
+                again()
+            }
+            .Zero {
+                match b {
+                    .Successor(q) {
+                        mutable b = half(b);
+                        mutable c = b + 5;
+                        again()
+                    }
+                    .Zero {
+                        match a {
+                            .Zero { 0 }
+                            .Successor(p) {
+                                mutable a = half(a);
+                                mutable b = a + 5;
+                                mutable c = a + 5;
+                                again()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+};

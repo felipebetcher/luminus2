@@ -247,7 +247,7 @@ fn compare(
     match check.fits(found, expected) {
         Ok(()) => {
             if let Some(kept) = kept {
-                check.run_mut().waiting[kept as usize].what = Waits::Done;
+                check.run_mut().settle(kept);
             }
             Ok(())
         }
@@ -286,7 +286,7 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
             }
             Waits::Kind(ref question) => {
                 let (question, place, refined) = (question.clone(), waiting.place, waiting.refined);
-                check.run_mut().waiting[kept as usize].what = Waits::Done;
+                check.run_mut().settle(kept);
                 let from = stand_under(check, refined);
                 let asked = check.kind_asked(question);
                 stand_under(check, from);
@@ -296,7 +296,7 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
             // then taken up inside it.
             Waits::Walk(_) => check.nested(|check| take_up(check, kept, false))?,
             Waits::Decision(hole) => {
-                check.run_mut().waiting[kept as usize].what = Waits::Done;
+                check.run_mut().settle(kept);
                 let entry = &check.run().unknowns[hole.index()];
                 if !entry.dead
                     && check.run().writer.solution(hole).is_none()
@@ -916,7 +916,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         match compared {
             Ok(Conversion::Equal) => {
                 keep(check, trial);
-                check.run_mut().waiting[kept].what = Waits::Done;
+                check.run_mut().settle(kept as u32);
                 drain(check)?;
             }
             Ok(Conversion::Stuck(on)) => {
@@ -933,7 +933,7 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
                 let run = check.run_mut();
                 if run.late.iter().any(|late| late.unknown() == on) {
                     let refined = run.waiting[kept].refined;
-                    run.waiting[kept].what = Waits::Done;
+                    run.settle(kept as u32);
                     run.late_comparisons
                         .push(crate::elaboration::LateComparison {
                             found,

@@ -390,6 +390,11 @@ const DECIDERS: &[Decider] = &[
                  its binders the unknowns the fit solves",
             ),
             (
+                "luminus_elaborator/src/measure.rs free fitted",
+                "the fuel's type solved to the type of what the entry passes: three \
+                 unknowns the fit solves, some through the unknowns quote made of them",
+            ),
+            (
                 "luminus_elaborator/src/judgment.rs free bound_at",
                 "a fit tried and given up: whether a fact of function type bounds the depth \
                  of a part, its binders the unknowns the fit solves",

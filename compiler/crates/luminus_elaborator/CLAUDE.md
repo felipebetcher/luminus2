@@ -152,7 +152,12 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   leaves the fuel out, kept with where it stands; when the body is
   walked, the measure is `0` and the fuel passed as it is where a list
   goes down, and otherwise the first candidate decided, at each call
-  where it stood, to go down: LUS5005 where none is. A binder of an
+  where it stood, to go down, else an order of them, chosen greedily from
+  the table of what each does at each call (`order`, after Lean's
+  `GuessLex`): LUS5005 where none is. The fuel's type is
+  `Accessible(T, less, m)` over three unknowns, solved to the type of
+  what the entry passes, `every_natural_is_accessible` or
+  `natural_first_pairs_are_accessible` over nested pairs. A binder of an
   inductive type gives the candidate `nodes(x)`, which the reading reads
   on a value written with a constructor.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
@@ -206,7 +211,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 - `elaboration`: who runs the rules, `Elaboration`: the `Writer` of the
   kernel, which holds the builder and writes what the rules write, the scope
   as a tree that is entered again, the unknowns with what each stands
-  for, what waits on them, and the trail of a comparison given up.
+  for, what waits on them, and the trail of a comparison given up: what
+  it solved, the unknowns it made, and the steps that waited and were
+  answered inside it (`settle`), which wait again.
   There is one way to walk elsewhere and come back
   (`Elaboration::elsewhere`), and `attach` closes what a failed walk left
   open.
@@ -399,9 +406,7 @@ refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
-which waits for the search for tokens; of the inferred measure, an
-order of measures, whose fuel needs a type whose order is found with its
-measure; the edge to `std.memory` of a file that writes a
+which waits for the search for tokens; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; the rows of the

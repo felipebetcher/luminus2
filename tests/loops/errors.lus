@@ -69,3 +69,25 @@ in_an_argument = function (n: Count) -> Count {
         again()
     }
 };
+
+// No order of measures: each turn makes one of the two go down and the
+// other grow past where it was.
+swaps = function (m: Natural, n: Natural) -> Natural {
+    a = m;
+    b = n;
+    loop again { //~ ERROR LUS5005
+        match a {
+            .Zero { b }
+            .Successor(p) {
+                match b {
+                    .Zero { 0 }
+                    .Successor(q) {
+                        mutable a = half(b);
+                        mutable b = a + 1;
+                        again()
+                    }
+                }
+            }
+        }
+    }
+};

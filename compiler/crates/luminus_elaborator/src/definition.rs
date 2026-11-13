@@ -1030,6 +1030,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Congruence
         | Name::Not
         | Name::DecideNot
+        | Name::NaturalFirstPairsAreAccessible
         | Name::Lexicographic
         | Name::PartTop
         | Name::PartBottom
