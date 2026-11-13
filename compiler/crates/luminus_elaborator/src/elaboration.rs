@@ -448,6 +448,12 @@ pub(crate) struct Elaboration<'s> {
     /// The functions written in a body that call themselves, in work,
     /// innermost last.
     pub(crate) selves: Vec<crate::loops::Recursive<'s>>,
+    /// The fuels of the join points whose bodies are in work
+    /// (`measure.rs`).
+    pub(crate) fuels: Vec<crate::measure::Fuel>,
+    /// Each join point of the definition that has a fuel, with the
+    /// position of its fuel binder.
+    pub(crate) fueled: Vec<(Local<Unknown>, usize)>,
     /// The hypotheses of the scope, by the head of their type
     /// (`unify.rs`, `hypothesis`).
     pub(crate) hypotheses: crate::unify::Hypotheses,
@@ -559,6 +565,8 @@ impl<'s> Elaboration<'s> {
             body: None,
             name_places: None,
             selves: Vec::new(),
+            fuels: Vec::new(),
+            fueled: Vec::new(),
             hypotheses: crate::unify::Hypotheses::default(),
             kinds_least: std::collections::HashSet::default(),
             forming: None,
@@ -619,6 +627,8 @@ impl<'s> Elaboration<'s> {
         self.body = None;
         self.name_places = None;
         self.selves.clear();
+        self.fuels.clear();
+        self.fueled.clear();
         self.defining = None;
         self.block_types.clear();
     }

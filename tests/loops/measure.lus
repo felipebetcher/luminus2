@@ -1,0 +1,99 @@
+// The measure the checker finds where no list of the binders goes down
+// (`values.md`, How it ends): the first candidate that goes down at every
+// call, decided from the hypotheses where the call stands.
+
+// `m` of the `Natural` goes down by a half, not by a piece.
+halves = function (n: Natural) -> Natural {
+    m = n;
+    count: Natural = 0;
+    loop again {
+        match m {
+            .Zero { count }
+            .Successor(p) {
+                mutable m = half(m);
+                mutable count = count + 1;
+                again()
+            }
+        }
+    }
+};
+
+// `natural(count)` of an unsigned word goes down by two, under the test
+// that leaves the loop where it would not.
+by_two = function (n: u64) -> u64 {
+    count: u64 = n;
+    loop again {
+        .Yes = 1 < count else { .No { count } };
+        mutable count = count - 2;
+        again()
+    }
+};
+
+// A test that leaves: both bounds move, and only the gap between them
+// goes down, `truncated_difference(upper, lower)`.
+search = function (count: Natural, key: Natural) -> Natural {
+    lower: Natural = 0;
+    upper = count;
+    loop again {
+        .Yes = lower < upper else { .No { lower } };
+        mid = lower + half(upper - lower);
+        match mid < key {
+            .Yes {
+                mutable lower = mid + 1;
+                again()
+            }
+            .No {
+                mutable upper = mid;
+                again()
+            }
+        }
+    }
+};
+
+// Every call goes down, each under its own branch.
+two_calls = function (n: Natural) -> Natural {
+    m = n;
+    loop again {
+        match m {
+            .Zero { m }
+            .Successor(p) {
+                match p {
+                    .Zero {
+                        mutable m = p;
+                        again()
+                    }
+                    .Successor(q) {
+                        mutable m = half(m);
+                        again()
+                    }
+                }
+            }
+        }
+    }
+};
+
+// A function in a body has a measure as a loop does.
+logs = function (n: Natural) -> Natural {
+    count = function (m: Natural) -> Natural {
+        match m {
+            .Zero { 0 }
+            .Successor(p) { self(half(m)) + 1 }
+        }
+    };
+    count(n)
+};
+
+// What goes up has no measure: the error names the candidate and where
+// it does not go down.
+up = function (n: Natural) -> Natural {
+    m = n;
+    loop again { //~ ERROR LUS5005
+        match m {
+            .Zero { m }
+            .Successor(p) {
+                mutable m = m + 1;
+                again()
+            }
+        }
+    }
+};

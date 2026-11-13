@@ -14,6 +14,7 @@ mod literals;
 mod local;
 mod loops;
 mod marks;
+mod measure;
 mod names;
 mod operators;
 mod resolve;

@@ -751,8 +751,9 @@ fill = function (n: Natural = _, buffer: Pointer(Array(u64, n)), access: Access(
 };
 ```
 
-**How it ends.** A `loop` marked `unbounded` owes nothing. A `function` with a
-body, or a `loop`, that calls itself is accepted by the first that holds:
+**How it ends.** A `loop` marked `unbounded` owes nothing. A `loop`, or a
+`function` written in a body that calls itself, is accepted by the first that
+holds:
 
 1. **Structural.** A list of the parameters of a function, or of the written
    variables of a loop, by which every call is smaller
@@ -768,13 +769,20 @@ body, or a `loop`, that calls itself is accepted by the first that holds:
    call one goes down and each before it stays the same by computation. Which
    one is found changes nothing. A candidate that a limit of the checker kept
    undecided is not ruled out: where none goes down and one stopped at a limit,
-   the error is its LUS9002. In a cycle of forward-declared functions, each has
-   its candidates and its place in the cycle as one more, and the order goes
-   down at every call inside the cycle; a cycle with none writes its fuel
-   (LUS5001).
+   the error is its LUS9002.
 3. **Error.** LUS5005, "cannot prove that it ends": what was tried, the
    counterexample of the best candidate, and the two ways out, a written
    `fuel` or `unbounded`.
+
+A definition of the top level, alone or in a cycle of forward declarations,
+has no inferred measure: it goes down by a list or is LUS5001
+([Termination](syntax.md#termination)). Whether a body needs a fuel is known
+once the body is read, and the checker reads it once; the fuel of a loop or
+of a function in a body is a binder of its join point from the start, whose
+measure is chosen at the end, where a definition of the top level would have
+to be written as such a join point whether it needs one or not. A recursion
+that only a measure shows is written as a `loop`, or as a function in the body
+that calls itself, or with a written `fuel`.
 
 A loop's measure goes down from the head of its turn to each call of it. A call
 from inside an inner loop that writes a variable knows of it what that loop's

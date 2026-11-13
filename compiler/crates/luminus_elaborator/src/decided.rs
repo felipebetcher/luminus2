@@ -48,6 +48,12 @@ pub(crate) enum Decided {
     /// Its type is no goal the checker decides, or holds what is not
     /// known yet: another stage answers.
     NotAGoal,
+    /// Asked quietly, the goal does not hold: the values under which it
+    /// fails, as a message shows them.
+    Fails(String),
+    /// Asked quietly, the search spent its budget: nothing is known of
+    /// the goal.
+    Stopped,
 }
 
 /// What a goal that does not hold gives.
@@ -306,7 +312,10 @@ fn decided_from(
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
-        Answer::Holds(_) | Answer::Stopped if asked == Asked::Quietly => Ok(Ok(Decided::NotAGoal)),
+        Answer::Holds(values) if asked == Asked::Quietly => {
+            Ok(Ok(Decided::Fails(shown(check, &reading, &values))))
+        }
+        Answer::Stopped if asked == Asked::Quietly => Ok(Ok(Decided::Stopped)),
         Answer::Holds(_) if asked == Asked::Waiting && waits(check, unknown, scope, at)? => {
             Ok(Ok(Decided::NotAGoal))
         }

@@ -28,9 +28,10 @@ add = function (a: Count, b: Count) -> Count {
     sum(a, b)
 };
 
-// A call of itself that goes down by nothing.
+// A call of itself that goes down by nothing: no list and no measure
+// (`values.md`, How it ends).
 spin = function (start: Count) -> Count {
-    again = function (n: Count) -> Count { //~ ERROR LUS5001
+    again = function (n: Count) -> Count { //~ ERROR LUS5005
         self(n)
     };
     again(start)

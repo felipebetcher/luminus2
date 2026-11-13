@@ -98,6 +98,14 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   fixed point, with LUS5003 where code had to end (`holds_of_part`).
 - `decided`: the stage that decides a goal of arithmetic, at the end of
   a statement, from every hypothesis in scope.
+- `measure`: the measure the checker finds where a loop, or a function
+  written in a body, calls itself and no list of its binders goes down
+  (`language/values.md`, How it ends). Its join point has a fuel binder
+  from the start, whose measure is an unknown; each call in its body
+  leaves the fuel out, kept with where it stands; when the body is
+  walked, the measure is `0` and the fuel passed as it is where a list
+  goes down, and otherwise the first candidate decided, at each call
+  where it stood, to go down: LUS5005 where none is.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
@@ -117,7 +125,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   (`Rebinding`). An end of a part is a block checked against that part's
   tuple type, where a jump stands; a jump anywhere else in code that
   runs is LUS5002. A function in a body whose body names `self` or its
-  label is a join point called with its binders. A block, `match` or
+  label is a join point called with its binders. A join point of a loop
+  or of such a function, where the library gives a fuel, has one more
+  binder, last, its fuel (`measure`). A block, `match` or
   `loop` that jumps out of itself and is the whole value of its
   statement is the entry of a label bound in front of the statement:
   its ends call the label with what it writes, its value and what is
@@ -318,8 +328,10 @@ refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
-which waits for the search for tokens; an inferred measure (LUS5005),
-which phase 18 builds; the edge to `std.memory` of a file that writes a
+which waits for the search for tokens; of the inferred measure, an
+order of measures, whose first fuel owes two `Objective` holes (phase
+21), and `nodes(x)` of an inductive type, which the reading does not
+know; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`

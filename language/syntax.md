@@ -1177,7 +1177,11 @@ function may be in its cycle, its type calling the function at the
 parameter as it is and the function calling the lemma at a piece. A
 definition whose cycle is whole (below) is mentioned as any name. LUS5001
 stands at the call that is not seen to be smaller and says to write a
-`fuel` or a `loop`. The core keeps the function as written.
+`fuel` or a `loop`. The core keeps the function as written. A `loop`, and
+a function written in a body that calls itself, are not refused there:
+where no list goes down the checker infers a measure
+([How it ends](values.md#loop)), and LUS5005 is what it says where none
+goes down.
 
 No list shows a descent that only several parameters together show, as
 `merge(right, rest_of_left)`, one through what a call gives back, as

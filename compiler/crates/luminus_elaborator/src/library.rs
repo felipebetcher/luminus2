@@ -98,6 +98,9 @@ names! {
     EqualValues = "equal_values_have_equal_integers",
     // What the checker writes for a form of the language.
     Not = "Not",
+    Accessible = "Accessible",
+    EveryNaturalIsAccessible = "every_natural_is_accessible",
+    Length = "length",
     Lexicographic = "Lexicographic",
     Replicate = "replicate",
     // The operations at each number (`operators.rs`).

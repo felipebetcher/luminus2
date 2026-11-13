@@ -879,6 +879,9 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::EqualValues
         | Name::Not
         | Name::Lexicographic
+        | Name::Accessible
+        | Name::EveryNaturalIsAccessible
+        | Name::Length
         | Name::Replicate
         | Name::NaturalDifference
         | Name::NaturalQuotient

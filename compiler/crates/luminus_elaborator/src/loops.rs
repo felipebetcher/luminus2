@@ -716,7 +716,11 @@ fn join_in<'s>(
 ) -> Elab<InWork<'s>> {
     let invariants: Vec<Item> = invariants.into_iter().flatten().map(Item::Binder).collect();
     let given = written.len() + carried.len();
-    let count = given + invariants.len();
+    // A loop that may end has a fuel, last, whose measure is found once
+    // its body is walked (`measure.rs`).
+    let fueled = !unbounded && crate::measure::available(check);
+    let fuel_at = given + invariants.len();
+    let count = fuel_at + usize::from(fueled);
     let result = check.run().ends[ends].result;
     writing.reserve(check, 1);
     let interned = check.run_mut().writer.name(name);
@@ -726,11 +730,23 @@ fn join_in<'s>(
         Standing::Erased => luminus_terms::Kind::Erased,
         _ => luminus_terms::Kind::Runs,
     };
+    let mut made = None;
+    let fuel = fueled.then_some(&mut made);
     let binding = check.join_begins(
         Fresh::NEW,
         &mut writing.sequence,
         Some(interned),
-        |check, _| signature(check, kind, (written, carried), &invariants, result.type_()),
+        |check, _| {
+            let parts = (kind, node);
+            signature(
+                check,
+                parts,
+                (written, carried),
+                &invariants,
+                result.type_(),
+                fuel,
+            )
+        },
     )?;
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
@@ -745,6 +761,9 @@ fn join_in<'s>(
         carried: carried.to_vec(),
     };
     check.run_mut().loops.push(in_work);
+    if let (Some(made), Value::Local(join)) = (made, binding.name()) {
+        crate::measure::begins(check, join, fuel_at, made);
+    }
     let inside = check.run().scope.len();
     let source = SourceBinders::new(check, &invariants);
     let expected = binding.expected();
@@ -762,12 +781,17 @@ fn join_in<'s>(
         |check, position, _, _| {
             let name = match names.get(position) {
                 Some(name) => name.map(|name| check.run_mut().writer.name(name)),
+                None if position == fuel_at => None,
                 None => source.name(check, position - given),
             };
             Ok::<_, Stop>(Binds::Stated { name })
         },
         |check, position, local, mark| match names.get(position) {
             Some(name) => check.run_mut().enter_marked(*name, local, mark),
+            None if position == fuel_at => {
+                crate::measure::binder_entered(check, local);
+                check.run_mut().enter_marked(None, local, mark);
+            }
             None => source.bound(check, position - given, local),
         },
         // The body reads the binders in place of the locals they stand
@@ -799,26 +823,39 @@ fn join_in<'s>(
     );
     check.run_mut().leave(inside);
     let in_work = check.run_mut().loops.pop();
-    let function = function?;
+    let function = match function {
+        Ok(function) => function,
+        Err(stop) => {
+            if fueled {
+                check.run_mut().fuels.pop();
+            }
+            return Err(stop);
+        }
+    };
     let in_work = in_work.ok_or(luminus_kernel::Wrong::Malformed)?;
     let calls = check.join_calls()?;
-    let order = if unbounded {
-        None
-    } else {
-        match crate::termination::join_order(&calls, check.run_mut().place(at_node(node))) {
-            Some(order) => Some(order),
-            None => {
-                // The statement is written as one that may not end, so
-                // the sequence stays whole; the error refuses it.
-                check.join_ends(&mut writing.sequence, binding, function, None)?;
-                return Err(check.run_mut().error(
-                    Code::CannotProveItEnds,
-                    at_node(node),
-                    Message::new(
-                        "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
-                    ),
-                ));
-            }
+    let place = check.run_mut().place(at_node(node));
+    let order = match (unbounded, fueled) {
+        (true, _) => Ok(None),
+        (false, true) => crate::measure::ends(check, &calls, place, "loop").map(Some),
+        (false, false) => match crate::termination::join_order(&calls, place) {
+            Some(order) => Ok(Some(order)),
+            None => Err(check.run_mut().error(
+                Code::CannotProveItEnds,
+                at_node(node),
+                Message::new(
+                    "cannot prove that this loop ends: no written variable is a piece of what it held at the head of the turn at every call; write a `fuel`, or `unbounded`",
+                ),
+            )),
+        },
+    };
+    let order = match order {
+        Ok(order) => order,
+        Err(stop) => {
+            // The statement is written as one that may not end, so the
+            // sequence stays whole; the error refuses it.
+            check.join_ends(&mut writing.sequence, binding, function, None)?;
+            return Err(stop);
         }
     };
     // What the statement says of how the loop ends stands at the loop.
@@ -832,10 +869,11 @@ fn join_in<'s>(
 /// result.
 fn signature<'s>(
     check: &mut Ck<'s>,
-    kind: luminus_terms::Kind,
+    (kind, node): (luminus_terms::Kind, Node),
     (written, carried): (&[&'s str], &[&'s str]),
     invariants: &[Item],
     result: Value<Unknown>,
+    mut fuel: Option<&mut Option<crate::measure::Made>>,
 ) -> Elab<Typed<Unknown>> {
     let given: Vec<(&'s str, Value<Unknown>, Option<luminus_terms::Class>)> = written
         .iter()
@@ -846,9 +884,10 @@ fn signature<'s>(
     let rebinding = Rebinding::of(check, &names);
     let depth = check.run().scope.len();
     let source = SourceBinders::new(check, invariants);
+    let fuel_at = given.len() + invariants.len();
     let typed = check.function_type(
         Fresh::NEW,
-        given.len() + invariants.len(),
+        fuel_at + usize::from(fuel.is_some()),
         Some(kind),
         false,
         |check, position, _| match given.get(position) {
@@ -867,6 +906,22 @@ fn signature<'s>(
                     type_,
                 })
             }
+            None if position == fuel_at => {
+                let binders: Vec<(Option<&str>, Value<Unknown>)> = check.run().scope[depth..]
+                    .iter()
+                    .map(|entry| (entry.name, entry.local))
+                    .collect();
+                let (type_, made) = crate::measure::binder(check, node, &binders, written.len())?;
+                if let Some(slot) = fuel.as_deref_mut() {
+                    *slot = Some(made);
+                }
+                Ok(BinderPart {
+                    name: None,
+                    mark: None,
+                    constant: false,
+                    type_,
+                })
+            }
             None => {
                 let part = source.binder(check, position - given.len())?;
                 invariant_erased(check, &part, invariants[position - given.len()])?;
@@ -875,6 +930,9 @@ fn signature<'s>(
         },
         |check, position, _, asked| match given.get(position) {
             Some(_) => Ok(DefaultPart::Written),
+            // The fuel is found, as `= _` is: a call leaves it out
+            // (`measure.rs`, `at_call`).
+            None if position == fuel_at => Ok(DefaultPart::Found),
             // An invariant left out is found, as a binder with `= _` is.
             None => Ok(
                 match source.default(check, position - given.len(), asked)? {
@@ -885,6 +943,7 @@ fn signature<'s>(
         },
         |check, position, local| match given.get(position) {
             Some(&(name, _, mark)) => check.run_mut().enter_marked(Some(name), local, mark),
+            None if position == fuel_at => check.run_mut().enter_marked(None, local, None),
             None => source.bound(check, position - given.len(), local),
         },
         |check, _| rebinding.written(check, result, depth, given.len()),
@@ -1553,8 +1612,17 @@ fn recursive_join<'s>(
 ) -> Elab<luminus_kernel::Local<Unknown>> {
     writing.reserve(check, 1);
     let interned = label.map(|label| check.run_mut().writer.name(label));
+    // The join point has a fuel after the function's binders, whose
+    // measure is found once its body is walked (`measure.rs`).
+    let fueled = crate::measure::available(check);
+    let mut made = None;
     let binding = check.join_begins(Fresh::NEW, &mut writing.sequence, interned, |check, _| {
-        Ok::<_, Stop>(check.written_typed(type_)?)
+        if !fueled {
+            return Ok::<_, Stop>(check.written_typed(type_)?);
+        }
+        let (typed, fuel, _) = crate::measure::fueled_type(check, node, type_)?;
+        made = Some(fuel);
+        Ok(typed)
     })?;
     let Value::Local(join) = binding.name() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -1565,42 +1633,65 @@ fn recursive_join<'s>(
         .run_mut()
         .selves
         .push(Recursive { label, join, depth });
+    let fuel_at = names.len();
+    if let Some(made) = made {
+        crate::measure::begins(check, join, fuel_at, made);
+    }
     let expected = binding.expected();
     let function = check.function(
         Fresh::NEW,
         expected,
         None,
-        names.len(),
+        fuel_at + usize::from(fueled),
         |check, position, _, _| {
-            let name = names[position].map(|name| check.run_mut().writer.name(name));
+            let name = names
+                .get(position)
+                .copied()
+                .flatten()
+                .map(|name| check.run_mut().writer.name(name));
             Ok::<_, Stop>(Binds::Stated { name })
         },
-        |check, position, local, _| check.run_mut().enter(names[position], local),
+        |check, position, local, mark| match names.get(position) {
+            Some(name) => check.run_mut().enter(*name, local),
+            None => {
+                crate::measure::binder_entered(check, local);
+                check.run_mut().enter_marked(None, local, mark);
+            }
+        },
         |check, _, asked| front::body(check, asked, |check| self::body(check, body, asked)),
     );
     check.run_mut().selves.pop();
     check.run_mut().leave(depth);
-    let function = function?;
+    let function = match function {
+        Ok(function) => function,
+        Err(stop) => {
+            if fueled {
+                check.run_mut().fuels.pop();
+            }
+            return Err(stop);
+        }
+    };
     let calls = check.join_calls()?;
     let place = check.run_mut().place(at_node(node));
-    let order = crate::termination::join_order(&calls, place);
+    let order = match fueled {
+        true => crate::measure::ends(check, &calls, place, "function"),
+        false => crate::termination::join_order(&calls, place).ok_or_else(|| {
+            check.run_mut().error(
+                Code::RecursionNotStructural,
+                at_node(node),
+                Message::new(
+                    "this function calls itself, and no list of its binders goes down at every call: write a `fuel`, or a `loop`",
+                ),
+            )
+        }),
+    };
     let ends = check.join_ends(
         &mut writing.sequence,
         binding,
         function,
-        Some(order.as_deref().unwrap_or(&[])),
+        Some(order.as_deref().map_or(&[][..], |order| order)),
     );
-    match (order, ends) {
-        (Some(_), ended) => {
-            ended?;
-            Ok(join)
-        }
-        (None, _) => Err(check.run_mut().error(
-            Code::RecursionNotStructural,
-            at_node(node),
-            Message::new(
-                "this function calls itself, and no list of its binders goes down at every call: write a `fuel`, or a `loop`",
-            ),
-        )),
-    }
+    let _ = order?;
+    ends?;
+    Ok(join)
 }

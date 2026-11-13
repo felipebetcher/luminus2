@@ -521,7 +521,7 @@ fn named_member<'s>(
 /// writes no default, or no function is expected.
 ///
 /// Time: O(the binders of the type expected), beside the call.
-fn unapplied<'s>(
+pub(crate) fn unapplied<'s>(
     check: &mut Ck<'s>,
     node: Node,
     (block, member): (&'s std::sync::Arc<luminus_terms::Block>, Member),
@@ -1332,8 +1332,14 @@ pub(crate) fn call<'s>(
     let filled = read_entries(check, node, entries, &signs, callee, Entries::Values, false)?;
     stand_at(check, at_node(node));
     let count = signs.len();
+    let called = check.value(&function)?;
     check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
         let position = parameter.position;
+        if filled[position].is_none()
+            && let Some(fuel) = crate::measure::at_call(check, called, &parameter, at_node(node))
+        {
+            return fuel;
+        }
         argument(check, node, filled[position], parameter, &signs[position])
     })
 }
@@ -1457,8 +1463,14 @@ fn fill_and_call(
     mut filled: Vec<Option<Operand>>,
 ) -> Elab<Typed<Unknown>> {
     let count = signs.len();
+    let callee = check.value(&function)?;
     check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
         let position = parameter.position;
+        if filled[position].is_none()
+            && let Some(fuel) = crate::measure::at_call(check, callee, &parameter, at_node(node))
+        {
+            return fuel;
+        }
         match filled[position].take() {
             Some(Operand::Node(entry)) => {
                 argument(check, node, Some(entry), parameter, &signs[position])

@@ -574,6 +574,22 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         Ok((value, type_))
     }
 
+    /// A function applied to values, as a proposer offers it for the
+    /// solution of an unknown: the fuel a call of a join point passes,
+    /// `fuel.below(y, smaller)`. O(the values).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn value_applied(
+        &mut self,
+        function: Value<Unknown>,
+        values: &[Value<Unknown>],
+    ) -> Result<Value<Unknown>, Wrong> {
+        let arguments = self.values(values);
+        self.state.applied(&self.run, function, arguments)
+    }
+
     /// Fills an unknown that stood for a part whose walk waited: the
     /// part, walked in the unknown's scope, is its solution. The type of
     /// the part is the driver's to compare with the unknown's.
