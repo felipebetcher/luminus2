@@ -316,6 +316,12 @@ impl Closure {
         self.differences[place as usize]
     }
 
+    /// The nodes of the class of a node.
+    #[must_use]
+    pub fn class_of(&self, node: Node) -> &[Node] {
+        &self.members[self.class[node.0 as usize].0 as usize]
+    }
+
     /// Whether two nodes are in one class.
     #[must_use]
     pub fn equal(&self, left: Node, right: Node) -> bool {

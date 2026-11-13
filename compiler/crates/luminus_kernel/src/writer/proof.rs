@@ -41,6 +41,12 @@ pub enum ProofPart {
         binders: Vec<(Local<Unknown>, ProofPart)>,
         result: Box<ProofPart>,
     },
+    /// A tuple of parts.
+    Tuple(Vec<ProofPart>),
+    /// A tuple type of the binders, as `Function`: the fields.
+    TupleType {
+        binders: Vec<(Local<Unknown>, ProofPart)>,
+    },
     /// The `match` with no branch on a part, at the type `motive`: a part
     /// of `Empty`, or of an equation no constructor fits.
     NoBranch {
@@ -90,12 +96,19 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         Ok(Some(self.state.declared_type(&self.run, global, at, site)?))
     }
 
+    /// A new variable that only names a binder a proof writes whose type
+    /// the proposer writes as parts (`ProofPart::TupleType`): no rule reads
+    /// a value over it, and the term states the type of the binder.
+    pub fn proof_name(&mut self) -> Local<Unknown> {
+        self.proof_binder(Value::sort(None))
+    }
+
     /// Solves a hole by a proof: under the binders of `parameters`, where
     /// its type is a function type and they are its binders, the
-    /// sequence of the steps whose value is `result`. The term is read
-    /// where the hole stands as the kernel's driver reads it, and solves
-    /// the hole where it is typed; what writing did is given up where it
-    /// is not.
+    /// sequence of the steps whose value is `result`. The term is checked
+    /// against the type of the hole where the hole stands, as the kernel's
+    /// driver checks it, and solves the hole where it has that type; what
+    /// writing did is given up where it has not.
     ///
     /// # Errors
     ///
@@ -123,7 +136,9 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
         };
         let home = self.run.home(unknown);
         self.enter_erased();
-        let read = self.infer(term, home);
+        // Checked against the type of the hole: a proof of what conversion
+        // makes of it, as a congruence to a call that computes to a value.
+        let read = self.check(term, home, goal);
         self.leave();
         match read {
             Ok(_) => {
@@ -254,6 +269,17 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                     .writing()
                     .builder
                     .function_type(Kind::Erased, &binders, result))
+            }
+            ProofPart::Tuple(fields) => {
+                let mut written = Vec::with_capacity(fields.len());
+                for field in fields {
+                    written.push(self.part(unknown, field, naming, steps)?);
+                }
+                Ok(self.run.writing().builder.tuple(&written))
+            }
+            ProofPart::TupleType { binders } => {
+                let (binders, _) = self.part_binders(unknown, binders, naming, steps)?;
+                Ok(self.run.writing().builder.tuple_type(&binders))
             }
             ProofPart::NoBranch { scrutinee, motive } => {
                 let scrutinee = self.part(unknown, scrutinee, naming, steps)?;

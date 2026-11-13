@@ -104,3 +104,45 @@ equal_trees = ghost function (a: Tree, b: Tree = _) -> Decision(Equal(a, b)) {
         }
     }
 };
+
+// A proof whose type reads an argument that differs: congruence over the
+// tuple of the argument and the proof.
+external nth: function (items: List(Natural), at: Natural, inside: at < length(items)) -> Natural;
+
+same_index = function (
+    items: List(Natural),
+    i: Natural,
+    j: Natural,
+    p: i < length(items),
+    q: j < length(items),
+    same: Equal(i, j),
+) -> Equal(nth(items, i, p), nth(items, j, q)) {
+    _
+};
+
+// A tuple equal to a tuple written out gives its fields.
+tuple_fields = function (e: (left: Map, right: Map), a: Map, b: Map, same: Equal(e, (left = a, right = b))) -> Equal(e.left, a) {
+    _
+};
+
+// A field of a call, by congruence.
+external pair: function (m: Map) -> (left: Natural, right: Map);
+
+call_field = function (m: Map, l: Map, same: Equal(m, l)) -> Equal(pair(m).right, pair(l).right) { _ };
+
+// A record equal to its constructor gives its fields.
+Holder = type {
+    (held: Map, count: Natural),
+};
+
+external hold: function (m: Map) -> Holder;
+
+record_fields = function (m: Map, a: Map, same: Equal(hold(m), Holder.(held = a, count = 2))) -> Equal(hold(m).held, a) {
+    _
+};
+
+// Two tuples whose fields are equal.
+tuples = function (a: Map, b: Map, c: Map, d: Map, ab: Equal(a, b), cd: Equal(c, d))
+    -> Equal((left = a, right = c), (left = b, right = d)) {
+    _
+};

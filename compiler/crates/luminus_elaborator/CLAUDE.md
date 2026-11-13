@@ -104,11 +104,17 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   into the nodes of the closure (`luminus_decide`, `closure.rs`): each
   value computed one step at a time, a call kept where what it opens to
   is stuck, a value of a record read as its constructor at its fields,
-  the positions of a head read off its type at its own mention. Numbers
-  inside calls are asked of the arithmetic, quietly. The explanation is
+  the positions of a head read off its type at its own mention, a tuple
+  a constructor of one case and a field of a value that waits the head
+  of that field. Numbers inside calls are asked of the arithmetic,
+  quietly. Where the arithmetic does not refute a problem, what the
+  closure proves of its atoms is read with it (group 2 of the hypotheses
+  the checker makes, `of_atoms`), each a hole the closure solves. The explanation is
   written by the kernel as a sequence of steps (`luminus_kernel`,
   `proof.rs`): `symmetry`, `transitivity`, `congruence` over a function
-  of one argument, a field of an equation of constructors, and the
+  of one argument, or of the tuple of the arguments that differ and the
+  propositions that read them, the tuple of the equalities of two tuples,
+  a field of an equation of constructors, and the
   `match` with no branch for a contradiction; LUS3002 where the goal is
   not proved.
 - `measure`: the measure the checker finds where a loop, or a function

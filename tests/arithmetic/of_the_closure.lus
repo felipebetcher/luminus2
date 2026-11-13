@@ -1,0 +1,28 @@
+// What the closure of the equations proves of the atoms of a goal of
+// arithmetic is read with it (group 2 of the hypotheses the checker
+// makes).
+
+Option = type (T: Type) {
+    None,
+    Some(value: T),
+};
+
+external Map: free Type;
+
+external size: function (m: Map) -> Natural;
+
+// Two atoms the closure makes equal.
+atoms = function (m: Map, l: Map, same: Equal(m, l)) -> size(m) + 1 == size(l) + 1 { _ };
+
+ordered = function (m: Map, l: Map, same: Equal(m, l), small: size(m) < 4) -> size(l) <= 3 { _ };
+
+// An atom equal to a closed value.
+closed = function (x: Natural, h: Equal(Option.Some(x), Option.Some(3))) -> x + 1 == 4 { _ };
+
+// A call on arguments equal to closed values is the number it computes to.
+lengths = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> length(items) == 4 { _ };
+
+// What the closure proves does not prove what does not hold.
+too_long = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> length(items) == 5 {
+    _ //~ ERROR LUS3001
+};

@@ -783,10 +783,18 @@ impl Quote {
                     Target::Here => None,
                     Target::ScopeOf(unknown) => Some(unknown),
                 };
-                check
+                let level = check
                     .run
                     .level_of(local, seen_from)
-                    .ok_or(Escape::OutOfScope)?
+                    .ok_or(Escape::OutOfScope)?;
+                // Written in place in the scope of an unknown, a local of a
+                // deeper scope is out of it.
+                if let (true, Target::ScopeOf(unknown)) = (self.in_place, self.target)
+                    && level >= Self::builder(check).unknown_depth(unknown)
+                {
+                    return Err(Escape::OutOfScope);
+                }
+                level
             }
         };
         Ok(Self::builder(check).at(level))

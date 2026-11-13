@@ -665,6 +665,7 @@ certificate with the products it names first, and records of facts.
 The built-in facts of the fixed
 integers and the hypotheses the checker makes of their equalities are
 hypotheses it writes into the term, calls of lemmas, which the rule
-types as any other. Not there yet: the rational sort, and the hypotheses the checker makes by the closure of
-decided equality (phase 19).
+types as any other. The hypotheses the checker makes by the closure of decided equality are
+proofs it writes into the term, typed as any other. Not there yet: the
+rational sort.
 Not there yet: floats, addresses and arrays, with their rows.

@@ -180,9 +180,9 @@ hypotheses the checker makes, each with its proof, in two groups:
    side a literal gives the same, by `congruence`.
 2. The problem is read once with what comes before. Then, of the atoms of that
    reading of type `Natural` or `Integer`:
-   - each two that the closure of [Decided equality](#decided-equality) proves
-     equal from the `Equal` hypotheses give `Equal(s, t)`, `s` the atom of the
-     lower number, in the order of `s` then `t`;
+   - each that the closure of [Decided equality](#decided-equality) proves
+     equal from the `Equal` hypotheses to one met before it gives `Equal(s,
+     t)`, `s` the first atom of the two, in the order of `t`;
    - each that the closure, read modulo evaluation, proves equal to a closed
      value gives `Equal(atom, k)`, `k` the first such value: a call whose
      arguments are proved equal to terms with a constructor or a literal is

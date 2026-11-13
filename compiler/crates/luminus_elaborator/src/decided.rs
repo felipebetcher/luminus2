@@ -346,8 +346,32 @@ fn decided_from(
             None => return Ok(Ok(Decided::NotAGoal)),
         }
     };
+    let mut answer = decide(&reading.problem, PIVOTS);
+    // What the closure of the equations proves of the atoms read, where
+    // the problem is not refuted without it: it only adds facts, so it is
+    // asked where it can change the answer (`equality.rs`, `of_atoms`).
+    let mut reading = reading;
+    if !matches!(answer, Answer::Refuted(_)) {
+        let atoms: Vec<(Value<Unknown>, bool)> = reading
+            .unknowns
+            .iter()
+            .filter_map(|stands| match stands {
+                StandsFor::Natural(atom) => Some((*atom, false)),
+                StandsFor::Above(atom) => Some((*atom, true)),
+                _ => None,
+            })
+            .collect();
+        let of_closure = crate::equality::of_atoms(check, &atoms, &hypotheses)?;
+        if !of_closure.is_empty() {
+            hypotheses.extend(of_closure);
+            let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
+            if let Some(again) = check.read_hole(&types, goal)? {
+                answer = decide(&again.problem, PIVOTS);
+                reading = again;
+            }
+        }
+    }
     let hypotheses = hypotheses.as_slice();
-    let answer = decide(&reading.problem, PIVOTS);
     // Where the arithmetic finds no refutation, the closure of the
     // equations may: constructors that meet, a difference whose sides it
     // makes equal, or an equation it proves.
