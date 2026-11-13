@@ -992,8 +992,9 @@ fn call_loop_at_entry<'s>(
     call_with(check, node, function, subject, operands)
 }
 
-/// The values used once around a loop that its body names and does not
-/// write: it carries each, as a binder and in its result.
+/// What a loop or a join point carries of the locals around it that its
+/// body names and does not write (`handed_locals`): each as a binder and in its
+/// result.
 pub(crate) fn carried<'s>(
     check: &mut Ck<'s>,
     body: Node,
@@ -1013,24 +1014,63 @@ pub(crate) fn carried<'s>(
             false
         },
     );
-    let mut carried = Vec::new();
-    for name in named {
-        let type_ = type_of(check, name)?;
-        let mark = local_of(check, name)
-            .and_then(|_| check.run().find(name))
-            .and_then(|entry| check.run().binders[entry.binder as usize].mark);
-        if let Ok(Held::Linear | Held::Tracked) = check.held(mark, type_, Held::Linear) {
-            carried.push(name);
-        }
-    }
-    Ok(carried)
+    handed_locals(check, named, written)
 }
 
-/// The values used once around a statement that the rest of its block
-/// reads, but the names `bound` the statement binds: what a label whose
-/// body is that rest is given, since the body reads no value used once
-/// from before it (`luminus_kernel`, `join.rs`). O(the places of the
-/// names of the statement), beside the places read once.
+/// What a join point, a label or a loop is handed of the locals `read`,
+/// but those `bound`: each value used once, since its body reads no
+/// value used once from before it (`luminus_kernel`, `join.rs`), and
+/// each other local read whose type names one handed, as its binder
+/// does. Its types are written over the binders before it
+/// (`Rebinding`), so a local left outside would keep a type over the
+/// local outside, which no longer converts with the binder's. In the
+/// order of the scope, so that a type names only binders before it.
+/// O(the locals read, times those handed).
+fn handed_locals<'s>(
+    check: &mut Ck<'s>,
+    read: Vec<&'s str>,
+    bound: &[&'s str],
+) -> Elab<Vec<&'s str>> {
+    let mut handed: Vec<(usize, &'s str, luminus_kernel::Local<Unknown>)> = Vec::new();
+    let mut others = Vec::new();
+    for name in read {
+        if bound.contains(&name) {
+            continue;
+        }
+        let Some((Value::Local(local), depth)) = local_of(check, name) else {
+            continue;
+        };
+        let type_ = check.local_type(local);
+        match check.held(mark_of(check, name), type_, Held::Linear) {
+            Ok(Held::Linear | Held::Tracked) => handed.push((depth, name, local)),
+            _ => others.push((depth, name, local)),
+        }
+    }
+    // A local whose type names one handed is handed too, and so on.
+    let mut grown = !handed.is_empty();
+    while grown {
+        grown = false;
+        let locals: Vec<luminus_kernel::Local<Unknown>> =
+            handed.iter().map(|&(_, _, local)| local).collect();
+        let mut at = 0;
+        while at < others.len() {
+            let type_ = check.local_type(others[at].2);
+            if check.names_any(type_, &locals)? {
+                handed.push(others.swap_remove(at));
+                grown = true;
+            } else {
+                at += 1;
+            }
+        }
+    }
+    handed.sort_by_key(|&(depth, _, _)| depth);
+    Ok(handed.into_iter().map(|(_, name, _)| name).collect())
+}
+
+/// What a label whose body is the rest of the block of a statement is
+/// given of the locals that rest reads, but the names `bound` the
+/// statement binds (`handed_locals`). O(the places of the names of the
+/// statement), beside the places read once.
 pub(crate) fn used_once_in_rest<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -1062,19 +1102,7 @@ pub(crate) fn used_once_in_rest<'s>(
         .map(|(name, _)| *name)
         .collect();
     read.sort_unstable();
-    let mut carried = Vec::new();
-    for name in read {
-        if bound.contains(&name) || local_of(check, name).is_none() {
-            continue;
-        }
-        let type_ = type_of(check, name)?;
-        if let Ok(Held::Linear | Held::Tracked) =
-            check.held(mark_of(check, name), type_, Held::Linear)
-        {
-            carried.push(name);
-        }
-    }
-    Ok(carried)
+    handed_locals(check, read, bound)
 }
 
 /// The result of a part opened in front of the statement in work: each
@@ -1225,20 +1253,7 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
         .collect();
     after.sort_unstable();
     after.dedup();
-    let mut carried = Vec::new();
-    for name in after {
-        if written.contains(&name) || local_of(check, name).is_none() {
-            continue;
-        }
-        let type_ = type_of(check, name)?;
-        let mark = check
-            .run()
-            .find(name)
-            .and_then(|entry| check.run().binders[entry.binder as usize].mark);
-        if let Ok(Held::Linear | Held::Tracked) = check.held(mark, type_, Held::Linear) {
-            carried.push(name);
-        }
-    }
+    let carried = handed_locals(check, after, &written)?;
     Ok((written, carried))
 }
 
