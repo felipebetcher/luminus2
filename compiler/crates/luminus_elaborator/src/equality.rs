@@ -1854,9 +1854,8 @@ fn numbers_equal(
             let proof = check.value(&typed)?;
             Ok(Some(Given { proof, type_: goal }))
         }
-        Ok((_, hole, _)) => {
+        Ok(_) => {
             crate::elaboration::give_up(check, trial);
-            check.run_mut().unknowns[hole.index()].dead = true;
             Ok(None)
         }
         Err(crate::elaboration::Stop::Refusal(_)) => {

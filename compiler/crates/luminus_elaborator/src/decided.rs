@@ -254,10 +254,6 @@ fn lexicographic(
             return Ok(Some(Decided::Filled));
         }
         crate::elaboration::give_up(check, trial);
-        // What the case made is no hole of the program.
-        for field in made {
-            check.run_mut().unknowns[field.index()].dead = true;
-        }
     }
     if asked == Asked::Quietly {
         return Ok(Some(Decided::NotAGoal));

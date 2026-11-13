@@ -805,6 +805,10 @@ impl<'s> Elaboration<'s> {
             dead: false,
             refined: self.refined,
         });
+        // An attempt given up takes back the unknowns made inside it.
+        if self.attempts > 0 {
+            self.trail.push(Undo::Made(unknown));
+        }
     }
 
     /// Whether a binder is in the scope of an unknown.

@@ -140,9 +140,9 @@ fn instance(
         );
     }
     let trial = crate::elaboration::attempt(check);
-    let mut holes = Vec::new();
     let found = (|| {
         let mut telescope = check.telescope(type_)?;
+        let mut holes = Vec::new();
         while telescope.given() < telescope.count() {
             let binder = check.parameter(&telescope)?;
             let (hole, typed) = check.hole_of(binder)?;
@@ -178,11 +178,7 @@ fn instance(
         crate::elaboration::keep(check, trial);
         return Ok(Some(found));
     }
-    // The unknowns made for the binders stand for nothing now.
     crate::elaboration::give_up(check, trial);
-    for (hole, _) in holes {
-        check.run_mut().unknowns[hole.index()].dead = true;
-    }
     match found {
         Ok(_) => Ok(None),
         Err(refusal) => match refusal {
