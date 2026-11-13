@@ -3056,7 +3056,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let refused = match (base, held) {
             (At::Opened { event }, _) => {
                 // Opening a record uses nothing of it: each field is used
-                // through the name the pattern gives it, or by its path.
+                // through the name the pattern gives it, or by its path. A
+                // record of no field has no name to carry its use: opening
+                // it uses it whole.
+                let Event::EnterSubject {
+                    kind: SubjectKind::Opened { type_ },
+                    ..
+                } = events[event as usize]
+                else {
+                    return Err(Wrong::Malformed.into());
+                };
+                let no_field = self
+                    .record(type_)?
+                    .is_some_and(|record| record.fields() == 0);
                 let node = replay.locate(slot, &path);
                 if let Event::EnterSubject {
                     held: taken,
@@ -3067,7 +3079,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     *taken = Some(held);
                     *opened = Some(node);
                 }
-                return Ok(());
+                if !no_field {
+                    return Ok(());
+                }
+                None
             }
             (At::Taken { event }, _) => {
                 if let Event::EnterSubject { held: taken, .. } = &mut events[event as usize] {

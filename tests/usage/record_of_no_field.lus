@@ -1,0 +1,27 @@
+// A record of no field taken apart is used: its pattern names no field
+// to carry the use.
+Token = tracked type (n: Natural) { () };
+
+split = tracked function (n: Natural, token: Token(n)) -> (left: Token(n), right: Token(n)) {
+    .() = token;
+    (left = .(), right = .())
+};
+
+join = tracked function (n: Natural, left: Token(n), right: Token(n)) -> (token: Token(n)) {
+    .() = left;
+    .() = right;
+    (token = .())
+};
+
+twice = tracked function (n: Natural, token: Token(n)) {
+    .() = token;
+    .() = token; //~ ERROR LUS4001
+};
+
+// A constructor holds no parameter of its former: an erased value may be
+// one, where a value of the type is made.
+Held = tracked type (T: Type = _, at: T) { () };
+
+made = function (at: ghost Natural) -> (held: Held(at = at)) {
+    (held = .())
+};

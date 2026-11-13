@@ -1331,9 +1331,17 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         ) -> Rule<'s, (), R>,
     ) -> Result<Filled<R::Unknown>, E> {
         let count = (telescope.count - telescope.given) as usize;
+        // A value of a constructor holds its fields and no parameter of
+        // its former: a parameter is given where nothing runs.
+        let parameters = match builds {
+            Some(Builds::Constructor { parameters }) => parameters as usize,
+            _ => 0,
+        };
+        let first = telescope.given as usize;
         let mut parts = Vec::with_capacity(count);
         let mut held = Vec::new();
         for position in 0..count {
+            let erased = erased || first + position < parameters;
             let (parameter, raised, computed) = self
                 .argument_begins(telescope, position, erased, to)
                 .map_err(refusal)?;
