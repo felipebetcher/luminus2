@@ -612,9 +612,12 @@ impl Quote {
                     }
                     let default = match default {
                         true => {
-                            let (body, _) = check.other_branch(&arms, Arm::Default, &[])?;
+                            let (body, stated) = check.other_branch(&arms, Arm::Default, &[])?;
+                            let mut bound = Vec::new();
+                            let types = self.hypotheses(check, &stated, &mut bound)?;
                             let body = check.nested(|check| self.body(check, body))?;
-                            Some(Self::builder(check).branch(&[], body))
+                            self.bound.truncate(inside);
+                            Some(Self::builder(check).branch_with(&bound, &types, body))
                         }
                         false => None,
                     };
@@ -1054,9 +1057,12 @@ impl Quote {
         }
         let default = match default {
             true => {
-                let (body, _) = check.branch_body(closure, Arm::Default, &[])?;
+                let (body, stated) = check.branch_body(closure, Arm::Default, &[])?;
+                let mut names = Vec::new();
+                let types = self.hypotheses(check, &stated, &mut names)?;
                 let body = self.body(check, body)?;
-                Some(Self::builder(check).branch(&[], body))
+                self.bound.truncate(bound);
+                Some(Self::builder(check).branch_with(&names, &types, body))
             }
             false => None,
         };

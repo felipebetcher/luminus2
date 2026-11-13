@@ -65,7 +65,7 @@
 //! each constructor where there is no default; beside it O(the fields)
 //! for a branch. Space: the fields of each branch.
 
-use luminus_terms::{Branch, Class, Declaration, Name, Term, Variable};
+use luminus_terms::{Branch, Class, Declaration, Known, Name, Term, Variable};
 
 use crate::rules::check::Check;
 use crate::rules::count::{Subject, SubjectKind};
@@ -171,10 +171,43 @@ pub struct Hypothesis<'a, U> {
     pub arm: Arm,
     /// Its number among the hypotheses of the branch.
     pub position: usize,
-    /// The two values it says are equal, each with its type.
-    pub equation: &'a Equation<U>,
+    /// What it says.
+    pub stated: Stated<'a, U>,
     /// The environment of the names the branch binds before it.
     pub inside: Environment,
+}
+
+/// What a hypothesis of a branch says.
+#[derive(Debug)]
+pub enum Stated<'a, U> {
+    /// Of a branch of a constructor: the two values are equal, each with
+    /// its type, `Equal(left, right)`.
+    Equation(&'a Equation<U>),
+    /// Of the default branch: the scrutinee is no value of a constructor
+    /// that has a branch of its own, `function (fields, Equal(scrutinee,
+    /// .C(fields))) -> Empty`.
+    Excluded(Exclusion<U>),
+}
+
+/// What a default branch excludes: the constructors that have a branch
+/// of their own, by number, of the former the scrutinee is of.
+struct Excluded<'a, U> {
+    former: RigidNode,
+    constructors: &'a [luminus_terms::Member],
+    numbers: &'a [u32],
+    scrutinee: Value<U>,
+    scrutinee_type: Value<U>,
+}
+
+/// That the scrutinee of a default branch is no value of a constructor
+/// (`Stated::Excluded`): read by `Check::excluded_fields` and
+/// `Check::excluded_value`.
+#[derive(Clone, Copy, Debug)]
+pub struct Exclusion<U> {
+    former: RigidNode,
+    constructor: Global,
+    pub scrutinee: Value<U>,
+    pub scrutinee_type: Value<U>,
 }
 
 /// A statement that took a value apart, until the end of its sequence
@@ -282,7 +315,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut hypothesis: impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
         + Send,
         mut missing: impl FnMut(&mut Self, u32) -> E,
@@ -415,12 +448,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if default {
             let expected = motive(self, scrutinee)?;
+            let excluded = Excluded {
+                former,
+                constructors: &constructors,
+                numbers: own,
+                scrutinee,
+                scrutinee_type,
+            };
             let (others, written_branch) = self.default_branch(
                 node,
                 environment,
                 expected,
                 (constructors.len() - own.len(), taken),
                 (scrutinee_term, scrutinee_type),
+                excluded,
+                &mut hypothesis,
                 &mut branch,
             )?;
             fitting += others;
@@ -558,7 +600,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         hypothesis: &mut impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
     ) -> Result<Entry<R::Unknown>, E> {
         let arm = Arm::Constructor(number);
         let before = self.state.region.refined();
@@ -645,6 +687,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// does, the answer is how many, and the replay asks each where rule
     /// 5 needs the number (`fitting`). With none left the branch is no
     /// code.
+    #[expect(clippy::too_many_arguments, reason = "the parts of a default branch")]
     fn default_branch<E: From<Refusal<R::Unknown>>>(
         &mut self,
         node: Over<'s, R>,
@@ -652,34 +695,225 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         expected: Value<R::Unknown>,
         (others, taken): (usize, Option<u32>),
         (scrutinee, scrutinee_type): (Term, Value<R::Unknown>),
+        excluded: Excluded<'_, R::Unknown>,
+        hypothesis: &mut impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
         branch: &mut impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>,
     ) -> Result<(usize, Option<Branch>), E> {
         let expected = self.expected(expected);
-        let offer = |check: &mut Self, dead| Offer {
-            arm: Arm::Default,
-            inside: environment,
-            fields: &[],
-            hypotheses: &[],
-            expected,
-            dead,
-            given_back: <R::Writing as Writing>::WRITES
-                .then(|| check.given_back(scrutinee, scrutinee_type, environment)),
-        };
-        let written = if others > 0 {
+        if others > 0 {
             self.branch_begins();
             self.default_begins(taken, environment);
-            let offer = offer(self, false);
-            let written = self.offered(node, offer, environment, branch)?;
-            self.branch_ends();
-            written
         } else {
             self.unreached_branch_begins();
-            let offer = offer(self, true);
-            let checked = self.offered(node, offer, environment, branch);
-            self.branch_ends();
-            checked?
+        }
+        let bound = self.bind_exclusions(environment, excluded, hypothesis);
+        let (inside, hypotheses) = match bound {
+            Ok(bound) => bound,
+            Err(refused) => {
+                self.branch_ends();
+                return Err(refused);
+            }
         };
-        Ok((others, written))
+        let offer = Offer {
+            arm: Arm::Default,
+            inside,
+            fields: &[],
+            hypotheses: &hypotheses,
+            expected,
+            dead: others == 0,
+            given_back: <R::Writing as Writing>::WRITES
+                .then(|| self.given_back(scrutinee, scrutinee_type, environment)),
+        };
+        let written = self.offered(node, offer, environment, branch);
+        self.branch_ends();
+        Ok((others, written?))
+    }
+
+    /// The hypotheses of a default branch: for each constructor that has
+    /// a branch of its own, an erased variable of the type the driver
+    /// states for it, or none where the driver states none, that the scrutinee is no value of it
+    /// (`Stated::Excluded`), which the rule checks by reading
+    /// (`states_exclusion`). Of a `type` with an index there are none: a
+    /// value of the constructor is of the type at its own indices, and
+    /// an `Equal` of the scrutinee and of it is no type. O(the
+    /// constructors excluded and their fields).
+    fn bind_exclusions<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        environment: Environment,
+        excluded: Excluded<'_, R::Unknown>,
+        hypothesis: &mut impl FnMut(
+            &mut Self,
+            Hypothesis<'_, R::Unknown>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
+    ) -> Result<WithHypotheses<R::Unknown>, E> {
+        let Excluded {
+            former,
+            constructors,
+            numbers,
+            scrutinee,
+            scrutinee_type,
+        } = excluded;
+        let parameters = self
+            .state
+            .parameters(&self.run, former.global)
+            .map_err(refusal)?;
+        let indexed = former.arguments.map_or(0, |given| given.count) != parameters;
+        if numbers.is_empty() || indexed {
+            return Ok((environment, Vec::new()));
+        }
+        let frame = self.state.region.frame(environment, numbers.len());
+        let start = self.state.region.frames[frame.0].start;
+        let mut hypotheses = Vec::with_capacity(numbers.len());
+        for (position, &number) in numbers.iter().enumerate() {
+            let exclusion = Exclusion {
+                former,
+                constructor: Global {
+                    source: former.global.source,
+                    member: *constructors
+                        .get(number as usize)
+                        .ok_or(Wrong::BranchCount)
+                        .map_err(refusal)?,
+                },
+                scrutinee,
+                scrutinee_type,
+            };
+            let inside = Environment::of(environment, frame, position as u32);
+            self.enter_erased();
+            let stated = hypothesis(
+                self,
+                Hypothesis {
+                    arm: Arm::Default,
+                    position,
+                    stated: Stated::Excluded(exclusion),
+                    inside,
+                },
+            );
+            self.leave();
+            // A branch states all of them or none: none where nothing
+            // could state them, as a block with no `Equal`.
+            let stated = match stated? {
+                Some(stated) => stated,
+                None if position == 0 => return Ok((environment, Vec::new())),
+                None => return Err(refusal(Wrong::FieldCount)),
+            };
+            self.states_exclusion(stated, &exclusion)?;
+            let variable = self.state.region.local(stated);
+            self.bound(variable, Some(Class::Ghost), None, 0);
+            self.state.region.give(start + position as u32, variable);
+            hypotheses.push(variable);
+        }
+        Ok((
+            Environment::of(environment, frame, numbers.len() as u32),
+            hypotheses,
+        ))
+    }
+
+    /// Refuses unless a type is `function (fields, Equal(scrutinee,
+    /// .C(fields))) -> Empty` of an exclusion: a function type of a binder
+    /// for each field of the constructor, at the type of that field given
+    /// the binders before it, then one of the known `Equal` of the
+    /// scrutinee and the constructor at those binders, to the known
+    /// `Empty`. Levels aside: an equality is at every level.
+    fn states_exclusion(
+        &mut self,
+        stated: Value<R::Unknown>,
+        exclusion: &Exclusion<R::Unknown>,
+    ) -> Result<(), Refusal<R::Unknown>> {
+        if let Some(unknown) = self.waits_on(stated)? {
+            return Err(Refusal::Stuck(unknown));
+        }
+        let Value::FunctionType(closure) = self.weak_head(stated)? else {
+            return Err(Wrong::HypothesisType.into());
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        let mut fields = self.excluded_fields(exclusion)?;
+        let count = fields
+            .as_ref()
+            .map_or(0, |fields| fields.count() - fields.given());
+        if telescope.count() != count + 1 {
+            return Err(Wrong::HypothesisType.into());
+        }
+        let mut answer = Conversion::Equal;
+        let mut variables = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let Some(fields) = &mut fields else {
+                return Err(Wrong::HypothesisType.into());
+            };
+            let (stated, own) = (self.parameter(&telescope)?, self.parameter(fields)?);
+            answer = answer.and(self.levels_aside(|check| check.convert(stated, own))?);
+            let variable = self.bind(&mut telescope)?;
+            self.give(fields, variable)?;
+            variables.push(variable);
+        }
+        let equation = self.parameter(&telescope)?;
+        let Some(equality) = self.equality(equation)? else {
+            return Err(Wrong::HypothesisType.into());
+        };
+        let value = self.excluded_value(exclusion, &variables)?;
+        for (stated, of) in [
+            (equality.of, exclusion.scrutinee_type),
+            (equality.left, exclusion.scrutinee),
+            (equality.right, value),
+        ] {
+            answer = answer.and(self.levels_aside(|check| check.convert(stated, of))?);
+        }
+        self.bind(&mut telescope)?;
+        let result = self.result(&telescope)?;
+        let empty = match self.weak_head(result)? {
+            Value::Rigid(rigid) => {
+                let rigid = self.state.region.rigids[rigid.0];
+                rigid.arguments.is_none()
+                    && self.is_known(rigid.global, |known| known == Known::Empty)
+            }
+            _ => false,
+        };
+        match answer {
+            Conversion::Equal if empty => Ok(()),
+            Conversion::Stuck(unknown) => Err(Refusal::Stuck(unknown)),
+            _ => Err(Wrong::HypothesisType.into()),
+        }
+    }
+
+    /// The fields of the constructor of an exclusion, at the parameters
+    /// of the type of the scrutinee; none where it has none.
+    ///
+    /// # Errors
+    ///
+    /// What reading the constructor refuses.
+    pub fn excluded_fields(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+    ) -> Result<Option<Telescope>, Wrong> {
+        Ok(self.fields_of(exclusion.former, exclusion.constructor)?.0)
+    }
+
+    /// The constructor of an exclusion at the parameters of the type of
+    /// the scrutinee and at values for its fields.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` where a parameter has no value.
+    pub fn excluded_value(
+        &mut self,
+        exclusion: &Exclusion<R::Unknown>,
+        fields: &[Value<R::Unknown>],
+    ) -> Result<Value<R::Unknown>, Wrong> {
+        let given = exclusion.former.arguments.unwrap_or(Arguments::NONE);
+        let mut arguments = Vec::with_capacity(given.count as usize + fields.len());
+        for position in 0..given.count {
+            let parameter = self.state.region.value(given.start + position);
+            arguments.push(parameter.ok_or(Wrong::Malformed)?);
+        }
+        arguments.extend_from_slice(fields);
+        let arguments = (!arguments.is_empty()).then(|| self.values(&arguments));
+        Ok(self.state.region.rigid(RigidNode {
+            global: exclusion.constructor,
+            arguments,
+            ..exclusion.former
+        }))
     }
 
     /// What a `match` on a class of a quotient owes where its type is no
@@ -835,7 +1069,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         hypothesis: &mut impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
     ) -> Result<WithHypotheses<R::Unknown>, E> {
         let equations = self.one_typed(equations).map_err(refusal)?;
         if equations.is_empty() {
@@ -871,7 +1105,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         hypothesis: &mut impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
     ) -> Result<Value<R::Unknown>, E> {
         self.enter_erased();
         let stated = hypothesis(
@@ -879,12 +1113,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Hypothesis {
                 arm,
                 position,
-                equation,
+                stated: Stated::Equation(equation),
                 inside,
             },
         );
         self.leave();
-        let stated = stated?;
+        let stated = stated?.ok_or(Wrong::FieldCount).map_err(refusal)?;
         self.states_equation(stated, equation)?;
         let variable = self.state.region.local(stated);
         self.bound(variable, Some(Class::Ghost), None, 0);
@@ -1389,7 +1623,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         mut hypothesis: impl FnMut(
             &mut Self,
             Hypothesis<'_, R::Unknown>,
-        ) -> Result<Value<R::Unknown>, E>,
+        ) -> Result<Option<Value<R::Unknown>>, E>,
         mut branch: impl FnMut(&mut Self, Offer<'_, R::Unknown>) -> Result<BranchPart<R::Unknown>, E>
         + Send,
         mut missing: impl FnMut(&mut Self, u32) -> E,
@@ -1491,27 +1725,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         if default {
             let others = constructors.len() - own.len() - 1;
-            let (count, written_branch) = match node {
-                Some(node) => self.default_branch(
-                    node,
-                    environment,
-                    expected,
-                    (others, taken),
-                    (value_term, value_type),
-                    &mut branch,
-                )?,
-                None => {
-                    let reads = Self::read_node(value_term, environment);
-                    self.default_branch(
-                        reads,
-                        environment,
-                        expected,
-                        (others, taken),
-                        (value_term, value_type),
-                        &mut branch,
-                    )?
-                }
+            // The constructor taken and those with a branch of their own.
+            let mut numbers = own.to_vec();
+            let at = numbers.partition_point(|&number| number < constructor);
+            numbers.insert(at, constructor);
+            let excluded = Excluded {
+                former,
+                constructors: &constructors,
+                numbers: &numbers,
+                scrutinee: value,
+                scrutinee_type: value_type,
             };
+            let node = match node {
+                Some(node) => node,
+                None => Self::read_node(value_term, environment),
+            };
+            let (count, written_branch) = self.default_branch(
+                node,
+                environment,
+                expected,
+                (others, taken),
+                (value_term, value_type),
+                excluded,
+                &mut hypothesis,
+                &mut branch,
+            )?;
             fitting += count;
             otherwise = written_branch;
         }

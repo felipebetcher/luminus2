@@ -100,8 +100,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   a statement, from every hypothesis in scope.
 - `equality`: decided equality. A goal `Equal` at any type, `Empty`, or
   a function type to one of those, that the arithmetic does not read or
-  does not refute, read with the equations and the differences in scope
-  into the nodes of the closure (`luminus_decide`, `closure.rs`): each
+  does not refute, read with the equations, the differences and the
+  constructors a default branch excludes in scope, a record of them by
+  its fields, into the nodes of the closure (`luminus_decide`, `closure.rs`): each
   value computed one step at a time, a call kept where what it opens to
   is stuck, a value of a record read as its constructor at its fields,
   the positions of a head read off its type at its own mention, a tuple
@@ -284,8 +285,11 @@ with the name of the variable bound to the other side.
 
 The hypotheses of a branch are names of the scope that the source cannot
 write, entered after its fields (`rows.rs`): the stage that finds a
-hypothesis in scope reads them as any other. The rules reach `Equal`
-only through a mention, so the type of a hypothesis is the `Equal` of
+hypothesis in scope reads them as any other. Those of a default branch,
+that the scrutinee is no value of a constructor with a branch of its
+own, are written by the rule of a function type (`rows.rs`,
+`excluded`). The rules reach `Equal` only through a mention, so the
+type of a hypothesis is the `Equal` of
 the prelude, whatever the file binds that name to (`expression.rs`,
 `known_name`), and a branch that has one in a run with no prelude is
 LUS1004. A `match` on a class of a quotient that gives data takes for

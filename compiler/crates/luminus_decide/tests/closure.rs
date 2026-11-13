@@ -206,6 +206,36 @@ fn a_difference_met() {
 }
 
 #[test]
+fn an_exclusion_met() {
+    // s is no `.Successor(_)`, s == t, t == .Successor(k).
+    let mut closure = Closure::new();
+    let successor = constructor(&mut closure, 0, 1, 1);
+    let [s, t, k] = [(); 3].map(|()| closure.leaf());
+    let of_k = closure.apply(successor, &[k]);
+    let place = closure.excluded(s, 0, 1);
+    closure.equation(s, t);
+    closure.equation(t, of_k);
+    let Closed::Contradiction(Conflict::Excluded(found, call)) = closure.close(BUDGET) else {
+        panic!("a value of an excluded constructor");
+    };
+    assert_eq!((found, call), (place, of_k));
+    assert_eq!(closure.exclusion_given(found), s);
+    proved(&closure, s, of_k);
+}
+
+#[test]
+fn an_exclusion_of_another_constructor() {
+    // s is no `.Zero`, s == .Successor(k): nothing contradicts.
+    let mut closure = Closure::new();
+    let successor = constructor(&mut closure, 0, 1, 1);
+    let [s, k] = [(); 2].map(|()| closure.leaf());
+    let of_k = closure.apply(successor, &[k]);
+    closure.excluded(s, 0, 0);
+    closure.equation(s, of_k);
+    assert!(matches!(closure.close(BUDGET), Closed::Consistent));
+}
+
+#[test]
 fn a_cycle() {
     // x == .Successor(y), y == .Successor(x).
     let mut closure = Closure::new();

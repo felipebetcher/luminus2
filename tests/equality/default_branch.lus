@@ -1,0 +1,68 @@
+// The default branch has, for each constructor with a branch of its own,
+// the hypothesis that the scrutinee is no value of it: `function (fields,
+// Equal(scrutinee, .C(fields))) -> Empty`. Decided equality reads it.
+
+Shape = type {
+    Point,
+    Circle(radius: Natural),
+    Square(side: Natural, filled: Natural),
+};
+
+external measure: function (s: Shape) -> Shape;
+
+// In the default branch the scrutinee is no circle.
+not_circle = function (s: Shape, r: Natural) -> Natural {
+    match measure(s) {
+        .Circle(k) { k }
+        _ {
+            no: Not(Equal(measure(s), Shape.Circle(r))) = _;
+            0
+        }
+    }
+};
+
+// Nor a point: a constructor with no field is a difference.
+not_point = function (s: Shape) -> Natural {
+    match measure(s) {
+        .Point { 0 }
+        _ {
+            no: Not(Equal(measure(s), Shape.Point)) = _;
+            1
+        }
+    }
+};
+
+// A refutation by a default branch, inside a branch of a later `match`.
+inside = function (s: Shape) -> Natural {
+    match measure(s) {
+        .Circle(k) { k }
+        _ {
+            match measure(s) {
+                .Circle(j) { absurd() }
+                _ { 2 }
+            }
+        }
+    }
+};
+
+// On a variable.
+variable = function (s: Shape, t: Shape, same: Equal(s, t)) -> Natural {
+    match s {
+        .Square(a, b) { a }
+        _ {
+            no: Not(Equal(t, Shape.Square(1, 2))) = _;
+            3
+        }
+    }
+};
+
+// A statement that takes a value apart has them in its default branch.
+taken = function (s: Shape) -> Natural {
+    .Circle(r) = measure(s) else {
+        _ {
+            no: Not(Equal(measure(s), Shape.Circle(0))) = _;
+            0
+        }
+    };
+    r
+};

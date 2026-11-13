@@ -20,7 +20,7 @@ pub use rules::holds::{Below, Candidates, HeldWhere, HoldsQuestion};
 pub use rules::join::JoinBinding;
 pub use rules::level::{Found, Level};
 pub use rules::matching::{
-    BranchPart, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Taking,
+    BranchPart, Exclusion, Hypothesis, Motive, Offer, Probe, Respects, RespectsPart, Stated, Taking,
 };
 pub use rules::numbers::integer_spelling;
 pub use rules::reading::{FixedRelation, NumberRead, Reading, Relation, Source, StandsFor};

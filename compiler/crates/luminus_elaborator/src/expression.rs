@@ -942,6 +942,23 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
 /// writes itself: the declaration of the file where the file is the
 /// prelude, and the prelude's whatever the file binds the name to
 /// otherwise. None where the run has no such name.
+/// Whether a name the rules know is in scope where `known_name` would
+/// mention it, writing nothing.
+pub(crate) fn knows(check: &mut Ck<'_>, name: Name) -> bool {
+    let run = check.run_mut();
+    let now = run.statement_index;
+    if run.names.header.knows
+        && let Some(found) = run
+            .own
+            .get(name.spelling())
+            .copied()
+            .filter(|own| own.statement < now)
+    {
+        return found.member.is_some();
+    }
+    run.library_member(name, Some(now)).is_some()
+}
+
 pub(crate) fn known_name(check: &mut Ck<'_>, name: Name) -> Elab<Option<Typed<Unknown>>> {
     let run = check.run_mut();
     if run.names.header.knows {

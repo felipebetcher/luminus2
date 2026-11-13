@@ -458,7 +458,10 @@ call is not injective.
   parameter of a goal of function type is read as it stands.
 
 **Differences.** The closure reads `Not(Equal(c, d))` at a type
-[Decided arithmetic](#decided-arithmetic) does not read. A goal
+[Decided arithmetic](#decided-arithmetic) does not read, and a hypothesis of
+a default branch, `function (fields, Equal(e, .C(fields))) -> Empty`
+([`match`](syntax.md#match)), as `e` being no value of `.C`: a contradiction
+where the closure makes `e` equal to one. A goal
 `Not(Equal(a, b))` holds where, with `Equal(a, b)` added, the closure makes the
 two sides of such a hypothesis equal. A `Not(Equal(c, d))` whose sides the
 closure makes equal is a contradiction for every goal of

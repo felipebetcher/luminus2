@@ -361,8 +361,12 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   erased variable for each equation its unification left, of the type
   the term states for it, which the rule checks to be the known `Equal`
   of that equation; a branch for a constructor that does not fit binds
-  the equations it began with. Evaluation gives a hypothesis a new
-  variable of the stated type where a `match` takes its branch.
+  the equations it began with. The default branch binds one erased
+  variable for each constructor with a branch of its own, of a `type`
+  with no index, of the type the term states, which the rule checks to
+  be `function (fields, Equal(scrutinee, .C(fields))) -> Empty`
+  (`states_exclusion`). Evaluation gives a hypothesis a new variable of
+  the stated type where a `match` takes its branch.
 - A `match` on a class of a quotient whose type is no proposition holds
   the proof that its branch gives one value for related values, under
   two values and the proof that they are related: the rule asks its
@@ -651,8 +655,8 @@ by rows, at a sort too, `cast` and `ap`, a `match` on a proof by its
 indices, the hypotheses of a branch, a class of a quotient, the equality
 of two and a `match` on one that gives data, and rule 4. Not there yet: a
 cast on a constructor of a `type` with an index whose indices do not
-convert, which waits; a hypothesis for the branch of every other
-constructor; what an `Equal` stands for kept across its openings.
+convert, which waits; what an `Equal` stands for kept across its
+openings.
 The rules of computation are there, a number in a left side and a
 closed `Natural` read as a constructor included; a list written in a
 left side is no pattern yet. Numbers are there: a closed `Natural` in

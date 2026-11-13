@@ -21,7 +21,10 @@
 //! into the larger, so a node moves O(log n) times and its class is read
 //! in O(1). Two constructors that meet in one class are taken apart
 //! (`Field`), or are a contradiction where they are two constructors of
-//! one type (`Disjoint`).
+//! one type (`Disjoint`). A node said to be no value of a constructor,
+//! as the hypotheses of a default branch say of its scrutinee, is a
+//! contradiction where its class holds a call of that constructor
+//! (`Excluded`).
 //!
 //! **The proof forest.** Each merge adds an edge between the two nodes
 //! it was asked of, labelled with why: an equation given, the congruence
@@ -124,6 +127,9 @@ pub enum Conflict {
     /// The two sides of the difference given in that place are in one
     /// class.
     Differs(u32),
+    /// The node of the exclusion given in that place is in one class with
+    /// a call of the constructor it excludes: that call.
+    Excluded(u32, Node),
     /// A class that holds a node of itself under constructors: each
     /// constructor node of the cycle with the position of its field that
     /// goes on, the first in the class the last field leads back to.
@@ -185,6 +191,9 @@ pub struct Closure {
     forest: Vec<Option<(Node, Edge)>>,
     given: Vec<(Node, Node)>,
     differences: Vec<(Node, Node)>,
+    /// Each node with the type and the number of a constructor it is no
+    /// value of.
+    exclusions: Vec<(Node, u32, u32)>,
     pending: Vec<(Node, Node, Edge)>,
     /// How many nodes have entered the table: those interned since enter
     /// it at the next close.
@@ -215,6 +224,7 @@ impl Closure {
             forest: Vec::new(),
             given: Vec::new(),
             differences: Vec::new(),
+            exclusions: Vec::new(),
             pending: Vec::new(),
             closed: 0,
             conflict: None,
@@ -304,6 +314,19 @@ impl Closure {
         self.differences.len() as u32 - 1
     }
 
+    /// Gives an exclusion, that `node` is no value of the constructor of
+    /// that number of the type `of`, in the next place.
+    pub fn excluded(&mut self, node: Node, of: u32, number: u32) -> u32 {
+        self.exclusions.push((node, of, number));
+        self.exclusions.len() as u32 - 1
+    }
+
+    /// The node of the exclusion given in a place.
+    #[must_use]
+    pub fn exclusion_given(&self, place: u32) -> Node {
+        self.exclusions[place as usize].0
+    }
+
     /// The equation given in a place.
     #[must_use]
     pub fn given(&self, place: u32) -> (Node, Node) {
@@ -359,6 +382,23 @@ impl Closure {
             if self.equal(left, right) {
                 self.conflict = Some(Conflict::Differs(place as u32));
                 return Closed::Contradiction(Conflict::Differs(place as u32));
+            }
+        }
+        for (place, &(node, of, number)) in self.exclusions.iter().enumerate() {
+            let class = self.class[node.0 as usize];
+            let Some(call) = self.constructor[class.0 as usize] else {
+                continue;
+            };
+            let excluded = self.applied(call).and_then(|(head, _)| {
+                self.heads[head.0 as usize]
+                    .constructor
+                    .as_ref()
+                    .map(|constructor| constructor.of == of && constructor.number == number)
+            });
+            if excluded == Some(true) {
+                let conflict = Conflict::Excluded(place as u32, call);
+                self.conflict = Some(conflict.clone());
+                return Closed::Contradiction(conflict);
             }
         }
         if let Some(cycle) = self.cycle() {

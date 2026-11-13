@@ -3525,7 +3525,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         statement: Option<StatementCursor>,
         hypothesis: &Hypothesis<'_, R::Unknown>,
-    ) -> Rule<'s, Value<R::Unknown>, R> {
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
         let taken = match (self.run.root().form(term), statement) {
             (Form::Sequence { statements, .. }, Some(cursor)) => match statements.read(cursor) {
                 Some((
@@ -3550,6 +3550,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     .hypotheses
             }
         };
+        // A default branch that states no hypothesis has none.
+        if hypothesis.arm == Arm::Default && stated.is_empty() {
+            return Ok(None);
+        }
         if hypothesis.position >= stated.len() {
             return Err(Wrong::FieldCount.into());
         }
@@ -3559,7 +3563,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let type_ = stated.get(hypothesis.position);
         let typed = self.infer(type_, hypothesis.inside)?;
         self.is_sort(typed.type_())?;
-        Ok(self.value(&typed)?)
+        Ok(Some(self.value(&typed)?))
     }
 
     /// The rule of a function type over a finished term. The kind the

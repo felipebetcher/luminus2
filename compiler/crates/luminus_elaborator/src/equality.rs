@@ -146,6 +146,8 @@ struct Reader {
     equations: Vec<Given>,
     /// The proof and the type of each difference given, by its place.
     differences: Vec<Given>,
+    /// The proof and the type of each exclusion given, by its place.
+    exclusions: Vec<Given>,
 }
 
 /// Decides a goal the arithmetic does not, where it is a goal of decided
@@ -333,6 +335,7 @@ fn new_reader(check: &mut Ck<'_>) -> Reader {
         quotient,
         equations: Vec::new(),
         differences: Vec::new(),
+        exclusions: Vec::new(),
     }
 }
 
@@ -734,6 +737,19 @@ fn given(
             }
             continue;
         }
+        if let Some([of, scrutinee, call]) = exclusion(check, type_)? {
+            let scrutinee = intern(check, reader, scrutinee, of)?;
+            let call = intern(check, reader, call, of)?;
+            let excluded = reader.closure.applied(call).and_then(|(head, _)| {
+                let form = reader.closure.head_form(head).constructor.as_ref()?;
+                Some((form.of, form.number))
+            });
+            if let Some((of, number)) = excluded {
+                reader.closure.excluded(scrutinee, of, number);
+                reader.exclusions.push(Given { proof, type_ });
+            }
+            continue;
+        }
         let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
             continue;
         };
@@ -754,6 +770,48 @@ fn given(
         }
     }
     Ok(())
+}
+
+/// A hypothesis of a default branch, `function (fields, Equal(s,
+/// .C(fields))) -> Empty` with a field or more: the type of `s`, `s`, and
+/// `.C` at new variables for its fields. With no field it is a
+/// difference, read as one.
+fn exclusion(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<[Value<Unknown>; 3]>> {
+    if !matches!(check.weak_head(type_)?, Value::FunctionType(_)) {
+        return Ok(None);
+    }
+    let mut telescope = check.telescope(type_)?;
+    let count = telescope.count() as usize;
+    if count < 2 {
+        return Ok(None);
+    }
+    let mut fields = Vec::with_capacity(count - 1);
+    for _ in 1..count {
+        fields.push(check.bind(&mut telescope)?);
+    }
+    let equation = check.parameter(&telescope)?;
+    let Some([of, scrutinee, call]) = check.equal_sides(equation)? else {
+        return Ok(None);
+    };
+    check.bind(&mut telescope)?;
+    let result = check.result(&telescope)?;
+    if !matches!(check.known_head(result)?, Some(luminus_terms::Known::Empty)) {
+        return Ok(None);
+    }
+    // The constructor at its parameters, then at the fields in order.
+    let weak = check.weak_head(call)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let Some(parameters) = arguments.count().checked_sub(fields.len()) else {
+        return Ok(None);
+    };
+    for (position, field) in fields.iter().enumerate() {
+        if check.argument_at(arguments, parameters + position)? != *field {
+            return Ok(None);
+        }
+    }
+    Ok(Some([of, scrutinee, call]))
 }
 
 /// The node of a value of a type, brought to its normal form one level at
@@ -1987,6 +2045,31 @@ fn refuted(
                 Box::new(Part::Value(difference.proof)),
                 vec![Part::Step(proof)],
             ))
+        }
+        Conflict::Excluded(place, call) => {
+            let scrutinee = reader.closure.exclusion_given(*place);
+            let exclusion = reader.exclusions[*place as usize];
+            let proof = proof_of(check, reader, lemmas, writing, scrutinee, *call)?;
+            // The hypothesis at the fields of the call and the proof that
+            // the scrutinee is it.
+            let (head, arguments) = reader
+                .closure
+                .applied(*call)
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let constructor = reader
+                .closure
+                .head_form(head)
+                .constructor
+                .as_ref()
+                .ok_or(luminus_kernel::Wrong::Malformed)?;
+            let mut parts: Vec<Part> = arguments
+                .iter()
+                .zip(&constructor.fields)
+                .filter(|(_, field)| **field)
+                .map(|(node, _)| Part::Value(reader.nodes[node.0 as usize].value))
+                .collect();
+            parts.push(Part::Step(proof));
+            Ok(Part::Apply(Box::new(Part::Value(exclusion.proof)), parts))
         }
         Conflict::Cycle(cycle) => cycle_refuted(check, reader, lemmas, writing, cycle),
     }

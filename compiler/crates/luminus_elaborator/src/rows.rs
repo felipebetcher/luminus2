@@ -63,8 +63,9 @@ use std::collections::HashMap;
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{
-    Arm, BinderPart, BranchPart, DefaultPart, Equation, Expected, Fresh, Hypothesis, Motive, Offer,
-    QuoteTarget, Respects, RespectsPart, Shape, Subject, Typed, Value, Wrong,
+    Arm, BinderPart, BranchPart, DefaultPart, Equation, Exclusion, Expected, Fresh, Hypothesis,
+    Motive, Offer, QuoteTarget, Respects, RespectsPart, Shape, Stated, Subject, Typed, Value,
+    Wrong,
 };
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
@@ -1943,8 +1944,94 @@ fn stated(
     check: &mut Ck<'_>,
     node: Node,
     hypothesis: &Hypothesis<'_, Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    match &hypothesis.stated {
+        Stated::Equation(equation) => equal_of(check, node, equation).map(Some),
+        // A file that knows no `Equal` or no `Empty` states none.
+        Stated::Excluded(exclusion) => {
+            for name in [crate::library::Name::Equal, crate::library::Name::Empty] {
+                if !crate::expression::knows(check, name) {
+                    return Ok(None);
+                }
+            }
+            excluded(check, node, exclusion).map(Some)
+        }
+    }
+}
+
+/// The type of a hypothesis of the default branch, that the scrutinee is
+/// no value of a constructor with a branch of its own: `function (fields,
+/// Equal(scrutinee, .C(fields))) -> Empty`, written by the rule of a
+/// function type, its binders the fields of the constructor at the
+/// parameters of the type of the scrutinee (`language/syntax.md`, The
+/// hypotheses of a branch). O(the fields).
+fn excluded(
+    check: &mut Ck<'_>,
+    node: Node,
+    exclusion: &Exclusion<Unknown>,
 ) -> Elab<Value<Unknown>> {
-    equal_of(check, node, hypothesis.equation)
+    let fields = check.excluded_fields(exclusion)?;
+    let count = fields
+        .as_ref()
+        .map_or(0, |fields| (fields.count() - fields.given()) as usize);
+    let exclusion = *exclusion;
+    let depth = check.run().scope.len();
+    // The fields' telescope, given each binder as it is bound, and the
+    // binders bound so far.
+    let state = std::sync::Mutex::new((fields, Vec::new()));
+    let typed = check.function_type(
+        Fresh::NEW,
+        count + 1,
+        Some(luminus_terms::Kind::Erased),
+        false,
+        |check, position, _| {
+            let type_ = {
+                let (fields, bound) = &*state.lock().map_err(|_| Wrong::Malformed)?;
+                if position < count {
+                    check.parameter(fields.as_ref().ok_or(Wrong::Malformed)?)?
+                } else {
+                    let value = check.excluded_value(&exclusion, bound)?;
+                    let sides = [exclusion.scrutinee_type, exclusion.scrutinee, value];
+                    crate::expression::equal_in_file(check, node, sides)?
+                }
+            };
+            Ok::<_, Stop>(BinderPart {
+                name: None,
+                mark: None,
+                constant: false,
+                type_: check.written_typed(type_)?,
+            })
+        },
+        |_, _, _, _| Ok(DefaultPart::Written),
+        |check, position, local| {
+            if position < count
+                && let Ok(mut guard) = state.lock()
+            {
+                let (fields, bound) = &mut *guard;
+                if let Some(fields) = fields {
+                    // A field given its value is read by the rule again.
+                    let _ = check.give(fields, local);
+                }
+                bound.push(local);
+            }
+            check.run_mut().enter(None, local);
+        },
+        |check, _| {
+            let empty = crate::expression::known_name(check, crate::library::Name::Empty)?;
+            empty.ok_or_else(|| {
+                check.run_mut().error(
+                    Code::UnknownName,
+                    at_node(node),
+                    Message::new(
+                        "the checker states an `Empty` here: declare `Empty`, with `Unit` and `Equal`, before it",
+                    ),
+                )
+            })
+        },
+    );
+    check.run_mut().leave(depth);
+    let (typed, _) = typed?;
+    Ok(check.value(&typed)?)
 }
 
 /// Checks a pattern that opens a record against its type: a tuple
