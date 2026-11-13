@@ -3624,6 +3624,7 @@ fn proved(check: &mut Ck<'_>, proof: Value<Unknown>) -> Elab<Typed<Unknown>> {
 /// type and the type of the two sides. O(the scope) comparisons.
 fn equation_in_scope(
     check: &mut Ck<'_>,
+    node: Node,
     one: Value<Unknown>,
     other: Value<Unknown>,
 ) -> Elab<Option<[Value<Unknown>; 3]>> {
@@ -3644,7 +3645,61 @@ fn equation_in_scope(
             }
         }
     }
-    Ok(None)
+    decided_equation(check, node, one, other)
+}
+
+/// A decided proof that two numbers are equal (`language/proofs.md`,
+/// Decided arithmetic), where one of them waits and is of the `Natural`
+/// or of the `Integer`: the proof, its type and the type of the two.
+/// None where the hypotheses in scope do not decide it, which is no
+/// error here.
+fn decided_equation(
+    check: &mut Ck<'_>,
+    node: Node,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Elab<Option<[Value<Unknown>; 3]>> {
+    let mut of = None;
+    for side in [one, other] {
+        let forced = check.force(side)?;
+        if matches!(forced, Value::Local(_) | Value::Neutral(_)) {
+            of = check.type_of_waiting(forced)?;
+            break;
+        }
+    }
+    let Some(of) = of else {
+        return Ok(None);
+    };
+    if !matches!(
+        check.numeric(of),
+        Ok(luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer)
+    ) {
+        return Ok(None);
+    }
+    let goal = equal_in_file(check, node, [of, one, other])?;
+    let trial = crate::elaboration::attempt(check);
+    let made = (|| {
+        let typed = check.written_typed(goal)?;
+        let expected = check.as_expected(&typed)?;
+        let (unknown, hole) = unknown_at(check, expected, at_node(node), Role::Made)?;
+        let decided = crate::decided::decided(check, unknown, goal, at_node(node), true)?;
+        Ok::<_, Stop>((decided, hole))
+    })();
+    match made {
+        Ok((crate::decided::Decided::Filled, hole)) => {
+            crate::elaboration::keep(check, trial);
+            let proof = check.value(&hole)?;
+            Ok(Some([proof, goal, of]))
+        }
+        Ok(_) | Err(Stop::Refusal(_)) => {
+            crate::elaboration::give_up(check, trial);
+            Ok(None)
+        }
+        Err(stop) => {
+            crate::elaboration::give_up(check, trial);
+            Err(stop)
+        }
+    }
 }
 
 /// A former applied: the address of its block with its member, which tell
@@ -3674,6 +3729,7 @@ fn applied_former(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Appl
 /// has neither.
 fn differing(
     check: &mut Ck<'_>,
+    node: Node,
     found: Value<Unknown>,
     expected: Value<Unknown>,
     path: &mut Vec<u32>,
@@ -3682,7 +3738,7 @@ fn differing(
     if check.converts_as_it_stands(found, expected)? {
         return Ok(true);
     }
-    if let Some(proof) = equation_in_scope(check, found, expected)? {
+    if let Some(proof) = equation_in_scope(check, node, found, expected)? {
         pairs.push((path.clone(), proof));
         return Ok(true);
     }
@@ -3697,7 +3753,7 @@ fn differing(
     }
     for (position, (given, asked)) in given.into_iter().zip(asked).enumerate() {
         path.push(position as u32);
-        let proved = check.nested(|check| differing(check, given, asked, path, pairs))?;
+        let proved = check.nested(|check| differing(check, node, given, asked, path, pairs))?;
         path.pop();
         if !proved {
             return Ok(false);
@@ -3739,7 +3795,7 @@ fn cast_where_equal(
         return Ok(Err(typed));
     }
     let mut pairs = Vec::new();
-    if !differing(check, found, expected, &mut Vec::new(), &mut pairs)? {
+    if !differing(check, node, found, expected, &mut Vec::new(), &mut pairs)? {
         return Ok(Err(typed));
     }
     // Each cast is planned before any is written: a pair that cannot be

@@ -42,17 +42,20 @@ pub(crate) enum Decided {
 }
 
 /// Decides the goal an unknown stands for, where its type is one.
+/// `quiet` says a goal that does not hold is no error: whoever asked
+/// looks elsewhere, and the unknown stays open.
 pub(crate) fn decided(
     check: &mut Ck<'_>,
     unknown: Unknown,
     goal: Value<Unknown>,
     at: At,
+    quiet: bool,
 ) -> Elab<Decided> {
     if !check.is_decided_goal(goal)? {
         return Ok(Decided::NotAGoal);
     }
     let hypotheses = crate::unify::hypotheses_in_scope(check)?;
-    match decided_from(check, unknown, goal, at, &hypotheses)? {
+    match decided_from(check, unknown, goal, at, quiet, &hypotheses)? {
         // A hypothesis whose proof holds this very hole, as the name a
         // statement binds to it, cannot stand in its term: the hole is
         // decided again with every proof that holds an unknown not
@@ -64,7 +67,7 @@ pub(crate) fn decided(
                     kept.push((value, type_));
                 }
             }
-            Ok(match decided_from(check, unknown, goal, at, &kept)? {
+            Ok(match decided_from(check, unknown, goal, at, quiet, &kept)? {
                 Ok(decided) => decided,
                 Err(_) => Decided::NotAGoal,
             })
@@ -81,6 +84,7 @@ fn decided_from(
     unknown: Unknown,
     goal: Value<Unknown>,
     at: At,
+    quiet: bool,
     hypotheses: &[(Value<Unknown>, Value<Unknown>)],
 ) -> Elab<Result<Decided, Escape>> {
     let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
@@ -107,6 +111,7 @@ fn decided_from(
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),
             }
         }
+        Answer::Holds(_) | Answer::Stopped if quiet => Ok(Ok(Decided::NotAGoal)),
         Answer::Holds(values) => {
             let undecided = products_broken(&reading, &values);
             let shown = shown(check, &reading, &values);

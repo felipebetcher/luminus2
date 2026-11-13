@@ -1518,7 +1518,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(Some(self.result(&telescope)?))
     }
 
-    pub(crate) fn type_of_waiting(
+    /// The type of a value that waits: a variable, a neutral, or what a
+    /// declared member gives; none where it is not found.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn type_of_waiting(
         &mut self,
         waiting: Value<R::Unknown>,
     ) -> Answer<Option<Value<R::Unknown>>> {

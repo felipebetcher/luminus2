@@ -492,7 +492,7 @@ fn decided_here(
     refined: Option<luminus_kernel::Refinement<Unknown>>,
 ) -> Elab<bool> {
     let from = stand_under(check, refined);
-    let answer = crate::decided::decided(check, unknown, type_, at);
+    let answer = crate::decided::decided(check, unknown, type_, at, false);
     stand_under(check, from);
     Ok(matches!(answer?, crate::decided::Decided::Filled))
 }

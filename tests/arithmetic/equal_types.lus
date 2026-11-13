@@ -1,0 +1,10 @@
+// Where no proof in scope shows two numbers equal, a decided one does
+// (proofs.md, Equal types; Decided arithmetic): `n + 1 == m + 1` gives
+// `n == m`, and a value of `Measured(n)` is cast to `Measured(m)`.
+
+Measured = type (n: Natural) { () };
+
+shifted = function (n: Natural, m: Natural, same: n + 1 == m + 1, value: Measured(n)) -> Measured(m) { value };
+
+// Nothing decides it: the mismatch.
+apart = function (n: Natural, m: Natural, value: Measured(n)) -> Measured(m) { value }; //~ ERROR LUS2001
