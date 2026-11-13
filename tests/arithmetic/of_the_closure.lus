@@ -30,3 +30,8 @@ too_long = function (items: List(Natural), same: Equal(items, [1, 2, 3, 4])) -> 
 // A product with an operand the closure proves equal to a literal is the
 // product with the literal in its place.
 product = function (k: Natural, x: Natural, same: Equal(Option.Some(k), Option.Some(4))) -> k * x <= 4 * x { _ };
+
+// So is a quotient or a remainder by such an operand.
+quotient = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x / d * 4 <= x { _ };
+
+remainder = function (d: Natural, x: Natural, same: Equal(Option.Some(d), Option.Some(4))) -> x % d * x <= 3 * x { _ };

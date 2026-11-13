@@ -419,6 +419,13 @@ fn decided_from(
             let locals = read_locals(check, goal, &values, &types)?;
             match check.solve_decided(unknown, &values, &words, &locals) {
                 Ok(Ok(())) => Ok(Ok(Decided::Filled)),
+                // The goal or a hypothesis holds an unknown, which the term
+                // closed over the locals cannot: decided again once it is
+                // solved.
+                Ok(Err(Escape::Waits(on))) if asked == Asked::Waiting && on != unknown => {
+                    wait_on(check, unknown, scope, at, on);
+                    Ok(Ok(Decided::NotAGoal))
+                }
                 Ok(Err(escape)) => Ok(Err(escape)),
                 Err(Refusal::Stuck(_)) => Ok(Ok(Decided::NotAGoal)),
                 Err(refusal) => Err(blame(check, Stop::Refusal(refusal), at)),

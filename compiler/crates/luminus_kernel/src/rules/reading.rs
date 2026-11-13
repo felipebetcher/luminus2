@@ -101,8 +101,8 @@ pub struct Reading<U> {
     pub differences: Vec<Source>,
     pub guarded: Vec<Source>,
     pub unknowns: Vec<StandsFor<U>>,
-    /// The calls read as a product or a quotient, each as it was met: what
-    /// a literal in the place of an operand reads linearly
+    /// The calls read as a product, a quotient or a remainder, each as it
+    /// was met: what a literal in the place of an operand reads linearly
     /// (`language/proofs.md`, Hypotheses the checker makes, group 2).
     pub calls: Vec<Value<U>>,
 }
@@ -196,7 +196,7 @@ struct Reader<U> {
     products: HashMap<Vec<u32>, u32>,
     /// The calls read as unknowns: which call, and its operands.
     made: HashMap<(u8, Vec<Form>), u32>,
-    /// The calls read as a product or a quotient.
+    /// The calls read as a product, a quotient or a remainder.
     calls: Vec<Value<U>>,
     /// Where what is read now comes from.
     source: Source,
@@ -1083,8 +1083,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     function,
                     Interpreted::Product
                         | Interpreted::NaturalQuotient
+                        | Interpreted::NaturalRemainder
                         | Interpreted::IntegerQuotient
+                        | Interpreted::IntegerRemainder
                         | Interpreted::FlooredQuotient
+                        | Interpreted::Modulo
                 ) {
                     reader.calls.push(value);
                 }

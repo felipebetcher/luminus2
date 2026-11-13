@@ -111,10 +111,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   of that field. Numbers inside calls are asked of the arithmetic,
   quietly. Where the arithmetic does not refute a problem, what the
   closure proves of its atoms is read with it (group 2 of the hypotheses
-  the checker makes, `of_atoms`), the products and quotients the
-  reading read with an operand it proves closed among them, each a hole
-  the closure solves. Not there yet: a remainder, whose made equation
-  the kernel refuses in the decided term of a hole in a block. The explanation is
+  the checker makes, `of_atoms`), the products, quotients and
+  remainders the reading read with an operand it proves closed among
+  them, each a hole the closure solves. The explanation is
   written by the kernel as a sequence of steps (`luminus_kernel`,
   `proof.rs`): `symmetry`, `transitivity`, `congruence` over a function
   of one argument, or of the tuple of the arguments that differ and the

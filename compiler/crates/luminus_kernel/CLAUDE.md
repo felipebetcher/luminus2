@@ -431,8 +431,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   rule; its statement is checked by the reading itself at each run of
   constructors of its operands, of the `Integer` or the `Natural`
   (`stated_interpreted`). A reading lists the calls it read as a
-  product or a quotient (`Reading::calls`), for group 2 of the
-  hypotheses the checker makes.
+  product, a quotient or a remainder (`Reading::calls`), for group 2 of
+  the hypotheses the checker makes.
 - `certificate.rs` checks a certificate against a problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states (`luminus_terms`,
@@ -440,7 +440,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   term: the goal and the hypotheses are typed where nothing runs, read,
   and refuted by the certificate (`NotRefuted` otherwise). As a value a
   decided hole is a proof nothing opens (`Head::Decided`, the closure of
-  its term), which quote writes back from its closure.
+  its term), which quote writes back from its closure. The decided term
+  a writer solves a hole to is closed over the locals it reads, written
+  as its own binders (`quote_closed`), so an unknown of their scope in
+  it waits to be solved first (`Escape::Waits`).
 - The row of `Equal` at two integers of a fixed type is the equality of
   their numbers (`equality.rs`, `row_of_numbers`). The member that
   reads the number is asked of the run (`Run::number_read`): the block

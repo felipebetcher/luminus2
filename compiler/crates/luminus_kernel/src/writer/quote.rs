@@ -847,6 +847,14 @@ impl Quote {
         unknown: Unknown,
         environment: Environment,
     ) -> Result<Term, Escape> {
+        // A term closed over the locals of its scope writes them as its
+        // own binders, and an unknown of that scope is solved over the
+        // locals themselves: its type and its solution would read the
+        // locals where the term reads the binders. The term is written
+        // once the unknown is solved.
+        if self.defines {
+            return Err(Escape::Waits(unknown));
+        }
         let run = &check.run;
         if environment != run.home(unknown) {
             // Read where the solution is read, an unknown of the scope

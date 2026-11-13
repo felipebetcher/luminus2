@@ -237,9 +237,10 @@ pub(crate) fn decided(
 /// of one class, that each is the first; of an atom whose class holds a
 /// closed number, that it is that number; of a call whose arguments
 /// the closure proves equal to closed values, that it is the number the
-/// call on those computes to; and of a product or a quotient the reading
-/// read (`calls`), with an operand the closure proves equal to a closed
-/// number, that it is the call with that number in its place.
+/// call on those computes to; and of a product, a quotient or a
+/// remainder the reading read (`calls`), with an operand the closure
+/// proves equal to a closed number, that it is the call with that number
+/// in its place.
 /// Each proof is a hole the closure solves. `atoms` holds each atom with
 /// whether it is of the `Integer`.
 pub(crate) fn of_atoms(
@@ -277,7 +278,7 @@ pub(crate) fn of_atoms(
         };
         nodes.push(intern(check, &mut reader, atom, type_)?);
     }
-    // The products and quotients read, each of its type.
+    // The products, quotients and remainders read, each of its type.
     let mut read_calls = Vec::with_capacity(calls.len());
     for &call in calls {
         if let Some(type_) = check.type_of_waiting(call)? {
@@ -329,9 +330,9 @@ pub(crate) fn of_atoms(
             made.push(proof);
         }
     }
-    // Last, a product or a quotient with an operand the closure proves
-    // equal to a closed number: the call with that number in its place,
-    // which the reading reads by a literal.
+    // Last, a product, a quotient or a remainder with an operand the
+    // closure proves equal to a closed number: the call with that number
+    // in its place, which the reading reads by a literal.
     for &node in &read_calls {
         if let Some(proof) = on_closed(check, &mut reader, &lemmas, node, false)? {
             made.push(proof);
@@ -341,7 +342,7 @@ pub(crate) fn of_atoms(
 }
 
 /// The atoms of a reading, each with whether it is of the `Integer`, and
-/// the products and quotients it read.
+/// the products, quotients and remainders it read.
 pub(crate) type ReadAtoms<'a> = (&'a [(Value<Unknown>, bool)], &'a [Value<Unknown>]);
 
 /// A reader with nothing read.
