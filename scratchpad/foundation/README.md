@@ -163,10 +163,6 @@ built yet, and what is open.
     side is written with a constructor, which a refinement changes: what
     is kept would be forgotten with each refinement and wrapped again at
     each opening. No count shows the openings repeating.
-  - The default branch of a `type` with an index has no hypothesis:
-    `Equal(scrutinee, .C(fields))` is no type there, and the exclusion
-    would be stated over the indices and the value together, as `Equal`
-    at a tuple type is.
   - A cast that waits between two function types is compared with
     another value that waits by calling both
     (`tests/equality/casts_open.lus`).

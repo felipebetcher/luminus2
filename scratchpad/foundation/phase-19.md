@@ -341,3 +341,55 @@ What is left:
   a term inside a `loop` is refused by the kernel (Recursion), for
   example `function (n: Natural, d: Natural, h: d == 2) -> n / d <= n {
   { m: n / d <= n = loop l { l.break({ _ }) }; m } }`.
+
+## The third session
+
+What the second session left is built, in six commits from `df5ee58` to
+`71869c7`. The library goes from 146 errors to 143, in the same time
+(40 s).
+
+- **The quotient inside a `loop`** (`df5ee58`) was the elaborator's.
+  The statement `m: T = loop l { l.break({ _ }) }` binds `r = l(fuel)`
+  in front of itself; the hole, waiting on the divisor's proof, was
+  settled when the statement ended, and the hypothesis stage took
+  `r.value`, whose type is the goal, from the scope as it stood there: a
+  call of the loop inside its own body, which the kernel refused
+  (Recursion). The decisions of proofs at the end of a statement now
+  stand in the scope the unknown was made in (`unify.rs`,
+  `in_own_scope`). The four early `settle_hypotheses` calls stay: they
+  decide when a hole is solved, not only where, and the suite fails
+  without them.
+- **The remainder in a block** (`c708511`), and the quotient with it: the
+  decided term is closed over its locals as its own binders, and its
+  goal held the unsolved proof that the divisor is not zero, whose type
+  read the outer local. Quote now says such a term waits on the unknown
+  (`quote_closed`), and the hole waits. Group 2's last kind reads
+  remainders.
+- **The default branch of a `type` with an index** (`7e00a5c`) states
+  `function (fields, Equal((i, s), (j, .C(fields)))) -> Empty`, at the
+  tuple type of the indices and of the type at them, which the kernel
+  opens as the equality of the indices and of the values cast along it.
+  The closure reads it as an excluded constructor. Its fields are
+  `ghost`, which the non-indexed form lacked too (LUS2057 on a field of
+  a type used once).
+- **Cases on a `match` stuck on a value that is no variable**
+  (`9766176`): the value is taken over by a new variable with its
+  equation, the hypotheses that read it over the variable
+  (`Check::over_variable`), then split; `proofs.md` states it. A call of
+  a member with no body is now an occurrence for `quote_abstracting`, as
+  a neutral is.
+- **A take written back** (`fb8485f`): a statement that takes a value
+  apart states the type of its sequence, as a `match` its motive, and
+  quote writes a stopped one over a replaced variable as the function of
+  that variable. The term format changed (`store.rs`); the oracle gains
+  `TakeType`.
+- **`rounding.lus` 5686** (`71869c7`) was quote writing a mention read
+  through a mention with no site at the site of the reading around it,
+  of another block: one site named two blocks. It is the second defect
+  of a site paired with the wrong block (`b323d7a` was the first), and
+  the kernel's `instance_under` is what catches it. The ratio lemmas of
+  `memory.lus` (342, 410), which phase 23 waits on, were the same
+  defect and are admitted now.
+
+What is left: nothing that `phases.md` owes for phase 19. The library's
+remaining errors are owed by later phases.
