@@ -31,12 +31,3 @@ name = "programs"
 path = "tests/programs.rs"
 harness = false
 
-[[test]]
-name = "meetings"
-path = "tests/meetings/main.rs"
-harness = false
-
-[[test]]
-name = "oracle"
-path = "tests/oracle/main.rs"
-harness = false

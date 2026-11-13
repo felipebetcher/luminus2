@@ -4,7 +4,7 @@
 //! rewritten program what it said of the program (`tests/CLAUDE.md`).
 //!
 //! ```text
-//! cargo test -p luminus_cli --test meetings -- [FILTER]... [rewrite=NAME]... [pairs] [brief]
+//! cargo test -p luminus_cli --test programs -- net=meetings [FILTER]... [rewrite=NAME]... [pairs] [brief]
 //! ```
 //!
 //! A filter is a part of a path under `tests/`, and `rewrite=` a part of
@@ -30,32 +30,28 @@
 //! has a site in it, each O(the bytes of the program); a failure costs
 //! O(log sites) checks more. The programs run on every thread.
 
-#[path = "../runner/mod.rs"]
-mod runner;
-
 mod features;
 mod rewrites;
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::runner::{Checked, LIBRARY, MAIN, Program, caught, real, tests};
 use features::{Declared, Feature, NO_FEATURE, REWRITTEN, Table, WRITTEN};
-use luminus_cli::{available_threads, in_parallel};
 use luminus_diagnostics::{Code, Severity, Sources as _};
 use luminus_syntax::{SyntaxTree, parse};
 use rewrites::{
     Expectation, FIRST_MODULE, Moved, Rewrite, Site, cut_of, mentions, name_of, render, sites,
 };
-use runner::{Checked, LIBRARY, MAIN, Program, caught, programs, real, tests};
 
-/// What a run was asked.
-struct Options {
+/// What a run asks of the test of meetings.
+pub struct Options {
+    /// The parts of names of rewrites the run names.
+    named: Vec<String>,
     rewrites: Vec<Rewrite>,
     /// Whether every program and every rewrite is in the run: the table
     /// and the list of waits are held against it only then.
@@ -65,6 +61,7 @@ struct Options {
     pairs: Option<usize>,
     brief: bool,
     write_table: bool,
+    waits: Waits,
 }
 
 /// How many programs a pair of rewrites runs on in a whole run, or one
@@ -75,87 +72,89 @@ struct Options {
 /// takes every program.
 const SAMPLE: usize = 1;
 
-fn main() -> ExitCode {
-    let mut filters = Vec::new();
-    let mut named = Vec::new();
-    let mut options = Options {
-        rewrites: Vec::new(),
-        whole: false,
-        pairs: None,
-        brief: false,
-        write_table: false,
-    };
-    for argument in std::env::args().skip(1) {
-        if let Some(name) = argument.strip_prefix("rewrite=") {
-            named.push(name.to_owned());
-        } else if argument == "pairs" {
-            options.pairs = Some(SAMPLE);
-        } else if argument == "pairs=all" {
-            options.pairs = Some(usize::MAX);
-        } else if argument == "brief" {
-            options.brief = true;
-        } else if argument == "write-table" {
-            options.write_table = true;
-        } else if argument.starts_with('-') || argument.contains('=') {
-            eprintln!("unknown option `{argument}`");
-            return ExitCode::from(2);
-        } else {
-            filters.push(argument);
-        }
+impl Options {
+    /// The options of the test among the arguments, which it takes out:
+    /// each `rewrite=`, `pairs`, `pairs=all`, `brief` and `write-table`.
+    pub fn take(arguments: &mut Vec<String>) -> Self {
+        let mut options = Self {
+            named: Vec::new(),
+            rewrites: Vec::new(),
+            whole: false,
+            pairs: None,
+            brief: false,
+            write_table: false,
+            waits: Waits { lines: Vec::new() },
+        };
+        arguments.retain(|argument| {
+            if let Some(name) = argument.strip_prefix("rewrite=") {
+                options.named.push(name.to_owned());
+            } else if argument == "pairs" {
+                options.pairs = Some(SAMPLE);
+            } else if argument == "pairs=all" {
+                options.pairs = Some(usize::MAX);
+            } else if argument == "brief" {
+                options.brief = true;
+            } else if argument == "write-table" {
+                options.write_table = true;
+            } else {
+                return true;
+            }
+            false
+        });
+        options
     }
-    options.rewrites = Rewrite::ALL
-        .into_iter()
-        .filter(|rewrite| {
-            named.is_empty() || named.iter().any(|name| rewrite.name().contains(name))
-        })
-        .collect();
-    options.whole = filters.is_empty() && named.is_empty();
-    // A whole run takes each pair on its smallest program.
-    if options.whole && options.pairs.is_none() {
-        options.pairs = Some(SAMPLE);
-    }
-    let mut programs = programs(&filters);
-    // A program of `syntax/` is about what the parser says of it.
-    programs.retain(|(name, _)| !name.starts_with("syntax/"));
-    if programs.is_empty() || options.rewrites.is_empty() {
-        eprintln!("no program under tests/ and no rewrite matches");
-        return ExitCode::FAILURE;
-    }
-    let waits = match Waits::read() {
-        Ok(waits) => waits,
-        Err(how) => {
-            eprintln!("{how}");
-            return ExitCode::FAILURE;
-        }
-    };
 
-    std::panic::set_hook(Box::new(|_| {}));
-    let failed = |name: &str, message: String| Outcome {
-        failures: vec![format!("FAILED {name}\n  the test panicked: {message}\n")],
-        ..Outcome::default()
-    };
-    // Each program is checked as written, and its sites found. Then the
-    // checks of every program are spread over the threads, those of the
-    // programs that take longest first: a program can hold many checks,
-    // and taken last, its checks would end the run on one thread.
-    let read = in_parallel(&programs, available_threads(), |(name, path)| {
-        caught(|| Original::read(name, path, &options, &waits))
-            .unwrap_or_else(|message| Err(failed(name, message)))
-    });
+    /// Whether the run asks the test anything.
+    pub fn asked(&self) -> bool {
+        !self.named.is_empty() || self.pairs.is_some() || self.brief || self.write_table
+    }
+
+    /// Settles what the run takes, once its filters are known, and reads
+    /// the waits.
+    pub fn settle(&mut self, filters: &[String]) -> Result<(), String> {
+        let named = &self.named;
+        self.rewrites = Rewrite::ALL
+            .into_iter()
+            .filter(|rewrite| {
+                named.is_empty() || named.iter().any(|name| rewrite.name().contains(name))
+            })
+            .collect();
+        if self.rewrites.is_empty() {
+            return Err("no rewrite matches".to_owned());
+        }
+        self.whole = filters.is_empty() && self.named.is_empty();
+        // A whole run takes each pair on its smallest program.
+        if self.whole && self.pairs.is_none() {
+            self.pairs = Some(SAMPLE);
+        }
+        self.waits = Waits::read()?;
+        Ok(())
+    }
+}
+
+/// The checks of a run, each with what it is estimated to cost: the
+/// check of its program as written. An estimate orders the work and
+/// changes no answer. Each pair a run takes is put on the smallest
+/// programs it has a site in. With them, what reading the programs
+/// found.
+pub fn jobs(
+    programs: Vec<Result<(Original, Outcome), Outcome>>,
+    options: &Options,
+) -> (Vec<Original>, Vec<(Job, Duration)>, Outcome) {
     let mut total = Outcome::default();
-    let mut originals = Vec::new();
-    for result in read {
-        match result {
+    let mut read = Vec::new();
+    for program in programs {
+        match program {
             Ok((original, mut outcome)) => {
                 let pairs = std::mem::take(&mut outcome.pairs);
-                originals.push((original, pairs, outcome.bytes));
+                read.push((original, pairs, outcome.bytes));
                 total.join(outcome);
             }
             Err(outcome) => total.join(outcome),
         }
     }
     let mut jobs = Vec::new();
-    for (program, (original, _, _)) in originals.iter().enumerate() {
+    for (program, (original, _, _)) in read.iter().enumerate() {
         for (rewrite, sites) in original.sites.iter().enumerate() {
             if sites.is_empty() {
                 continue;
@@ -169,11 +168,9 @@ fn main() -> ExitCode {
             }
         }
     }
-    // The pairs a run takes: for each, the smallest programs it has a
-    // site in.
     if let Some(sample) = options.pairs {
         let mut by_pair: BTreeMap<(Rewrite, Rewrite), Vec<(usize, usize)>> = BTreeMap::new();
-        for (program, (_, pairs, bytes)) in originals.iter().enumerate() {
+        for (program, (_, pairs, bytes)) in read.iter().enumerate() {
             for pair in pairs {
                 by_pair.entry(*pair).or_default().push((*bytes, program));
             }
@@ -185,20 +182,34 @@ fn main() -> ExitCode {
             }
         }
     }
-    let originals: Vec<Original> = originals
+    let originals: Vec<Original> = read.into_iter().map(|(original, _, _)| original).collect();
+    let jobs = jobs
         .into_iter()
-        .map(|(original, _, _)| original)
+        .map(|job| {
+            let took = originals[job.program()].took;
+            (job, took)
+        })
         .collect();
-    jobs.sort_by_key(|job| Reverse(originals[job.program()].took));
-    let outcomes = in_parallel(&jobs, available_threads(), |job| {
-        let original = &originals[job.program()];
-        caught(|| original.run(job, &options, &waits))
-            .unwrap_or_else(|message| failed(&original.name, message))
-    });
-    for outcome in outcomes {
-        total.join(outcome);
-    }
+    (originals, jobs, total)
+}
 
+/// Runs one check of the run, and says what it found.
+pub fn job(originals: &[Original], job: &Job, options: &Options) -> Outcome {
+    let original = &originals[job.program()];
+    caught(|| original.run(job, options)).unwrap_or_else(|message| Outcome {
+        failures: vec![format!(
+            "FAILED {}\n  the test panicked: {message}\n",
+            original.name
+        )],
+        ..Outcome::default()
+    })
+}
+
+/// Writes what the test found over a run, and says whether it passed.
+/// Where the run is whole, the waits, the folders and the table are held
+/// against it.
+pub fn finish(mut total: Outcome, programs: usize, options: &Options) -> bool {
+    let waits = &options.waits;
     if options.whole {
         total.failures.extend(waits.stale(&total.waited));
         total.failures.extend(unclaimed_folders());
@@ -217,23 +228,18 @@ fn main() -> ExitCode {
     }
     let (none, rewritten) = total.table.counts();
     eprintln!(
-        "{} programs, {} checks, {} failed, {} wait; {none} pairs of features have no \
-         statement, {rewritten} only a rewritten one",
-        programs.len(),
+        "meetings: {programs} programs, {} checks, {} failed, {} wait; {none} pairs of features \
+         have no statement, {rewritten} only a rewritten one",
         total.checks,
         total.failures.len(),
         total.waited.len(),
     );
-    if total.failures.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    total.failures.is_empty()
 }
 
 /// What a program gave the run.
 #[derive(Default)]
-struct Outcome {
+pub struct Outcome {
     checks: usize,
     failures: Vec<String>,
     /// The lines of the waits that stood for a failure.
@@ -247,7 +253,7 @@ struct Outcome {
 }
 
 impl Outcome {
-    fn join(&mut self, other: Self) {
+    pub fn join(&mut self, other: Self) {
         self.checks += other.checks;
         self.failures.extend(other.failures);
         self.waited.extend(other.waited);
@@ -975,7 +981,7 @@ impl Met<'_> {
 
 /// A program as written, with what the compiler says of it and the
 /// sites of each rewrite of the run in it.
-struct Original {
+pub struct Original {
     name: String,
     stage: Stage,
     statements: Statements,
@@ -988,7 +994,7 @@ struct Original {
 
 /// One check of the run, with the checks that narrow its failure: a
 /// rewrite of a program at some of its sites, or a pair of rewrites.
-enum Job {
+pub enum Job {
     /// The program, the rewrite by its place in the run, and the sites.
     Rewrite(usize, usize, Vec<usize>),
     Pair(usize, (Rewrite, Rewrite)),
@@ -1015,26 +1021,24 @@ fn whole(stage: &Stage, rewrite: Rewrite, sites: &[(usize, Site)]) -> Stage {
 }
 
 impl Original {
-    /// Checks a program as written, and finds the sites of the rewrites
-    /// of the run in it and the pairs of rewrites it has a site for.
-    fn read(
+    /// A program with what its check as written says of it, and the
+    /// sites of the rewrites of the run in it and the pairs of rewrites
+    /// it has a site for.
+    pub fn read(
         name: &str,
         path: &Path,
+        checked: &Checked<'_>,
+        took: Duration,
         options: &Options,
-        waits: &Waits,
     ) -> Result<(Self, Outcome), Outcome> {
         let fails = |how: String| Outcome {
             failures: vec![format!("FAILED {name}\n  {how}\n")],
             ..Outcome::default()
         };
+        let waits = &options.waits;
         let stage = Stage::original(name, path).map_err(fails)?;
         let statements = Statements::new(&stage);
-        let start = Instant::now();
-        let before = match check(&stage) {
-            Ok(checked) => answer(&stage, &checked, &statements),
-            Err(how) => return Err(fails(how)),
-        };
-        let took = start.elapsed();
+        let before = answer(&stage, checked, &statements);
         let mut met = Met {
             name,
             statements: &statements,
@@ -1085,12 +1089,12 @@ impl Original {
     }
 
     /// Runs one check of the program and says what it found.
-    fn run(&self, job: &Job, options: &Options, waits: &Waits) -> Outcome {
+    fn run(&self, job: &Job, options: &Options) -> Outcome {
         let mut met = Met {
             name: &self.name,
             statements: &self.statements,
             before: &self.before,
-            waits,
+            waits: &options.waits,
             options,
             outcome: Outcome::default(),
         };

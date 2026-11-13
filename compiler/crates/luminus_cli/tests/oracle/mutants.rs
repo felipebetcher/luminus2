@@ -25,7 +25,7 @@ use luminus_terms::{
     Target, Term,
 };
 
-use crate::copy::{Change, Edit, Entry, Other, Others, Seen, resolve, walk};
+use super::copy::{Change, Edit, Entry, Other, Others, Seen, resolve, walk};
 
 /// One mutant: the operator that wrote it and its change.
 #[derive(Clone, Debug)]

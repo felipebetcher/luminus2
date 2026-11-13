@@ -55,6 +55,19 @@ pub fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
+/// Runs a piece of work on a thread with the stack a walk of the tests
+/// needs: the oracle's copy of a block nests as the terms do.
+pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(1 << 30)
+            .spawn_scoped(scope, work)
+            .expect("a thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// One mark, or one diagnostic, as the two are compared: the file, the
 /// line, and the code, which tells an error from a warning.
 pub type Expected = (PathBuf, u32, Code);
@@ -227,10 +240,7 @@ impl<'program> Checked<'program> {
     }
 
     /// Checks a program as `once` does, and again under each tuning of
-    /// `tunings` the run takes, each on a thread of the room its stacks
-    /// are said to have: no answer depends on how a check runs, so the
-    /// report is the same. Where a tuning runs within a smaller bound, a
-    /// budget passed may stand for an answer: a bound only refuses.
+    /// `tunings` the run takes (`tuning_holds`).
     pub fn new(
         program: &'program Program,
         texts: &HashMap<PathBuf, String>,
@@ -240,39 +250,8 @@ impl<'program> Checked<'program> {
         if program.name.starts_with("syntax/") {
             return Ok(checked);
         }
-        let passed = |report: &Report| {
-            report
-                .diagnostics()
-                .iter()
-                .filter(|diagnostic| diagnostic.code == Code::BudgetPassed)
-                .count()
-        };
         for (limits, said) in tunings(run, &program.name) {
-            // On a thread of the room the stacks are said to have, named
-            // after the program: a walk that nests with no guard
-            // overflows it, and the message names the program.
-            let sources = &checked.sources;
-            let tuned = std::thread::scope(|scope| {
-                std::thread::Builder::new()
-                    .name(program.name.clone())
-                    .stack_size(limits.tuning.stacks.room)
-                    .spawn_scoped(scope, || check_within(sources, limits))
-                    .expect("a thread starts")
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            });
-            if limits.steps < Limits::default().steps && passed(&tuned) > passed(&checked.report) {
-                continue;
-            }
-            if tuned.diagnostics() != checked.report.diagnostics()
-                || tuned.not_checked() != checked.report.not_checked()
-            {
-                let mut how = format!("  the report differs {said}:\n");
-                for diagnostic in tuned.diagnostics() {
-                    checked.write(diagnostic, &mut how);
-                }
-                return Err(how);
-            }
+            tuning_holds(program, &checked.sources, &checked.report, limits, said)?;
         }
         Ok(checked)
     }
@@ -297,12 +276,60 @@ impl<'program> Checked<'program> {
 
     /// Writes a diagnostic in its text form, under a failure.
     pub fn write(&self, diagnostic: &Diagnostic<Location>, how: &mut String) {
-        let mut written = String::new();
-        write_text(diagnostic, &self.sources, &mut written);
-        for line in written.lines() {
-            writeln!(how, "    {line}").unwrap();
-        }
+        write(&self.sources, diagnostic, how);
     }
+}
+
+/// Writes a diagnostic of a run in its text form, under a failure.
+pub fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &mut String) {
+    let mut written = String::new();
+    write_text(diagnostic, sources, &mut written);
+    for line in written.lines() {
+        writeln!(how, "    {line}").unwrap();
+    }
+}
+
+/// Checks a program again under one tuning, on a thread of the room its
+/// stacks are said to have, against the report of its check as written:
+/// no answer depends on how a check runs, so the report is the same.
+/// Where the tuning runs within a smaller bound, a budget passed may
+/// stand for an answer: a bound only refuses.
+pub fn tuning_holds(
+    program: &Program,
+    sources: &Sources,
+    report: &Report,
+    limits: Limits,
+    said: &str,
+) -> Result<(), String> {
+    let passed = |report: &Report| {
+        report
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.code == Code::BudgetPassed)
+            .count()
+    };
+    // Named after the program: a walk that nests with no guard
+    // overflows the thread, and the message names the program.
+    let tuned = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name(program.name.clone())
+            .stack_size(limits.tuning.stacks.room)
+            .spawn_scoped(scope, || check_within(sources, limits))
+            .expect("a thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    });
+    if limits.steps < Limits::default().steps && passed(&tuned) > passed(report) {
+        return Ok(());
+    }
+    if tuned.diagnostics() != report.diagnostics() || tuned.not_checked() != report.not_checked() {
+        let mut how = format!("  the report differs {said}:\n");
+        for diagnostic in tuned.diagnostics() {
+            write(sources, diagnostic, &mut how);
+        }
+        return Err(how);
+    }
+    Ok(())
 }
 
 /// The marks of a program: each `//~ ERROR LUS0001` or `//~ WARNING

@@ -21,7 +21,7 @@ use luminus_syntax::{
     TokenKind,
 };
 
-use crate::rewrites::name_of;
+use super::rewrites::name_of;
 
 /// A feature of the language.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

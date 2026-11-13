@@ -24,16 +24,19 @@ The program `luminus`, and the library it is made of.
 - `parallel`: `in_parallel`, the same work over many things on several
   threads. A walk that nests grows its own stack, so no thread is sized.
 
-`tests/programs.rs` is the runner of the programs of `tests/`
+`tests/programs.rs` is the run of the programs of `tests/`
 (`tests/CLAUDE.md`): `cargo test -p luminus_cli --test programs --
-[FILTER]...`. `tests/meetings/` is the test of meetings over the same
-programs: each rewritten so that a part of it passes through one more
-feature, and answered as it was (`tests/CLAUDE.md`, The test of
-meetings). `tests/runner/` is what they share: which programs there
-are, what one is to a run, one check of it, and the tunings each is
-checked again under. `tests/oracle/` is the test of the kernel alone:
-every block admitted, written again with one change that makes it
-wrong, must be refused (`tests/CLAUDE.md`, The oracle).
+[net=NAME]... [FILTER]...`. It checks each program once and holds three
+nets over that check: the marks, fixes and tunings of each program;
+`tests/meetings/`, the test of meetings, each program rewritten so that
+a part of it passes through one more feature, and answered as it was
+(`tests/CLAUDE.md`, The test of meetings); and `tests/oracle/`, the
+test of the kernel alone, every block admitted, written again with one
+change that makes it wrong, must be refused (`tests/CLAUDE.md`, The
+oracle). The work of the three is one queue over the threads.
+`tests/runner/` is what they share: which programs there are, what one
+is to a run, one check of it, and the tunings each is checked again
+under.
 `tests/structure.rs` holds the recursions that pass no guard, the
 integer constants, and the places that decide a question
 (`DECIDERS`), each with its reason. `check_with` checks with a

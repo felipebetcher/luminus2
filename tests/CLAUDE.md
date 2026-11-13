@@ -75,8 +75,15 @@ Run them all, one folder or one program, by a part of the path:
 cd compiler
 cargo test -p luminus_cli --test programs
 cargo test -p luminus_cli --test programs -- syntax/recovery
-cargo test -p luminus_cli --test programs -- a_stray_brace
+cargo test -p luminus_cli --test programs -- net=programs a_stray_brace
 ```
+
+One run holds three nets over the programs: their marks (this section),
+the oracle and the test of meetings (below). Each program is checked
+once as written, and that check serves the three; then the work of all
+three is one queue over the threads, the costliest first. A run takes
+the nets it names with `net=`, or else those its options are of, or
+else all three (`luminus_cli/tests/programs.rs`).
 
 The compiler builds no program yet, so no test of the third kind exists.
 
@@ -107,14 +114,14 @@ argument, and is read once.
 
 ```text
 cd compiler
-cargo test -p luminus_cli --test oracle
-cargo test -p luminus_cli --test oracle -- usage/ operator=exchange
-cargo test -p luminus_cli --test oracle -- tunings=all
+cargo test -p luminus_cli --test programs -- net=oracle
+cargo test -p luminus_cli --test programs -- usage/ operator=exchange
+cargo test -p luminus_cli --test programs -- net=oracle tunings=all
 ```
 
 A mutant costs a check of its whole block, so a block of one large
-member is most of the run: the work is spread over the threads by runs
-of mutants, not by program. Before a commit each mutant is shown to the
+member is most of the oracle: its work is put in the queue by runs of
+mutants, not by program. Before a commit each mutant is shown to the
 kernel as the compiler runs it; `tunings=all` shows it to a kernel with
 no shortcut too, which costs about three times as much and finds a rule
 that is wrong only where a shortcut stands in for it.
@@ -149,9 +156,9 @@ statement the compiler refuses is not rewritten.
 
 ```text
 cd compiler
-cargo test -p luminus_cli --test meetings -- matching/ rewrite=tuple
-cargo test -p luminus_cli --test meetings
-cargo test -p luminus_cli --test meetings -- matching/ pairs
+cargo test -p luminus_cli --test programs -- matching/ rewrite=tuple
+cargo test -p luminus_cli --test programs -- net=meetings
+cargo test -p luminus_cli --test programs -- matching/ pairs
 ```
 
 The first is for while you work: a part of a path and a part of the
@@ -160,8 +167,8 @@ every program, and each rewrite applied to what another gave on the
 smallest program that has a place for both: about 2,500 checks, and the
 suite runs it. The third adds the pairs to a run that names programs or
 rewrites. `pairs=all` takes every program for every pair, and is for
-the run that closes a phase. The checks of all the programs are spread
-over the threads, those of the programs that take longest first.
+the run that closes a phase. Each check of a rewrite is a piece of the
+work of the run.
 
 A failure is written with the fewest places of the rewrite that still
 fail, as the statements that changed. Read it. It is one of two things:
@@ -217,11 +224,9 @@ closes, before its report, so the phase that broke it finds it:
 
 ```text
 cd compiler
-cargo test -p luminus_cli --test programs -- tunings=all
-cargo test -p luminus_cli --test oracle -- tunings=all
-cargo test -p luminus_cli --test meetings -- pairs=all
+cargo test -p luminus_cli --test programs -- tunings=all pairs=all
 ```
 
-The first adds a collection at every turn on every program, the second
-a kernel with no shortcut for every mutant, the third every pair of
-rewrites on every program that has a place for both.
+It adds a collection at every turn on every program, a kernel with no
+shortcut for every mutant, and every pair of rewrites on every program
+that has a place for both.

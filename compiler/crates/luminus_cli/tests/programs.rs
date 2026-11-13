@@ -1,27 +1,37 @@
-//! The runner of the tests: every `.lus` file under `tests/` is a program,
-//! or a file of one, and the marks on its lines say what the compiler
-//! must say of it (`tests/CLAUDE.md`).
+//! The tests of the programs of `tests/` (`tests/CLAUDE.md`): three nets
+//! over one check of each program.
 //!
 //! ```text
-//! cargo test -p luminus_cli --test programs -- [FILTER]... [tunings=all]
+//! cargo test -p luminus_cli --test programs -- [net=NAME]... [FILTER]... [OPTION]...
 //! ```
 //!
-//! A filter is a part of a path under `tests/`, so it names one program or
-//! one folder; with none, every program runs. `tunings=all` checks each
-//! program under every tuning of `runner::tunings`, as the run that closes
-//! a phase does.
+//! - `programs`: what the compiler says of each program is what its marks
+//!   say, its fixes hold, and it says the same under each tuning of
+//!   `runner::tunings`;
+//! - `oracle`: the kernel refuses on its own each block admitted with one
+//!   change that makes it wrong (`oracle/`);
+//! - `meetings`: a program rewritten so that a part of it passes through
+//!   one more feature is answered as it was (`meetings/`).
 //!
-//! What a program is to a run and how it is checked is `runner`. The
-//! programs run on every thread of the machine, each taking the next
-//! from a shared counter (`in_parallel`), as lit and compiletest do with
-//! processes. The whole run is O(the bytes of the programs chosen) over
-//! the threads, and holds the programs being checked and one line for
-//! each that failed.
+//! A filter is a part of a path under `tests/`, so it names one program or
+//! one folder; with none, every program runs. `tunings=all` takes every
+//! tuning, in the nets of programs and of the oracle, as the run that
+//! closes a phase does. `operator=` is of the oracle; `rewrite=`,
+//! `pairs`, `pairs=all`, `brief` and `write-table` are of meetings. The
+//! nets of a run are those it names with `net=`, or else those its
+//! options are of, or else all three.
+//!
+//! Each program is checked once as written, on every thread, by a kernel
+//! that keeps what it admits, and that one check serves the three nets:
+//! its report is what the marks are held against and what each tuning
+//! and each rewrite must say again, and its blocks are what the oracle
+//! mutates. Then the work of the three nets is one queue over the
+//! threads, the costliest first by an estimate from the time of that
+//! check, so no net waits for another and no piece ends the run alone.
+//! An estimate orders the work and changes no answer.
 //!
 //! A program under `syntax/` is read and not checked further; any other
-//! is checked in full.
-//!
-//! What is checked of a program:
+//! is checked in full. What the net of programs checks of a program:
 //!
 //! - what the compiler reports is exactly what the marks say, by file,
 //!   line, code and whether it is an error or a warning, counted: a
@@ -29,67 +39,310 @@
 //! - where a diagnostic has a fix, a round of fixes is applied and the
 //!   program checked again, and the fix holds as `luminus check --fix`
 //!   asks (`language/errors.md`, Fixes): what was fixed is gone, and the
-//!   round brings no error that has no fix.
+//!   round brings no error that has no fix;
+//! - each tuning of the run reports what the check as written reports.
 //!
 //! Only the programs that fail are written, each with what was expected
-//! and with the whole text of a diagnostic nobody marked.
+//! and with the whole text of a diagnostic nobody marked. The run holds
+//! for each program its report and what each net keeps of it.
 
+mod meetings;
+mod oracle;
 mod runner;
 
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
-use luminus_cli::{available_threads, in_parallel};
+use luminus_cli::{Report, Sources, available_threads, check_with, in_parallel};
 use luminus_diagnostics::{Diagnostic, FixRound, Location, Sources as _};
-use runner::{Checked, Program, Tunings, caught, programs, real, severity_word};
+use luminus_kernel::{Kernel, Limits};
+use runner::{
+    Checked, Program, Tunings, caught, on_large_stack, programs, real, severity_word, tuning_holds,
+    tunings,
+};
+
+/// The nets a run takes.
+#[derive(Clone, Copy, Default)]
+struct Nets {
+    programs: bool,
+    oracle: bool,
+    meetings: bool,
+}
+
+impl Nets {
+    fn any(self) -> bool {
+        self.programs || self.oracle || self.meetings
+    }
+}
+
+/// What a run asks.
+struct Run {
+    nets: Nets,
+    tunings: Tunings,
+    oracle: oracle::Options,
+    meetings: meetings::Options,
+}
+
+/// What the check of one program as written gives the nets.
+#[derive(Default)]
+struct First {
+    /// Why the program could not be read or checked: it fails every net.
+    broken: Option<String>,
+    /// How it fails the net of programs so far.
+    failed: String,
+    /// The program and the report of its check, which its tunings are
+    /// held against.
+    kept: Option<(Program, Report)>,
+    /// How long its check took, which the estimates of its work read.
+    took: Duration,
+    units: Vec<oracle::Unit>,
+    met: Option<Result<(meetings::Original, meetings::Outcome), meetings::Outcome>>,
+}
+
+/// A piece of the work of a net.
+enum Work {
+    /// A program, by its place in the run, under a tuning, by its place
+    /// in `tunings`.
+    Tuning(usize, usize),
+    Piece(oracle::Piece),
+    Job(meetings::Job),
+}
+
+/// What a piece of the work found.
+enum Done {
+    /// How a program failed under a tuning, empty where it did not.
+    Program(usize, String),
+    Oracle(oracle::Found),
+    Meetings(meetings::Outcome),
+}
 
 fn main() -> ExitCode {
-    let mut filters: Vec<String> = std::env::args().skip(1).collect();
-    let tunings = Tunings::take(&mut filters);
-    if let Some(option) = filters.iter().find(|filter| filter.starts_with('-')) {
-        eprintln!("unknown option `{option}`: an argument is a part of the path of a program");
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    let mut named = Nets::default();
+    let mut unknown = None;
+    arguments.retain(|argument| {
+        let Some(net) = argument.strip_prefix("net=") else {
+            return true;
+        };
+        match net {
+            "programs" => named.programs = true,
+            "oracle" => named.oracle = true,
+            "meetings" => named.meetings = true,
+            _ => unknown = Some(argument.clone()),
+        }
+        false
+    });
+    let taken = Tunings::take(&mut arguments);
+    let oracle = oracle::Options::take(&mut arguments, taken);
+    let mut meetings = meetings::Options::take(&mut arguments);
+    let unknown = unknown.or_else(|| {
+        arguments
+            .iter()
+            .find(|argument| argument.starts_with('-') || argument.contains('='))
+            .cloned()
+    });
+    if let Some(option) = unknown {
+        eprintln!("unknown option `{option}`: the top of `tests/programs.rs` lists them");
         return ExitCode::from(2);
     }
+    let filters = arguments;
+    let asked = Nets {
+        programs: taken == Tunings::All,
+        oracle: taken == Tunings::All || oracle.asked(),
+        meetings: meetings.asked(),
+    };
+    let nets = [named, asked]
+        .into_iter()
+        .find(|nets| nets.any())
+        .unwrap_or(Nets {
+            programs: true,
+            oracle: true,
+            meetings: true,
+        });
+    if nets.meetings
+        && let Err(how) = meetings.settle(&filters)
+    {
+        eprintln!("{how}");
+        return ExitCode::FAILURE;
+    }
+    let oracle_whole = filters.is_empty() && !oracle.asked();
     let programs = programs(&filters);
     if programs.is_empty() {
         eprintln!("no program under tests/ matches");
         return ExitCode::FAILURE;
     }
+    let run = Run {
+        nets,
+        tunings: taken,
+        oracle,
+        meetings,
+    };
 
     // A panic is written with its program, not when it happens.
     std::panic::set_hook(Box::new(|_| {}));
-    let outcomes = in_parallel(&programs, available_threads(), |(name, path)| {
-        caught(|| run(name, path, tunings))
-            .unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")))
+    let firsts = in_parallel(&programs, available_threads(), |(name, path)| {
+        on_large_stack(|| {
+            let mut first = First::default();
+            let read = caught(|| read(name, path, &run, &mut first))
+                .unwrap_or_else(|message| Err(format!("  the compiler panicked: {message}\n")));
+            if let Err(how) = read {
+                first.broken = Some(how);
+            }
+            first
+        })
     });
 
-    let mut failed = 0;
-    for ((name, _), outcome) in programs.iter().zip(outcomes) {
-        if let Err(how) = outcome {
-            failed += 1;
+    let mut work: Vec<(Work, Duration)> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    let mut kept = Vec::new();
+    let mut units = Vec::new();
+    let mut read = Vec::new();
+    let mut broken = 0;
+    for (index, ((name, _), first)) in programs.iter().zip(firsts).enumerate() {
+        if let Some(how) = &first.broken {
+            broken += 1;
             eprintln!("FAILED {name}\n{how}");
         }
+        failed.push(first.failed);
+        if let Some((program, _)) = &first.kept {
+            for (tuning, (limits, _)) in tunings(run.tunings, &program.name).iter().enumerate() {
+                // A collection at every turn costs about seven times the
+                // check; another tuning, about the check.
+                let times = if limits.tuning.collection.during == 0 {
+                    7
+                } else {
+                    1
+                };
+                work.push((Work::Tuning(index, tuning), first.took * times));
+            }
+        }
+        kept.push(first.kept);
+        units.extend(first.units);
+        read.extend(first.met);
     }
-    eprintln!("{} programs, {failed} failed", programs.len());
-    if failed == 0 {
+    for (piece, cost) in oracle::pieces(&units) {
+        work.push((Work::Piece(piece), cost));
+    }
+    let (originals, jobs, mut total) = meetings::jobs(read, &run.meetings);
+    for (job, cost) in jobs {
+        work.push((Work::Job(job), cost));
+    }
+    work.sort_by_key(|(_, cost)| std::cmp::Reverse(*cost));
+
+    let done = in_parallel(&work, available_threads(), |(work, _)| match work {
+        Work::Tuning(index, tuning) => {
+            let (program, report) = kept[*index].as_ref().expect("a program tuned is kept");
+            Done::Program(*index, tuned(program, report, run.tunings, *tuning))
+        }
+        Work::Piece(piece) => Done::Oracle(oracle::piece(&units, piece, &run.oracle)),
+        Work::Job(job) => Done::Meetings(meetings::job(&originals, job, &run.meetings)),
+    });
+    let mut found = oracle::Found::default();
+    for done in done {
+        match done {
+            Done::Program(index, how) => failed[index].push_str(&how),
+            Done::Oracle(more) => found.join(more),
+            Done::Meetings(outcome) => total.join(outcome),
+        }
+    }
+
+    let mut passed = broken == 0;
+    let checked = programs
+        .iter()
+        .filter(|(name, _)| !name.starts_with("syntax/"))
+        .count();
+    if run.nets.programs {
+        let mut count = 0;
+        for ((name, _), how) in programs.iter().zip(&failed) {
+            if !how.is_empty() {
+                count += 1;
+                eprintln!("FAILED {name}\n{how}");
+            }
+        }
+        eprintln!("programs: {} programs, {count} failed", programs.len());
+        passed &= count == 0;
+    }
+    if run.nets.oracle {
+        passed &= oracle::finish(found, checked, units.len(), oracle_whole);
+    }
+    if run.nets.meetings {
+        passed &= meetings::finish(total, checked, &run.meetings);
+    }
+    if passed {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
 }
 
-/// Runs one program, and says how it failed where it did.
-fn run(name: &str, path: &Path, tunings: Tunings) -> Result<(), String> {
+/// Checks one program as written, and gives each net of the run what it
+/// keeps of that check.
+fn read(name: &str, path: &Path, run: &Run, first: &mut First) -> Result<(), String> {
     let program = Program::new(name, path)?;
+    if name.starts_with("syntax/") {
+        if run.nets.programs {
+            let checked = Checked::once(&program, &HashMap::new())?;
+            first.failed = written(&program, &checked, run.tunings)?;
+        }
+        return Ok(());
+    }
+    let sources = Sources::load(&program.roots, &program.paths, &HashMap::new(), 1)
+        .map_err(|error| format!("  {error}\n"))?;
+    let mut kernel = Kernel::new(Limits::default());
+    let poison = run.nets.oracle.then(|| oracle::poison(&mut kernel));
+    let start = Instant::now();
+    let report = check_with(&sources, &kernel);
+    first.took = start.elapsed();
+    let checked = Checked {
+        program: &program,
+        sources,
+        report,
+    };
+    if run.nets.programs {
+        first.failed = written(&program, &checked, run.tunings)?;
+    }
+    if run.nets.meetings {
+        first.met = Some(meetings::Original::read(
+            name,
+            path,
+            &checked,
+            first.took,
+            &run.meetings,
+        ));
+    }
+    if let Some(poison) = poison {
+        first.units = oracle::units(name, kernel, &poison, &run.oracle);
+    }
+    if run.nets.programs {
+        first.kept = Some((program.clone(), checked.report));
+    }
+    Ok(())
+}
+
+/// Checks a program under one tuning against the report of its check as
+/// written, and says how it failed, or nothing.
+fn tuned(program: &Program, report: &Report, run: Tunings, tuning: usize) -> String {
+    let (limits, said) = tunings(run, &program.name)[tuning];
+    let holds = caught(|| {
+        let sources = Sources::load(&program.roots, &program.paths, &HashMap::new(), 1)
+            .map_err(|error| format!("  {error}\n"))?;
+        tuning_holds(program, &sources, report, limits, said)
+    })
+    .unwrap_or_else(|message| Err(format!("  the compiler panicked {said}: {message}\n")));
+    holds.err().unwrap_or_default()
+}
+
+/// What the net of programs finds of a program as written: what its check
+/// reports against its marks, and its fixes.
+fn written(program: &Program, checked: &Checked<'_>, tunings: Tunings) -> Result<String, String> {
     let mut marks = Vec::new();
     for file in &program.files {
         let text = std::fs::read_to_string(file).map_err(|error| format!("  {error}\n"))?;
         marks.extend(runner::marks(&real(file), &text)?);
     }
-    let checked = Checked::new(&program, &HashMap::new(), tunings)?;
-
     let mut how = String::new();
     marks.sort();
     let mut unmarked = Vec::new();
@@ -114,9 +367,8 @@ fn run(name: &str, path: &Path, tunings: Tunings) -> Result<(), String> {
         how.push_str("  reported and not marked:\n");
         checked.write(diagnostic, &mut how);
     }
-
-    fixes_hold(&program, &checked, tunings, &mut how)?;
-    if how.is_empty() { Ok(()) } else { Err(how) }
+    fixes_hold(program, checked, tunings, &mut how)?;
+    Ok(how)
 }
 
 /// Applies one round of the fixes of a program and checks it again. What

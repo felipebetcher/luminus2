@@ -1,11 +1,11 @@
 //! The test of the oracle: the kernel refuses what it must, on its own.
 //!
 //! ```text
-//! cargo test -p luminus_cli --test oracle -- [FILTER]... [operator=NAME]... [tunings=all]
+//! cargo test -p luminus_cli --test programs -- net=oracle [FILTER]... [operator=NAME]... [tunings=all]
 //! ```
 //!
 //! Every program of `tests/` that the compiler accepts is checked by a
-//! kernel the test owns, and each block that kernel admitted is written
+//! kernel the run owns (the check every net shares, `programs.rs`), and each block that kernel admitted is written
 //! again with one change that makes it wrong by construction
 //! (`mutants.rs`), through a copy of the block (`copy.rs`). Each mutant is
 //! shown to a kernel beside the first, which reads the same admitted
@@ -29,9 +29,8 @@
 //! `tests/std`, is mutated once. A program the compiler refuses in part
 //! is mutated too: the blocks it admitted are admitted blocks.
 //!
-//! The programs are checked on every thread, each block they admit taken
-//! once with its mutants; then the runs of mutants of every block are
-//! spread over the threads, those of the largest blocks first.
+//! Each block a program admits is taken once with its mutants, and the
+//! runs of its mutants are pieces of the work of the whole run.
 //!
 //! Time: for each mutant, one copy of its block and one check of it, two
 //! with `tunings=all`. A mutant is refused where its change stands, so a
@@ -39,41 +38,62 @@
 //! member by a walk whose state is in the frames of the thread, so a
 //! check cannot be taken up at the place of a change.
 
-#[path = "../runner/mod.rs"]
-mod runner;
-
 mod copy;
 mod mutants;
 mod refusals;
 
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use luminus_cli::{Sources, available_threads, check_with, in_parallel};
 use luminus_kernel::{
     Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Shortcuts, Stacks, Tuning, Wrong,
 };
 use luminus_terms::{Block, Class, Read, Target, TermBuilder};
 
+use crate::runner::{Tunings, caught, on_large_stack};
 use copy::{Change, Others, copy, walk};
 use mutants::{Mutant, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
-use runner::{Program, Tunings, caught, programs};
 
-struct Options {
-    filters: Vec<String>,
+/// What a run asks of the oracle.
+pub struct Options {
     operators: Vec<String>,
     /// Whether each mutant is also shown to a kernel with no shortcut.
     tunings: Tunings,
+    /// The blocks mutated so far, by their fingerprint: a block that
+    /// several programs elaborate is mutated once.
+    seen: Mutex<HashSet<u64>>,
 }
 
 impl Options {
+    /// The options of the oracle among the arguments, which it takes out:
+    /// each `operator=`.
+    pub fn take(arguments: &mut Vec<String>, tunings: Tunings) -> Self {
+        let mut operators = Vec::new();
+        arguments.retain(|argument| match argument.strip_prefix("operator=") {
+            Some(operator) => {
+                operators.push(operator.to_lowercase());
+                false
+            }
+            None => true,
+        });
+        Self {
+            operators,
+            tunings,
+            seen: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Whether the run names an operator.
+    pub fn asked(&self) -> bool {
+        !self.operators.is_empty()
+    }
+
     /// Whether the run tries an operator.
     fn wants(&self, operator: Operator) -> bool {
         let name = format!("{operator:?}").to_lowercase();
@@ -83,17 +103,16 @@ impl Options {
 
 /// What the run found.
 #[derive(Default)]
-struct Found {
+pub struct Found {
     /// The reasons the mutants were refused for, each with how many.
     reasons: BTreeMap<String, usize>,
     /// The mutants tried and those refused, by operator.
     tried: BTreeMap<Operator, (usize, usize)>,
     failures: Vec<String>,
-    blocks: usize,
 }
 
 impl Found {
-    fn join(&mut self, other: Self) {
+    pub fn join(&mut self, other: Self) {
         for (reason, count) in other.reasons {
             *self.reasons.entry(reason).or_default() += count;
         }
@@ -103,13 +122,12 @@ impl Found {
             entry.1 += refused;
         }
         self.failures.extend(other.failures);
-        self.blocks += other.blocks;
     }
 }
 
 /// A block admitted, to be mutated, with the kernel that admitted it
 /// and the mutants the run tries of it.
-struct Unit {
+pub struct Unit {
     program: String,
     block: Arc<Block>,
     print: u64,
@@ -120,7 +138,7 @@ struct Unit {
 
 /// A piece of the work on a unit: the checks of its block that are no
 /// mutant, or a run of its mutants.
-enum Piece {
+pub enum Piece {
     Block(usize),
     Mutants(usize, Range<usize>),
 }
@@ -138,77 +156,49 @@ impl Piece {
 /// is spread over every thread.
 const RUN: usize = 32;
 
-fn main() -> ExitCode {
-    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
-    let mut options = Options {
-        filters: Vec::new(),
-        operators: Vec::new(),
-        tunings: Tunings::take(&mut arguments),
-    };
-    for argument in arguments {
-        if let Some(operator) = argument.strip_prefix("operator=") {
-            options.operators.push(operator.to_lowercase());
-        } else if argument.starts_with('-') {
-            eprintln!("unknown option `{argument}`");
-            return ExitCode::from(2);
-        } else {
-            options.filters.push(argument);
-        }
-    }
-    let whole = options.filters.is_empty() && options.operators.is_empty();
-    let programs: Vec<(String, std::path::PathBuf)> = programs(&options.filters)
-        .into_iter()
-        .filter(|(name, _)| !name.starts_with("syntax/"))
-        .collect();
-    std::panic::set_hook(Box::new(|_| {}));
-    let seen: Mutex<HashSet<u64>> = Mutex::new(HashSet::new());
-    let found: Mutex<Found> = Mutex::new(Found::default());
+/// What a check of a mutant is estimated to cost for each mutant of its
+/// block: a mutant is a check of its block, which grows with the block,
+/// and this is what it came to on the largest one. An estimate orders
+/// the work and changes no answer.
+const EACH: Duration = Duration::from_nanos(600);
 
-    // The programs are checked, each block they admit taken once with
-    // its mutants. Then the pieces of work on every block are spread
-    // over the threads: one block can be most of a run, since each of
-    // its mutants is a check of all of it.
-    let units = in_parallel(&programs, available_threads(), |(name, path)| {
-        on_large_stack(|| {
-            caught(|| program(name, path, &options, &seen, &found)).unwrap_or_else(|message| {
-                let failure = format!("{name}: the test panicked: {message}");
-                found.lock().unwrap().failures.push(failure);
-                Vec::new()
-            })
-        })
-    });
-    let units: Vec<Unit> = units.into_iter().flatten().collect();
+/// The pieces of the work on the units of a run, each with its estimate.
+pub fn pieces(units: &[Unit]) -> Vec<(Piece, Duration)> {
     let mut pieces = Vec::new();
     for (index, unit) in units.iter().enumerate() {
-        pieces.push(Piece::Block(index));
+        let check = EACH * unit.mutants.len() as u32;
+        // Its copies, each checked twice, a bound and a rank lowered.
+        pieces.push((Piece::Block(index), check * 6));
         for start in (0..unit.mutants.len()).step_by(RUN) {
-            pieces.push(Piece::Mutants(
-                index,
-                start..(start + RUN).min(unit.mutants.len()),
-            ));
+            let run = start..(start + RUN).min(unit.mutants.len());
+            let cost = check * run.len() as u32;
+            pieces.push((Piece::Mutants(index, run), cost));
         }
     }
-    // The pieces of the largest blocks first, which cost the most each:
-    // taken last, one would end the run alone.
-    pieces.sort_by_key(|piece| Reverse(units[piece.unit()].mutants.len()));
-    in_parallel(&pieces, available_threads(), |piece| {
-        let unit = &units[piece.unit()];
-        let mut mine = Found::default();
-        on_large_stack(|| {
-            if let Err(message) = caught(|| match piece {
-                Piece::Block(_) => block(unit, &options, &mut mine),
-                Piece::Mutants(_, run) => mutate(unit, run.clone(), &options, &mut mine),
-            }) {
-                mine.failures.push(format!(
-                    "{}, block {:x}: the test panicked: {message}",
-                    unit.program, unit.print
-                ));
-            }
-        });
-        found.lock().unwrap().join(mine);
-    });
+    pieces
+}
 
-    let found = found.into_inner().unwrap();
+/// Does one piece of the work, and says what it found.
+pub fn piece(units: &[Unit], piece: &Piece, options: &Options) -> Found {
+    let unit = &units[piece.unit()];
+    let mut found = Found::default();
+    on_large_stack(|| {
+        if let Err(message) = caught(|| match piece {
+            Piece::Block(_) => block(unit, options, &mut found),
+            Piece::Mutants(_, run) => mutate(unit, run.clone(), options, &mut found),
+        }) {
+            found.failures.push(format!(
+                "{}, block {:x}: the test panicked: {message}",
+                unit.program, unit.print
+            ));
+        }
+    });
+    found
+}
+
+/// Writes what the oracle found over a run, and says whether it passed.
+/// Where the run is whole, every reason said to be reached must be.
+pub fn finish(found: Found, programs: usize, blocks: usize, whole: bool) -> bool {
     let mut failures = found.failures;
     if whole {
         if let Err(missing) = refusals::whole() {
@@ -239,29 +229,10 @@ fn main() -> ExitCode {
     }
     eprint!("{summary}");
     eprintln!(
-        "{} programs, {} blocks, {} failed",
-        programs.len(),
-        found.blocks,
+        "oracle: {programs} programs, {blocks} blocks, {} failed",
         failures.len()
     );
-    if failures.is_empty() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
-}
-
-/// Runs a piece of work on a thread with the stack the copy needs: it
-/// nests as the terms do.
-fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(1 << 30)
-            .spawn_scoped(scope, work)
-            .expect("a thread starts")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
+    failures.is_empty()
 }
 
 /// The bounds of a check with no shortcut, no collection and the
@@ -286,7 +257,7 @@ fn plain() -> Limits {
 /// The block that declares `Poison`, a `free Type`, `poison`, its one
 /// value, and `Once`, a `linear Type`, admitted: the members the edits
 /// write. Each member is by its place: `Poison`, `poison`, `Once`.
-fn poison(kernel: &mut Kernel) -> Arc<Block> {
+pub fn poison(kernel: &mut Kernel) -> Arc<Block> {
     let mut builder = TermBuilder::new();
     let (type_, value, once) = (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
@@ -305,36 +276,15 @@ fn poison(kernel: &mut Kernel) -> Arc<Block> {
     shown.block
 }
 
-/// Checks one program, and gives each block it admitted that no other
-/// program gave before, with its mutants.
-fn program(
-    name: &str,
-    path: &std::path::Path,
-    options: &Options,
-    seen: &Mutex<HashSet<u64>>,
-    found: &Mutex<Found>,
-) -> Vec<Unit> {
-    let fail = |message: String| {
-        found.lock().unwrap().failures.push(message);
-        Vec::new()
-    };
-    let program = match Program::new(name, path) {
-        Ok(program) => program,
-        Err(error) => return fail(format!("{name}: {error}")),
-    };
-    let sources = match Sources::load(&program.roots, &program.paths, &HashMap::new(), 1) {
-        Ok(sources) => sources,
-        Err(error) => return fail(format!("{name}: {error}")),
-    };
-    let mut kernel = Kernel::new(Limits::default());
-    let poison = poison(&mut kernel);
-    // A program with errors is mutated too: the blocks it admitted are
-    // admitted blocks.
-    let _ = check_with(&sources, &kernel);
+/// The blocks a program's check admitted that no program gave before,
+/// with their mutants. The kernel is the one the program was checked by,
+/// with `poison` admitted first. A program with errors is mutated too:
+/// the blocks it admitted are admitted blocks.
+pub fn units(name: &str, kernel: Kernel, poison: &Arc<Block>, options: &Options) -> Vec<Unit> {
     let blocks: Vec<Arc<Block>> = kernel
         .admitted()
         .into_iter()
-        .filter(|block| !Arc::ptr_eq(block, &poison))
+        .filter(|block| !Arc::ptr_eq(block, poison))
         .collect();
     let member = |index| {
         poison
@@ -343,16 +293,16 @@ fn program(
             .expect("poison has three members")
     };
     let others = Arc::new(Others {
-        poison_type: (Arc::clone(&poison), member(0)),
-        poison: (Arc::clone(&poison), member(1)),
-        once: (Arc::clone(&poison), member(2)),
+        poison_type: (Arc::clone(poison), member(0)),
+        poison: (Arc::clone(poison), member(1)),
+        once: (Arc::clone(poison), member(2)),
         unit: unit_of(&blocks),
     });
     let kernel = Arc::new(kernel);
     let mut units = Vec::new();
     for block in blocks {
         let print = fingerprint(&block, &others);
-        if !seen.lock().unwrap().insert(print) {
+        if !options.seen.lock().unwrap().insert(print) {
             continue;
         }
         let mut chosen = mutants(&block, &others);
@@ -366,7 +316,6 @@ fn program(
             mutants: chosen,
         });
     }
-    found.lock().unwrap().blocks += units.len();
     units
 }
 
