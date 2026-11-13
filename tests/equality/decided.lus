@@ -146,3 +146,14 @@ tuples = function (a: Map, b: Map, c: Map, d: Map, ab: Equal(a, b), cd: Equal(c,
     -> Equal((left = a, right = c), (left = b, right = d)) {
     _
 };
+
+// A lemma of several facts gives a record of them, read by its fields.
+external facts: function (m: Map, k: Natural) -> (
+    found: at(m, k) != Option.None,
+    other: at(m, 0) != Option.None,
+);
+
+from_facts = function (m: Map, k: Natural, none: Equal(at(m, k), Option.None)) -> Empty {
+    both = facts(m, k);
+    _
+};

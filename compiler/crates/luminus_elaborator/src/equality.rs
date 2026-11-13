@@ -708,25 +708,50 @@ fn given(
     proof: Value<Unknown>,
     type_: Value<Unknown>,
 ) -> Elab<()> {
-    if check.holds_unknown(type_)? {
-        return Ok(());
-    }
-    if let Some([of, left, right]) = check.equal_sides(type_)? {
-        let left = intern(check, reader, left, of)?;
-        let right = intern(check, reader, right, of)?;
-        if left != right {
-            reader.closure.equation(left, right);
-            reader.equations.push(Given { proof, type_ });
+    // A record of facts is read by its fields, each a record met once on
+    // the way down: a hypothesis that is a proposition is in scope whole,
+    // and a lemma of several facts gives one.
+    let mut work = vec![(proof, type_, Vec::new())];
+    while let Some((proof, type_, inside)) = work.pop() {
+        if check.holds_unknown(type_)? {
+            continue;
         }
-        return Ok(());
-    }
-    if let Some(equation) = check.negated(type_)?
-        && let Some([of, left, right]) = check.equal_sides(equation)?
-    {
-        let left = intern(check, reader, left, of)?;
-        let right = intern(check, reader, right, of)?;
-        reader.closure.difference(left, right);
-        reader.differences.push(Given { proof, type_ });
+        if let Some([of, left, right]) = check.equal_sides(type_)? {
+            let left = intern(check, reader, left, of)?;
+            let right = intern(check, reader, right, of)?;
+            if left != right {
+                reader.closure.equation(left, right);
+                reader.equations.push(Given { proof, type_ });
+            }
+            continue;
+        }
+        if let Some(equation) = check.negated(type_)? {
+            if let Some([of, left, right]) = check.equal_sides(equation)? {
+                let left = intern(check, reader, left, of)?;
+                let right = intern(check, reader, right, of)?;
+                reader.closure.difference(left, right);
+                reader.differences.push(Given { proof, type_ });
+            }
+            continue;
+        }
+        let Ok(Some((fields, _))) = crate::expression::field_signs(check, type_) else {
+            continue;
+        };
+        let head = crate::unify::head_of(check, type_)?;
+        if head.is_some() && inside.contains(&head) {
+            continue;
+        }
+        let mut inside = inside;
+        inside.push(head);
+        let Some(mut telescope) = fields.telescope else {
+            continue;
+        };
+        for field in 0..fields.count {
+            let field_type = check.parameter(&telescope)?;
+            let field_value = check.field_of(proof, field as u32)?;
+            check.give(&mut telescope, field_value)?;
+            work.push((field_value, field_type, inside.clone()));
+        }
     }
     Ok(())
 }

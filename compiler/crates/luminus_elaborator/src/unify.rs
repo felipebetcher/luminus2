@@ -547,7 +547,7 @@ struct Hypothesis {
 /// at its head, as a function type, and an `Equal`, which stands for
 /// what its rows give and so converts with `Unit`, with `Empty`, with a
 /// tuple or with a function type.
-fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
+pub(crate) fn head_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<(usize, u32)>> {
     if matches!(
         check.known_head(type_)?,
         Some(Known::Equal { .. } | Known::Unit | Known::Empty)
