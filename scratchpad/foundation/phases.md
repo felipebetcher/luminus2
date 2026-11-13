@@ -110,30 +110,23 @@ by the kernel and the elaborator, and how a test runs.
     The second session built what the first left (`phase-18.md`, Second
     session). What is left of it is owed by phases 21 and 23.
 
-19. Decided equality, equal types, no size. `proofs.md`. Two sessions
-    built the congruence closure, the cycle, group 2, the casts and
-    quotients, the default branch's hypotheses, the row on two paths and
-    the split into cases; `phase-19.md` beside this file holds them.
-
-    Owes, for its third session:
-
-    - First, a hole decided with a quotient by a term inside a `loop` is
-      LUS7001 (the kernel answers Recursion), older than this phase:
-      `function (n: Natural, d: Natural, h: d == 2) -> n / d <= n { { m:
-      n / d <= n = loop l { l.break({ _ }) }; m } }`. Find which of the
-      two reads the rule otherwise, at its cause; then the program of
-      group 2's last kind covers quotients too.
-    - A statement that takes apart a variable a computation gave a value
-      is not written back: quote refuses it (LUS9003), since the function
-      it would be written as needs the type of the rest of a sequence that
-      stopped.
-    - The default branch of a type with an index states no hypothesis,
-      since `Equal(scrutinee, .C(fields))` is no type there.
-    - Cases split a variable only; a `match` stuck on a call is not split.
-    - Remainders in group 2's last kind: with a divisor the closure proves
-      closed, the kernel refuses their equation for a hole inside a block.
+19. Done. Decided equality, equal types, no size. `proofs.md`. Three
+    sessions; `phase-19.md` beside this file holds what each built.
 
 20. `Valid` and bytes. `proofs.md`: `Valid`.
+
+    Owes:
+
+    - First, two shapes phase 19 met that only a check catches today. A
+      site paired with another block's reading, twice (`b323d7a`,
+      `71869c7`): only `instance_under` in the kernel refuses it. Make a
+      mention hold its reading in a form that cannot be paired with
+      another block's site. And an unknown's scope that a stage had to be
+      told (`unify.rs`, `in_own_scope`): make an unknown carry the scope
+      it was made in, so a stage cannot read another.
+    - `Part` and `Rational` read by rule (phase 18's parts D2 and D3).
+      The ratio lemmas of `memory.lus` (342, 410) they waited on are
+      admitted since phase 19. The design is in `phase-18.md`.
 21. Depth, `Splits`, `Objective`. `proofs.md`.
 
     Owes:
@@ -198,9 +191,6 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
-    - `Part` and `Rational` read by rule (phase 18's parts D2 and D3),
-      once the ratio lemmas of `memory.lus` (342, 410) are admitted, which
-      needs a path refined as it stands. The design is in `phase-18.md`.
     - A local with an address makes its definition an action: one call of
       `Check::reason` where the local is bound (`action.rs`; `theory.md`,
       Rules, rule 6). A local with an address that a loop writes is
