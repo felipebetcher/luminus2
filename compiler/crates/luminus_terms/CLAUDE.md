@@ -75,8 +75,9 @@ only way to make one, and the block a finished one is frozen into.
   and the member that reads the number of an integer of a fixed type.
   Each is a mention, copied by `freeze` as any term, so the member is
   an import and has a site where its block has levels.
-- `arithmetic.rs` is the problem a decided hole is read into (unknowns,
-  facts, differences, guarded facts, which unknowns stand for products)
+- `arithmetic.rs` is the problem a decided hole is read into (unknowns
+  of two sorts, facts strict or not, differences, guarded facts, which
+  unknowns stand for products)
   and the certificate that refutes it, its steps in preorder, held as
   words in its node. `Products` multiplies two forms out over that table
   and numbers a product it has none for: the kernel's check and the

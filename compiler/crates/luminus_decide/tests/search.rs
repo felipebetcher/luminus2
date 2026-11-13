@@ -6,7 +6,7 @@
 
 use luminus_decide::{Answer, decide};
 use luminus_kernel::refutes;
-use luminus_structures::Integer;
+use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 
 const BUDGET: u64 = 10_000_000;
@@ -206,7 +206,13 @@ fn solved_below(problem: &Problem, bound: i64) -> bool {
     let mut values = vec![0i64; count];
     loop {
         let whole: Vec<Integer> = values.iter().map(|value| Integer::from(*value)).collect();
-        if problem.holds(&whole) {
+        if problem.holds(
+            &whole
+                .iter()
+                .cloned()
+                .map(Rational::whole)
+                .collect::<Vec<_>>(),
+        ) {
             return true;
         }
         let mut place = 0;
@@ -324,9 +330,7 @@ fn an_unbounded_strip_with_no_whole_point_is_refuted() {
             form(0, &[(1, 1), (2, -1)]),
             form(1, &[(0, 2), (1, -3), (2, 1)]),
         ],
-        differences: Vec::new(),
-        guarded: Vec::new(),
-        products: Vec::new(),
+        ..Problem::default()
     };
     refuted(&problem);
 }
@@ -342,9 +346,7 @@ fn an_unbounded_problem_with_a_whole_point_gives_one() {
             form(0, &[(0, -1), (1, 1)]),
             form(-1, &[(0, 2), (1, 2), (2, -3)]),
         ],
-        differences: Vec::new(),
-        guarded: Vec::new(),
-        products: Vec::new(),
+        ..Problem::default()
     };
     holds(&problem);
 }
@@ -358,9 +360,7 @@ fn a_slab_between_two_parallel_facts_with_no_whole_point_is_refuted() {
             form(-1, &[(0, 2), (1, -2), (2, 4)]),
             form(1, &[(0, -2), (1, 2), (2, -4)]),
         ],
-        differences: Vec::new(),
-        guarded: Vec::new(),
-        products: Vec::new(),
+        ..Problem::default()
     };
     refuted(&problem);
 }
@@ -390,6 +390,73 @@ fn a_square_of_a_number_at_most_one_is_at_most_one() {
         unknowns: 2,
         facts: vec![form(-2, &[(1, 1)]), form(1, &[(0, -1)])],
         products: vec![(1, vec![0, 0])],
+        ..Problem::default()
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn a_rational_strictly_above_and_not_above_zero_is_refuted() {
+    // `x > 0` and `-x >= 0`, of the rational sort.
+    let problem = Problem {
+        unknowns: 1,
+        facts: vec![form(0, &[(0, 1)]), form(0, &[(0, -1)])],
+        rational: vec![true],
+        strict: vec![true, false],
+        ..Problem::default()
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn a_rational_between_zero_and_one_has_a_value() {
+    // `3x - 1 > 0` and `1 - 2x > 0`: `x` between a third and a half, no
+    // whole number, and a rational.
+    let problem = Problem {
+        unknowns: 1,
+        facts: vec![form(-1, &[(0, 3)]), form(1, &[(0, -2)])],
+        rational: vec![true],
+        strict: vec![true, true],
+        ..Problem::default()
+    };
+    holds(&problem);
+}
+
+#[test]
+fn a_rational_below_zero_meets_its_facts() {
+    // `x + 2 >= 0` and `-x - 1 > 0`: the rational sort has no `x >= 0`.
+    let problem = Problem {
+        unknowns: 1,
+        facts: vec![form(2, &[(0, 1)]), form(-1, &[(0, -1)])],
+        rational: vec![true],
+        strict: vec![false, true],
+        ..Problem::default()
+    };
+    holds(&problem);
+}
+
+#[test]
+fn the_two_sorts_are_refuted_apart() {
+    // A whole `n` between two halves, and a rational `x` that is fine.
+    let problem = Problem {
+        unknowns: 2,
+        facts: vec![form(-1, &[(0, 2)]), form(1, &[(0, -2)]), form(0, &[(1, 1)])],
+        rational: vec![false, true],
+        strict: vec![false, false, true],
+        ..Problem::default()
+    };
+    refuted(&problem);
+}
+
+#[test]
+fn a_difference_of_rationals_splits_strictly() {
+    // `x - 1/2 != 0` read as `2x - 1`, with `2x - 1 >= 0` and
+    // `1 - 2x >= 0`: refuted, as `x` is a half.
+    let problem = Problem {
+        unknowns: 1,
+        facts: vec![form(-1, &[(0, 2)]), form(1, &[(0, -2)])],
+        differences: vec![form(-1, &[(0, 2)])],
+        rational: vec![true],
         ..Problem::default()
     };
     refuted(&problem);

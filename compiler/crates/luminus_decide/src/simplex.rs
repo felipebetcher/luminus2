@@ -27,16 +27,85 @@ use luminus_terms::arithmetic::{FactRef, Form};
 
 /// Where a bound comes from: a fact equal to `x - bound` for a lower
 /// bound and `bound - x` for an upper one, written as the fact named, or
-/// that fact divided by an integer above one.
+/// that fact divided by an integer above one. Of the integer sort the
+/// division rounds, a `Divide` of the certificate; of the rational sort it
+/// is exact, and the fact's multiplier in a sum is divided instead.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Reason {
     pub(crate) fact: FactRef,
     pub(crate) divided_by: Option<Integer>,
+    pub(crate) rational: bool,
+}
+
+/// A number of the rationals with an infinitesimal: `real + delta·δ`, `δ`
+/// above zero and below every rational that matters, so a strict bound
+/// is a bound (Dutertre and de Moura 2006). Ordered by `real`, then by
+/// `delta`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Delta {
+    pub(crate) real: Rational,
+    pub(crate) delta: Rational,
+}
+
+impl Delta {
+    pub(crate) const ZERO: Self = Self {
+        real: Rational::ZERO,
+        delta: Rational::ZERO,
+    };
+
+    fn of(real: Rational) -> Self {
+        Self {
+            real,
+            delta: Rational::ZERO,
+        }
+    }
+
+    fn plus(&self, other: &Self) -> Self {
+        Self {
+            real: self.real.plus(&other.real),
+            delta: self.delta.plus(&other.delta),
+        }
+    }
+
+    fn minus(&self, other: &Self) -> Self {
+        Self {
+            real: self.real.minus(&other.real),
+            delta: self.delta.minus(&other.delta),
+        }
+    }
+
+    fn times(&self, by: &Rational) -> Self {
+        Self {
+            real: self.real.times(by),
+            delta: self.delta.times(by),
+        }
+    }
+
+    fn divided(&self, by: &Rational) -> Self {
+        Self {
+            real: self.real.divided(by),
+            delta: self.delta.divided(by),
+        }
+    }
+}
+
+impl Ord for Delta {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.real
+            .cmp(&other.real)
+            .then_with(|| self.delta.cmp(&other.delta))
+    }
+}
+
+impl PartialOrd for Delta {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 #[derive(Clone, Debug)]
 struct Bound {
-    value: Integer,
+    value: Delta,
     reason: Reason,
 }
 
@@ -80,7 +149,7 @@ pub(crate) struct Tableau {
     unknowns: usize,
     lower: Vec<Option<Bound>>,
     upper: Vec<Option<Bound>>,
-    values: Vec<Rational>,
+    values: Vec<Delta>,
     /// The row of each basic variable, by its place in `rows`.
     row_of: Vec<Option<usize>>,
     rows: Vec<Row>,
@@ -89,8 +158,10 @@ pub(crate) struct Tableau {
 }
 
 impl Tableau {
-    /// The tableau of `unknowns` unknowns, each at least zero.
-    pub(crate) fn new(unknowns: u32) -> Self {
+    /// The tableau of `unknowns` unknowns, each of the integer sort at
+    /// least zero; `rational` says which are of the rational sort, of
+    /// either sign.
+    pub(crate) fn new(unknowns: u32, rational: &[bool]) -> Self {
         let count = unknowns as usize;
         let mut tableau = Self {
             slacks: std::collections::HashMap::new(),
@@ -98,18 +169,22 @@ impl Tableau {
             unknowns: count,
             lower: vec![None; count],
             upper: vec![None; count],
-            values: vec![Rational::ZERO; count],
+            values: vec![Delta::ZERO; count],
             row_of: vec![None; count],
             rows: Vec::new(),
             trail: Vec::new(),
             pivots: 0,
         };
         for unknown in 0..unknowns {
+            if rational.get(unknown as usize).copied().unwrap_or(false) {
+                continue;
+            }
             tableau.lower[unknown as usize] = Some(Bound {
-                value: Integer::ZERO,
+                value: Delta::ZERO,
                 reason: Reason {
                     fact: FactRef::NonNegative(unknown),
                     divided_by: None,
+                    rational: false,
                 },
             });
         }
@@ -133,9 +208,47 @@ impl Tableau {
         }
     }
 
-    /// The value of an unknown.
+    /// The value of an unknown, its infinitesimal part left out.
     pub(crate) fn value(&self, unknown: u32) -> &Rational {
-        &self.values[unknown as usize]
+        &self.values[unknown as usize].real
+    }
+
+    /// The values of the unknowns at a rational infinitesimal small
+    /// enough that every bound in force still holds: each bound that the
+    /// infinitesimal parts alone keep is kept by any `δ` up to the
+    /// distance of the real parts over that of the infinitesimal ones.
+    /// O(the variables).
+    pub(crate) fn concrete(&self) -> Vec<Rational> {
+        let mut small = Rational::whole(Integer::ONE);
+        for variable in 0..self.values.len() {
+            let value = &self.values[variable];
+            let mut keep = |below: &Delta, above: &Delta| {
+                // `below <= above`, with `below.real < above.real` and
+                // `below.delta > above.delta`.
+                if below.real < above.real && below.delta > above.delta {
+                    let room = above
+                        .real
+                        .minus(&below.real)
+                        .divided(&below.delta.minus(&above.delta));
+                    if room < small {
+                        small = room;
+                    }
+                }
+            };
+            if let Some(lower) = &self.lower[variable] {
+                keep(&lower.value, value);
+            }
+            if let Some(upper) = &self.upper[variable] {
+                keep(value, &upper.value);
+            }
+        }
+        let small = small.divided(&Rational::whole(Integer::from(2)));
+        (0..self.unknowns)
+            .map(|unknown| {
+                let value = &self.values[unknown];
+                value.real.plus(&value.delta.times(&small))
+            })
+            .collect()
     }
 
     /// The variable of the terms of a form, with the factor the form is
@@ -172,11 +285,11 @@ impl Tableau {
         // variables.
         let variable = self.values.len();
         let mut row: Vec<(usize, Rational)> = Vec::new();
-        let mut value = Rational::ZERO;
+        let mut value = Delta::ZERO;
         for (unknown, coefficient) in &normal {
             let coefficient = Rational::whole(coefficient.clone());
             let unknown = *unknown as usize;
-            value = value.plus(&coefficient.times(&self.values[unknown]));
+            value = value.plus(&self.values[unknown].times(&coefficient));
             match self.row_of[unknown] {
                 Some(at) => {
                     for (other, of_other) in self.rows[at].terms.clone() {
@@ -230,35 +343,66 @@ impl Tableau {
     /// Asserts a fact, which `reason` names: a bound on the variable of
     /// its terms. A conflict with a bound already set is answered at once;
     /// any other waits for `check`. A fact with no term is answered by
-    /// its constant.
+    /// its constant. A fact of the integer sort bounds its variable by a
+    /// whole number, rounded; one of the rational sort exactly, a strict
+    /// one an infinitesimal past it.
     pub(crate) fn assert(
         &mut self,
         fact: &Form,
         reason: FactRef,
+        rational: bool,
+        strict: bool,
     ) -> Option<Vec<(Reason, Rational)>> {
         let Some((variable, factor)) = self.variable_of(&fact.terms) else {
-            if fact.constant.is_negative() {
+            if fact.constant.is_negative() || (strict && fact.constant.is_zero()) {
                 let whole = Reason {
                     fact: reason,
                     divided_by: None,
+                    rational,
                 };
                 return Some(vec![(whole, Rational::whole(Integer::ONE))]);
             }
             return None;
         };
-        // `c + factor·x >= 0`.
+        // `c + factor·x >= 0`, or `> 0`.
         let divided_by = (factor.absolute() != Integer::ONE).then(|| factor.absolute());
         let reason = Reason {
             fact: reason,
             divided_by,
+            rational,
+        };
+        let infinitesimal = |sign: i64| {
+            if strict {
+                Rational::whole(Integer::from(sign))
+            } else {
+                Rational::ZERO
+            }
         };
         if factor.is_positive() {
-            // `x >= ceil(-c / factor)`.
-            let value = fact.constant.negated().ceiling_divided(&factor);
+            // `x >= ceil(-c / factor)`, or exactly `-c / factor`.
+            let value = if rational {
+                Delta {
+                    real: Rational::new(fact.constant.negated(), factor.clone()),
+                    delta: infinitesimal(1),
+                }
+            } else {
+                Delta::of(Rational::whole(
+                    fact.constant.negated().ceiling_divided(&factor),
+                ))
+            };
             self.set(variable, true, value, reason)
         } else {
-            // `x <= floor(c / |factor|)`.
-            let value = fact.constant.floor_divided(&factor.absolute()).0;
+            // `x <= floor(c / |factor|)`, or exactly `c / |factor|`.
+            let value = if rational {
+                Delta {
+                    real: Rational::new(fact.constant.clone(), factor.absolute()),
+                    delta: infinitesimal(-1),
+                }
+            } else {
+                Delta::of(Rational::whole(
+                    fact.constant.floor_divided(&factor.absolute()).0,
+                ))
+            };
             self.set(variable, false, value, reason)
         }
     }
@@ -267,7 +411,7 @@ impl Tableau {
         &mut self,
         variable: usize,
         lower: bool,
-        value: Integer,
+        value: Delta,
         reason: Reason,
     ) -> Option<Vec<(Reason, Rational)>> {
         let one = Rational::whole(Integer::ONE);
@@ -309,7 +453,6 @@ impl Tableau {
             before,
         });
         if self.row_of[variable].is_none() {
-            let value = Rational::whole(value);
             let outside = if lower {
                 self.values[variable] < value
             } else {
@@ -323,11 +466,11 @@ impl Tableau {
     }
 
     /// Sets a nonbasic variable to a value, and each basic one with it.
-    fn update(&mut self, variable: usize, value: Rational) {
+    fn update(&mut self, variable: usize, value: Delta) {
         let change = value.minus(&self.values[variable]);
         for row in &self.rows {
             if let Some((_, coefficient)) = row.terms.iter().find(|(of, _)| *of == variable) {
-                self.values[row.basic] = self.values[row.basic].plus(&coefficient.times(&change));
+                self.values[row.basic] = self.values[row.basic].plus(&change.times(coefficient));
             }
         }
         self.values[variable] = value;
@@ -346,11 +489,11 @@ impl Tableau {
                 }
                 let value = &self.values[variable];
                 if let Some(lower) = &self.lower[variable]
-                    && *value < Rational::whole(lower.value.clone())
+                    && *value < lower.value
                 {
                     out = Some((variable, true));
                 } else if let Some(upper) = &self.upper[variable]
-                    && *value > Rational::whole(upper.value.clone())
+                    && *value > upper.value
                 {
                     out = Some((variable, false));
                 }
@@ -369,13 +512,13 @@ impl Tableau {
             for (variable, coefficient) in &self.rows[at].terms {
                 let up = coefficient.is_negative() != below;
                 let room = if up {
-                    self.upper[*variable].as_ref().is_none_or(|upper| {
-                        self.values[*variable] < Rational::whole(upper.value.clone())
-                    })
+                    self.upper[*variable]
+                        .as_ref()
+                        .is_none_or(|upper| self.values[*variable] < upper.value)
                 } else {
-                    self.lower[*variable].as_ref().is_none_or(|lower| {
-                        self.values[*variable] > Rational::whole(lower.value.clone())
-                    })
+                    self.lower[*variable]
+                        .as_ref()
+                        .is_none_or(|lower| self.values[*variable] > lower.value)
                 };
                 if room && entering.as_ref().is_none_or(|(least, _)| variable < least) {
                     entering = Some((*variable, coefficient.clone()));
@@ -392,7 +535,7 @@ impl Tableau {
             let Some(target) = target else {
                 return Checked::Stopped;
             };
-            self.pivot_and_update(basic, Rational::whole(target), entering, &coefficient);
+            self.pivot_and_update(basic, target, entering, &coefficient);
         }
     }
 
@@ -434,7 +577,7 @@ impl Tableau {
     fn pivot_and_update(
         &mut self,
         basic: usize,
-        value: Rational,
+        value: Delta,
         entering: usize,
         coefficient: &Rational,
     ) {
@@ -447,7 +590,7 @@ impl Tableau {
                 continue;
             }
             if let Some((_, of)) = row.terms.iter().find(|(variable, _)| *variable == entering) {
-                self.values[row.basic] = self.values[row.basic].plus(&of.times(&theta));
+                self.values[row.basic] = self.values[row.basic].plus(&theta.times(of));
             }
         }
         self.pivot(basic, entering, coefficient);

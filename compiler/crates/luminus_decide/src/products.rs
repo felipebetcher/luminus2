@@ -25,14 +25,14 @@
 //! guards that name their factors, and the bounds of two factors
 //! multiplied), each a product of two forms. Space: those facts.
 
-use luminus_structures::Integer;
+use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Form, Guarded, Problem, Products, Step};
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-pub(crate) fn broken(problem: &Problem, values: &[Integer]) -> bool {
+pub(crate) fn broken(problem: &Problem, values: &[Rational]) -> bool {
     problem.products.iter().any(|(unknown, factors)| {
-        let mut product = Integer::ONE;
+        let mut product = Rational::whole(Integer::ONE);
         for factor in factors {
             product = product.times(&values[*factor as usize]);
         }
@@ -99,7 +99,15 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
         let joins = |form: &Form| {
             names(form, *product) || factors.iter().any(|factor| names(form, *factor))
         };
-        let divisors = divisors(&mut table, factors);
+        // A rational factor may be below zero: it has no fact of its own
+        // to multiply by, and only two facts are multiplied.
+        let rational = factors
+            .first()
+            .is_some_and(|factor| problem.is_rational(*factor));
+        let divisors = match rational {
+            true => Vec::new(),
+            false => divisors(&mut table, factors),
+        };
         for (index, fact) in problem.facts.iter().enumerate() {
             if joins(fact) {
                 for divisor in &divisors {
@@ -127,7 +135,10 @@ pub(crate) fn stated(problem: &Problem) -> Option<Stated> {
         // The bounds of each factor: the facts over one atom that name it,
         // with no product, and the factor at least zero.
         let bounds = |factor: u32| -> Vec<FactRef> {
-            let mut found = vec![FactRef::NonNegative(factor)];
+            let mut found = match rational {
+                true => Vec::new(),
+                false => vec![FactRef::NonNegative(factor)],
+            };
             for (index, fact) in problem.facts.iter().enumerate() {
                 if names(fact, factor)
                     && fact.terms.len() <= 2

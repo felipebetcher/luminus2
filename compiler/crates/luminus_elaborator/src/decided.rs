@@ -23,7 +23,7 @@
 use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
-use luminus_structures::Integer;
+use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 use luminus_terms::{Read as _, Unknown};
 
@@ -528,14 +528,14 @@ fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
 
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
-fn products_broken(reading: &Reading<Unknown>, values: &[Integer]) -> bool {
+fn products_broken(reading: &Reading<Unknown>, values: &[Rational]) -> bool {
     reading
         .unknowns
         .iter()
         .enumerate()
         .any(|(unknown, stands)| match stands {
             StandsFor::Product(factors) => {
-                let mut product = Integer::ONE;
+                let mut product = Rational::whole(Integer::ONE);
                 for factor in factors {
                     product = product.times(&values[*factor as usize]);
                 }
@@ -547,7 +547,7 @@ fn products_broken(reading: &Reading<Unknown>, values: &[Integer]) -> bool {
 
 /// The values of the atoms that are names in scope, as the message shows
 /// them: `, where a = 3 and b = 0`, or nothing.
-fn shown(check: &Ck<'_>, reading: &Reading<Unknown>, values: &[Integer]) -> String {
+fn shown(check: &Ck<'_>, reading: &Reading<Unknown>, values: &[Rational]) -> String {
     let mut parts = Vec::new();
     for (unknown, stands) in reading.unknowns.iter().enumerate() {
         let (atom, value) = match stands {

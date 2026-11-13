@@ -7,8 +7,11 @@ into the problem and checks the certificate (`luminus_terms`,
 `arithmetic.rs`; `luminus_kernel`, `reading.rs` and `certificate.rs`).
 
 - `simplex`: the general simplex of Dutertre and de Moura over the
-  rationals. Its bounds are asserted and taken back, and its tableau is
-  kept across branches. A conflict row is the Farkas sum.
+  rationals with an infinitesimal, so a strict bound is a bound. Its
+  bounds are asserted and taken back, and its tableau is kept across
+  branches. A conflict row is the Farkas sum. A bound read off a fact
+  of the integer sort is rounded, one of the rational sort is exact, and
+  an unknown of the rational sort has no bound of its own.
 - `search`: the branches above it, a loop over a stack. It splits
   lazily on a difference or a guard that the values break, and writes
   the certificate in preorder as it goes. Then `cut` drops the steps no
@@ -26,8 +29,10 @@ into the problem and checks the certificate (`luminus_terms`,
   the facts where every bounded direction is whole. A split is a
   `Split` on a whole form, so the certificate gains no step.
 
-A budget of pivots only refuses: `Answer::Stopped` is no answer of
-the problem. The search is complete: every problem with no whole point
+The two sorts share no unknown, so one tableau holds both: branch and
+bound and the reduction read the integer sort alone, and a difference of
+rationals splits strictly. A budget of pivots only refuses:
+`Answer::Stopped` is no answer of the problem. The search is complete: every problem with no whole point
 is refuted, bounded or not, and every other has its point found.
 
 It depends on `luminus_terms` and `luminus_structures`, and its tests

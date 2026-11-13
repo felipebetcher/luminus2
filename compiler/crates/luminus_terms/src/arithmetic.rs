@@ -30,7 +30,7 @@
 
 use std::collections::HashMap;
 
-use luminus_structures::{Integer, natural};
+use luminus_structures::{Integer, Rational, natural};
 
 use crate::store::{head_count, head_kind, head_word};
 
@@ -142,6 +142,16 @@ impl Form {
         self.times(&Integer::from(-1))
     }
 
+    /// The value at values of the unknowns.
+    #[must_use]
+    pub fn value_at(&self, values: &[Rational]) -> Rational {
+        let mut sum = Rational::whole(self.constant.clone());
+        for (unknown, coefficient) in &self.terms {
+            sum = sum.plus(&Rational::whole(coefficient.clone()).times(&values[*unknown as usize]));
+        }
+        sum
+    }
+
     /// The value at whole values of the unknowns.
     #[must_use]
     pub fn at(&self, values: &[Integer]) -> Integer {
@@ -161,10 +171,17 @@ pub struct Guarded {
 }
 
 /// What a decided hole is read into: whether its facts, differences and
-/// guarded facts have a solution in natural numbers. The goal is among
-/// them, negated. `products` says which unknowns stand for a product of
-/// others: each such unknown with its factors, sorted, a factor as many
-/// times as it divides, none of them a product.
+/// guarded facts have a solution. The goal is among them, negated.
+///
+/// An unknown is of the integer sort, a natural number, or of the
+/// rational sort, a rational of either sign, as `rational` says (an
+/// unknown past its end is of the integer sort). A fact names unknowns of
+/// one sort, and may be strict, `t > 0`, as `strict` says, only over the
+/// rational sort; a guarded fact names the integer sort alone. So the
+/// problem is two that share no unknown. `products` says which unknowns
+/// stand for a product of others: each such unknown with its factors,
+/// sorted, a factor as many times as it divides, none of them a product,
+/// all of one sort.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Problem {
     pub unknowns: u32,
@@ -172,29 +189,62 @@ pub struct Problem {
     pub differences: Vec<Form>,
     pub guarded: Vec<Guarded>,
     pub products: Vec<(u32, Vec<u32>)>,
+    pub rational: Vec<bool>,
+    pub strict: Vec<bool>,
 }
 
 impl Problem {
-    /// Whether values of the unknowns, each at least zero, meet every
-    /// fact, difference and guarded fact.
+    /// Whether an unknown is of the rational sort.
     #[must_use]
-    pub fn holds(&self, values: &[Integer]) -> bool {
+    pub fn is_rational(&self, unknown: u32) -> bool {
+        self.rational
+            .get(unknown as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// Whether a fact of the problem is strict.
+    #[must_use]
+    pub fn is_strict(&self, fact: usize) -> bool {
+        self.strict.get(fact).copied().unwrap_or(false)
+    }
+
+    /// Whether a form names the rational sort: it names one sort, so its
+    /// first unknown says.
+    #[must_use]
+    pub fn of_rationals(&self, form: &Form) -> bool {
+        form.terms
+            .first()
+            .is_some_and(|(unknown, _)| self.is_rational(*unknown))
+    }
+
+    /// Whether values of the unknowns meet every fact, difference and
+    /// guarded fact: each value of the integer sort whole and at least
+    /// zero, a strict fact above zero.
+    #[must_use]
+    pub fn holds(&self, values: &[Rational]) -> bool {
         values.len() == self.unknowns as usize
-            && values.iter().all(|value| !value.is_negative())
-            && self.facts.iter().all(|fact| !fact.at(values).is_negative())
+            && values.iter().enumerate().all(|(unknown, value)| {
+                self.is_rational(unknown as u32) || (value.is_whole() && !value.is_negative())
+            })
+            && self.facts.iter().enumerate().all(|(at, fact)| {
+                let value = fact.value_at(values);
+                let below = value.is_negative() || (self.is_strict(at) && value.is_zero());
+                !below
+            })
             && self
                 .differences
                 .iter()
-                .all(|difference| !difference.at(values).is_zero())
+                .all(|difference| !difference.value_at(values).is_zero())
             && self.guarded.iter().all(|guarded| {
                 guarded
                     .guards
                     .iter()
-                    .any(|guard| guard.at(values).is_negative())
+                    .any(|guard| guard.value_at(values).is_negative())
                     || guarded
                         .terms
                         .iter()
-                        .all(|term| !term.at(values).is_negative())
+                        .all(|term| !term.value_at(values).is_negative())
             })
     }
 }

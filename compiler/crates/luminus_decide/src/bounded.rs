@@ -102,6 +102,7 @@ fn dense_at(row: &[Integer], values: &[Rational]) -> Rational {
 /// told what it did.
 pub(crate) fn reduced(
     unknowns: u32,
+    rational: &[bool],
     bounds: &[Bounded],
     point: &[Rational],
     budget: u64,
@@ -122,7 +123,7 @@ pub(crate) fn reduced(
             });
         }
     }
-    let Some((equalities, inside)) = cone(unknowns, &rows, budget, spent) else {
+    let Some((equalities, inside)) = cone(unknowns, rational, &rows, budget, spent) else {
         return Reduced::Stopped;
     };
     let n = unknowns as usize;
@@ -163,16 +164,17 @@ pub(crate) fn reduced(
 /// its budget.
 fn cone(
     unknowns: u32,
+    rational: &[bool],
     rows: &[Row],
     budget: u64,
     spent: &mut u64,
 ) -> Option<(Vec<bool>, Vec<Rational>)> {
-    let mut tableau = Tableau::new(unknowns);
+    let mut tableau = Tableau::new(unknowns, rational);
     // The reason a bound of the cone names is never read.
     let reason = FactRef::Problem(0);
     for row in rows {
         // A cone holds zero, so no row of it conflicts.
-        let _ = tableau.assert(&Form::of(Integer::ZERO, row.signed()), reason);
+        let _ = tableau.assert(&Form::of(Integer::ZERO, row.signed()), reason, false, false);
     }
     let mut equalities = vec![true; rows.len()];
     let mut inside = vec![Rational::ZERO; unknowns as usize];
@@ -187,7 +189,7 @@ fn cone(
             sum.extend(rows[row].signed());
         }
         let mark = tableau.mark();
-        let conflict = tableau.assert(&Form::of(Integer::from(-1), sum), reason);
+        let conflict = tableau.assert(&Form::of(Integer::from(-1), sum), reason, false, false);
         let checked = match conflict {
             Some(_) => Checked::Conflict(Vec::new()),
             None => tableau.check(budget.saturating_sub(*spent)),

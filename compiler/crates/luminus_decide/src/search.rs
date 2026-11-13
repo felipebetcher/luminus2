@@ -37,8 +37,9 @@ use crate::simplex::{Checked, Reason, Tableau};
 pub enum Answer {
     /// The problem has no solution: here is why.
     Refuted(Certificate),
-    /// The problem has this solution, a natural number for each unknown.
-    Holds(Vec<Integer>),
+    /// The problem has this solution: a natural number for each unknown of
+    /// the integer sort, a rational for each of the rational sort.
+    Holds(Vec<Rational>),
     /// The search spent its budget.
     Stopped,
 }
@@ -49,8 +50,9 @@ struct Open {
     mark: usize,
     /// The facts derived on the path before the split.
     derived: usize,
-    /// The fact the second branch begins with.
-    second: Form,
+    /// The fact the second branch begins with, and whether it is
+    /// strict.
+    second: (Form, bool),
 }
 
 /// What the search does next where the bounds hold.
@@ -59,8 +61,8 @@ enum Next {
     Made,
     /// A fact derived met a bound it conflicts with.
     Conflict(Vec<(Reason, Rational)>),
-    /// These whole values break nothing: they are a counterexample.
-    Found(Vec<Integer>),
+    /// These values break nothing: they are a counterexample.
+    Found(Vec<Rational>),
     /// The search spent its budget.
     Stopped,
 }
@@ -68,7 +70,7 @@ enum Next {
 /// Whole values of the unknowns that meet the facts in force, or the
 /// split that comes first.
 enum Whole {
-    Values(Vec<Integer>),
+    Values(Vec<Rational>),
     Split(Form, Integer),
     Stopped,
 }
@@ -107,7 +109,7 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
     let mut search = Search {
         guards,
         problem,
-        tableau: Tableau::new(problem.unknowns),
+        tableau: Tableau::new(problem.unknowns, &problem.rational),
         derived: Vec::new(),
         steps: Vec::new(),
         open: Vec::new(),
@@ -116,7 +118,12 @@ fn searched(problem: &Problem, budget: u64, guards: &[u32]) -> Answer {
     };
     let mut pending = None;
     for (index, fact) in problem.facts.iter().enumerate() {
-        pending = search.tableau.assert(fact, FactRef::Problem(index as u32));
+        pending = search.tableau.assert(
+            fact,
+            FactRef::Problem(index as u32),
+            problem.of_rationals(fact),
+            problem.is_strict(index),
+        );
         if pending.is_some() {
             break;
         }
@@ -175,25 +182,30 @@ impl Search<'_> {
             Whole::Stopped => return Next::Stopped,
         };
         for (index, difference) in self.problem.differences.iter().enumerate() {
-            if difference.at(&values).is_zero() {
+            if difference.value_at(&values).is_zero() {
                 self.steps.push(Step::Differ {
                     difference: index as u32,
                 });
+                // A whole difference that is not zero is one away from it;
+                // a rational one above or below it, strictly.
+                if self.problem.of_rationals(difference) {
+                    return self.branch((difference.clone(), true), (difference.negated(), true));
+                }
                 let minus_one = Form::constant(Integer::from(-1));
                 let first = difference.plus(&minus_one);
                 let second = difference.negated().plus(&minus_one);
-                return self.branch(first, second);
+                return self.branch((first, false), (second, false));
             }
         }
         for (index, guarded) in self.problem.guarded.iter().enumerate() {
             let guards_hold = guarded
                 .guards
                 .iter()
-                .all(|guard| !guard.at(&values).is_negative());
+                .all(|guard| !guard.value_at(&values).is_negative());
             let terms_hold = guarded
                 .terms
                 .iter()
-                .all(|term| !term.at(&values).is_negative());
+                .all(|term| !term.value_at(&values).is_negative());
             if !guards_hold || terms_hold {
                 continue;
             }
@@ -231,7 +243,7 @@ impl Search<'_> {
             self.derived.extend(guarded.terms.iter().cloned());
             for (offset, term) in guarded.terms.iter().enumerate() {
                 let reason = FactRef::Derived((first + offset) as u32);
-                if let Some(conflict) = self.tableau.assert(term, reason) {
+                if let Some(conflict) = self.tableau.assert(term, reason, false, false) {
                     return Next::Conflict(conflict);
                 }
             }
@@ -249,7 +261,7 @@ impl Search<'_> {
         let mut whole = true;
         for unknown in 0..unknowns {
             let value = self.tableau.value(unknown);
-            if value.is_whole() {
+            if value.is_whole() || self.problem.is_rational(unknown) {
                 continue;
             }
             whole = false;
@@ -257,22 +269,50 @@ impl Search<'_> {
                 return Whole::Split(Form::unknown(unknown), value.floor());
             }
         }
+        // The values at an infinitesimal small enough for every bound;
+        // those of the integer sort have no infinitesimal part.
+        let concrete = self.tableau.concrete();
+        if whole {
+            return Whole::Values(concrete);
+        }
         let point: Vec<Rational> = (0..unknowns)
             .map(|unknown| self.tableau.value(unknown).clone())
             .collect();
-        if whole {
-            return Whole::Values(point.iter().map(Rational::floor).collect());
-        }
+        // The facts of the integer sort alone: the rational sort shares
+        // no unknown with them.
+        let bounds: Vec<_> = self
+            .tableau
+            .bounds()
+            .into_iter()
+            .filter(|bounded| {
+                !bounded
+                    .form
+                    .first()
+                    .is_some_and(|(unknown, _)| self.problem.is_rational(*unknown))
+            })
+            .collect();
         let budget = self.budget.saturating_sub(self.tableau.pivots);
         match reduced(
             unknowns,
-            &self.tableau.bounds(),
+            &self.problem.rational,
+            &bounds,
             &point,
             budget,
             &mut self.spent,
         ) {
             Reduced::Split(form, at) => Whole::Split(form, at),
-            Reduced::Point(values) => Whole::Values(values),
+            Reduced::Point(values) => Whole::Values(
+                values
+                    .into_iter()
+                    .enumerate()
+                    .map(
+                        |(unknown, value)| match self.problem.is_rational(unknown as u32) {
+                            true => concrete[unknown].clone(),
+                            false => Rational::whole(value),
+                        },
+                    )
+                    .collect(),
+            ),
             Reduced::Stopped => Whole::Stopped,
         }
     }
@@ -297,7 +337,7 @@ impl Search<'_> {
             self.derived.push(term.clone());
         }
         let reason = FactRef::Derived(self.derived.len() as u32 - 1);
-        match self.tableau.assert(term, reason) {
+        match self.tableau.assert(term, reason, false, false) {
             Some(conflict) => Next::Conflict(conflict),
             None => Next::Made,
         }
@@ -334,11 +374,12 @@ impl Search<'_> {
         let first = Form::constant(at.clone()).plus(&form.negated());
         let second = form.plus(&Form::constant(at.plus(&Integer::ONE).negated()));
         self.steps.push(Step::Split { form, at });
-        self.branch(first, second)
+        self.branch((first, false), (second, false))
     }
 
-    /// Opens two branches, and enters the first.
-    fn branch(&mut self, first: Form, second: Form) -> Next {
+    /// Opens two branches, and enters the first: each a fact derived,
+    /// strict or not.
+    fn branch(&mut self, first: (Form, bool), second: (Form, bool)) -> Next {
         self.open.push(Open {
             mark: self.tableau.mark(),
             derived: self.derived.len(),
@@ -350,16 +391,35 @@ impl Search<'_> {
         }
     }
 
-    /// A fact derived on the path, asserted.
-    fn derive(&mut self, fact: Form) -> Option<Vec<(Reason, Rational)>> {
+    /// A fact derived on the path, and whether it is strict, asserted.
+    fn derive(&mut self, (fact, strict): (Form, bool)) -> Option<Vec<(Reason, Rational)>> {
         let reason = FactRef::Derived(self.derived.len() as u32);
-        let conflict = self.tableau.assert(&fact, reason);
+        let rational = self.problem.of_rationals(&fact);
+        let conflict = self.tableau.assert(&fact, reason, rational, strict);
         self.derived.push(fact);
         conflict
     }
 
     /// Ends a branch at the sum of the facts of a conflict.
     fn end(&mut self, conflict: &[(Reason, Rational)]) {
+        // A fact of the rational sort bounded its variable divided
+        // exactly: its multiplier is divided in place of the fact.
+        let conflict: Vec<(Reason, Rational)> = conflict
+            .iter()
+            .map(
+                |(reason, multiplier)| match (&reason.divided_by, reason.rational) {
+                    (Some(by), true) => (
+                        Reason {
+                            divided_by: None,
+                            ..reason.clone()
+                        },
+                        multiplier.divided(&Rational::whole(by.clone())),
+                    ),
+                    _ => (reason.clone(), multiplier.clone()),
+                },
+            )
+            .collect();
+        let conflict = conflict.as_slice();
         // Each multiplier made whole by the least common multiple of the
         // denominators.
         let mut scale = Integer::ONE;

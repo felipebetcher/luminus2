@@ -4,13 +4,20 @@
 //!
 //! It searches nothing: each step derives a fact from facts it names by
 //! adding and multiplying integers, and each branch must end at a fact
-//! with no unknown below zero. Why each step is sound, at natural values
+//! with no unknown below zero, or at zero where it is strict: a sum is
+//! strict where a strict fact is in it with a multiplier above zero (the
+//! check of Rocq's `check_inconsistent`, `RingMicromega.v`). An unknown of
+//! the rational sort is of either sign: it has no fact of its own, and a
+//! difference of rationals that is not zero is above or below it,
+//! strictly. Why each step is sound, at natural values
 //! of the unknowns:
 //!
 //! - `Add`: a sum of facts at least zero, each times a multiplier above
 //!   zero, is at least zero.
 //! - `Divide`: where `t = by·s + c` with `s` whole, `t >= 0` gives
-//!   `s >= -c/by`, so `s + floor(c/by) >= 0` (Chvátal–Gomory).
+//!   `s >= -c/by`, so `s + floor(c/by) >= 0` (Chvátal–Gomory). It, and
+//!   `Split`, stand only on facts of the integer sort, whose values are
+//!   whole.
 //! - `Split`: a whole `form` is at most `at` or at least `at + 1`.
 //! - `Use`: a fact with the coefficients of a guard and a constant at
 //!   most the guard's says the guard is at least zero.
@@ -60,10 +67,11 @@ pub enum Unrefuted {
 /// The first step that does not stand, as an `Unrefuted`.
 pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unrefuted> {
     let mut products = Products::of(problem).ok_or(Unrefuted::NoSuchFact)?;
-    let mut derived: Vec<Form> = Vec::new();
+    // Each fact derived on the path, and whether it is strict.
+    let mut derived: Vec<(Form, bool)> = Vec::new();
     // Each branch still to read: the facts derived above it, and the one
     // it begins with.
-    let mut waiting: Vec<(usize, Form)> = Vec::new();
+    let mut waiting: Vec<(usize, (Form, bool))> = Vec::new();
     let mut open = true;
     for step in &certificate.steps {
         if !open {
@@ -72,20 +80,26 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
         match step {
             Step::Add { parts } => {
                 let mut sum = Form::default();
+                let mut strict = false;
                 for (fact, multiplier) in parts {
                     if !multiplier.is_positive() {
                         return Err(Unrefuted::WrongFactor);
                     }
-                    sum =
-                        sum.plus(&fact_of(problem, &products, &derived, *fact)?.times(multiplier));
+                    let (form, of_strict) = fact_of(problem, &products, &derived, *fact)?;
+                    sum = sum.plus(&form.times(multiplier));
+                    strict |= of_strict;
                 }
-                derived.push(sum);
+                derived.push((sum, strict));
             }
             Step::Divide { fact, by } => {
                 if !by.is_positive() {
                     return Err(Unrefuted::WrongFactor);
                 }
-                let fact = fact_of(problem, &products, &derived, *fact)?;
+                let (fact, strict) = fact_of(problem, &products, &derived, *fact)?;
+                // Rounding holds of whole values alone.
+                if strict || names_rationals(problem, &products, &fact) {
+                    return Err(Unrefuted::WrongFactor);
+                }
                 let mut terms = Vec::with_capacity(fact.terms.len());
                 for (unknown, coefficient) in &fact.terms {
                     let (quotient, remainder) = coefficient.floor_divided(by);
@@ -94,25 +108,41 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                     }
                     terms.push((*unknown, quotient));
                 }
-                derived.push(Form {
-                    constant: fact.constant.floor_divided(by).0,
-                    terms,
-                });
+                derived.push((
+                    Form {
+                        constant: fact.constant.floor_divided(by).0,
+                        terms,
+                    },
+                    false,
+                ));
             }
             Step::Split { form, at } => {
+                if names_rationals(problem, &products, form) {
+                    return Err(Unrefuted::WrongFactor);
+                }
                 let first = Form::constant(at.clone()).plus(&form.negated());
                 let second = form.plus(&Form::constant(at.plus(&Integer::ONE).negated()));
-                waiting.push((derived.len(), second));
-                derived.push(first);
+                waiting.push((derived.len(), (second, false)));
+                derived.push((first, false));
             }
             Step::Differ { difference } => {
                 let difference = problem
                     .differences
                     .get(*difference as usize)
                     .ok_or(Unrefuted::NoSuchFact)?;
-                let minus_one = Form::constant(Integer::from(-1));
-                waiting.push((derived.len(), difference.negated().plus(&minus_one)));
-                derived.push(difference.plus(&minus_one));
+                // A whole difference that is not zero is one away from
+                // it; a rational one is above or below it, strictly.
+                if names_rationals(problem, &products, difference) {
+                    waiting.push((derived.len(), (difference.negated(), true)));
+                    derived.push((difference.clone(), true));
+                } else {
+                    let minus_one = Form::constant(Integer::from(-1));
+                    waiting.push((
+                        derived.len(),
+                        (difference.negated().plus(&minus_one), false),
+                    ));
+                    derived.push((difference.plus(&minus_one), false));
+                }
             }
             Step::Use { guarded, guards } => {
                 let guarded = problem
@@ -123,24 +153,42 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
                     return Err(Unrefuted::NotTheGuards);
                 }
                 for (fact, guard) in guards.iter().zip(&guarded.guards) {
-                    let fact = fact_of(problem, &products, &derived, *fact)?;
+                    let (fact, _) = fact_of(problem, &products, &derived, *fact)?;
                     if fact.terms != guard.terms || fact.constant > guard.constant {
                         return Err(Unrefuted::NotTheGuards);
                     }
                 }
-                derived.extend(guarded.terms.iter().cloned());
+                derived.extend(guarded.terms.iter().cloned().map(|term| (term, false)));
             }
             Step::Product { factors } => {
                 products.introduce(factors).ok_or(Unrefuted::NoSuchFact)?;
+                let sorts: Vec<bool> = factors
+                    .iter()
+                    .map(|factor| problem.is_rational(*factor))
+                    .collect();
+                if sorts.windows(2).any(|pair| pair[0] != pair[1]) {
+                    return Err(Unrefuted::WrongFactor);
+                }
             }
             Step::Multiply { left, right } => {
-                let left = fact_of(problem, &products, &derived, *left)?;
-                let right = fact_of(problem, &products, &derived, *right)?;
-                derived.push(products.multiplied(&left, &right));
+                let (left, left_strict) = fact_of(problem, &products, &derived, *left)?;
+                let (right, right_strict) = fact_of(problem, &products, &derived, *right)?;
+                let (one, other) = (
+                    names_rationals(problem, &products, &left),
+                    names_rationals(problem, &products, &right),
+                );
+                if (!left.is_constant() && !right.is_constant()) && one != other {
+                    return Err(Unrefuted::WrongFactor);
+                }
+                derived.push((
+                    products.multiplied(&left, &right),
+                    left_strict && right_strict,
+                ));
             }
             Step::End { fact } => {
-                let fact = fact_of(problem, &products, &derived, *fact)?;
-                if !(fact.is_constant() && fact.constant.is_negative()) {
+                let (fact, strict) = fact_of(problem, &products, &derived, *fact)?;
+                let below = fact.constant.is_negative() || (strict && fact.constant.is_zero());
+                if !(fact.is_constant() && below) {
                     return Err(Unrefuted::Holds);
                 }
                 match waiting.pop() {
@@ -159,18 +207,36 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
     Ok(())
 }
 
-/// The fact a step names.
+/// Whether a form names an unknown of the rational sort, a product of
+/// them included.
+fn names_rationals(problem: &Problem, products: &Products, form: &Form) -> bool {
+    form.terms.iter().any(|(unknown, _)| {
+        products
+            .factors_of(*unknown)
+            .first()
+            .is_some_and(|factor| problem.is_rational(*factor))
+    })
+}
+
+/// The fact a step names, and whether it is strict. An unknown of the
+/// rational sort is of either sign, so it has no fact of its own.
 fn fact_of(
     problem: &Problem,
     products: &Products,
-    derived: &[Form],
+    derived: &[(Form, bool)],
     fact: FactRef,
-) -> Result<Form, Unrefuted> {
+) -> Result<(Form, bool), Unrefuted> {
     match fact {
-        FactRef::Problem(index) => problem.facts.get(index as usize).cloned(),
-        FactRef::NonNegative(unknown) => {
-            (unknown < products.unknowns).then(|| Form::unknown(unknown))
-        }
+        FactRef::Problem(index) => problem
+            .facts
+            .get(index as usize)
+            .map(|form| (form.clone(), problem.is_strict(index as usize))),
+        FactRef::NonNegative(unknown) => (unknown < products.unknowns
+            && !products
+                .factors_of(unknown)
+                .first()
+                .is_some_and(|factor| problem.is_rational(*factor)))
+        .then(|| (Form::unknown(unknown), false)),
         FactRef::Derived(index) => derived.get(index as usize).cloned(),
     }
     .ok_or(Unrefuted::NoSuchFact)
