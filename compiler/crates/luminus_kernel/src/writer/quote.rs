@@ -862,10 +862,12 @@ impl Quote {
                     let certificate = certificate.to_vec();
                     let mut written = Vec::with_capacity(parts.len());
                     for part in parts {
-                        let value =
-                            check
-                                .state
-                                .argument(&check.run, node.instance, part, node.environment)?;
+                        let value = check.state.argument(
+                            &check.run,
+                            node.instance,
+                            part,
+                            node.environment,
+                        )?;
                         written.push(check.nested(|check| self.value(check, value))?);
                     }
                     Self::builder(check).decided(written[0], &written[1..], &certificate)

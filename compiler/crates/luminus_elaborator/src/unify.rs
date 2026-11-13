@@ -475,10 +475,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
 /// `_`, and a binder left out with no default, which its default answers
 /// for otherwise.
 fn decides(role: &Role) -> bool {
-    matches!(
-        role,
-        Role::Hole { .. } | Role::Binder { default: None, .. }
-    )
+    matches!(role, Role::Hole { .. } | Role::Binder { default: None, .. })
 }
 
 /// Fills an unknown with the decision of its type, under the refinement
@@ -668,7 +665,10 @@ pub(crate) fn hypotheses_in_scope(
         .copied()
         .collect();
     all.sort_by_key(|found| found.position);
-    Ok(all.into_iter().map(|found| (found.value, found.type_)).collect())
+    Ok(all
+        .into_iter()
+        .map(|found| (found.value, found.type_))
+        .collect())
 }
 
 /// Fills, of the unknowns made since `since`, those a hypothesis in scope

@@ -31,8 +31,9 @@ use luminus_kernel::{
     Wrong, rule_stands,
 };
 use luminus_syntax::{BinderForm, Expression, Node, Postfix, Statement, StatementForm, Token};
-use luminus_terms::{Interpreted, 
-    Block, Computed, Declaration, FreezeError, Kind, Known, Member, Read, Site, Unknown,
+use luminus_terms::{
+    Block, Computed, Declaration, FreezeError, Interpreted, Kind, Known, Member, Read, Site,
+    Unknown,
 };
 
 use crate::blocks::BlockSource;

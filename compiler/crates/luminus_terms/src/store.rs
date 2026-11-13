@@ -560,8 +560,7 @@ impl Store {
                         words: &self.extra[start + 2..words],
                         offsets: offsets.from(1),
                     },
-                    certificate: &self.extra
-                        [words + 1..words + 1 + self.extra[words] as usize],
+                    certificate: &self.extra[words + 1..words + 1 + self.extra[words] as usize],
                 }
             }
             _ => unreachable!("a branch is no term"),

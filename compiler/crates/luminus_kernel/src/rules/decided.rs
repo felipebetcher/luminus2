@@ -56,8 +56,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             .read_hole(&types, goal_value)
             .map_err(Refusal::from)?
             .ok_or(Refusal::from(Wrong::NotRefuted))?;
-        let refuted = Certificate::from_words(certificate)
-            .is_some_and(|read| crate::rules::certificate::refutes(&reading.problem, &read).is_ok());
+        let refuted = Certificate::from_words(certificate).is_some_and(|read| {
+            crate::rules::certificate::refutes(&reading.problem, &read).is_ok()
+        });
         if !refuted {
             return Err(Refusal::from(Wrong::NotRefuted).into());
         }

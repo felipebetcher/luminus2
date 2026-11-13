@@ -1032,7 +1032,10 @@ impl<'b> Copy<'b> {
                 certificate,
             } => {
                 let goal = self.typed(|copy| copy.term(goal));
-                let hypotheses: Vec<Term> = hypotheses.iter().map(|hypothesis| self.term(hypothesis)).collect();
+                let hypotheses: Vec<Term> = hypotheses
+                    .iter()
+                    .map(|hypothesis| self.term(hypothesis))
+                    .collect();
                 let mut words = certificate.to_vec();
                 if edit == Some(Edit::ShorterCertificate) {
                     let read = luminus_terms::arithmetic::Certificate::from_words(certificate);

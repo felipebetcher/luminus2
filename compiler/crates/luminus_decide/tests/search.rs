@@ -26,7 +26,10 @@ fn truncated(d: u32, a: u32, b: u32) -> [Guarded; 2] {
     [
         Guarded {
             guards: vec![form(0, &[(a, 1), (b, -1)])],
-            terms: vec![form(0, &[(d, 1), (a, -1), (b, 1)]), form(0, &[(d, -1), (a, 1), (b, -1)])],
+            terms: vec![
+                form(0, &[(d, 1), (a, -1), (b, 1)]),
+                form(0, &[(d, -1), (a, 1), (b, -1)]),
+            ],
         },
         Guarded {
             guards: vec![form(-1, &[(a, -1), (b, 1)])],
@@ -38,7 +41,11 @@ fn truncated(d: u32, a: u32, b: u32) -> [Guarded; 2] {
 fn refuted(problem: &Problem) -> (usize, usize) {
     match decide(problem, BUDGET) {
         Answer::Refuted(certificate) => {
-            assert_eq!(refutes(problem, &certificate), Ok(()), "{problem:?}\n{certificate:?}");
+            assert_eq!(
+                refutes(problem, &certificate),
+                Ok(()),
+                "{problem:?}\n{certificate:?}"
+            );
             (certificate.steps.len(), certificate.to_words().len())
         }
         other => panic!("expected a refutation of {problem:?}, found {other:?}"),
@@ -181,7 +188,10 @@ struct Numbers(u64);
 
 impl Numbers {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         self.0 >> 33
     }
 
@@ -249,7 +259,10 @@ fn small_problems_agree_with_a_search_of_every_value() {
         match decide(&problem, BUDGET) {
             Answer::Refuted(certificate) => {
                 assert_eq!(refutes(&problem, &certificate), Ok(()), "{problem:?}");
-                assert!(!solved_below(&problem, 6), "refuted, yet solved: {problem:?}");
+                assert!(
+                    !solved_below(&problem, 6),
+                    "refuted, yet solved: {problem:?}"
+                );
             }
             Answer::Holds(values) => assert!(problem.holds(&values), "{problem:?}"),
             Answer::Stopped => panic!("stopped on {problem:?}"),

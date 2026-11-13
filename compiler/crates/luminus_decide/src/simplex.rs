@@ -211,7 +211,12 @@ impl Tableau {
                 Some(slack) => self.slack_forms[slack].clone(),
                 None => vec![(variable as u32, Integer::ONE)],
             };
-            found.push((form, lower.value.clone(), lower.reason.clone(), upper.reason.clone()));
+            found.push((
+                form,
+                lower.value.clone(),
+                lower.reason.clone(),
+                upper.reason.clone(),
+            ));
         }
         found
     }
@@ -220,7 +225,11 @@ impl Tableau {
     /// its terms. A conflict with a bound already set is answered at once;
     /// any other waits for `check`. A fact with no term is answered by
     /// its constant.
-    pub(crate) fn assert(&mut self, fact: &Form, reason: FactRef) -> Option<Vec<(Reason, Rational)>> {
+    pub(crate) fn assert(
+        &mut self,
+        fact: &Form,
+        reason: FactRef,
+    ) -> Option<Vec<(Reason, Rational)>> {
         let Some((variable, factor)) = self.variable_of(&fact.terms) else {
             if fact.constant.is_negative() {
                 let whole = Reason {
@@ -354,13 +363,13 @@ impl Tableau {
             for (variable, coefficient) in &self.rows[at].terms {
                 let up = coefficient.is_negative() != below;
                 let room = if up {
-                    self.upper[*variable]
-                        .as_ref()
-                        .is_none_or(|upper| self.values[*variable] < Rational::whole(upper.value.clone()))
+                    self.upper[*variable].as_ref().is_none_or(|upper| {
+                        self.values[*variable] < Rational::whole(upper.value.clone())
+                    })
                 } else {
-                    self.lower[*variable]
-                        .as_ref()
-                        .is_none_or(|lower| self.values[*variable] > Rational::whole(lower.value.clone()))
+                    self.lower[*variable].as_ref().is_none_or(|lower| {
+                        self.values[*variable] > Rational::whole(lower.value.clone())
+                    })
                 };
                 if room && entering.as_ref().is_none_or(|(least, _)| variable < least) {
                     entering = Some((*variable, coefficient.clone()));
@@ -416,7 +425,13 @@ impl Tableau {
         parts
     }
 
-    fn pivot_and_update(&mut self, basic: usize, value: Rational, entering: usize, coefficient: &Rational) {
+    fn pivot_and_update(
+        &mut self,
+        basic: usize,
+        value: Rational,
+        entering: usize,
+        coefficient: &Rational,
+    ) {
         self.pivots += 1;
         let theta = value.minus(&self.values[basic]).divided(coefficient);
         self.values[basic] = value;

@@ -144,7 +144,9 @@ pub fn refutes(problem: &Problem, certificate: &Certificate) -> Result<(), Unref
 fn fact_of(problem: &Problem, derived: &[Form], fact: FactRef) -> Result<Form, Unrefuted> {
     match fact {
         FactRef::Problem(index) => problem.facts.get(index as usize).cloned(),
-        FactRef::NonNegative(unknown) => (unknown < problem.unknowns).then(|| Form::unknown(unknown)),
+        FactRef::NonNegative(unknown) => {
+            (unknown < problem.unknowns).then(|| Form::unknown(unknown))
+        }
         FactRef::Derived(index) => derived.get(index as usize).cloned(),
     }
     .ok_or(Unrefuted::NoSuchFact)

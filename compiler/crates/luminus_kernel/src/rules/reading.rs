@@ -273,9 +273,10 @@ fn single(unknown: u32) -> Polynomial {
 
 fn add(polynomial: &mut Polynomial, other: Polynomial, times: &Integer) {
     for (product, coefficient) in other {
-        let sum = polynomial
-            .get(&product)
-            .map_or_else(|| coefficient.times(times), |known| known.plus(&coefficient.times(times)));
+        let sum = polynomial.get(&product).map_or_else(
+            || coefficient.times(times),
+            |known| known.plus(&coefficient.times(times)),
+        );
         if sum.is_zero() {
             polynomial.remove(&product);
         } else {
@@ -343,7 +344,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match said {
             Said::Facts(forms) => match forms.as_slice() {
                 [form] => reader.fact(negation(form)),
-                [one, other] if *other == one.negated() => reader.say(Said::Difference(one.clone())),
+                [one, other] if *other == one.negated() => {
+                    reader.say(Said::Difference(one.clone()))
+                }
                 _ => reader.say(Said::Guarded(Guarded {
                     guards: forms,
                     terms: vec![Form::constant(Integer::from(-1))],
@@ -554,7 +557,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut differences = Vec::new();
         for _ in 0..telescope.count() {
             let binder = self.parameter(&telescope)?;
-            match self.nested(|check| check.proposition(reader, binder))?.map(facts_of) {
+            match self
+                .nested(|check| check.proposition(reader, binder))?
+                .map(facts_of)
+            {
                 Ok(Said::Facts(forms)) => guards.extend(forms),
                 Ok(Said::Difference(form)) => differences.push(form),
                 Ok(_) => return Ok(Ok(Said::Nothing)),
@@ -567,25 +573,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Ok(said) => facts_of(said),
             Err(unread) => return Ok(Err(unread)),
         };
-        Ok(Ok(match (said, guards.as_slice(), differences.as_slice()) {
-            // A negation of a negation of a difference.
-            (Said::Empty, [], [difference]) => {
-                Said::Facts(vec![difference.clone(), difference.negated()])
-            }
-            (_, _, [_, ..]) => Said::Nothing,
-            (Said::Empty, [fact], []) => Said::Facts(vec![negation(fact)]),
-            (Said::Empty, [one, other], []) if *other == one.negated() => {
-                Said::Difference(one.clone())
-            }
-            (Said::Empty, [], []) => Said::Empty,
-            (Said::Empty, _, []) => Said::Guarded(Guarded {
-                guards,
-                terms: vec![Form::constant(Integer::from(-1))],
-            }),
-            (Said::Facts(terms), [], []) => Said::Facts(terms),
-            (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
-            _ => Said::Nothing,
-        }))
+        Ok(Ok(
+            match (said, guards.as_slice(), differences.as_slice()) {
+                // A negation of a negation of a difference.
+                (Said::Empty, [], [difference]) => {
+                    Said::Facts(vec![difference.clone(), difference.negated()])
+                }
+                (_, _, [_, ..]) => Said::Nothing,
+                (Said::Empty, [fact], []) => Said::Facts(vec![negation(fact)]),
+                (Said::Empty, [one, other], []) if *other == one.negated() => {
+                    Said::Difference(one.clone())
+                }
+                (Said::Empty, [], []) => Said::Empty,
+                (Said::Empty, _, []) => Said::Guarded(Guarded {
+                    guards,
+                    terms: vec![Form::constant(Integer::from(-1))],
+                }),
+                (Said::Facts(terms), [], []) => Said::Facts(terms),
+                (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
+                _ => Said::Nothing,
+            },
+        ))
     }
 
     /// A call, with every operand, of a member stated to be a function
@@ -667,9 +675,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             for position in 0..operands {
                 let variable = self.state.region.local(natural);
                 let arguments = self.state.run_of(&[variable]);
-                let value =
-                    self.state
-                        .constructed(&self.run, integer, ((case >> position) & 1) as usize, arguments)?;
+                let value = self.state.constructed(
+                    &self.run,
+                    integer,
+                    ((case >> position) & 1) as usize,
+                    arguments,
+                )?;
                 match self.read_number(&mut reader, value, Sort::Integer)? {
                     Ok(polynomial) => read.push(polynomial),
                     Err(Unread) => return Ok(false),
@@ -727,20 +738,23 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let closed = constant(Integer::from_natural(&layer.closed));
                 return Ok(match layer.rest {
                     None => Ok(closed),
-                    Some(rest) => match self.nested(|check| check.read_number(reader, rest, sort))? {
-                        Ok(mut rest) => {
-                            add(&mut rest, closed, &Integer::ONE);
-                            Ok(rest)
+                    Some(rest) => {
+                        match self.nested(|check| check.read_number(reader, rest, sort))? {
+                            Ok(mut rest) => {
+                                add(&mut rest, closed, &Integer::ONE);
+                                Ok(rest)
+                            }
+                            Err(unread) => Err(unread),
                         }
-                        Err(unread) => Err(unread),
-                    },
+                    }
                 });
             }
             if let Some((number, field)) = self.integer_constructor(value) {
-                let field = match self.nested(|check| check.read_number(reader, field, Sort::Natural))? {
-                    Ok(field) => field,
-                    Err(unread) => return Ok(Err(unread)),
-                };
+                let field =
+                    match self.nested(|check| check.read_number(reader, field, Sort::Natural))? {
+                        Ok(field) => field,
+                        Err(unread) => return Ok(Err(unread)),
+                    };
                 if number == crate::rules::numbers::NEGATIVE {
                     let mut negative = constant(Integer::from(-1));
                     add(&mut negative, field, &Integer::from(-1));
@@ -764,7 +778,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         | Computed::Half { .. }
                 ) {
                     for operand in &operands {
-                        match self.nested(|check| check.read_number(reader, *operand, Sort::Natural))? {
+                        match self
+                            .nested(|check| check.read_number(reader, *operand, Sort::Natural))?
+                        {
                             Ok(polynomial) => read.push(polynomial),
                             Err(unread) => return Ok(Err(unread)),
                         }
@@ -805,7 +821,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Computed::Half { .. } => {
                         let whole = reader.form(next());
                         if whole.is_constant() {
-                            return Ok(Ok(constant(whole.constant.floor_divided(&Integer::from(2)).0)));
+                            return Ok(Ok(constant(
+                                whole.constant.floor_divided(&Integer::from(2)).0,
+                            )));
                         }
                         return Ok(Ok(single(half(reader, whole))));
                     }
@@ -965,7 +983,11 @@ fn half<U: Copy>(reader: &mut Reader<U>, whole: Form) -> u32 {
     let twice = Form::unknown(unknown).times(&Integer::from(2));
     let source = std::mem::replace(&mut reader.source, Source::Made);
     reader.fact(whole.plus(&twice.negated()));
-    reader.fact(twice.plus(&Form::constant(Integer::ONE)).plus(&whole.negated()));
+    reader.fact(
+        twice
+            .plus(&Form::constant(Integer::ONE))
+            .plus(&whole.negated()),
+    );
     reader.source = source;
     unknown
 }

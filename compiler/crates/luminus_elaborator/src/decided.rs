@@ -22,8 +22,8 @@ use luminus_decide::{Answer, decide};
 use luminus_diagnostics::{Code, Message, Value as Named};
 use luminus_kernel::{Escape, Reading, Refusal, Source, StandsFor, Value};
 use luminus_structures::Integer;
-use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 use luminus_terms::Unknown;
+use luminus_terms::arithmetic::{Certificate, FactRef, Step};
 
 use crate::elaboration::{Ck, Elab, Stop, blame};
 use crate::names::At;
@@ -67,10 +67,12 @@ pub(crate) fn decided(
                     kept.push((value, type_));
                 }
             }
-            Ok(match decided_from(check, unknown, goal, at, quiet, &kept)? {
-                Ok(decided) => decided,
-                Err(_) => Decided::NotAGoal,
-            })
+            Ok(
+                match decided_from(check, unknown, goal, at, quiet, &kept)? {
+                    Ok(decided) => decided,
+                    Err(_) => Decided::NotAGoal,
+                },
+            )
         }
         Err(_) => Ok(Decided::NotAGoal),
         Ok(decided) => Ok(decided),
@@ -94,8 +96,10 @@ fn decided_from(
     match decide(&reading.problem, PIVOTS) {
         Answer::Refuted(certificate) => {
             let used = used(&reading, &certificate);
-            let values: Vec<Value<Unknown>> = used.iter().map(|&place| hypotheses[place].0).collect();
-            let types: Vec<Value<Unknown>> = used.iter().map(|&place| hypotheses[place].1).collect();
+            let values: Vec<Value<Unknown>> =
+                used.iter().map(|&place| hypotheses[place].0).collect();
+            let types: Vec<Value<Unknown>> =
+                used.iter().map(|&place| hypotheses[place].1).collect();
             // The hypotheses used, read alone, are what the term holds.
             let words = match check.read_hole(&types, goal)? {
                 Some(alone) => match decide(&alone.problem, PIVOTS) {
@@ -127,14 +131,18 @@ fn decided_from(
                     "the goal does not follow from the hypotheses in scope: they hold and it does not{shown}",
                 )
             };
-            Err(check
-                .run_mut()
-                .error(code, at, Message::new(message).with("shown", Named::Text(shown))))
+            Err(check.run_mut().error(
+                code,
+                at,
+                Message::new(message).with("shown", Named::Text(shown)),
+            ))
         }
         Answer::Stopped => Err(check.run_mut().error(
             Code::BudgetPassed,
             at,
-            Message::new("the search for this goal passed its budget; this says nothing of the program"),
+            Message::new(
+                "the search for this goal passed its budget; this says nothing of the program",
+            ),
         )),
     }
 }
@@ -215,16 +223,20 @@ fn used(reading: &Reading<Unknown>, certificate: &Certificate) -> Vec<usize> {
 /// Whether values give a product of unknowns another value than the
 /// product of its factors.
 fn products_broken(reading: &Reading<Unknown>, values: &[Integer]) -> bool {
-    reading.unknowns.iter().enumerate().any(|(unknown, stands)| match stands {
-        StandsFor::Product(factors) => {
-            let mut product = Integer::ONE;
-            for factor in factors {
-                product = product.times(&values[*factor as usize]);
+    reading
+        .unknowns
+        .iter()
+        .enumerate()
+        .any(|(unknown, stands)| match stands {
+            StandsFor::Product(factors) => {
+                let mut product = Integer::ONE;
+                for factor in factors {
+                    product = product.times(&values[*factor as usize]);
+                }
+                product != values[unknown]
             }
-            product != values[unknown]
-        }
-        _ => false,
-    })
+            _ => false,
+        })
 }
 
 /// The values of the atoms that are names in scope, as the message shows

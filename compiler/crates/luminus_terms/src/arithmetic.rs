@@ -175,10 +175,19 @@ impl Problem {
         values.len() == self.unknowns as usize
             && values.iter().all(|value| !value.is_negative())
             && self.facts.iter().all(|fact| !fact.at(values).is_negative())
-            && self.differences.iter().all(|difference| !difference.at(values).is_zero())
+            && self
+                .differences
+                .iter()
+                .all(|difference| !difference.at(values).is_zero())
             && self.guarded.iter().all(|guarded| {
-                guarded.guards.iter().any(|guard| guard.at(values).is_negative())
-                    || guarded.terms.iter().all(|term| !term.at(values).is_negative())
+                guarded
+                    .guards
+                    .iter()
+                    .any(|guard| guard.at(values).is_negative())
+                    || guarded
+                        .terms
+                        .iter()
+                        .all(|term| !term.at(values).is_negative())
             })
     }
 }
@@ -292,7 +301,10 @@ impl Words<'_> {
         if magnitude.last() == Some(&0) || (head & 1 == 1 && magnitude.is_empty()) {
             return None;
         }
-        Some(Integer::from_parts(head & 1 == 1, natural::sum(magnitude, &[])))
+        Some(Integer::from_parts(
+            head & 1 == 1,
+            natural::sum(magnitude, &[]),
+        ))
     }
 
     fn fact(&mut self) -> Option<FactRef> {

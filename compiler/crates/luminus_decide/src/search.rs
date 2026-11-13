@@ -87,24 +87,22 @@ pub fn decide(problem: &Problem, budget: u64) -> Answer {
                 Checked::Holds => match search.next() {
                     Next::Made => continue,
                     Next::Conflict(conflict) => conflict,
-                    Next::Ended => {
-                        match search.open.pop() {
-                            Some(open) => {
-                                search.tableau.back_to(open.mark);
-                                search.derived.truncate(open.derived);
-                                pending = search.derive(open.second);
-                                continue;
-                            }
-                            None => {
-                                return Answer::Refuted(cut(
-                                    problem,
-                                    Certificate {
-                                        steps: search.steps,
-                                    },
-                                ));
-                            }
+                    Next::Ended => match search.open.pop() {
+                        Some(open) => {
+                            search.tableau.back_to(open.mark);
+                            search.derived.truncate(open.derived);
+                            pending = search.derive(open.second);
+                            continue;
                         }
-                    }
+                        None => {
+                            return Answer::Refuted(cut(
+                                problem,
+                                Certificate {
+                                    steps: search.steps,
+                                },
+                            ));
+                        }
+                    },
                     Next::Found => {
                         let values = (0..problem.unknowns)
                             .map(|unknown| search.tableau.value(unknown).floor())
@@ -264,14 +262,11 @@ impl Search<'_> {
                 let live: Vec<usize> = (0..count)
                     .filter(|&row| !pivots[row] && !coefficient(&rows[row].0, unknown).is_zero())
                     .collect();
-                let Some(&least) = live
-                    .iter()
-                    .min_by(|&&one, &&other| {
-                        coefficient(&rows[one].0, unknown)
-                            .absolute()
-                            .cmp(&coefficient(&rows[other].0, unknown).absolute())
-                    })
-                else {
+                let Some(&least) = live.iter().min_by(|&&one, &&other| {
+                    coefficient(&rows[one].0, unknown)
+                        .absolute()
+                        .cmp(&coefficient(&rows[other].0, unknown).absolute())
+                }) else {
                     break;
                 };
                 if live.len() == 1 {
@@ -328,7 +323,11 @@ impl Search<'_> {
             let above = self.sum(&plus);
             let below = self.sum(&minus);
             if divisor.is_zero() {
-                let fact = if form.constant.is_negative() { above } else { below };
+                let fact = if form.constant.is_negative() {
+                    above
+                } else {
+                    below
+                };
                 self.steps.push(Step::End { fact });
                 return true;
             }
@@ -339,7 +338,10 @@ impl Search<'_> {
                     by: divisor.clone(),
                 });
                 self.derived.push(Form::default());
-                halves.push((FactRef::Derived(self.derived.len() as u32 - 1), Integer::ONE));
+                halves.push((
+                    FactRef::Derived(self.derived.len() as u32 - 1),
+                    Integer::ONE,
+                ));
             }
             self.steps.push(Step::Add { parts: halves });
             self.derived.push(Form::default());

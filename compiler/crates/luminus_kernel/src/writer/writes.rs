@@ -243,14 +243,26 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
             let mut opened = Vec::with_capacity(locals.len());
             for local in locals {
                 let type_ = self.state.region.locals[local.0].type_;
-                types.push(quote_naming(self, type_, Target::Here, &naming, &mut Vec::new())?);
+                types.push(quote_naming(
+                    self,
+                    type_,
+                    Target::Here,
+                    &naming,
+                    &mut Vec::new(),
+                )?);
                 opened.push(self.run.writing().builder.bind());
                 let level = self.run.writing().builder.depth() - 1;
                 naming.push((*local, level));
             }
             let mut parts = Vec::with_capacity(hypotheses.len() + 1);
             for value in std::iter::once(&goal).chain(hypotheses) {
-                parts.push(quote_naming(self, *value, Target::Here, &naming, &mut Vec::new())?);
+                parts.push(quote_naming(
+                    self,
+                    *value,
+                    Target::Here,
+                    &naming,
+                    &mut Vec::new(),
+                )?);
             }
             let binder = |type_| luminus_terms::Binder {
                 type_,
@@ -260,12 +272,20 @@ impl<'s, R: Writes<'s>> Check<'s, R> {
                 default: luminus_terms::Default::Written,
             };
             let builder = &mut self.run.writing().builder;
-            let binders: Vec<_> = opened.iter().zip(&types).map(|(at, type_)| (*at, binder(*type_))).collect();
+            let binders: Vec<_> = opened
+                .iter()
+                .zip(&types)
+                .map(|(at, type_)| (*at, binder(*type_)))
+                .collect();
             let function_type =
                 builder.function_type(luminus_terms::Kind::Erased, &binders, parts[0]);
             // The same binders again, at the same levels, for the function.
             let opened: Vec<_> = types.iter().map(|_| builder.bind()).collect();
-            let binders: Vec<_> = opened.iter().zip(&types).map(|(at, type_)| (*at, binder(*type_))).collect();
+            let binders: Vec<_> = opened
+                .iter()
+                .zip(&types)
+                .map(|(at, type_)| (*at, binder(*type_)))
+                .collect();
             let body = builder.decided(parts[0], &parts[1..], certificate);
             let function = builder.function(luminus_terms::Kind::Erased, &binders, body);
             let name = builder.bind();

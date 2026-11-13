@@ -3,8 +3,8 @@
 mod graph;
 mod hash;
 mod id;
-mod intern;
 pub mod integer;
+mod intern;
 mod lines;
 mod marks;
 mod memo;

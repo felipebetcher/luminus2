@@ -167,7 +167,10 @@ impl Integer {
             return Self::Small(product);
         }
         let ((left_negative, left), (right_negative, right)) = (self.parts(), other.parts());
-        Self::from_parts(left_negative != right_negative, natural::product(&left, &right))
+        Self::from_parts(
+            left_negative != right_negative,
+            natural::product(&left, &right),
+        )
     }
 
     /// The quotient rounded down and the remainder, which is at least
@@ -178,7 +181,10 @@ impl Integer {
     /// Where the divisor is not above zero.
     #[must_use]
     pub fn floor_divided(&self, divisor: &Self) -> (Self, Self) {
-        assert!(divisor.is_positive(), "a division by a number not above zero");
+        assert!(
+            divisor.is_positive(),
+            "a division by a number not above zero"
+        );
         if let (Self::Small(dividend), Self::Small(by)) = (self, divisor) {
             return (
                 Self::Small(dividend.div_euclid(*by)),
@@ -188,7 +194,10 @@ impl Integer {
         let ((negative, magnitude), divisor_words) = (self.parts(), divisor.magnitude());
         let (quotient, remainder) = natural::quotient_and_remainder(&magnitude, &divisor_words);
         if !negative {
-            return (Self::from_natural(&quotient), Self::from_natural(&remainder));
+            return (
+                Self::from_natural(&quotient),
+                Self::from_natural(&remainder),
+            );
         }
         if remainder.is_empty() {
             return (Self::from_parts(true, quotient), Self::ZERO);
@@ -196,7 +205,9 @@ impl Integer {
         // -m = -(q·d + r) = -(q + 1)·d + (d - r).
         (
             Self::from_parts(true, natural::sum(&quotient, &[1])),
-            Self::from_natural(&natural::difference(&divisor_words, &remainder).unwrap_or_default()),
+            Self::from_natural(
+                &natural::difference(&divisor_words, &remainder).unwrap_or_default(),
+            ),
         )
     }
 
@@ -366,7 +377,10 @@ impl Rational {
     #[must_use]
     pub fn plus(&self, other: &Self) -> Self {
         if self.denominator == other.denominator {
-            return Self::new(self.numerator.plus(&other.numerator), self.denominator.clone());
+            return Self::new(
+                self.numerator.plus(&other.numerator),
+                self.denominator.clone(),
+            );
         }
         Self::new(
             self.numerator
@@ -460,7 +474,10 @@ mod tests {
         let past = top.plus(&Integer::ONE);
         assert!(matches!(past, Integer::Large { .. }));
         assert_eq!(past.minus(&Integer::ONE), top);
-        assert_eq!(Integer::from(i64::MIN).negated().negated(), Integer::from(i64::MIN));
+        assert_eq!(
+            Integer::from(i64::MIN).negated().negated(),
+            Integer::from(i64::MIN)
+        );
         let square = past.times(&past);
         assert_eq!(square, large("85070591730234615865843651857942052864"));
         assert_eq!(square.floor_divided(&past).0, past);
@@ -469,7 +486,8 @@ mod tests {
     #[test]
     fn a_division_rounds_down_whatever_the_size() {
         for (dividend, divisor) in [(-7, 2), (7, 2), (-8, 2), (0, 3)] {
-            let (quotient, remainder) = Integer::from(dividend).floor_divided(&Integer::from(divisor));
+            let (quotient, remainder) =
+                Integer::from(dividend).floor_divided(&Integer::from(divisor));
             assert_eq!(quotient, Integer::from(dividend.div_euclid(divisor)));
             assert_eq!(remainder, Integer::from(dividend.rem_euclid(divisor)));
         }
@@ -477,7 +495,10 @@ mod tests {
         let (quotient, remainder) = big.floor_divided(&Integer::from(10));
         assert_eq!(quotient, large("-10000000000000000000001"));
         assert_eq!(remainder, Integer::from(9));
-        assert_eq!(large("-21").ceiling_divided(&Integer::from(4)), Integer::from(-5));
+        assert_eq!(
+            large("-21").ceiling_divided(&Integer::from(4)),
+            Integer::from(-5)
+        );
     }
 
     #[test]
