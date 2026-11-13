@@ -1911,11 +1911,25 @@ fn respected(
             });
         }
     }
+    // A hole the checker decides, under the two values and the proof
+    // that they are related (`language/proofs.md`, Decided equality).
+    let (hole, typed) = check.hole_of(goal)?;
+    let decided = crate::decided::decided(
+        check,
+        hole,
+        goal,
+        at_node(node),
+        crate::decided::Asked::Quietly,
+    )?;
+    if matches!(decided, crate::decided::Decided::Filled) {
+        return Ok(typed);
+    }
+    check.run_mut().unknowns[hole.index()].dead = true;
     Err(check.run_mut().error(
         Code::CannotInfer,
         at_node(node),
         Message::new(
-            "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each",
+            "a `match` on a class of a quotient that gives data owes a proof that related values give one value: bind one before it, a function of two values and the proof that they are related to the `Equal` of the branch at each, or one the checker decides",
         ),
     ))
 }

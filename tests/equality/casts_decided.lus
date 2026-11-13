@@ -1,0 +1,37 @@
+// A cast at equal types whose pair of arguments no proof in scope shows
+// equal, but decided equality does.
+
+Natural = type {
+    Zero,
+    Successor(predecessor: Self),
+};
+
+Vector = ghost type (T: ghost Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+// Both arguments written with a constructor, their fields equal by a proof.
+through = ghost function (n: Natural, m: Natural, same: Equal(n, m), v: Vector(Natural, .Successor(n)))
+    -> Vector(Natural, .Successor(m)) {
+    v
+};
+
+// A call that stops at a `match`: the closure proves the two calls equal.
+predecessor = function (n: Natural) -> Natural {
+    match n {
+        .Zero { .Zero }
+        .Successor(p) { p }
+    }
+};
+
+through_a_call = ghost function (n: Natural, m: Natural, same: Equal(n, m), v: Vector(Natural, .Successor(predecessor(n))))
+    -> Vector(Natural, .Successor(predecessor(m))) {
+    v
+};
+
+// Not proved: the mismatch.
+apart = ghost function (n: Natural, m: Natural, v: Vector(Natural, .Successor(predecessor(n))))
+    -> Vector(Natural, .Successor(predecessor(m))) {
+    v //~ ERROR LUS2001
+};

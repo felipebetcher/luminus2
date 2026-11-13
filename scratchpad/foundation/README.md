@@ -118,7 +118,10 @@ built yet, and what is open.
   type the constructor gives converts with the type cast to, and a
   `match` on a cast that waits waits with it (`language/theory.md`,
   Indexed types). A closed program loses nothing, and in an open context
-  a `match` on the proof gets what the cast would. A route nobody took,
+  a `match` on the proof gets what the cast would: the program is
+  `tests/equality/casts_open.lus`, where `.Reflexivity` as it stands is
+  refused and the same through the proof is accepted. So no program the
+  theory allows is unwritable for it, and phase 19 kept the rule. A route nobody took,
   weighed in phase 12b from Pujet, Leray and Tabareau, "Observational
   Equality Meets CIC", TOPLAS 2025, sections 2.2, 4.2 and 7.4, read by
   session #873. There a constructor carries the equations of its indices
@@ -170,13 +173,9 @@ built yet, and what is open.
     elaborator writes from those on its path. It is for phase 19, whose
     decided equality is what reads a disequality of constructors, with
     the row checked once (phase 16).
-  - The cast inserted at equal types is written over an argument that is
-    a variable or a value that waits. Two arguments that are both written
-    with constructors, as `.Successor(n)` and `.Successor(m)` with
-    `Equal(n, m)` in scope, are the mismatch: the proof is of their
-    fields, and decided equality (phase 19) is what reads through.
   - A cast that waits between two function types is compared with
-    another value that waits by calling both; no program reaches it.
+    another value that waits by calling both
+    (`tests/equality/casts_open.lus`).
   - A parameter with a default that the result of a constructor leaves
     out is read as repeated; where unification would find another value
     for it, the rule of a constructor refuses a valid program.

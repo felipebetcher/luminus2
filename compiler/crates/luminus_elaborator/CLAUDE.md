@@ -290,14 +290,15 @@ the prelude, whatever the file binds that name to (`expression.rs`,
 `known_name`), and a branch that has one in a run with no prelude is
 LUS1004. A `match` on a class of a quotient that gives data takes for
 its proof the innermost local that proves it, or that gives it at the
-two values and the proof that they are related (`rows.rs`, `respected`).
+two values and the proof that they are related, or else the hole the
+checker decides under them (`rows.rs`, `respected`).
 
 A value of a type that stands where another is expected, the two one
 former at arguments a proof in scope shows equal, is cast along each
 proof, left to right (`expression.rs`, `cast_where_equal`); where no
-proof in scope shows two numbers of the `Natural` or the `Integer` equal,
-the hole of their `Equal` is decided there, quietly: a goal that does not
-hold is no cast and no error (`decided_equation`). A tuple
+proof in scope shows two values equal, the hole of their `Equal` is
+decided there, quietly, by the arithmetic or decided equality: a goal
+that does not hold is no cast and no error (`decided_equation`). A tuple
 with no type to take, where several fields hold one local that a later
 type names, states after the last of them that each other one equals the
 first.

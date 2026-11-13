@@ -77,3 +77,24 @@ taken = ghost function (
 ) -> Equal(read(objective, Quotient(Alike).Class(Natural.Zero), respects), Natural.Zero) {
     .Reflexivity
 };
+
+// Where no local proves that related values give one value, the checker
+// decides it: the branch gives one value whatever the class.
+always = ghost function (objective: Objective(Natural), class: Quotient(Alike)) -> Natural {
+    match class {
+        .Class(value) { .Zero }
+    }
+};
+
+// A relation that is an equation, which decided equality reads.
+Same = function (a: Natural, b: Natural) -> proposition Type { a == b };
+
+external Map: free Type;
+
+external read_map: function (n: Natural) -> Map;
+
+reads = ghost function (objective: Objective(Natural), class: Quotient(Same)) -> Map {
+    match class {
+        .Class(value) { read_map(value) }
+    }
+};

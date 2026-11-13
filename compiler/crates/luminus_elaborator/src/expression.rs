@@ -3692,11 +3692,10 @@ fn equation_in_scope(
     decided_equation(check, node, one, other)
 }
 
-/// A decided proof that two numbers are equal (`language/proofs.md`,
-/// Decided arithmetic), where one of them waits and is of the `Natural`
-/// or of the `Integer`: the proof, its type and the type of the two.
-/// None where the hypotheses in scope do not decide it, which is no
-/// error here.
+/// A decided proof that two values are equal, where one of them waits
+/// (`language/proofs.md`, Decided arithmetic and Decided equality): the
+/// proof, its type and the type of the two. None where the hypotheses in
+/// scope do not decide it, which is no error here.
 fn decided_equation(
     check: &mut Ck<'_>,
     node: Node,
@@ -3714,12 +3713,6 @@ fn decided_equation(
     let Some(of) = of else {
         return Ok(None);
     };
-    if !matches!(
-        check.numeric(of),
-        Ok(luminus_kernel::Numeric::Natural | luminus_kernel::Numeric::Integer)
-    ) {
-        return Ok(None);
-    }
     let goal = equal_in_file(check, node, [of, one, other])?;
     let trial = crate::elaboration::attempt(check);
     let made = (|| {

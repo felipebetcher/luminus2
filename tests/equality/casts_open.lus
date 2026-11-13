@@ -1,0 +1,50 @@
+// The casts phase 11b left open, each a program.
+//
+// A cast on a constructor of a type with an index waits unless the type
+// the constructor gives converts with the type cast to (theory.md, Indexed
+// types): a `match` on the cast waits with it, and a `match` on the proof
+// of the indices gets what the cast would. A cast between two function
+// types that waits is compared with a value that waits by calling both.
+
+Natural = type { Zero, Successor(predecessor: Self) };
+
+Vector = type (T: Type, length: Natural) {
+    Nil: Self(T, .Zero),
+    Prepend(n: Natural, head: T, rest: Self(T, n)): Self(T, .Successor(n)),
+};
+
+count = ghost function (n: Natural, v: Vector(Natural, n)) -> Natural {
+    match v {
+        .Nil { .Zero }
+        .Prepend(k, head, rest) { .Successor(k) }
+    }
+};
+
+// A cast on a constructor of a type with an index, to an index that is
+// only equal: the `match` on it computes once the proof is matched on.
+by_the_proof = ghost function (n: Natural, same: Equal(Natural.Zero, n))
+    -> Equal(count(n, cast(Family = function (k: Natural) -> Type { Vector(Natural, k) }, value = Vector(Natural, .Zero).Nil, equal = same)), Natural.Zero) {
+    match same {
+        .Reflexivity { .Reflexivity }
+    }
+};
+
+// And as it stands: the cast waits, and so does the `match` on it.
+as_it_stands = ghost function (n: Natural, same: Equal(Natural.Zero, n))
+    -> Equal(count(n, cast(Family = function (k: Natural) -> Type { Vector(Natural, k) }, value = Vector(Natural, .Zero).Nil, equal = same)), Natural.Zero) {
+    .Reflexivity //~ ERROR LUS2001
+};
+
+// A cast between two function types that waits, compared with a value
+// that waits by calling both.
+external A: free Type;
+external B: free Type;
+
+functions = ghost function (
+    same: Equal(A, B, T = Type),
+    f: function (x: A) -> Natural,
+    P: function (h: function (x: B) -> Natural) -> Type,
+    p: P(cast(Family = function (T: Type) -> Type { function (x: T) -> Natural }, value = f, equal = same)),
+) -> P(function (y: B) -> Natural { cast(Family = function (T: Type) -> Type { function (x: T) -> Natural }, value = f, equal = same)(y) }) {
+    p
+};
