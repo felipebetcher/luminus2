@@ -1,0 +1,211 @@
+# Phase 20: two shapes of phase 19, `Part` and `Rational`
+
+The plan, for the coordinator to read before anything is built.
+
+## Where things stand
+
+`luminus check --root std=library library`: 143 errors, 40 s.
+`rationals.lus` has none. `memory.lus` has 26, of which 12 are about
+`Part`: `<` and `<=` at `Part` (697 to 765, LUS2001), a literal `1`
+where a `Part` is asked (785, 820, 1195), and `+` and `*` at `Part`
+(1977, 1978). The ratio lemmas (342, 410) stand. The kernel's reading
+knows no rational sort: D1 built it in `luminus_decide`, the problem
+and the certificate, and nothing reads a term into it.
+
+## A. A mention is its reading and its member
+
+**The shape.** A value of a mention, `RigidNode` and `Head::Definition`,
+holds three fields that are set apart from each other: the member
+(`global`, a source and a member), the instance it is written in
+(`at`) and the site it is written at (`site`). The block is said twice,
+by `global.source` and by what `(at, site)` reads, and nothing ties
+the two. Both defects of phase 19 were a value that paired one with
+another's:
+
+- `b323d7a`: `one_value` built `Unit`'s constructor as `RigidNode {
+  global: constructor, ..former }` where `former` was the mention of
+  `Equal`. Twenty places build a mention this way, `Global { source:
+  former.global.source, member }` beside `..former`.
+- `71869c7`: quote wrote a mention's site by joining the mention's
+  `site` with the path of its `at`, and took the wrong path where a
+  mention on the way had no site.
+
+Only `instance_under` catches either, as `Malformed`, and only where
+the same `(at, site)` is met with two blocks.
+
+**The structure.** A mention holds its reading and its member, and
+nothing else: `Mention { reading: Instance, member: Member }`. The
+reading is the instance of the block the member is in, the one
+`instance_of(global, at, site)` gives today. Its node already says
+which block it is (`InstanceNode::source`) and which mention it stands
+under (`under`). So the block is said once, and the member's `Global`
+is derived from the reading where it is read. No field is public. A
+mention is made in three ways only:
+
+- from a term, `State::mention(run, at, target, site)`: the member by
+  the target, the reading by the instance under `(at, site)`;
+- for a name the rules know, read where an instance reads (today's
+  `known_value`);
+- from another mention of the same block: `constructors(mention)`, and
+  the former of a constructor, give mentions that keep the reading.
+
+A bare member of another block never meets a reading, so a constructor
+of `Unit` cannot be paired with the reading of `Equal`.
+
+Quote writes the site of a mention from its reading alone, by one
+function of an instance: no site for the block in work, the site of
+the mention the reading stands under when that mention is in the block
+in work, the path of the reading above and that site otherwise, and no
+site where a mention on the way has none. There is no site on the
+mention to join with the wrong path.
+
+**What it changes.** `instance_of` goes from conversion (`convert.rs`
+508), levels (`level.rs` 501), evaluation and computation: they read
+the reading. `region.mentions` is keyed by `(reading, member)`. The
+reading is made when the mention is evaluated, where today it is made
+when a rule first reads the member there. That is one lookup of
+`instance_keys` per evaluated mention of another block, and an
+instance node per distinct `(at, site)` evaluated. Conversion already
+makes both readings of two mentions it compares. I measure the library
+and `tests/` before and after. The change stays inside
+`luminus_kernel`: no other crate builds a value. The elaborator reads
+`under_mention` and `is_root`, which keep their meaning.
+
+**Research.** Lean's `Expr.const name levels` and Rocq's `Const (c,
+instance)` hold the instance inside the constant's node. Nothing can
+pair a constant with another's levels. This is the same idea for a
+lazy instance: the reading stands for the instance.
+
+## B. An unknown carries the scope it was made in
+
+**The shape.** `UnknownEntry` keeps where its unknown was made (`top`,
+`home`). The stages that decide an unknown read the scope the walk
+stands in (`run.scope`, `environment_now`). `in_own_scope` sends one
+stage there, `settle`, since `df5ee58`. Others still read the current
+scope:
+
+- `settle_hypotheses`, and its four callers (`expression.rs` 1937,
+  2077, 2675, 2710). At 2675 and 2710 the scope holds what was bound in
+  front during the block's value: the result of a loop is there, as in
+  `df5ee58`.
+- `decided::Kept`, the hole that waits on a hypothesis. It records the
+  scope where `wait_on` was reached and re-enters it at the unknown's
+  depth. Reached from `settle_hypotheses`, that pairs the depth of one
+  scope with the environment of another.
+
+"Where a thing stood" is written four times as the same five fields
+(`scope`, `environment`, `self_value`, `self_type`, `aliases`): in
+`Surroundings`, in a kept `Walk`, in `measure::Call` and in
+`decided::Kept`.
+
+**The structure.**
+
+- One type, `Standing`, for where a thing stood. `UnknownEntry` holds
+  one in place of `top` and `home`. A kept walk and a fuel call hold
+  one too. `Kept` holds none: a hole that waits is decided in the
+  standing of its unknown, and keeps only the hypotheses it read.
+- What reads the hypotheses or the locals of a scope to decide an
+  unknown takes an `Own`: `hypothesis`, `hypotheses_in_scope`,
+  `enter_hypotheses`, `decided_here`, `decided` and `decided_in`,
+  `read_locals`, `wait_on` and `equality::decided`. Only
+  `in_own_scope(check, unknown, |check, own| ..)` makes one, standing
+  in the unknown's scope, and the `Own` names the unknown. So a stage
+  cannot decide an unknown from another scope: it has no `Own` for it.
+  `settle_hypotheses` and the `Decision` path of `drain` go through
+  `in_own_scope` like `settle`.
+
+**Cost.** Entering a scope is O(the binders between the two scopes),
+and it is skipped where the unknown's scope is the scope in hand,
+which is most of the time. Each switch cuts the index of hypotheses
+(`Hypotheses.indexed`) to the prefix the scopes share. I keep the order
+in which unknowns are settled, since a solution can serve the next
+unknown, and measure the library and `tests/`.
+
+**A test.** A hole inside a `loop` that is the value of a block, the
+case of 2675 and 2710, written to fail before the change.
+
+## C. `Part` and `Rational` read by rule (phase 18, D2 and D3)
+
+The design is phase 18's (`phase-18.md`, Part D). What it needs now:
+
+**The reading** (`reading.rs`, run by the elaborator to search and by
+the kernel to check):
+
+- A sort of the reading for `Part` and one for `Rational`. Their
+  unknowns are of the rational sort of the problem. A fact may be
+  strict there: `PartLess` and `RationalLess` give `t > 0`.
+- A `Part` atom is an unknown stated above zero, and so is every
+  product of parts. A fact over parts is multiplied by the least
+  common multiple of its denominators, so its form stays whole.
+- A closed `Part`, a term that computes to a spelling over closed
+  numbers, is the fraction `part_top(p) / part_bottom(p)`, both
+  computed. `part_sum`, `part_half` and `part_product` are
+  interpreted: `p + q`, `p / 2`, `p * q`.
+- Over `Rational`: `.Zero`, `.Positive(p)`, `.Negative(p)`,
+  `rational_sum`, `rational_difference`, `rational_negation` and
+  `rational_product`. A `Rational` atom is an unknown of either sign.
+- Goals and hypotheses: `PartLess`, `PartLessOrEqual`, `RationalLess`,
+  `RationalLessOrEqual`, and `Equal` at both types.
+
+**How a function of `Part` is stated and checked.** The block states
+`Part` as a known name, with its companions: `part_top`,
+`part_bottom`, the order, and lemmas of the library. `stated_known`
+checks the type of each lemma by conversion with the form the reading
+relies on:
+
+- `part_top_is_positive` and `part_bottom_is_positive`: a `Part` atom
+  is above zero and its value is defined;
+- `parts_of_equal_cross_products_are_equal`: a goal `Equal(p, q)` is
+  proved by the equality of values;
+- for each interpreted function, its identity in cross-multiplied form.
+  None of the three exists yet. I add them to `memory.lus`, each proved
+  from `part_fraction_keeps_ratio`;
+- `PartLess` and `PartLessOrEqual` are checked by the shape of their
+  definitions, cross products of tops and bottoms.
+
+The lemmas are proved in the library and checked as any definition,
+so nothing is taken on trust. The `Rational` functions are stated
+`Interpreted` and checked as the `Integer` ones are, by the reading at
+`.Zero`, `.Positive(p)` and `.Negative(p)` of each operand, over the
+reading of `Part`.
+
+**Taken from phase 22: the values of `Part` the reading cannot stand
+without.** The library writes every goal over parts with `<`, `<=`, `+`,
+`*` and literals (`values.md`, Literals, Parts; Operators; the table of
+decisions). Without them no program reaches the reading. So this phase
+builds:
+
+- the literal of a `Part`, `1` and `m/n`, with LUS2039 at a zero;
+- the row of parts in the table of orders, `PartLess`,
+  `PartLessOrEqual`, `Equal`;
+- `+` and `*` at `Part` through the instances of the library;
+- the decisions `decide_part_less`, `decide_part_less_or_equal` and
+  `decide_part_equal`.
+
+Strings, floats and addresses stay with phase 22.
+
+**Tests.** In `luminus_decide`: problems of the rational sort with
+strict facts, already in D1, and a few more from the reading. In
+`tests/arithmetic/`: goals over parts and rationals that hold, ones
+that fail with LUS3001, literals, LUS2039. In the library: the 12
+errors of `memory.lus` above.
+
+## Moved out: `Valid` and bytes, to after phase 23
+
+A hole of `Valid(T, bytes)` reads `layout(T)` and `rep(value)`, both
+`external` with no rule until phase 22 gives layouts. It proves
+`Filled` and `Full`, which phase 22 owes, and `Bounded` of each
+address, which needs the addresses in hand of phase 22. It reads the
+bytes of an array as `contents(numbers(values))`, which needs the
+arrays of phase 23. `NoSize` went to phase 22 for the same reason. So
+`Valid`, `Kept`, `Plain` and the bytes of a value (`proofs.md`,
+`Valid`) become a phase of their own after 23. Nothing in the library
+asks a hole of them before it reaches memory. `phases.md` changes with
+the plan's commit.
+
+## Order
+
+A, then B, then C, each committed whole, with the suite and clippy
+before each commit. A and B change no program the language accepts.
+C adds programs: goals over parts and rationals, and the values of
+`Part`.

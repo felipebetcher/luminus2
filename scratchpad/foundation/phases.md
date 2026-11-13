@@ -113,7 +113,9 @@ by the kernel and the elaborator, and how a test runs.
 19. Done. Decided equality, equal types, no size. `proofs.md`. Three
     sessions; `phase-19.md` beside this file holds what each built.
 
-20. `Valid` and bytes. `proofs.md`: `Valid`.
+20. Two shapes of phase 19, and `Part` and `Rational`. The plan is in
+    `phase-20.md` beside this file. `Valid` moved to phase 23a: it reads
+    layouts, `Filled`, addresses and arrays, which phases 22 and 23 build.
 
     Owes:
 
@@ -217,6 +219,8 @@ by the kernel and the elaborator, and how a test runs.
     - Two branches that use one record, one whole and one field by field,
       are refused as disagreeing (`count.rs`, top, Records;
       `BranchesDisagree`): they are to be read as one use.
+
+23a. `Valid` and bytes. `proofs.md`: `Valid`. Moved from phase 20.
 
 24. The search for tokens. `tokens.md`: The search for tokens.
 
