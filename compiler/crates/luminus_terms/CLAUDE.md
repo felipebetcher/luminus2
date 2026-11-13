@@ -52,8 +52,9 @@ only way to make one, and the block a finished one is frozen into.
   `Empty`, `Equal` with its `Unit` and its `Empty`, `Equivalent`,
   `Quotient` with its `Equivalent`, `Objective`, `Computes` with its
   `Equal`, the types of numbers (`Natural`, `Integer`, `List`, `Sign`,
-  `Width`, `FixedInteger`) and the functions the kernel computes in
-  binary (`Computed`). A member states whether
+  `Width`, `FixedInteger`), the functions the kernel computes in
+  binary (`Computed`) and the functions of the `Integer` decided
+  arithmetic reads by their rule (`Interpreted`). A member states whether
   it gives a proof at any arguments (`gives_proof`). Whoever writes the
   block says both, and the kernel checks the shape of the one and the
   type of the other.
@@ -74,6 +75,11 @@ only way to make one, and the block a finished one is frozen into.
   and the member that reads the number of an integer of a fixed type.
   Each is a mention, copied by `freeze` as any term, so the member is
   an import and has a site where its block has levels.
+- `arithmetic.rs` is the problem a decided hole is read into (unknowns,
+  facts, differences, guarded facts) and the certificate that refutes
+  it, its steps in preorder, held as words in its node. `Decided` is the
+  term of a hole the checker decided: a goal, the hypotheses and those
+  words.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

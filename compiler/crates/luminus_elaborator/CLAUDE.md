@@ -96,6 +96,8 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   what may not end is what its body logged, and what it held of a
   member of its own cycle is answered when the cycle closes, as a least
   fixed point, with LUS5003 where code had to end (`holds_of_part`).
+- `decided`: the stage that decides a goal of arithmetic, at the end of
+  a statement, from every hypothesis in scope.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee, what stands for a
   binder left out, and a `_`.
@@ -194,17 +196,28 @@ that each have one place in `unify.rs`: the value of a type that has
 one, the search for a token, the table of instances, the decisions of
 proofs with the hypotheses in scope, and the default. The second has no
 filler yet; the table is asked again when the definition ends, where
-the number it reads was open; and of the decisions the hypothesis in
-scope is built:
-an unknown whose type is a proposition, or a fact of a declared former,
-takes the innermost variable in scope, or field at any depth of a record
-or of a tuple in scope, whose type converts with it. The hypotheses of
-the scope are kept by the head of their type and entered when one is
-first asked for, so a question costs the hypotheses of one former
-(`unify.rs`, `Hypotheses`). A
-type written under binders that close before their statement ends, and
-the value of a block, are answered while their scope stands. A later
-phase gives its answer at its stage, and adds no other pass.
+the number it reads was open. Two decisions are built. First the
+hypothesis in scope: an unknown whose type is a proposition, or a fact
+of a declared former, takes the innermost variable in scope, or field at
+any depth of a record or of a tuple in scope, whose type converts with
+it. The hypotheses of the scope are kept by the head of their type and
+entered when one is first asked for, so a question costs the hypotheses
+of one former (`unify.rs`, `Hypotheses`). Then decided arithmetic
+(`decided.rs`): an unknown of a `_` or of a binder left out with no
+default, whose type is a goal the kernel's reading decides, is read with
+every hypothesis in scope. `luminus_decide` searches the problem. On a
+refutation the unknown is the `decided` term of the hypotheses the
+certificate names, read and searched again alone, written in the scope
+of the unknown and read there as the kernel reads it
+(`Check::solve_decided`). A hypothesis whose proof holds the hole itself,
+as the name a statement binds to it, is set aside. A goal that holds
+under the values found is LUS3001 with those values. It is LUS3008 where
+those values give a product of unknowns another value than its factors'.
+The budget of pivots is LUS9002. A goal whose type still waits on an
+unknown is decided at the end of the definition. A type written under
+binders that close before their statement ends, and the value of a
+block, are answered while their scope stands. A later phase gives its
+answer at its stage, and adds no other pass.
 
 Visibility is two lookups and nothing else. A name of another module
 is read through `Module::field`, which answers LUS1005 for one that is
@@ -239,8 +252,10 @@ two values and the proof that they are related (`rows.rs`, `respected`).
 
 A value of a type that stands where another is expected, the two one
 former at arguments a proof in scope shows equal, is cast along each
-proof, left to right (`expression.rs`, `cast_where_equal`); the decisions
-of block 4 give their proofs where `equation_in_scope` looks. A tuple
+proof, left to right (`expression.rs`, `cast_where_equal`); where no
+proof in scope shows two numbers of the `Natural` or the `Integer` equal,
+the hole of their `Equal` is decided there, quietly: a goal that does not
+hold is no cast and no error (`decided_equation`). A tuple
 with no type to take, where several fields hold one local that a later
 type names, states after the last of them that each other one equals the
 first.
@@ -283,8 +298,9 @@ nothing where nothing runs or at the top level, a write to a local,
 and a function written in a body that calls itself by `self` or by its
 label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
-there yet: a token a call leaves out, which waits for the search; a
-binder that a decision fills; the value unification
+there yet: a token a call leaves out, which waits for the search; the
+decisions of block 4 past arithmetic over the `Natural` and the
+`Integer`, which phases 18 to 21 build; the value unification
 would give, in the message of LUS2021; a write through a field or an
 address; a path
 refined as it stands, which is refined in the type expected alone, as
@@ -292,14 +308,12 @@ any scrutinee that is no name; a part whose walk waited on an unknown and that t
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; an inferred measure (LUS5005),
-which waits for decided arithmetic; the edge to `std.memory` of a file that writes a
+which phase 18 builds; the edge to `std.memory` of a file that writes a
 step of Cells and paths, which waits for those forms; a float, a
 string, an array and a vector, whose values are of `floats.lus` and
 `memory.lus`, with the operators on floats and on addresses; `!=`
 deciding two numbers, which goes through `decide_not`; the rows of the
-table of instances at a `Part` and at the floats; what an operator
-owes, which only a hypothesis in scope or a type of one value fills
-until a hole is decided; a function the
+table of instances at a `Part` and at the floats; a function the
 checker runs, `-> constant U`, which waits for the checker's memory
 (phase 22); a name of a binder standing unapplied, which is checked
 as it stands. A term in a message is not
@@ -315,7 +329,7 @@ the rows of a `match`, refinement, `else` and two `match`es that wait,
 of `tests/propositions/` for proofs that convert, hypotheses in scope,
 rule 4 and the classical module, of `tests/literals/` for numbers,
 lists, the functions computed on closed numbers and the arithmetic of
-conversion, of `tests/operators/` for the operators at the numbers, as
+conversion, of `tests/arithmetic/` for decided arithmetic, of `tests/operators/` for the operators at the numbers, as
 propositions and at the integer types, of `tests/equality/` for the rows of
 `Equal`, casts, quotients and equal types, of `tests/constants/` for
 keys, constants and what the checker computes, of `tests/traits/` for

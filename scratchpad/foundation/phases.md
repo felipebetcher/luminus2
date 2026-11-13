@@ -100,59 +100,58 @@ by the kernel and the elaborator, and how a test runs.
 
 17. Decided arithmetic, first part, and how a hole is decided and its
     proof handed to the kernel. `proofs.md`: the opening, Decided
-    arithmetic.
+    arithmetic. The plan and the choice of the engine are in
+    `phase-17.md` beside this file.
 
     Owes:
 
-    - The stage "a decided goal" of the end of a statement has no filler.
-      An unknown left open goes to the stages of `settle_statement`
-      (`luminus_elaborator`, `unify.rs`); a decided proof enters where
-      `settle` calls `hypothesis`, as one more answer at that stage, and
-      adds no pass.
-    - What an operator owes is a binder its call leaves out: an unknown of
-      role `Binder`, filled today only by a hypothesis in scope or by the
-      one value of its type, asked under the refinement it was made under
-      (`unify.rs`, `settle`). 46 statements of the library stop at LUS2002
-      on a `_` or a proof left out: `library/prelude.lus` 526, 554, 603,
-      631, 685, 692, 706, 716, 725, 752, 761, 771, 779, 787, 803, 823,
-      834, 874, 931, 1143, 1161, 1192, 1216, 1229, 1272, 1299, 1319, 1328,
-      1363, 1382, 1392, 1401, 1419, 1562, 1592, 1593, 1703, 1812, 2012,
-      2524; `library/fixed_integers.lus` 807 (what an operator owes on two
-      values that are not closed, "cannot infer `fits`"), 866, 888, 905,
-      921, 946.
-    - `!=` deciding two numbers goes through `decide_not`
-      (`operators.rs`), and the functions that decide an equality of
-      numbers need the holes above. `arithmetic.rs` reads a value as a
-      linear form over atoms compared by conversion: the decision starts
-      there.
-    - A decision of the fixed integers on literals (`3 < 4` is `.Yes`), a
-      checked form, and an equation read through `pattern` at a signed
-      type stay stuck: `equation.rs` reads a result and its equation only
-      (kernel `CLAUDE.md`, "Not there yet").
-    - A decided proof of an equation enters where `equation_in_scope`
-      looks (`expression.rs`), for the cast at equal types.
-    - A decided proof opens a neutral only through `opened` and
-      `Check::weak_head` (`convert.rs`), or counts in `Region::settled`; a
-      stuck call is read through `Check::weak_head`. Phases 17 to 19 add
-      no rule of their own there.
-    - A name the rules come to know whose type converts with a type of
-      another head is kept where every question looks, as `Equal` is
-      (`unify.rs`, `Hypotheses`, `head_of`).
-    - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
-      checker writes, whose calls owe `m' < m`, a decided hole; the
-      kernel's rule does not change. Today a loop with no list and no fuel
-      is LUS5005 with its ways out (`loops.rs`).
-    - That what a binder its type calls through is given ends is not
-      checked (`CalledThroughNotKnown` checks only that it is known and
-      runs no action; kernel `CLAUDE.md`, "Not there yet"). What may not
-      end now exists (`holds.rs`).
-    - A function written with its whole signature for a field whose type
-      calls an earlier field left to its default is LUS2001 where a lambda
-      stands: the signature is compared before the default is filled.
-      Reproduced: `Adds(Natural) = .(sum = function (a: Natural, b:
-      Natural, owes: Unit = _) -> Natural { a })`.
+    - A function written with its whole signature for a field of a
+      `type` over a parameter is LUS2001 where a lambda stands:
+      `Two = type (T: Type) { (sum: function (a: T, b: T) -> T) }` and
+      `.(sum = function (a: Natural, b: Natural) -> Natural { a })` at
+      `Two(Natural)`. No default is needed: a field whose type names no
+      parameter is accepted, and the written kind changes nothing (each
+      of the three is refused). What differs is in the comparison of the
+      two function types at the instance: marks, binder types under
+      `T := Natural`, or levels.
+    - A `decided` term holds its goal and its hypotheses in the scope it
+      stands in. `proofs.md` makes it closed over the locals it reads,
+      applied to them, so that one answer serves wherever its shape
+      stands: written as a function of those locals around it, for the
+      cache (phases 31 and 32).
 
 18. Decided arithmetic, second part.
+
+    Owes, taken from phase 17, which read the integer sort without them:
+
+    - Quotients and remainders by a literal and by a term.
+    - The facts of products (LUS3008 where they do not decide).
+    - The rational sort and `Part`.
+    - The hypotheses the checker makes (`proofs.md`, Hypotheses the
+      checker makes).
+    - The built-in facts of `natural(x)` and `integer(x)`.
+    - `size` and `align`, the steps of the contents, `Full` and `Filled`.
+    - `Lexicographic` goals.
+    - `integer_minimum` and `integer_maximum`, which the reading opens to
+      a stuck `match` today: a statement of each needs its two cases as
+      guarded facts, not a polynomial.
+    - A decision of the fixed integers on literals (`3 < 4` is `.Yes`), a
+      checked form, and an equation read through `pattern` at a signed
+      type, which stay stuck (`equation.rs`).
+    - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
+      checker writes, whose calls owe `m' < m`, a decided hole.
+    - The search is not complete: an unbounded problem with no whole
+      point that its equations do not show reaches the budget. The
+      complete step, the omega test's elimination of an equation, needs
+      a step of the certificate that brings a new unknown by an equation
+      (Coq's `ExProof`), which the kernel would trust.
+    - What the library still stops at, of the 46 statements that phase
+      17 took: `library/prelude.lus` 554 and 603 (a quotient by
+      `power_of_two`), 1812 (a `Lexicographic` goal), and
+      `library/fixed_integers.lus` 807 (the built-in facts). The call at
+      1703 is LUS5001 now that its hole is decided: `self` inside the
+      lambda there is read against the lambda's binders.
+
 19. Decided equality, equal types, no size. `proofs.md`.
 
     Owes:
@@ -186,6 +185,10 @@ by the kernel and the elaborator, and how a test runs.
 21. Depth, `Splits`, `Objective`. `proofs.md`.
 
     Owes:
+
+    - `!=` deciding two numbers goes through `decide_not`
+      (`operators.rs`), which takes an `Objective(P)`: it stands once a
+      hole of `Objective` is decided.
 
     - A former of the library that reads a property of a type is positive
       in no argument where the rules know it, as `Objective` is

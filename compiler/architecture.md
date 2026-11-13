@@ -372,6 +372,29 @@ library, by one table (`luminus_elaborator`, `operators.rs`): the name
 is looked up in the modules of the library always in scope, whatever
 they export, and the call is written as any call.
 
+## Decided holes
+
+A `_` whose type is a goal of arithmetic is decided at the end of its
+statement, as one more answer of the stage that fills a proof
+(`luminus_elaborator`, `decided.rs`). Three crates share the work, each
+once. The kernel reads the goal and the types of the hypotheses into a
+problem (`luminus_kernel`, `reading.rs`): unknowns, facts, differences and
+guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
+searches it with a simplex and gives a certificate. The kernel checks
+the certificate by adding and multiplying integers (`certificate.rs`).
+The elaborator runs the reading to search and the kernel runs it again
+to check, so nothing of a reading is stored and the two cannot read two
+problems. A closed number is read as what it computes to, whatever was
+computed before, for the same reason.
+
+The hole is a `decided` term: the goal, the hypotheses the certificate
+names and the certificate. It stands where the hole stood, and its
+hypotheses are terms of that scope. As a value it is a proof nothing
+opens, so two decided holes with one goal are one value. A function of
+the `Integer` the reading reads by its rule is stated by the block
+(`Known::Interpreted`), and the kernel checks the statement with the
+reading at each pair of constructors.
+
 ## Traits and instances
 
 A trait is a `type` of the library, and an instance a value of it,

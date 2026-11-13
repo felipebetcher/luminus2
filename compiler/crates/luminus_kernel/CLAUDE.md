@@ -394,6 +394,24 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   atoms with coefficients, before they are compared by their parts. A
   value that computes is read at its weak head, and a value still to
   read is read once however many sums hold it.
+- `reading.rs` is how a hole of decided arithmetic is read into a
+  problem (`luminus_terms`, `arithmetic.rs`): one text that the
+  elaborator runs to search and the kernel runs to check, so both read
+  one problem with its unknowns numbered alike. A proposition is read by
+  its head as it stands and opened one step where that is none of the
+  goal forms; a number into a polynomial over atoms, which are told apart
+  by conversion as they stand. A value that meets an unknown of whoever
+  runs the rules is not read. A closed number is read as the number it
+  computes to, whether or not it was computed before, so what a cell
+  holds changes no reading. A member stated `Interpreted` is read by its
+  rule; its statement is checked by the reading itself at each pair of
+  constructors of the `Integer` (`stated_interpreted`).
+- `certificate.rs` checks a certificate against a problem by adding and
+  multiplying integers, and `decided.rs` is the rule of a `decided`
+  term: the goal and the hypotheses are typed where nothing runs, read,
+  and refuted by the certificate (`NotRefuted` otherwise). As a value a
+  decided hole is a proof nothing opens (`Head::Decided`, the closure of
+  its term), which quote writes back from its closure.
 - The row of `Equal` at two integers of a fixed type is the equality of
   their numbers (`equality.rs`, `row_of_numbers`). The member that
   reads the number is asked of the run (`Run::number_read`): the block
@@ -587,8 +605,8 @@ unfolds inside its block.
 Keys, constants of a sequence and the values of the top level are
 there: closed, computed to a value form, a key called through, a key
 out of its place. Not there yet, of rule 6: a function the checker runs
-(`-> constant U`); a local with an address; that what a binder its type
-calls through is given ends, which waits for what may not end. Of
+(`-> constant U`); a local with an address. What a binder its type
+calls through is given ends (`CalledThroughMayNotEnd`). Of
 levels: the
 levels of the program, which need a cell of static memory to name one;
 a level "only in a proof" is told where the term is in a type of a
@@ -615,6 +633,12 @@ binary, the functions of the library computed on it, a number more
 than a value, integers of a fixed type and lists as values, the
 arithmetic of conversion and the row of `Equal` at an integer type.
 A declared function whose result names its value computes on literals.
+Decided arithmetic over the `Natural` and the `Integer` is there: the
+goal forms, sums, products as monomials, truncated differences and
+halves as guarded facts, the integer functions stated `Interpreted`, and
+records of facts. Not there yet: quotients, the facts of products, the
+rational sort, the hypotheses the checker makes and the built-in facts of
+the fixed integers (phase 18).
 Not there yet: a decision on literals (`3 < 4` is `.Yes`), a checked
 form and an equation read through `pattern` at a signed type, which
 stay stuck; floats, addresses and arrays, with their rows.
