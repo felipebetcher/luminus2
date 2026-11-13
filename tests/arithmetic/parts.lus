@@ -1,7 +1,7 @@
 // Decided arithmetic over parts and rationals: a value of a fraction type is
 // the rational `top / bottom`, read by the laws `std.memory` and
 // `std.rationals` state, and its functions and orders by their rules.
-(Part, part_half) = std.memory;
+(Part, part_half, part_inverse) = std.memory;
 (
     Rational, rational_sum, rational_product, rational_negation, rational_difference, RationalLess,
     RationalLessOrEqual,
@@ -48,6 +48,16 @@ positive_part = function (p: Part) -> RationalLess(.Zero, .Positive(p)) { _ };
 signs = function (p: Part, q: Part) -> RationalLess(.Negative(p), .Positive(q)) { _ };
 summed = function (p: Part, q: Part)
     -> RationalLess(.Positive(p), rational_sum(.Positive(p), .Positive(q))) { _ };
+
+// The inverse of a part, and the quotient of rationals, which is given
+// that its divisor is not zero.
+inverse_back = function (p: Part) -> part_inverse(p) * p == 1 { _ };
+inverse_below = function (p: Part, more: 1 < p) -> part_inverse(p) < 1 { _ };
+divided_back = function (x: Rational, y: Rational, nonzero: y != .Zero) -> x / y * y == x { _ };
+// Two quotients of the same operands are one value.
+divided_twice = function (x: Rational, y: Rational, nonzero: y != .Zero) -> x / y == x / y { _ };
+divided_positive = function (x: Rational, y: Rational, a: RationalLess(.Zero, x), b: RationalLess(.Zero, y))
+    -> RationalLess(.Zero, x / y) { _ };
 
 // The negation and the difference of rationals.
 negated = function (x: Rational, positive: RationalLess(.Zero, x))

@@ -207,6 +207,11 @@ part_quotient = function (p: Part, q: Part) -> Part {
     part_fraction(part_top(p) * part_bottom(q), part_bottom(p) * part_top(q))
 };
 
+// The inverse of a part, `1 / p`, total since a part is above zero.
+public part_inverse = function (p: Part) -> Part {
+    part_fraction(part_bottom(p), part_top(p))
+};
+
 // The part `n`, for `n` above zero: how a `Natural` becomes a part, as in
 // `part(n) / part(m)`. A `Natural` is no part, and `n / m` of two is their
 // quotient rounded down.

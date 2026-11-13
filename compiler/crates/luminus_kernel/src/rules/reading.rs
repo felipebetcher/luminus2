@@ -58,8 +58,12 @@
 //! product of those; with the ratio `fraction` keeps, a function of the
 //! type is its rule over its operands (`FractionFunction`, checked by its
 //! body), the half `x · 1/2`, a quotient by a number its inverse times the
-//! dividend and by another value a new unknown `d` above zero with `d · y =
-//! x`, which reads every top above zero; a negation, checked at
+//! dividend and by another value a new unknown `d` with `d · y = x`, above
+//! zero where every top is, and of a type with a sign only where the call
+//! is given that its divisor is not zero; an inverse a new unknown above
+//! zero with `d · x = 1`, of a type whose every top is above zero, its
+//! statement checked at each constructor for a type with a sign; a
+//! negation, checked at
 //! each constructor of the type to negate the top and keep the bottom,
 //! needs only the bottoms above zero; a value written with
 //! constructors whose top and bottom compute to closed numbers is their
@@ -419,15 +423,21 @@ impl<U: Copy> Reader<U> {
     /// The form of a polynomial: each product of two unknowns or more
     /// an unknown of its own.
     fn form(&mut self, polynomial: Polynomial) -> Form {
-        // A rational coefficient is made whole by the least common
-        // multiple of the denominators, which keeps the sign of a fact
-        // and whether it is zero.
+        self.scaled_form(polynomial).0
+    }
+
+    /// The form of a polynomial and the whole number it was multiplied
+    /// by: a rational coefficient is made whole by the least common
+    /// multiple of the denominators, which keeps the sign of a fact and
+    /// whether it is zero.
+    fn scaled_form(&mut self, polynomial: Polynomial) -> (Form, Integer) {
         let mut common = Integer::ONE;
         for coefficient in polynomial.values() {
             let denominator = coefficient.denominator();
             let gcd = common.gcd(denominator);
             common = common.times(denominator).floor_divided(&gcd).0;
         }
+        let scale = common.clone();
         let common = Rational::whole(common);
         let mut entries: Vec<(Vec<u32>, Integer)> = polynomial
             .into_iter()
@@ -471,7 +481,7 @@ impl<U: Copy> Reader<U> {
                 }
             }
         }
-        Form::of(constant, terms)
+        (Form::of(constant, terms), scale)
     }
 }
 
@@ -529,8 +539,9 @@ const TRUNCATED: u8 = 0;
 const HALF: u8 = 1;
 const QUOTIENT: u8 = 2;
 const REMAINDER: u8 = 3;
+const EXACT_QUOTIENT: u8 = 4;
 /// A function read in cases, by the tag of its `Interpreted` above this.
-const CASES: u8 = 4;
+const CASES: u8 = 5;
 
 impl<'s, R: Run<'s>> Check<'s, R> {
     /// Reads a hole: the types of its hypotheses, in order, then its goal,
@@ -1259,16 +1270,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             && let Some(Known::FractionFunction { function, of }) = self.known_name(global)
             && let of = self.companion(global, of)?
             && self.state.same_global(of, fraction.fraction)
-            && operands.len() == arity(function)
+            && operands.len() == arity(function, fraction.signed)
             // A negation keeps the bottom, and reads no ratio `fraction`
             // keeps; every other function does.
             && (fraction.functions
                 || (function == FractionFunction::Negation && fraction.bottom_positive))
-            // A quotient reads the top of its divisor above zero.
-            && (function != FractionFunction::Quotient || fraction.top_positive)
+            // A quotient and an inverse read the top of the divisor above
+            // zero, but a quotient that is given its divisor is not zero;
+            // an inverse of a type with a sign is read inside such a
+            // quotient alone.
+            && match function {
+                FractionFunction::Quotient => fraction.top_positive || fraction.signed,
+                FractionFunction::Inverse => fraction.top_positive,
+                _ => true,
+            }
         {
             let mut read = Vec::with_capacity(operands.len());
-            for operand in operands {
+            // The proof a quotient is given is no number.
+            let numbers = operands.len().min(2);
+            for operand in operands.into_iter().take(numbers) {
                 match self.nested(|check| check.read_fraction(reader, operand, sort))? {
                     Ok(polynomial) => read.push(polynomial),
                     Err(unread) => return Ok(Err(unread)),
@@ -1281,32 +1301,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     sum
                 }
                 FractionFunction::Product => multiplied(&read[0], &read[1]),
-                FractionFunction::Quotient => {
-                    let (dividend, divisor) = (&read[0], &read[1]);
-                    match constant_of(divisor) {
-                        // By a number, its inverse times the dividend.
-                        Some(by) if !by.is_zero() => {
-                            multiplied(dividend, &ratio(Rational::whole(Integer::ONE).divided(&by)))
-                        }
-                        // Otherwise `d` with `d · y = x`, above zero.
-                        _ => {
-                            let quotient = reader.new_rational(StandsFor::Made);
-                            let mut scaled = multiplied(&single(quotient), divisor);
-                            add(&mut scaled, dividend.clone(), &Integer::from(-1));
-                            let form = reader.form(scaled);
-                            let source = std::mem::replace(&mut reader.source, Source::Made);
-                            reader.fact(form.negated());
-                            reader.fact(form);
-                            reader.positive.push(quotient);
-                            reader.strict_fact(Form::of(
-                                Integer::ZERO,
-                                vec![(quotient, Integer::ONE)],
-                            ));
-                            reader.source = source;
-                            single(quotient)
-                        }
-                    }
+                FractionFunction::Inverse => {
+                    let one = constant(Integer::ONE);
+                    inverse_of(reader, &one, &read[0], true)
                 }
+                // Given its divisor is not zero: `q` with `q · y = x`.
+                FractionFunction::Quotient if fraction.signed => {
+                    inverse_of(reader, &read[0], &read[1], false)
+                }
+                FractionFunction::Quotient => inverse_of(reader, &read[0], &read[1], true),
                 FractionFunction::Negation => {
                     let mut negation = constant(Integer::ZERO);
                     add(&mut negation, read[0].clone(), &Integer::from(-1));
@@ -1775,7 +1778,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Ok(None);
         };
         let mut telescope = self.telescope_of(closure)?;
-        if telescope.count() != count {
+        if telescope.count() < count {
             return Ok(None);
         }
         let mut values = Vec::new();
@@ -1797,7 +1800,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             values.push(value);
             parts.push((top_read, bottom_read));
         }
-        let call = self.member_called(global, &values)?;
+        // The binders after them, as the proof a quotient is given, are
+        // new variables that nothing reads.
+        let mut given = values.clone();
+        while telescope.given() < telescope.count() {
+            given.push(self.bind(&mut telescope)?);
+        }
+        let call = self.member_called(global, &given)?;
         // The body at the variables, one step opened.
         let Some(opened) = self.opened_value(call)? else {
             return Ok(None);
@@ -1820,21 +1829,27 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         function: FractionFunction,
         of: Global,
     ) -> Result<bool, Wrong> {
-        match function {
-            FractionFunction::Negation => return self.stated_negation(global, of),
-            FractionFunction::Difference => return self.stated_difference(global, of),
-            FractionFunction::Sum
-            | FractionFunction::Half
-            | FractionFunction::Product
-            | FractionFunction::Quotient => {}
-        }
         let fraction = of;
         let Some((_, _, _, signed)) = self.fraction_parts(fraction)? else {
             return Ok(false);
         };
+        match function {
+            FractionFunction::Negation => return self.stated_negation(global, of),
+            FractionFunction::Difference => return self.stated_difference(global, of),
+            FractionFunction::Inverse if signed => return self.stated_signed_inverse(global, of),
+            FractionFunction::Quotient if signed => return self.stated_signed_quotient(global, of),
+            FractionFunction::Sum
+            | FractionFunction::Half
+            | FractionFunction::Product
+            | FractionFunction::Quotient
+            | FractionFunction::Inverse => {}
+        }
+        if telescope_count(self, global)? != arity(function, signed) {
+            return Ok(false);
+        }
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let mut reader = Reader::new(Some(global));
-        let count = arity(function) as u32;
+        let count = arity(function, signed) as u32;
         let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, count)?
         else {
             return Ok(false);
@@ -1878,6 +1893,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let ((top_x, bottom_x), (top_y, bottom_y)) = (&parts[0], &parts[1]);
                 (multiplied(top_x, bottom_y), multiplied(bottom_x, top_y))
             }
+            FractionFunction::Inverse => {
+                let (top_x, bottom_x) = &parts[0];
+                (bottom_x.clone(), top_x.clone())
+            }
             FractionFunction::Negation | FractionFunction::Difference => return Ok(false),
         };
         Ok(reader.form(made_top) == reader.form(expected_top)
@@ -1895,9 +1914,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         let number = if signed { Sort::Integer } else { Sort::Natural };
         let mut reader = Reader::new(Some(global));
-        if self
-            .fraction_variables(&mut reader, global, of, 1)?
-            .is_none()
+        if telescope_count(self, global)? != 1
+            || self
+                .fraction_variables(&mut reader, global, of, 1)?
+                .is_none()
         {
             return Ok(false);
         }
@@ -1945,28 +1965,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// two new variables, is the sum of the type at the first and the
     /// negation of the type at the second. O(1) past opening the body.
     fn stated_difference(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        if telescope_count(self, global)? != 2 {
+            return Ok(false);
+        }
         let mut reader = Reader::new(Some(global));
         let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
             return Ok(false);
         };
-        // A call of the function of the type that a member is stated to be.
-        let stated = |check: &mut Self, value, function| {
-            let Value::Neutral(neutral) = check.state.force(&check.run, value)? else {
-                return Ok::<_, Wrong>(None);
-            };
-            let Some((called, operands)) = check.defined_call(&reader, neutral)? else {
-                return Ok(None);
-            };
-            let Some(Known::FractionFunction {
-                function: found,
-                of: stated,
-            }) = check.known_name(called)
-            else {
-                return Ok(None);
-            };
-            let stated = check.companion(called, stated)?;
-            Ok((found == function && check.state.same_global(stated, of)).then_some(operands))
-        };
+        let stated =
+            |check: &mut Self, value, function| check.stated_call(&reader, value, function, of);
         let Some(sum) = stated(self, opened, FractionFunction::Sum)? else {
             return Ok(false);
         };
@@ -1981,6 +1988,188 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         Ok(self.converts_as_it_stands(first, values[0])?
             && self.converts_as_it_stands(negated, values[1])?)
+    }
+
+    /// The operands of a value that is a call of a member stated a
+    /// function of the fraction type of the member `of`. O(1).
+    fn stated_call(
+        &mut self,
+        reader: &Reader<R::Unknown>,
+        value: Value<R::Unknown>,
+        function: FractionFunction,
+        of: Global,
+    ) -> Result<Option<Vec<Value<R::Unknown>>>, Wrong> {
+        let Value::Neutral(neutral) = self.state.force(&self.run, value)? else {
+            return Ok(None);
+        };
+        let Some((called, operands)) = self.defined_call(reader, neutral)? else {
+            return Ok(None);
+        };
+        let Some(Known::FractionFunction {
+            function: found,
+            of: stated,
+        }) = self.known_name(called)
+        else {
+            return Ok(None);
+        };
+        let stated = self.companion(called, stated)?;
+        Ok((found == function && self.state.same_global(stated, of)).then_some(operands))
+    }
+
+    /// Whether a member is the quotient of a fraction type with a sign: of
+    /// two values and the proof that the second is not zero, its body is
+    /// the product of the type at the first and its inverse at the second.
+    /// O(1) past opening the body.
+    fn stated_signed_quotient(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 3 {
+            return Ok(false);
+        }
+        let Some((values, _, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
+            return Ok(false);
+        };
+        let Some(product) = self.stated_call(&reader, opened, FractionFunction::Product, of)?
+        else {
+            return Ok(false);
+        };
+        let [first, second] = product[..] else {
+            return Ok(false);
+        };
+        let Some(inverse) = self.stated_call(&reader, second, FractionFunction::Inverse, of)?
+        else {
+            return Ok(false);
+        };
+        let [inverted] = inverse[..] else {
+            return Ok(false);
+        };
+        Ok(self.converts_as_it_stands(first, values[0])?
+            && self.converts_as_it_stands(inverted, values[1])?)
+    }
+
+    /// Whether a member is the inverse of a fraction type with a sign: at
+    /// each constructor over new variables for its fields, one whose top
+    /// is zero aside, the value is a field of another fraction type, or its
+    /// negation, and the result the same constructor over the inverse of
+    /// that type at the field. Every value is written with a constructor,
+    /// so these fix the inverse wherever the value is not zero, the only
+    /// place a quotient reads it. O(the constructors, each a reading).
+    fn stated_signed_inverse(&mut self, global: Global, of: Global) -> Result<bool, Wrong> {
+        let Some((former, top, bottom, _)) = self.fraction_parts(of)? else {
+            return Ok(false);
+        };
+        let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 1
+            || self
+                .fraction_variables(&mut reader, global, of, 1)?
+                .is_none()
+        {
+            return Ok(false);
+        }
+        let former = self.state.bare(former)?;
+        let former = self.state.region.rigids[former.0];
+        for constructor in self.state.constructor_mentions(&self.run, former.mention) {
+            let (telescope, _) = self.fields_of(former, constructor)?;
+            let mut types = Vec::new();
+            let mut fields = Vec::new();
+            if let Some(mut telescope) = telescope {
+                while telescope.given() < telescope.count() {
+                    types.push(self.parameter(&telescope)?);
+                    fields.push(self.bind(&mut telescope)?);
+                }
+            }
+            let arguments = (!fields.is_empty()).then(|| self.state.run_of(&fields));
+            let value = self.state.region.rigid(crate::rules::value::RigidNode {
+                mention: constructor,
+                arguments,
+            });
+            let mut reader = Reader::new(Some(global));
+            // A value whose top is zero is where no quotient reads it.
+            let value_top = self.member_called(top, &[value])?;
+            if let Ok(read) = self.read_number(&mut reader, value_top, Sort::Integer)?
+                && reader.form(read).is_constant()
+            {
+                continue;
+            }
+            let ([field_type], [field]) = (types.as_slice(), fields.as_slice()) else {
+                return Ok(false);
+            };
+            let (field_type, field) = (*field_type, *field);
+            // The fraction type of the field, by the inverse the result
+            // names.
+            let inverted = self.member_called(global, &[value])?;
+            let Value::Rigid(result) = self.weak_head(inverted)? else {
+                return Ok(false);
+            };
+            let result = self.state.region.rigids[result.0];
+            if !self
+                .state
+                .same_global(result.global(), constructor.global())
+            {
+                return Ok(false);
+            }
+            let given = result
+                .arguments
+                .unwrap_or(crate::rules::value::Arguments::NONE);
+            if given.count != 1 {
+                return Ok(false);
+            }
+            let inner = self
+                .state
+                .region
+                .value(given.start)
+                .ok_or(Wrong::Malformed)?;
+            let Value::Neutral(neutral) = self.state.force(&self.run, inner)? else {
+                return Ok(false);
+            };
+            let Some((called, operands)) = self.defined_call(&reader, neutral)? else {
+                return Ok(false);
+            };
+            let Some(Known::FractionFunction {
+                function: FractionFunction::Inverse,
+                of: inner_of,
+            }) = self.known_name(called)
+            else {
+                return Ok(false);
+            };
+            let inner_of = self.companion(called, inner_of)?;
+            let Some((inner_former, inner_top, inner_bottom, inner_signed)) =
+                self.fraction_parts(inner_of)?
+            else {
+                return Ok(false);
+            };
+            let inner_type = Value::Rigid(self.state.bare(inner_former)?);
+            let [argument] = operands[..] else {
+                return Ok(false);
+            };
+            if inner_signed
+                || !self.converts_as_it_stands(field_type, inner_type)?
+                || !self.converts_as_it_stands(argument, field)?
+            {
+                return Ok(false);
+            }
+            // The value is the field, or its negation, by its top and its
+            // bottom.
+            let mut read = |check: &mut Self, member, at, sort| {
+                let called = check.member_called(member, &[at])?;
+                Ok::<_, Wrong>(check.read_number(&mut reader, called, sort)?.ok())
+            };
+            let (Some(top_value), Some(bottom_value), Some(top_field), Some(bottom_field)) = (
+                read(self, top, value, Sort::Integer)?,
+                read(self, bottom, value, Sort::Natural)?,
+                read(self, inner_top, field, Sort::Natural)?,
+                read(self, inner_bottom, field, Sort::Natural)?,
+            ) else {
+                return Ok(false);
+            };
+            if reader.form(bottom_value) != reader.form(bottom_field.clone()) {
+                return Ok(false);
+            }
+            let (top_value, top_field) = (reader.form(top_value), reader.form(top_field));
+            if top_value != top_field && top_value != top_field.negated() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Whether a member is an order of a fraction type: its body, at two
@@ -1998,6 +2187,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         of: Global,
     ) -> Result<bool, Wrong> {
         let mut reader = Reader::new(Some(global));
+        if telescope_count(self, global)? != 2 {
+            return Ok(false);
+        }
         let Some((_, parts, opened)) = self.fraction_variables(&mut reader, global, of, 2)? else {
             return Ok(false);
         };
@@ -2225,6 +2417,57 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 }
 
+/// `x / y` where `y` is not zero: by a number its inverse times `x`, and
+/// otherwise a new unknown `d` with `d · y = x`, above zero where
+/// `positive`. Two quotients of the same polynomials are one unknown:
+/// each is keyed by the forms of its operands and what each was
+/// multiplied by to be whole, so the key is exact.
+fn inverse_of<U: Copy>(
+    reader: &mut Reader<U>,
+    dividend: &Polynomial,
+    divisor: &Polynomial,
+    positive: bool,
+) -> Polynomial {
+    if let Some(by) = constant_of(divisor)
+        && !by.is_zero()
+    {
+        return multiplied(dividend, &ratio(Rational::whole(Integer::ONE).divided(&by)));
+    }
+    let (top, top_scale) = reader.scaled_form(dividend.clone());
+    let (bottom, bottom_scale) = reader.scaled_form(divisor.clone());
+    let key = (
+        EXACT_QUOTIENT,
+        vec![
+            top,
+            bottom,
+            Form::constant(top_scale),
+            Form::constant(bottom_scale),
+        ],
+    );
+    let quotient = match reader.made.get(&key) {
+        Some(quotient) => *quotient,
+        None => {
+            let quotient = reader.new_rational(StandsFor::Made);
+            reader.made.insert(key, quotient);
+            let mut scaled = multiplied(&single(quotient), divisor);
+            add(&mut scaled, dividend.clone(), &Integer::from(-1));
+            let form = reader.form(scaled);
+            let source = std::mem::replace(&mut reader.source, Source::Made);
+            reader.fact(form.negated());
+            reader.fact(form);
+            reader.source = source;
+            quotient
+        }
+    };
+    if positive && !reader.positive.contains(&quotient) {
+        let source = std::mem::replace(&mut reader.source, Source::Made);
+        reader.positive.push(quotient);
+        reader.strict_fact(Form::of(Integer::ZERO, vec![(quotient, Integer::ONE)]));
+        reader.source = source;
+    }
+    single(quotient)
+}
+
 /// The constant a polynomial is, where it is one.
 fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
     match polynomial.len() {
@@ -2234,10 +2477,25 @@ fn constant_of(polynomial: &Polynomial) -> Option<Rational> {
     }
 }
 
-/// How many operands a function of a fraction type takes.
-fn arity(function: FractionFunction) -> usize {
+/// How many binders the declared type of a member has; zero for one that
+/// is no function type.
+fn telescope_count<'s, R: Run<'s>>(
+    check: &mut Check<'s, R>,
+    global: Global,
+) -> Result<usize, Wrong> {
+    let type_ = check.state.type_by_rule(&check.run, global)?;
+    Ok(match check.weak_head(type_)? {
+        Value::FunctionType(closure) => check.telescope_of(closure)?.count() as usize,
+        _ => 0,
+    })
+}
+
+/// How many operands a function of a fraction type takes: a quotient of a
+/// type with a sign takes the proof that its divisor is not zero too.
+fn arity(function: FractionFunction, signed: bool) -> usize {
     match function {
-        FractionFunction::Half | FractionFunction::Negation => 1,
+        FractionFunction::Half | FractionFunction::Negation | FractionFunction::Inverse => 1,
+        FractionFunction::Quotient if signed => 3,
         FractionFunction::Sum
         | FractionFunction::Product
         | FractionFunction::Quotient

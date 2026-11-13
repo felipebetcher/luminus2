@@ -3,7 +3,7 @@
 // laws decided arithmetic reads them by.
 
 (
-    Part, part_top, part_bottom, part_fraction, part_top_is_positive, part_bottom_is_positive, part_fraction_keeps_ratio,
+    Part, part_top, part_bottom, part_fraction, part_inverse, part_top_is_positive, part_bottom_is_positive, part_fraction_keeps_ratio,
     equal_cross_products_give_equal_parts, part_fraction_rebuilds_part,
 ) = std.memory;
 
@@ -87,8 +87,8 @@ public rational_product = function (x: Rational, y: Rational) -> Rational {
 public rational_inverse = function (x: Rational) -> Rational {
     match x {
         .Zero { .Zero }
-        .Positive(p) { .Positive(part_fraction(part_bottom(p), part_top(p))) }
-        .Negative(p) { .Negative(part_fraction(part_bottom(p), part_top(p))) }
+        .Positive(p) { .Positive(part_inverse(p)) }
+        .Negative(p) { .Negative(part_inverse(p)) }
     }
 };
 
@@ -99,7 +99,7 @@ public rational_quotient = function (x: Rational, y: Rational) -> Rational {
 
 // x / y, exact, for y not zero: `x / y` (lang.md 2.12).
 public rational_divided = function (x: Rational, y: Rational, nonzero: y != .Zero = _) -> Rational {
-    rational_quotient(x, y)
+    rational_product(x, rational_inverse(y))
 };
 
 // The rational `a`: how an `Integer` becomes a rational, as in

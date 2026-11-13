@@ -577,9 +577,16 @@ pub enum FractionFunction {
     Half,
     /// `x · y`: `fraction(top(x)·top(y), bottom(x)·bottom(y))`.
     Product,
-    /// `x / y` of a type whose every top is above zero: `fraction(top(x)·
-    /// bottom(y), bottom(x)·top(y))`.
+    /// `x / y`. Of a type whose every top is above zero, `fraction(top(x)·
+    /// bottom(y), bottom(x)·top(y))`; of a type with a sign, it owes `y` not
+    /// zero, a third binder, and its body is the product of the type at `x`
+    /// and its inverse at `y`.
     Quotient,
+    /// `1 / x`. Of a type whose every top is above zero, `fraction(bottom(x),
+    /// top(x))`; of a type with a sign, at each constructor over a field of
+    /// another fraction type, the same constructor over the inverse of that
+    /// field, and anything at zero, where it is never read.
+    Inverse,
     /// `-x`: at each constructor of the type, the top of the result is
     /// the negated top of the operand and its bottom the same bottom.
     Negation,
