@@ -49,9 +49,12 @@ reads and nothing else of the scope.
   the goal.
 - **The locals.** The term is closed: its goal is a function type over the
   locals that the goal, a hypothesis it holds, or the type of one of these
-  mentions (computed), in the order of the scope, and it stands applied to
-  them. A local a branch defined is read as its definition, and a proof bound
-  in a block as its value under its declared type, `let h: P = v; h`. A hole
+  mentions (computed), in the order of the scope where their types allow,
+  each after the locals its type reads, and it stands applied to them. A
+  local of data with a value, a binding or a variable a branch
+  defined, is read as its value, written where it is mentioned; a proof is
+  read by its type alone, so a proof bound in a block is one of the locals
+  the term stands applied to. A hole
   that mentions no local is the term alone; where its goal is a function type
   and the evidence a certificate, the goal is `function () -> G`.
 - **Who checks it** checks it once, over the binders of its goal: the type of

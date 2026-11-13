@@ -167,3 +167,85 @@ allocations (`compare_matches`, `same_term` false: `same_block` compares
 `Arc` pointers), so they are compared as two terms and differ. The check
 holds two allocations of one block, reached through two import slots of
 the block in work. Not fixed in part A.
+
+**A comparison of literals does not reach the equation step.** `three:
+u8 = 3; three < 4` is a term (it converts with
+`decide_fixed_integer_less(.Unsigned, .Bits8, three, 4)`), but comparing
+it with `.Yes` never calls `equation_step` with a call of four
+binders: the spines that reach it have a local for their head. A rule
+was written and taken back (`one_side`: of a type of two constructors of
+one field each, the first whose field computes, a record its equation
+names or a proposition the reading proves with no unknown, or one that
+computes to `Unit`), with the fix that a call at its keys and then at
+the rest is one call. It waits for the reason the comparison does not
+reach it.
+
+## What parts A to C built
+
+- The search is complete (`bounded.rs`), with no new certificate step.
+- A `decided` term is closed in every case: data with a value is written
+  as its value, a proof is a binder, binders after what their types read.
+- Quotients, remainders, `floored_quotient`, `modulo`, the minimum and
+  the maximum of the `Integer`, stated `Interpreted` and read by rule.
+- The facts of products, a `Multiply` step over the problem's table of
+  products (`luminus_terms`, `Products`).
+- The built-in facts of `natural(x)` and `integer(x)`, and group 1 of the
+  hypotheses the checker makes, each a call of a lemma; four lemmas added
+  to `fixed_integers.lus`.
+- `Lexicographic` goals, decided as their two cases.
+
+## Part D: the rational sort and `Part`, the design
+
+**The problem.** An unknown is of the integer sort (a natural number) or
+of the rational sort (a rational of either sign): `Problem` states the
+sort of each. A fact may be strict, `t > 0`, and only over the rational
+sort. A fact names unknowns of one sort, so the problem is two problems
+that share nothing: the search refutes either, as Mathlib's `linarith`
+partitions facts by type and Rocq fixes one domain a tactic.
+
+**The certificate.** `Add` derives a strict fact where a strict part has
+a multiplier above zero. `End` stands at a constant below zero, or at
+zero where the fact is strict (Rocq's `check_inconsistent`;
+`RingMicromega.v`). `Divide` and `Split` stand only on forms of the
+integer sort. `Multiply` gives a strict product of two strict facts.
+
+**The search.** The rational sort is the simplex with no branching. A
+strict bound is a bound in the rationals extended with an infinitesimal,
+`c + kδ` (Dutertre and de Moura 2006, the δ-rationals): the tableau's
+values and bounds become pairs, compared lexically. A conflict row is
+the sum, strict where a strict bound is in it.
+
+**The reading.** Over `Part`: a term that computes to a spelling over
+closed numbers is that fraction; `part_sum`, `part_half` and
+`part_product` are interpreted; `PartLessOrEqual` and `PartLess` are goal
+forms; a `Part` atom is an unknown of the rational sort stated above
+zero. Over `Rational`: `.Zero`, `.Positive(p)`, `.Negative(p)`,
+`rational_sum`, `rational_difference`, `rational_negation`,
+`rational_product`, and the two orders. A fact over parts is multiplied
+by the least common multiple of its denominators, so forms stay whole.
+
+**How a function of `Part` is stated and checked.** `Part` is a continued
+fraction (`memory.lus`), so reading its definition at its constructors
+gives no linear identity, as it does for the `Integer`. The block states
+each interpreted function of `Part` with lemmas of the library, and the
+kernel checks the statement by the shape of their types, as it checks a
+lemma that states a rule of computation, by conversion with the form it
+expects; the lemmas are proved in the library, checked as any
+definition, so nothing is taken on trust. The value of a part is
+`part_top(p) / part_bottom(p)`, and what the reading needs is:
+
+- `part_bottom_is_positive` and `part_top_is_positive`: every part is
+  above zero, and its value is defined;
+- `equal_cross_products_give_equal_parts`: one spelling, so `Equal(p, q)`
+  holds where the values are equal, and a goal `Equal` is proved;
+- for each interpreted function, its identity in cross-multiplied form,
+  as `part_top(part_sum(p, q)) * part_bottom(p) * part_bottom(q) ==
+  (part_top(p) * part_bottom(q) + part_top(q) * part_bottom(p)) *
+  part_bottom(part_sum(p, q))`, which with the bottoms above zero fixes
+  the value of the result.
+
+The `Rational` functions are then read through their definitions at the
+constructors `.Zero`, `.Positive(p)` and `.Negative(p)` over the parts,
+and checked by the reading at those constructors as the integer ones
+are. `memory.lus`, which `Part` lives in, is read only in part today, so
+part D starts by making `Part` and its lemmas checked there.

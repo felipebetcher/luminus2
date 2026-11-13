@@ -103,50 +103,43 @@ by the kernel and the elaborator, and how a test runs.
     arithmetic. The plan and the choice of the engine are in
     `phase-17.md` beside this file.
 
-18. Decided arithmetic, second part.
+18. Decided arithmetic, second part. Parts A to C are built, part D is
+    designed; `phase-18.md` beside this file holds the engine chosen, the
+    defects met and the design of part D.
 
-    Owes, taken from phase 17, which read the integer sort without them:
+    Owes:
 
-    - First, since the engine is shared: the search is not complete. An
-      unbounded problem with no whole point that its equations do not
-      show reaches the budget. Add the omega test's elimination of an
-      equation (Pugh's mod-hat) as a step of the certificate: an unknown
-      defined by an equation, as Rocq's `ExProof`. The kernel checks it,
-      it trusts nothing new: it is the elimination of an existential
-      that Euclidean division proves. `proofs.md` keeps its claim that
-      the procedure is complete.
-    - A `decided` term closed over the locals it reads in every case. 42
-      of the library's 91 are closed today; the rest stand open because
-      their reading needs a local's definition (a binding, or a variable
-      a branch defined), which `proofs.md` reads as its definition: write
-      that local as its value inside the closed term, so that one form
-      remains.
-    - Quotients and remainders by a literal and by a term.
-    - The facts of products (LUS3008 where they do not decide).
-    - The rational sort and `Part`.
-    - The hypotheses the checker makes (`proofs.md`, Hypotheses the
-      checker makes).
-    - The built-in facts of `natural(x)` and `integer(x)`.
-    - `size` and `align`, the steps of the contents, `Full` and `Filled`.
-    - `Lexicographic` goals.
-    - `integer_minimum` and `integer_maximum`, which the reading opens to
-      a stuck `match` today: a statement of each needs its two cases as
-      guarded facts, not a polynomial.
+    - The rational sort and `Part` (part D): its design is in
+      `phase-18.md`.
+    - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
+      checker writes, whose calls owe `m' < m`, a decided hole. The call
+      at `library/prelude.lus` 1703 is LUS5001: `self` inside the lambda
+      there is read against the lambda's binders.
     - A decision of the fixed integers on literals (`3 < 4` is `.Yes`), a
       checked form, and an equation read through `pattern` at a signed
-      type, which stay stuck (`equation.rs`).
-    - An inferred measure (LUS5005, `values.md`, How it ends): a fuel the
-      checker writes, whose calls owe `m' < m`, a decided hole.
-    - What the library still stops at, of the 46 statements that phase
-      17 took: `library/prelude.lus` 554 and 603 (a quotient by
-      `power_of_two`), 1812 (a `Lexicographic` goal), and
-      `library/fixed_integers.lus` 807 (the built-in facts). The call at
-      1703 is LUS5001 now that its hole is decided: `self` inside the
-      lambda there is read against the lambda's binders.
+      type, which stay stuck (`equation.rs`). A comparison of two
+      literals in the source never reaches `equation_step`: the head of
+      its spine is a local (`phase-18.md`).
+    - Of the facts of products, a guard times a factor and a fact times a
+      divisor of two factors or more (`proofs.md`, The facts of
+      products); the search multiplies facts by single factors and the
+      bounds of two factors.
+    - Conversion is not transitive through a number more than a value:
+      `prelude.lus` 557 is LUS2001 (`phase-18.md`, Defects met).
+    - `library/fixed_integers.lus` 848 (`difference_with_borrow`): the
+      goal fails, and it is the library's: `b + borrow` can overflow at
+      `b = 2^w - 1`, `borrow = 1`. `rationals.lus` 862 is LUS3008: it
+      reads equations of products of four factors.
 
 19. Decided equality, equal types, no size. `proofs.md`.
 
     Owes:
+
+    - Group 2 of the hypotheses the checker makes (`proofs.md`,
+      Hypotheses the checker makes): the closure of decided equality over
+      the atoms of a reading, then the problem read again. Taken from
+      phase 18; group 1 and the built-in facts are there
+      (`luminus_elaborator`, `decided.rs`).
 
     - The default branch `_ { }` binds no hypothesis. Owed: one erased
       name for each constructor that has a branch of its own, of type
@@ -193,6 +186,12 @@ by the kernel and the elaborator, and how a test runs.
     `memory.md`.
 
     Owes:
+
+    - Taken from phase 18: `size` and `align` at a closed type, the
+      numbers its layout gives (`layout` is an `external` with no rule
+      yet), and atoms otherwise, as they are now; the steps of the
+      contents (`proofs.md`, Contents), `Full` and `Filled`, which a read
+      asks.
 
     - A file that writes a step of Cells and paths reaches `std.memory`:
       the scan (`blocks.rs`, `reaches`) is to report such a step, and
