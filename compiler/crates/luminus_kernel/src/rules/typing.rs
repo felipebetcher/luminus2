@@ -1235,6 +1235,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             },
         )?;
         members.append(&mut given);
+        // What a binder the type calls through is given ends: the type
+        // runs it (`language/theory.md`, rule 6 of Rules).
+        for position in &called {
+            if parts
+                .get(*position as usize)
+                .is_some_and(|part| part.holding().is_some())
+            {
+                self.called_through_may_not_end();
+            }
+        }
         self.called(erased, verdict, &members, runs_action);
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);

@@ -128,6 +128,9 @@ pub enum FaultKind {
     /// A binder its function's type calls through is given a function
     /// value that is not known, or one that runs an action.
     CalledThroughNotKnown,
+    /// A binder its function's type calls through is given what may not
+    /// end (`holds.rs`): the type would run it.
+    CalledThroughMayNotEnd,
     /// A mark the type cannot have.
     MarkDoesNotFit,
     /// A field of a constructor of a proposition is no proposition, is
@@ -1888,6 +1891,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     pub(crate) fn called_through_not_known(&mut self) {
         self.fault(FaultKind::CalledThroughNotKnown, None, None);
+    }
+
+    pub(crate) fn called_through_may_not_end(&mut self) {
+        self.fault(FaultKind::CalledThroughMayNotEnd, None, None);
     }
 
     /// `join` says the function is that of a join point: its body may

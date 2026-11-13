@@ -29,7 +29,9 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         | FaultKind::TokenWhereValueRuns => Code::UsageDoesNotMatchClass,
         FaultKind::Captured | FaultKind::JoinCaptured => Code::CaptureOfRuntimeVariable,
         FaultKind::JoinNotCalled => Code::LoopCallNotInTailPosition,
-        FaultKind::MayNotEndErased => Code::MayNotEndInErasedPosition,
+        FaultKind::MayNotEndErased | FaultKind::CalledThroughMayNotEnd => {
+            Code::MayNotEndInErasedPosition
+        }
         FaultKind::ErasedFunctionRuns => Code::ErasedDefinitionUsedAtRuntime,
         FaultKind::MatchOnErased => Code::RuntimeMatchOnErasedValue,
         FaultKind::NoTermWhereNothingRuns | FaultKind::CalledThroughNotKnown => Code::CallIsNoTerm,
@@ -89,6 +91,9 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::NoTermWhereNothingRuns => {
             "this call is no term: it gives a new value each time it runs, and nothing runs here"
+        }
+        FaultKind::CalledThroughMayNotEnd => {
+            "the type of the function calls through this binder, so what it is given has to end: this may not"
         }
         FaultKind::CalledThroughNotKnown => {
             "the type of the function calls through this binder: give it a definition or a function that runs no action"

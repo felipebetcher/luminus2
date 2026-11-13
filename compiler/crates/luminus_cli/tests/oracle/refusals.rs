@@ -133,6 +133,13 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 64,
                 Owed("the function of a join point that reads a value used once of its scope"),
             ),
+            FaultKind::CalledThroughMayNotEnd => (
+                70,
+                Owed(
+                    "the argument of a binder its function's type calls through made a mention \
+                     of a definition stated not to end: no operator writes such a mention",
+                ),
+            ),
             FaultKind::MayNotEndErased => (
                 67,
                 Owed(
@@ -234,6 +241,7 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::MayNotEndErased));
     reasons.push(Wrong::Fault(F::UndecidedPath));
     reasons.push(Wrong::NotRefuted);
+    reasons.push(Wrong::Fault(F::CalledThroughMayNotEnd));
     reasons
 }
 

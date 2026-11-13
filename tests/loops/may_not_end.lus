@@ -136,3 +136,13 @@ bound_forge = ghost function (start: Count) -> Count {
     ops = bound(start);
     kept_aside(ops.forge) //~ ERROR LUS5003
 };
+
+// The type of `apply` calls through `step`, so what `step` is given has
+// to end: the type runs it.
+apply = function (step: function (start: Count) -> Count, start: Count) -> (value: Count, same: Equal(value, step(start))) {
+    value = step(start);
+    (value = value, same = .Reflexivity)
+};
+ends = function (start: Count) -> Count { start };
+applied = function (start: Count) -> Count { apply(ends, start).value };
+never_applied = function (start: Count) -> Count { apply(wait, start).value }; //~ ERROR LUS5003
