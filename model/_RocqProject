@@ -108,3 +108,6 @@ theories/std/bytes.v
 theories/std/parts.v
 theories/std/rationals.v
 theories/std/assumptions.v
+theories/waits/system.v
+theories/waits/runs.v
+theories/waits/termination.v
