@@ -712,9 +712,13 @@ fn decided_here(
 /// (`language/syntax.md`, A proposition left out). They are entered when
 /// one is first asked for, each binder of the scope once: `indexed` is
 /// the binders entered, outermost first, which is a prefix of the scope
-/// as long as each stands where it stood. A binder that left the scope
-/// leaves its hypotheses behind, told by their place, and they are
-/// dropped where they are met.
+/// as long as each stands where it stood. Each binder is entered under a
+/// number of its own, and what it gives is kept with its place and that
+/// number: a binder that left the scope, or an entry an attempt given up
+/// dropped (`Log`), leaves its hypotheses behind, told by a number that
+/// no longer stands at their place, and they are dropped where they are
+/// met. A binder entered again has a new number, so nothing entered
+/// before is read again.
 ///
 /// Time: O(the binders that entered the scope since the last question,
 /// and their fields) to enter, then O(the hypotheses of one head) for a
