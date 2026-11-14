@@ -63,8 +63,7 @@ language.
   copies drift apart, and the second one costs space on every node.
 - **One implementation of each thing.** A rule of the language is written
   once, in the kernel, and whoever needs it runs it. Two copies of a rule
-  were where the earlier compiler accepted in one place what it refused in
-  another.
+  drift until one place accepts what the other refuses.
 - **Equal by its shape is the same object.** A name, a place in the source
   and a numbering stay beside the structure, never inside it. Then a
   rename changes one table, equal terms are compared by one comparison,

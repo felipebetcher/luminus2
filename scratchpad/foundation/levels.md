@@ -1,13 +1,7 @@
 # Universe levels: what was said and measured
 
 The rule is [Universes](../../language/theory.md#universes). This file is
-how the earlier compiler came to hold levels, what that cost, and the
-scheme the user and the coordinator reached last. It is a hypothesis to
-weigh, for the phase that holds terms (block 1) and the phase that checks
-levels (block 2). The measures are from the earlier compiler
-(`/Users/me/dev/luminus`, branch `levels/lazy`, whose
-`docs/scratchpad/levels/README.md` writes the scheme in full, with the
-graph the kernel checks).
+the scheme of levels the compiler holds, and why.
 
 ## What the user asked
 
@@ -60,36 +54,13 @@ graph the kernel checks).
 ## Why lazy
 
 A full instance written at every use grows with the depth of definitions
-that use one another:
-
-| Levels one definition would carry | Median | 90% | 99% | Worst |
-|---|---|---|---|---|
-| Full instance | 6 | 820 | 10^9 | 10^13 |
-| Full instance, after variance | 2 | 38 | 10^8 | 10^11 |
-| Written on demand | 1 | 7 | 33 | 157 |
-
-Fixing the inner levels at their least (Lean's way; Sozeau and Tabareau
-2014 minimize too, and say it "may compromise generality") refuses valid
-programs where nobody can write a level. Sozeau and Bezem (2025) name the
-same blow-up under implicit cumulativity and answer with variance on every
-definition and the algorithm of Bezem and Coquand (TCS 2022), which takes
-`+ k` and `max` anywhere and is polynomial.
-
-## What went wrong in the earlier compiler
-
-- The elaborator and the kernel each typed the terms and each kept a graph;
-  the elaborator recorded less than the kernel needed (24,300 constraints
-  missing at one point, 77,023 edges at another), and each fix was one more
-  place where a rule had to be kept twice.
-- Costs that departed from the design: the kernel searched the whole
-  program's graph at the end of every block (quadratic: 2.6, 8.0 and 29 s
-  for 16, 32 and 64 copies of one example; linear once a block searched its
-  own edges); the context of a block was cloned at every mention; a type
-  was read again within one block (5.83 M reads, 1.75 M distinct).
-- 401,892 levels were written at 185,743 mentions; level ids kept equal
-  terms apart (see [cache.md](cache.md)).
-- A mention made new where its site should have been copied (in the
-  solution of an unknown, in the evaluator) lost the tie between two uses.
+that use one another. Fixing the inner levels at their least (Lean's way;
+Sozeau and Tabareau 2014 minimize too, and say it "may compromise
+generality") refuses valid programs where nobody can write a level.
+Sozeau and Bezem (2025) name the same blow-up under implicit
+cumulativity and answer with variance on every definition and the
+algorithm of Bezem and Coquand (TCS 2022), which takes `+ k` and `max`
+anywhere and is polynomial.
 
 ## What the two ideas came to
 

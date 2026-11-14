@@ -50,8 +50,7 @@
 //! once and takes the one token that answers, as VeriFast, CN and Steel
 //! take the unique match and never backtrack (Jacobs et al., NFM 2011,
 //! `assertions.ml`, `consume_chunk_core`; Pulte et al., POPL 2023, 2.5;
-//! Fromherz et al., ICFP 2021, 4). The earlier compiler tried a move and
-//! elaborated the statement again, and moves fought.
+//! Fromherz et al., ICFP 2021, 4).
 //!
 //! Time: for a request, O(the tokens of its former in scope), each one
 //! comparison of two addresses and, where conversion does not answer, two

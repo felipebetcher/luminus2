@@ -6,9 +6,8 @@ built yet, and what is open.
 
 ## Settled, not built
 
-- No crate of the earlier compiler is kept. What is kept is `language/`,
-  the library, the examples, the tests, and what that compiler answers for
-  each program.
+- What is kept from before the compiler is `language/`, the library, the
+  examples and the tests.
 - `async` and `await` left the language and the library.
 - The compiler is written one phase at a time, by one session at a time.
   The session that coordinates writes what the phase is to do. The session
@@ -67,21 +66,18 @@ built yet, and what is open.
    with `Blocking`, `May` and `Forever` gone; in `model/`, the machine
    with signals and obligations, that it has no fair run without end, and
    that the signals are erased.
-3. `language/` against the earlier compiler: write each rule that code
-   has and the document lacks.
-4. The tests: the earlier repository has 4,141 programs, 126 of them with
+3. The tests: the earlier repository has 4,141 programs, 126 of them with
    `async` or `await`. Bring them in the form of `tests/CLAUDE.md`, with
-   what the earlier compiler answers for each: a mark on the line of each
-   error and warning, and no file of expected text.
-5. The interfaces: every crate with its public types and signatures, no
+   what `language/` says of each: a mark on the line of each error and
+   warning, and no file of expected text.
+4. The interfaces: every crate with its public types and signatures, no
    body, from `luminus_structures` up.
-6. The bodies.
-7. The model, from its review (Board file `f_otspzcv465`): a build in
+5. The bodies.
+6. The model, from its review (Board file `f_otspzcv465`): a build in
    continuous integration that fails on a warning and on a name Rocq
    made, with the output of the assumption files held against a reference;
    the test that holds the tables of `model/README.md` against the library
-   and the proofs, which the earlier compiler had
-   (`lus_cli/tests/lus_cli/model.rs`); the litmus tests of the stronger
+   and the proofs; the litmus tests of the stronger
    `SeqCst` in `model/litmus/` with what `herd7` answers, and the cases
    of an update in place and of IRIW; the copy of gpfsl kept as a fork in
    git, since gpfsl has moved on the lines the copy changed. The backend
@@ -371,162 +367,3 @@ built yet, and what is open.
 - The search chooses a candidate by its address for a list of formers of the
   library (`tokens.md`). A loop's choice of the token that comes back is
   general; the search's could be the same.
-
-## Sources read
-
-- How other provers split kernel and elaborator (Rocq, Lean 2 to 4, HOL
-  Light, Isabelle, Matita, Andromeda): Board file `f_2omoytux5l`.
-- Unknowns and unification. Read at the source: smalltt, `README.md`
-  (metas as closed functions over the scope, "linear in the size of the
-  local scope"; the three states of unification; a solution quoted with no
-  definition unfolded); Lean 4, `src/Lean/MetavarContext.lean`, the module
-  comment and `MetavarDecl` (an unknown with its local context, `?m := ?n
-  xs` where a binder is abstracted); the earlier compiler's
-  `lus_core/src/meta.rs` (an unknown that refers to a shared scope).
-  Recalled, not read: Nanevski, Pfenning and Pientka, "Contextual modal
-  type theory", 2008; Abel and Pientka, "Higher-order dynamic pattern
-  unification", TLCA 2011; Gundry and McBride, "A tutorial implementation
-  of dynamic pattern unification"; Agda's constraints and blockers; Rocq's
-  `evar_map`; Mokhov, Mitchell and Peyton Jones, "Build systems à la
-  carte"; salsa and rustc's queries.
-- Universe levels. Read at the source: Rocq `kernel/loop_checking.ml`
-  and `.mli` on the branch of PR #22721 (the model of values, the forward
-  inference of `check_canset`, `entails`, the elimination of
-  `eliminate_can`), the text of PR #22721 and #22571, and
-  `dev/doc/universes.md` (minimization by variance); Lean 4
-  `src/kernel/level.cpp` (`is_geq`, `normalize`) and `type_checker.cpp`
-  (`infer_constant`, the levels of two constants in
-  `lazy_delta_reduction_step`); the earlier compiler's
-  `docs/scratchpad/levels/README.md` on `levels/lazy` and
-  `scale/math_corpus.py` on `bench/scale`. Abstract only: Bezem and
-  Coquand, "Loop-checking and the uniform word problem for
-  join-semilattices with an inflationary endomorphism", TCS 2022; Sozeau
-  and Bezem, "Algebraic Universes and Variances For All", TYPES 2025.
-  Recalled, not read: Harper and Pollack, "Type checking with universes",
-  1991; Sozeau and Tabareau, "Universe polymorphism in Coq", ITP 2014;
-  Cotton and Maler, "Fast and flexible difference constraint propagation
-  for DPLL(T)", SAT 2006; Cormen, Leiserson, Rivest and Stein, section
-  24.4 (a feasible potential shows no negative cycle); Bender, Fineman,
-  Gilbert and Tarjan on incremental cycle detection; Agda's level
-  solver.
-- Inductive types and `match`. Read at the source: the earlier
-  compiler's `lus_core/index_unify.rs` and the heads of
-  `lus_kernel/matching.rs` and `positivity.rs` (a trace of the steps
-  that the kernel replays, and the same logic twice); Lean 4
-  `src/kernel/inductive.cpp` (`is_valid_ind_app`, no type being declared
-  in an index, issue #2125); Agda `TypeChecking/Telescope.hs`
-  (`instantiateTelescope`: a variable is not solved with a term whose
-  variables depend on it). Read by sessions #862 and #863, whose reports
-  hold the places: Cockx, Devriese and Piessens, "Unifiers as
-  equivalences", ICFP 2016; Cockx and Abel, "Elaborating dependent
-  (co)pattern matching", ICFP 2018; Cockx's thesis, chapters 2 and 3;
-  Agda `Rules/LHS/Unify.hs` and `Positivity.hs`; Lean 4
-  `Meta/Match/Match.lean` and the PRs #8037, #9951, #10823 on what a
-  `match` compiled to `casesOn` costs; Rocq `kernel/typeops.ml`,
-  `indtypes.ml` and `dev/doc/case-repr.md`; the Equations paper, ICFP
-  2019; Maranget, "Compiling pattern matching to good decision trees",
-  2008, and "Warnings for pattern matching", 2007;
-  `rustc_pattern_analysis`. Recalled, not read: Goguen, McBride and
-  McKinna, "Eliminating dependent pattern matching", 2006; Dybjer,
-  "Inductive families", 1994.
-- Termination. Read, each through a fetch that quotes it: Agda
-  `TypeChecking/Reduce.hs`, `unfoldDefinitionStep` (a function whose
-  termination is not confirmed unfolds: the guard is commented out; one
-  that failed the check does not); Lean 4
-  `Elab/PreDefinition/WF/GuessLex.lean` (one measure for each function of
-  a cycle, the combinations bounded at 32, a rank for each function, the
-  greedy choice of a column); Rocq `kernel/inductive.ml` (the size a
-  variable has, a nested `fix` given a strict argument, reduction inside
-  the guard). Read: the head of the earlier compiler's
-  `lus_kernel/ending.rs`, and Board file `f_tbycm6t13a`, points 2, 5 and
-  10. Abstract only: C. S. Lee, "Program termination analysis in
-  polynomial time", GPCE 2002 (graphs where an argument comes from one
-  parameter at most). Recalled, not read: Lee, Jones and Ben-Amram, "The
-  size-change principle for program termination", POPL 2001; Bulwahn,
-  Krauss and Nipkow, "Finding lexicographic orders for termination
-  proofs in Isabelle/HOL", TPHOLs 2007; Abel and Altenkirch's `foetus`
-  and Abel's sized types; Ben-Amram and Codish on SCNP, TACAS 2008;
-  Dafny's and F*'s `decreases`; Tarjan 1972; the Rocq guard and
-  propositional extensionality.
-- A loop's carried tokens. Read at the source: Verus
-  `source/vir/src/sst_to_air.rs` (a loop havocs its modified variables and
-  assumes only their type invariants; `loop_isolation` keeps the loop's
-  query apart from the function's) and its guide on `while`; Rondon,
-  Kawaguchi and Jhala, "Liquid Types", PLDI 2008 (templates from the shape
-  of the types, a least fixpoint that only weakens, the same answer in any
-  order); Balabonski, Pottier and Protzenko, "The Design and Formalization
-  of Mezzo", TOPLAS 2016, section on the join (no principal join with
-  tokens used once; a heuristic choice and a warning; no loops, only
-  annotated tail recursion); RFC 2094 (NLL: lifetimes grow by fixed-point
-  iteration, types at a loop head are fixed); Cerna and Kutsia,
-  "Anti-unification and generalization: a survey", IJCAI 2023, arXiv
-  2302.00277 (first-order lgg unique, Plotkin and Reynolds 1970, Huet 1976;
-  modulo A, U, AU finitary; modulo beta and eta nullary; Pfenning 1991 for
-  patterns in the calculus of constructions). Recalled, not read: Flanagan
-  and Leino, "Houdini", FME 2001 (drop candidates until inductive), the
-  source of following a written variable; Bourdoncle, "Efficient chaotic
-  iteration strategies with widenings", 1993 (an inner component kept
-  between rounds of the outer one), the source of the cost of nested loops.
-- Conversion and equality. Read by sessions #866 and #867, whose
-  reports hold the places and the quotes, and by no one else: Pujet and
-  Tabareau, "Observational equality: now for good", POPL 2022 (the rules
-  of `cast` and of the equality by the head of a type, a `cast` between
-  two heads as a neutral, quotients); "Impredicative observational
-  equality", POPL 2023; "Observational Equality Meets CIC", TOPLAS 2025
-  (cast on reflexivity as a rule of conversion, fording of indices, what
-  the proofs cover); Abel and Coquand, "Failure of normalization in
-  impredicative type theory with proof-irrelevant propositional
-  equality", LMCS 2020; Gilbert, Cockx, Sozeau and Tabareau, "Definitional
-  proof-irrelevance without K", POPL 2019 (which propositions are taken
-  apart into data, marks against inferring a type); Altenkirch, McBride
-  and Swierstra, "Observational equality, now!", 2007; Lean 4
-  `src/kernel/type_checker.cpp` (`is_def_eq_proof_irrel` before any
-  reduction since PR #15103, `is_def_eq_unit_like`, `try_eta_struct`) and
-  `quot.cpp`; Rocq `kernel/conversion.ml`, `cClosure.ml` and
-  `relevanceops.ml` (a mark read at the head, `FIrrelevant`,
-  `case_inversion`), and the observational branch (cast on reflexivity by
-  a rule that calls conversion); Agda `TypeChecking/Conversion.hs`. Read
-  at the source: the heads of the earlier compiler's `lus_kernel/conv.rs`
-  and `equality.rs`, and its review, Board file `f_qguakz4i0q`.
-- Modules. Read at the source: the earlier compiler's
-  `lus_elab/graph.rs` (the graph read again to a fixpoint, since a
-  pattern on a module hid a root only where its entry stood), its
-  `tests/modules`, and `docs/rationale.md`, 2.9 and what it says of
-  private constructors. Read, each through a fetch that quotes it: Zig
-  `src/Zcu.zig` and `src/InternPool.zig` (`Namespace` as two maps of
-  declarations by name; the dependencies of incremental compilation,
-  `namespace_name`: "the (non-)existence of some name in a namespace");
-  `rustc_resolve` `lib.rs` and `ident.rs` (ribs; the tables of another
-  crate "not populated until accessed"; `visit_scopes`, with the
-  standard prelude a module looked in last); OCaml
-  `typing/persistent_env.ml` (an interface read at the first lookup of
-  its name, digests of the interfaces imported); Lean 4
-  `PrivateName.lean` and `ConstMap.lean` (private names mangled with
-  their module, imported constants in per-file tries); Agda's manual,
-  "Rewriting" (rules imported transitively, for subject reduction),
-  `Interaction/Imports.hs` and PR #7934. Summary only: Rocq's manual on
-  rewrite rules and modules; Lean's `finalizeImport`. Recalled, not
-  read: Rossberg, "1ML", ICFP 2015; Mokhov, Mitchell and Peyton Jones,
-  "Build systems à la carte"; Rust's orphan rule; Tarjan 1972.
-- Rules of computation. Read at the source: the earlier compiler's
-  `lus_kernel/rewrite.rs`, `lus_core/rewrite.rs`, `lus_elab/rewrite.rs`
-  and its rationale (one split of one parameter; overlaps refused; a
-  left side that holds its own head not asked); Lean 4
-  `Meta/DiscrTree/Main.lean` (the arity on each key, the edge of a
-  variable always tried, children in a sorted array); Dedukti
-  `kernel/dtree.mli` (a tree of switches on the stack of arguments).
-  Read, each through a fetch that quotes it: Agda's manual, "Rewriting"
-  (a rule fires only on a term otherwise neutral; confluence by the
-  triangle property; termination not checked; the rules of a module
-  imported with it); Rocq's manual, "User-defined rewrite rules"
-  (neither confluence nor termination checked; type preservation left
-  to the user). Abstract only: Blanqui, "Type safety of rewrite rules in
-  dependent types", FSCD 2020. Recalled, not read: Cockx, Tabareau and
-  Winterhalter, "The taming of the rew", POPL 2021; Knuth and Bendix
-  1970; Newman 1942; Dershowitz, "Orderings for term-rewriting
-  systems", 1982; CeTA; Robinson 1965; Bagwell, "Ideal hash trees",
-  2001; Maranget 2008.
-- Prompting Claude Fable 5.2:
-  https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2
-- The components of agent memory:
-  https://www.anthropic.com/research/components-of-agent-memory

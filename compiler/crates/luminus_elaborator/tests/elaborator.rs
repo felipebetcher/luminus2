@@ -714,9 +714,8 @@ fn a_nest_of_function_types_costs_its_levels() {
     }
 }
 
-/// The families of the earlier repository's `scale/math_corpus.py`, in
-/// the language of today and without what later phases read (equality,
-/// modules): each is a program of a size `n`.
+/// Families of programs shaped like mathematics, without what later
+/// phases read (equality, modules): each is a program of a size `n`.
 fn family(name: &str, n: usize) -> String {
     let mut text = String::from(STRUCTURES);
     let mut line = |written: String| {

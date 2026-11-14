@@ -12,8 +12,7 @@
 //!
 //! **The certificate** is the language of Coq's Micromega (`ZArithProof`
 //! of `ZMicromega.v`: a Farkas combination, a cut, a split) cut to the
-//! integer sort, with the numbering of facts of the earlier compiler. It
-//! is a tree written in preorder: a branch is a run of steps that each
+//! integer sort. It is a tree written in preorder: a branch is a run of steps that each
 //! derive a fact from facts in hand, and ends at a fact with no unknown
 //! and a constant below zero, or at a step that splits into two branches,
 //! which follow it one after the other. A fact is named as a fact of the

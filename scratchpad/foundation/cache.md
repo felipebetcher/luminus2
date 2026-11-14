@@ -1,11 +1,9 @@
-# The cache: what was said and measured
+# The cache: what was asked
 
-What the user asked of the cache and what the earlier compiler taught, for
-the phases that hold terms (block 1) and that build the cache (block 7).
-Everything here is a hypothesis to weigh: the user gave each idea as a
-direction to research and test, not as a decision, and every measure was
-taken on the earlier compiler (`/Users/me/dev/luminus`, `std/` and the
-examples). Measure again before relying on one.
+What the user asked of the cache, and a design drawn from it, for the
+phases that build the cache (block 7). Everything here is a hypothesis to
+weigh: the user gave each idea as a direction to research and test, not
+as a decision.
 
 ## What the user asked
 
@@ -76,31 +74,8 @@ scope and not used is left out.
 - **Orchestration.** The user named "the orchestrator" and "the kernel in
   parallel": one place that orders the work of a run (read, elaborate a
   block, look a record up, hand the block to the kernel on its thread, take
-  its verdict). No design of it was written down. In the earlier compiler
-  the kernel's thread read as final a signature that held things declared
-  ahead, and its answer was dropped; what of a block is final when it is
-  handed over has to be stated.
-
-## What was measured on the earlier compiler
-
-| Idea | Result |
-|---|---|
-| A decision decided again with only the facts its proof used | 5,266 of 5,269 proved, in 43% of the time; the costliest from 197 ms to 12 ms. A hole had 19.2 facts in scope on average and used 1.86 |
-| The same goal with the same used facts repeats within a run | 52% of the arithmetic decisions, 27% of their time |
-| A proof from another place of the code, where its facts are in scope | not shown: a test on text found 16.5%, since a certificate names readings and derived facts, not the hypotheses as written |
-| Nodes of terms that repeat | 25.6% with levels by their id, 63.9% with levels numbered again, 74.2% with variables numbered again too. The earlier store counted the place in the source as part of a term, so one structure written twice was two terms |
-| A hash that ignores names on every node, in place of sharing | 1.26 s and 8.3 map entries a node on that store; it was kept for the root of a question only |
-| A local renamed with nothing done again | has a hole: a local's name is often a label too (a bare name in a call, a pattern that binds by the name of a field) |
-| A Bloom filter before the store on disk | saved 15 ms of 28 s; as a record of "no value" it is unsound |
-| Kernel typing | 2.54 M calls, 73% on a term typed before; 44% on closed terms |
-| A key that hashes everything reachable (Merkle identity per block) | editing the body of one lemma did 2,937 of 2,942 blocks again, since every proof is transparent to conversion |
-| The first cache (reads and early cutoff) | filling it cost 25% to 46% more than no cache; a leaf edit 0.29 s against 5.9 s; it held 12 thousand lines; editing a proof that many unfold cost almost a whole check |
-
-Written at the time: Board files `f_ot9hwoyeae` (the study),
-`f_eq6h0bgw8w` and `f_5etwlyzddn` (the proposals), `f_jje1w8wh2w` (a
-survey of rustc, salsa, Lean, Rocq, Agda, Bazel, Buck2, Nix, Unison), and
-`docs/scratchpad/cache/` of the earlier repository (`design.md`,
-`prototype.md`, `ceiling.md`).
+  its verdict). What of a block is final when it is handed over has to
+  be stated.
 
 ## What this asks of how a term is held
 
