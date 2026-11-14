@@ -73,8 +73,13 @@ The report is read by someone who saw none of your work: what exists
 now, what you decided and why, what the plan has to change, and the
 defects you met with what in the structure let them be written.
 
-- In the cloud the machine is yours. On the Mac other work runs beside
-  you, so run one build or test at a time there. `cargo` is in
-  `~/.cargo/bin`.
+- In the cloud the machine is yours: 4 cores. A build from nothing takes
+  about a minute, `compiler/check.sh` about 3 and the closing run about 9,
+  so run those in the background; a command waited on in place stops at
+  10 minutes. There is no `/usr/bin/time`: time a step with `date`. A
+  session there pushes only the branch it was given, which may carry a
+  suffix after `unit/N`: push that one and name it in the report.
+- On the Mac other work runs beside you, so run one build or test at a
+  time there. `cargo` is in `~/.cargo/bin`.
 - Research goes to in-process agents, not to other sessions: a session
   that starts sessions of its own pays two hand-offs for one question.
