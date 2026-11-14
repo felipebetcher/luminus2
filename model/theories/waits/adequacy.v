@@ -134,7 +134,7 @@ Proof.
   simpl. iSplitL "HAσ Htime Hproph Hexp Hth Hlv Hst Hac Hob".
   { iSplitL "HAσ Htime Hproph Hexp".
     { rewrite /hist_interp /=. by iFrame "HAσ Htime HInv Hproph Hexp". }
-    rewrite /waits_interp /=. iFrame. }
+    rewrite /waits_interp /=. iFrame. iPureIntro. constructor. }
   iSplitL "Hth0".
   { iSplitL; [|done]. iApply (Hwp WAITSG). rewrite /c0 /=.
     iDestruct (big_sepM_insert with "Hth0") as "[$ _]". by rewrite lookup_empty. }
