@@ -33,9 +33,9 @@
 //! constructors are found when it has its last one, in place, and what
 //! branched on one waited for it (`Check::kinds_owed`).
 //!
-//! A top-level declaration of a file whose `Header` says it knows (a module
-//! of the root `std`) that has the name and the shape of a name the rules
-//! know is stated so in its block (`state_known`), and each member whose
+//! A declaration that plays a role a rule of the kernel reads
+//! (`#[role(name)]`) is stated so in its block, and a shape the rule does
+//! not read is LUS1015 at the attribute (`state_known`). Each member whose
 //! type has a proposition for its result is stated to give a proof at any
 //! arguments (`state_proofs`).
 //!
@@ -156,8 +156,8 @@ pub fn elaborate<'s>(
             crate::termination::bodies_written(&mut check, &bodies, mentions);
             // A definition the rules know is checked by its body, which
             // unfolds once its cycle is closed.
-            for (name, member) in check.run_mut().logs.known_owed.take() {
-                state_known(&mut check, name, Some(member));
+            for (role, member) in check.run_mut().logs.known_owed.take() {
+                whole &= state_known(&mut check, Some(role), Some(member)).is_ok();
             }
         } else {
             check.run_mut().logs.known_owed.clear();
@@ -701,9 +701,9 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 crate::crossing::declared(check, name, symbol, unmarked, *type_, variadic)?;
             }
             let member = member.map(|(member, _)| member);
-            state_known(check, written, member);
+            let declared = declared.and_then(|_| state_known(check, attributes.role, member));
             exports.push(export(written, public, member));
-            untyped(check, written, declared.map(|_| ()))
+            untyped(check, written, declared)
         }
         StatementForm::Definition {
             attributes,
@@ -795,9 +795,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     None,
                 );
                 let member = check.run().of_statement.self_type;
-                if outcome.is_ok() {
-                    state_known(check, written, member);
-                }
+                let outcome = outcome.and_then(|()| state_known(check, attributes.role, member));
                 check.run_mut().own.insert(
                     written,
                     Own {
@@ -814,8 +812,8 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 .and_then(|declared| {
                     crate::attributes::placed(check, &attributes, &declared).map(|_| ())
                 });
-            if let (Ok(()), Some(member)) = (&outcome, member) {
-                check.run_mut().logs.known_owed.push((written, member));
+            if let (Ok(()), Some(member), Some(role)) = (&outcome, member, attributes.role) {
+                check.run_mut().logs.known_owed.push((role, member));
             }
             if let (Err(_), Some(member)) = (&outcome, member) {
                 // It keeps its declared type, and is assumed.
@@ -1027,22 +1025,25 @@ fn fraction_of(name: Name) -> Name {
     }
 }
 
-/// States that a member is a name the rules know, where the file is
-/// the prelude and the member has the name and the shape of one
-/// (`luminus_kernel`, `known.rs`). A member of another shape, and the
-/// same name in any other file, is a type as any other.
-fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
-    let Some(member) = member.filter(|_| check.run().names.header.knows) else {
-        return;
+/// States what the rules know of a member that plays a role
+/// (`#[role(name)]`, `language/library.md`, Roles), where its role is one
+/// a rule of the kernel reads (`luminus_kernel`, `known.rs`), and checks
+/// the shape: a shape the rule does not read is LUS1015 at the attribute,
+/// and a role it names beside itself that the run does not have is
+/// LUS1004 there.
+fn state_known(check: &mut Ck<'_>, role: Option<(Name, Node)>, member: Option<Member>) -> Elab<()> {
+    let (Some((name, node)), Some(member)) = (role, member) else {
+        return Ok(());
     };
-    let Some(name) = Name::of_spelling(name) else {
-        return;
-    };
-    // A name the member names beside itself: of the file, or of a
-    // module of the library always in scope, whatever it exports.
+    // A role the member names beside itself, where the run has it.
+    let mut missing = None;
     let mut companion = |name: Name| {
         let run = check.run_mut();
-        let (block, member) = run.library_member(name, None)?;
+        let found = run.library_member(name, None);
+        if found.is_none() {
+            missing.get_or_insert(name);
+        }
+        let (block, member) = found?;
         Some(run.import(block, member))
     };
     let interpreted = |function, number: Option<luminus_terms::Target>| {
@@ -1445,13 +1446,31 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Exited
         | Name::Result => None,
     };
+    if let Some(missing) = missing {
+        return Err(check.run_mut().error(
+            Code::UnknownName,
+            at_node(node),
+            Message::new(
+                "the role `{role}` reads the role `{missing}` beside it, which no declaration of this run plays",
+            )
+            .with("role", Named::Text(name.spelling().to_owned()))
+            .with("missing", Named::Text(missing.spelling().to_owned())),
+        ));
+    }
     if known.is_none() {
-        return;
+        return Ok(());
     }
     check.run_mut().writer.state_known(member, known);
     if check.stated_known(member).is_err() {
         check.run_mut().writer.state_known(member, None);
+        return Err(check.run_mut().error(
+            Code::AttributeDoesNotFit,
+            at_node(node),
+            Message::new("this declaration does not have the shape the role `{role}` is read by")
+                .with("role", Named::Text(name.spelling().to_owned())),
+        ));
     }
+    Ok(())
 }
 
 /// Lists a definition that failed for a name with no type as not checked.

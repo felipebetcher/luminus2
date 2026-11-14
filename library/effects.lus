@@ -29,6 +29,7 @@ public Text = std.memory.Text;
 // An event of the trace. `Put` is a line `puts` wrote to standard output,
 // `Read` and `Wrote` the bytes a call moved through a descriptor, `Spawned`
 // the start of a thread, and `Joined` its end, with what it did.
+#[role(Event)]
 public Event = ghost type {
     public Read(descriptor: i32, bytes: List(u8)),
     public Wrote(descriptor: i32, bytes: List(u8)),
@@ -37,6 +38,7 @@ public Event = ghost type {
     public Joined(did: List(Self)),
 };
 
+#[role(Effects)]
 public external Effects: function (done: List(Event)) -> tracked Type;
 
 // Reads the string through an access of any part, which it gives back. For a
@@ -116,6 +118,7 @@ public external Blocking: tracked Type;
 // tokens in scope at its end are not an error (lang.md 2.6). No cleanup runs:
 // the process is gone.
 
+#[role(Exited)]
 public Exited = tracked type { };
 
 public external exit: function (done: List(Event) = _, effects: Effects(done) = _, status: u64) -> Exited;

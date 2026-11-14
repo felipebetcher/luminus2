@@ -1,12 +1,16 @@
 // A prelude of the program's own: its `public` names are bare in every
 // other file, and it has no name bare itself.
 
+#[role(Unit)]
 public Unit = proposition type { public () };
+#[role(Empty)]
 public Empty = proposition type { };
+#[role(Equal)]
 public Equal = proposition type (T: Type = _, left: T, right: T) {
     public Reflexivity: Self(left, left),
 };
 
+#[role(Natural)]
 public Natural = type {
     public Zero,
     public Successor(predecessor: Self),

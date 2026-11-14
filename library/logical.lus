@@ -56,6 +56,7 @@ public Algebra = ghost type (M: ghost Type) {
 // Own(algebra, name, value) is a token: its holder holds `value` of the ghost
 // state `name`. It does not depend on what a thread has seen (lang.md 3.8).
 
+#[role(Own)]
 public external Own: function (M: ghost Type = _, algebra: Algebra(M), name: Name, value: M) -> tracked Type;
 
 // A new ghost state, from a value that is valid.

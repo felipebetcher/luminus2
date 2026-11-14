@@ -42,7 +42,9 @@
 
 // ---- The types -------------------------------------------------------------
 
+#[role(Sign)]
 public Sign = ghost type { public Unsigned, public Signed };
+#[role(Width)]
 public Width = ghost type { public Bits8, public Bits16, public Bits32, public Bits64 };
 
 // The number of bits of a width.
@@ -58,6 +60,7 @@ public bits = function (width: Width) -> Natural {
 // The type of a sign and a width: a layout of the backend's table, of as many
 // bits as the width. It is one declared former, so unification finds a sign
 // and a width from the type of a value, as it finds the T of a Pointer(T).
+#[role(FixedInteger)]
 public external FixedInteger: function (sign: Sign, width: Width) -> free Type;
 
 public u8 = FixedInteger(.Unsigned, .Bits8);
@@ -75,11 +78,14 @@ public i64 = FixedInteger(.Signed, .Bits64);
 // On a literal each reduces to that literal. The sign and the width of each
 // are found from the type of `x`.
 
+#[role(natural)]
 public external natural: function (width: Width = _, x: FixedInteger(.Unsigned, width)) -> Natural;
+#[role(integer)]
 public external integer: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> Integer;
 
 // On an unsigned type the two are one number. Decided arithmetic states it of
 // each integer(x) of an unsigned `x` it reads (lang.md 3.1).
+#[role(integer_natural)]
 public external integer_natural: function (width: Width = _, x: FixedInteger(.Unsigned, width))
     -> integer(x) == .NonNegative(x);
 
@@ -111,9 +117,11 @@ public range_high = function (sign: Sign, width: Width) -> Integer {
 // The bounds of each type, at either sign. pow2 at a closed width is a closed
 // number, and decided arithmetic states these of every integer(x) of a signed
 // type it reads (lang.md 3.1).
+#[role(integer_range_low)]
 public external integer_range_low: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
     -> range_low(sign, width) <= x;
 
+#[role(integer_range_high)]
 public external integer_range_high: function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width))
     -> x < range_high(sign, width);
 
@@ -140,6 +148,7 @@ sum_with_one_is_successor = function (n: Natural = _) -> n + 1 == Natural.Succes
 // The bound of an unsigned type, which decided arithmetic reads off natural(x)
 // (lang.md 3.1): integer_range_high read through integer_natural, a term with no hole, so
 // that no goal of 3.1 stands under the bound it states.
+#[role(unsigned_value_is_below_power_of_two)]
 public unsigned_value_is_below_power_of_two = function (width: Width = _, x: FixedInteger(.Unsigned, width))
     -> x < power_of_two(bits(width)) {
     below = cast(
@@ -166,6 +175,7 @@ public equal_naturals_give_equal_unsigned = function (
 // numbers: a hole reads Not(Not(Eq(a, b))) as "the numbers are equal"
 // (lang.md 3.1). Neither has a hole: a hole would read the lemma's own
 // premise by the lemma.
+#[role(not_differing_unsigned_are_equal_naturals)]
 public not_differing_unsigned_are_equal_naturals = function (
     width: Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -180,6 +190,7 @@ public not_differing_unsigned_are_equal_naturals = function (
     }
 };
 
+#[role(not_differing_values_are_equal_integers)]
 public not_differing_values_are_equal_integers = function (
     sign: Sign = _,
     width: Width = _,
@@ -198,6 +209,7 @@ public not_differing_values_are_equal_integers = function (
 // The hypotheses the checker makes of two values of a fixed integer type
 // (proofs.md, Hypotheses the checker makes): two that differ are of two
 // numbers, resting on integer_injective, and two that are equal of one.
+#[role(differing_unsigned_have_differing_naturals)]
 public differing_unsigned_have_differing_naturals = function (
     width: Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -207,6 +219,7 @@ public differing_unsigned_have_differing_naturals = function (
     function (same) { differ(equal_naturals_give_equal_unsigned(a, b, same)) }
 };
 
+#[role(differing_values_have_differing_integers)]
 public differing_values_have_differing_integers = function (
     sign: Sign = _,
     width: Width = _,
@@ -217,6 +230,7 @@ public differing_values_have_differing_integers = function (
     function (same) { differ(integer_injective(same)) }
 };
 
+#[role(equal_unsigned_have_equal_naturals)]
 public equal_unsigned_have_equal_naturals = function (
     width: Width = _,
     a: FixedInteger(.Unsigned, width),
@@ -226,6 +240,7 @@ public equal_unsigned_have_equal_naturals = function (
     congruence(function (x) { natural(x) }, same)
 };
 
+#[role(equal_values_have_equal_integers)]
 public equal_values_have_equal_integers = function (
     sign: Sign = _,
     width: Width = _,
@@ -347,6 +362,7 @@ public Misses = function (
 };
 
 // The order of two integers of one type: `a < b`, and `a <= b`.
+#[role(FixedIntegerLess)]
 FixedIntegerLess = function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width))
     -> proposition Type {
     match sign {
@@ -355,6 +371,7 @@ FixedIntegerLess = function (sign: Sign = _, width: Width = _, a: FixedInteger(s
     }
 };
 
+#[role(FixedIntegerLessOrEqual)]
 FixedIntegerLessOrEqual = function (sign: Sign = _, width: Width = _, a: FixedInteger(sign, width), b: FixedInteger(sign, width))
     -> proposition Type {
     match sign {
@@ -451,6 +468,7 @@ public ShiftedRight = function (
 // ---- The operators ---------------------------------------------------------
 
 // a + b, given that it fits.
+#[role(fixed_integer_sum)]
 public external fixed_integer_sum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -461,6 +479,7 @@ public external fixed_integer_sum: function (
 ) -> (sum: FixedInteger(sign, width), same: Is(.Sum, sum, a, b));
 
 // a - b, given that it fits: on an unsigned type, that b is not above a.
+#[role(fixed_integer_difference)]
 public external fixed_integer_difference: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -473,6 +492,7 @@ public external fixed_integer_difference: function (
 // a * b, given that it fits. A product of two values that are not closed is an
 // atom to a hole: it takes a proof in scope that bounds it, or the program
 // calls mul_checked.
+#[role(fixed_integer_product)]
 public external fixed_integer_product: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -484,6 +504,7 @@ public external fixed_integer_product: function (
 
 // a / b and a % b. On a signed type the quotient is rounded towards zero and
 // the remainder has the sign of `a`.
+#[role(fixed_integer_quotient)]
 public external fixed_integer_quotient: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -493,6 +514,7 @@ public external fixed_integer_quotient: function (
     divides: Divides(a, b),
 ) -> (quotient: FixedInteger(sign, width), same: Is(.Quotient, quotient, a, b));
 
+#[role(fixed_integer_remainder)]
 public external fixed_integer_remainder: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -562,6 +584,7 @@ public external shift_right: function (
 // One comparison. The proof or the refutation is free: Dec is a tag. `a > b`
 // is `less` of `b` and `a`, and `a >= b` is `less_or_equal` of them: the operands are
 // bound in the order they are written before the comparison (lang.md 2.12).
+#[role(decide_fixed_integer_less)]
 public external decide_fixed_integer_less: function (
     sign: constant Sign,
     width: constant Width,
@@ -569,6 +592,7 @@ public external decide_fixed_integer_less: function (
     b: FixedInteger(sign, width),
 ) -> Decision(a < b);
 
+#[role(decide_fixed_integer_less_or_equal)]
 public external decide_fixed_integer_less_or_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -576,6 +600,7 @@ public external decide_fixed_integer_less_or_equal: function (
     b: FixedInteger(sign, width),
 ) -> Decision(a <= b);
 
+#[role(decide_fixed_integer_equal)]
 public external decide_fixed_integer_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -583,6 +608,7 @@ public external decide_fixed_integer_equal: function (
     b: FixedInteger(sign, width),
 ) -> Decision(a == b);
 
+#[role(decide_fixed_integer_not_equal)]
 public external decide_fixed_integer_not_equal: function (
     sign: constant Sign,
     width: constant Width,
@@ -770,6 +796,7 @@ public external reverse_bits: function (sign: constant Sign = _, width: constant
     same: pattern(result) == reverse_digits(1, bits(width), pattern(a)),
 );
 
+#[role(fixed_integer_minimum)]
 external fixed_integer_minimum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -777,6 +804,7 @@ external fixed_integer_minimum: function (
     b: FixedInteger(sign, width),
 ) -> (minimum: FixedInteger(sign, width), same: Minimum(minimum, a, b));
 
+#[role(fixed_integer_maximum)]
 external fixed_integer_maximum: function (
     sign: constant Sign = _,
     width: constant Width = _,
@@ -1020,6 +1048,7 @@ decide_order_of_fixed_integer = function (
 
 // The order and the decidable order write the same `Order`, so that the
 // claims of `decide` are those of the order inside it as written.
+#[role(order_of_fixed_integer)]
 public order_of_fixed_integer = function (sign: constant Sign = _, width: constant Width = _) -> Order(FixedInteger(sign, width)) {
     .(
         Less,
@@ -1032,6 +1061,7 @@ public order_of_fixed_integer = function (sign: constant Sign = _, width: consta
     )
 };
 
+#[role(decidable_order_of_fixed_integer)]
 public decidable_order_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> DecidableOrder(FixedInteger(sign, width)) {
     .(
@@ -1048,11 +1078,13 @@ public decidable_order_of_fixed_integer = function (sign: constant Sign, width: 
     )
 };
 
+#[role(decidable_equality_of_fixed_integer)]
 public decidable_equality_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> DecidableEquality(FixedInteger(sign, width)) {
     .(decide = function (a, b) { a == b })
 };
 
+#[role(addition_of_fixed_integer)]
 public addition_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Addition(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (fits: Fits(.Sum, a, b), under: Under(.Sum, a, b)) },
@@ -1060,6 +1092,7 @@ public addition_of_fixed_integer = function (sign: constant Sign, width: constan
     )
 };
 
+#[role(subtraction_of_fixed_integer)]
 public subtraction_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Subtraction(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (fits: Fits(.Difference, a, b), under: Under(.Difference, a, b)) },
@@ -1067,6 +1100,7 @@ public subtraction_of_fixed_integer = function (sign: constant Sign, width: cons
     )
 };
 
+#[role(multiplication_of_fixed_integer)]
 public multiplication_of_fixed_integer = function (sign: constant Sign, width: constant Width)
     -> Multiplication(FixedInteger(sign, width)) {
     .(
@@ -1100,6 +1134,7 @@ exact_remainder = function (
     fixed_integer_remainder(a, b, not_zero = nonzero, divides).remainder
 };
 
+#[role(division_of_fixed_integer)]
 public division_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Division(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },
@@ -1107,6 +1142,7 @@ public division_of_fixed_integer = function (sign: constant Sign, width: constan
     )
 };
 
+#[role(remainder_of_fixed_integer)]
 public remainder_of_fixed_integer = function (sign: constant Sign, width: constant Width) -> Remainder(FixedInteger(sign, width)) {
     .(
         Owes = function (a, b) { (nonzero: NotZero(b), divides: Divides(a, b)) },

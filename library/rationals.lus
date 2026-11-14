@@ -21,6 +21,7 @@
 
 // ---- The type --------------------------------------------------------------
 
+#[role(Rational)]
 public Rational = ghost type {
     public Zero,
     public Positive(part: Part),
@@ -29,6 +30,7 @@ public Rational = ghost type {
 
 // The numerator and the denominator, in lowest terms: the sign is on the
 // numerator, and zero is 0 over 1.
+#[role(rational_top)]
 public rational_top = function (x: Rational) -> Integer {
     match x {
         .Zero { 0 }
@@ -37,6 +39,7 @@ public rational_top = function (x: Rational) -> Integer {
     }
 };
 
+#[role(rational_bottom)]
 public rational_bottom = function (x: Rational) -> Natural {
     match x {
         .Zero { 1 }
@@ -46,6 +49,7 @@ public rational_bottom = function (x: Rational) -> Natural {
 };
 
 // top / bottom in its one spelling, for a bottom above zero.
+#[role(rational_fraction)]
 public rational_fraction = function (top: Integer, bottom: Natural) -> Rational {
     match top {
         .NonNegative(n) {
@@ -64,6 +68,7 @@ public rational_of_integer = function (n: Integer) -> Rational {
 
 // ---- Arithmetic ------------------------------------------------------------
 
+#[role(rational_negation)]
 public rational_negation = function (x: Rational) -> Rational {
     match x {
         .Zero { .Zero }
@@ -80,6 +85,7 @@ public rational_absolute = function (x: Rational) -> Rational {
     }
 };
 
+#[role(rational_sum)]
 public rational_sum = function (x: Rational, y: Rational) -> Rational {
     rational_fraction(
         rational_top(x) * .NonNegative(rational_bottom(y)) + rational_top(y) * .NonNegative(rational_bottom(x)),
@@ -87,15 +93,18 @@ public rational_sum = function (x: Rational, y: Rational) -> Rational {
     )
 };
 
+#[role(rational_difference)]
 public rational_difference = function (x: Rational, y: Rational) -> Rational {
     rational_sum(x, rational_negation(y))
 };
 
+#[role(rational_product)]
 public rational_product = function (x: Rational, y: Rational) -> Rational {
     rational_fraction(rational_top(x) * rational_top(y), rational_bottom(x) * rational_bottom(y))
 };
 
 // 1 / x, and 0 at zero, as `natural_total_quotient` of the prelude is 0 at a divisor of zero.
+#[role(rational_inverse)]
 public rational_inverse = function (x: Rational) -> Rational {
     match x {
         .Zero { .Zero }
@@ -110,6 +119,7 @@ public rational_quotient = function (x: Rational, y: Rational) -> Rational {
 };
 
 // x / y, exact, for y not zero: `x / y` (lang.md 2.12).
+#[role(rational_divided)]
 public rational_divided = function (x: Rational, y: Rational, nonzero: y != .Zero = _) -> Rational {
     rational_product(x, rational_inverse(y))
 };
@@ -121,9 +131,13 @@ public rational = function (a: Integer) -> Rational {
 };
 
 // The instances the table gives a rational (lang.md 2.12).
+#[role(addition_of_rational)]
 public addition_of_rational: Addition(Rational) = .(sum = function (a, b) { rational_sum(a, b) });
+#[role(subtraction_of_rational)]
 public subtraction_of_rational: Subtraction(Rational) = .(difference = function (a, b) { rational_difference(a, b) });
+#[role(multiplication_of_rational)]
 public multiplication_of_rational: Multiplication(Rational) = .(product = function (a, b) { rational_product(a, b) });
+#[role(division_of_rational)]
 public division_of_rational: Division(Rational) = .(
     Owes = function (a, b) { b != .Zero },
     quotient = function (a, b, owes = nonzero) { a / b },
@@ -131,10 +145,12 @@ public division_of_rational: Division(Rational) = .(
 
 // ---- The orders ------------------------------------------------------------
 
+#[role(RationalLessOrEqual)]
 public RationalLessOrEqual = function (x: Rational, y: Rational) -> ghost Type {
     rational_top(x) * .NonNegative(rational_bottom(y)) <= rational_top(y) * .NonNegative(rational_bottom(x))
 };
 
+#[role(RationalLess)]
 public RationalLess = function (x: Rational, y: Rational) -> ghost Type {
     rational_top(x) * .NonNegative(rational_bottom(y)) < rational_top(y) * .NonNegative(rational_bottom(x))
 };
@@ -144,6 +160,7 @@ public RationalLess = function (x: Rational, y: Rational) -> ghost Type {
 // of its two numbers, and the numerator and denominator of a rational give it
 // back.
 
+#[role(rational_bottom_is_positive)]
 public rational_bottom_is_positive = function (x: Rational) -> 0 < rational_bottom(x) {
     match x {
         .Zero { _ }
@@ -186,6 +203,7 @@ public rational_fraction_rebuilds_rational = function (x: Rational = _) -> ratio
 };
 
 // The numerator and the denominator of a fraction are in its ratio.
+#[role(rational_fraction_keeps_ratio)]
 public rational_fraction_keeps_ratio = function (n: Integer, d: Natural, positive: 0 < d) -> rational_top(rational_fraction(n, d)) * .NonNegative(d) == n * .NonNegative(rational_bottom(rational_fraction(n, d))) {
     match n {
         .NonNegative(a) {
@@ -255,6 +273,7 @@ public equal_cross_products_give_equal_fractions = function (
 
 // Two rationals whose cross products are equal are one rational: each is the
 // rational of its top and its bottom.
+#[role(rationals_of_equal_cross_products_are_equal)]
 public rationals_of_equal_cross_products_are_equal = function (
     x: Rational = _,
     y: Rational = _,

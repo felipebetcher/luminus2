@@ -230,10 +230,10 @@ pub(crate) struct LateComparison {
     pub(crate) refined: Option<Refinement<Unknown>>,
 }
 
-pub(crate) struct Attempt<'s> {
+pub(crate) struct Attempt {
     kernel: Checkpoint,
     unknowns: crate::unknowns::Mark,
-    logs: crate::logs::Mark<'s>,
+    logs: crate::logs::Mark,
 }
 
 /// A name of the block in work.
@@ -305,7 +305,7 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) unknowns: Unknowns<'s>,
     /// What the block appends as it goes (`logs.rs`).
-    pub(crate) logs: Logs<'s>,
+    pub(crate) logs: Logs,
     /// The parts in work around the walk (`context.rs`).
     pub(crate) context: Context<'s>,
     /// What lives for the statement in work.
@@ -1340,24 +1340,24 @@ impl<'s> Writes<'s> for Elaboration<'s> {
         Elaboration::import(self, block, member)
     }
 
-    type Trial = Attempt<'s>;
+    type Trial = Attempt;
 
-    fn attempt(check: &mut Ck<'s>) -> Attempt<'s> {
+    fn attempt(check: &mut Ck<'s>) -> Attempt {
         attempt(check)
     }
 
-    fn keep(check: &mut Ck<'s>, trial: Attempt<'s>) {
+    fn keep(check: &mut Ck<'s>, trial: Attempt) {
         keep(check, trial);
     }
 
-    fn give_up(check: &mut Ck<'s>, trial: Attempt<'s>) {
+    fn give_up(check: &mut Ck<'s>, trial: Attempt) {
         give_up(check, trial);
     }
 }
 
 /// Marks the state of the check, of the unknowns and of the logs, to
 /// come back to.
-pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
+pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt {
     let kernel = check.checkpoint();
     let run = check.run_mut();
     let unknowns = run.unknowns.mark();
@@ -1370,7 +1370,7 @@ pub(crate) fn attempt<'s>(check: &mut Ck<'s>) -> Attempt<'s> {
 }
 
 /// Keeps what was done since an attempt started.
-pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt) {
     check.commit(attempt.kernel);
     let run = check.run_mut();
     run.unknowns.keep(attempt.unknowns);
@@ -1379,7 +1379,7 @@ pub(crate) fn keep<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
 
 /// Gives up what was done since an attempt started: the values made, the
 /// unknowns solved, the comparisons woken, and what was logged.
-pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt<'s>) {
+pub(crate) fn give_up<'s>(check: &mut Ck<'s>, attempt: Attempt) {
     let run = check.run_mut();
     // Its values may be among those the attempt made.
     run.differ = None;

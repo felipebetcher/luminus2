@@ -12,7 +12,7 @@ use luminus_syntax::parse;
 use luminus_terms::{Declaration, Form, Kind, Kinded, Read, SequenceStatement, Unknown};
 
 const NATURALS: &str = "
-Natural = type { Zero, Successor(predecessor: Self) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 add = function (a: Natural, b: Natural) -> Natural {
     match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
 };
@@ -76,7 +76,11 @@ fn elaborated_with_region(
 ) -> (Vec<Elaborated>, Kernel, Region<Unknown>) {
     let checked = checked(text, limits);
     for found in &checked.0 {
-        assert!(found.diagnostics.is_empty() && found.whole);
+        assert!(
+            found.diagnostics.is_empty() && found.whole,
+            "{:?}",
+            found.diagnostics
+        );
     }
     checked
 }
@@ -201,7 +205,7 @@ fn a_block_states_the_list_each_definition_ends_by() {
     // on a piece: both go down on it, and a rank tells the two apart.
     let all = elaborated(
         "
-Natural = type { Zero, Successor(predecessor: Self) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 ackermann = function (m: Natural, n: Natural) -> Natural {
     match m {
         .Zero { .Successor(n) }
@@ -329,7 +333,7 @@ even = function (flag) { flag };
 fn a_body_of_thousands_of_statements_nests_no_deeper_than_one() {
     use std::fmt::Write;
     let mut text = String::from(
-        "Natural = type { Zero, Successor(predecessor: Self) };
+        "#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 Sized = type (size: Natural) { Make };
 long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
     x0 = start;
@@ -375,7 +379,7 @@ long = function (start: Natural) -> (count: Natural, made: Sized(count)) {
 #[test]
 fn a_sequence_written_back_is_a_sequence() {
     let text = "
-Natural = type { Zero, Successor(predecessor: Self) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 Holds = type (f: function (n: Natural) -> Natural) { Held };
 Pair = type { (low: Natural, high: Natural) };
 pair = function (n: Natural) -> Pair { .(low = n, high = n) };
@@ -485,7 +489,7 @@ fn thousands_of_bindings_with_else_are_one_sequence() {
     let statements = 2_000;
     let mut text = String::from(
         "Color = free type { Red, Green };
-Option = free type (T: free Type) { None, Some(value: T) };
+#[role(Option)] Option = free type (T: free Type) { None, Some(value: T) };
 long = function (option: Option(Color)) -> Color {
     .Some(value = x0) = option else { .None { .Red } };
 ",
@@ -537,7 +541,7 @@ fn a_pattern_nested_many_deep_is_a_match_for_each_level() {
     }
     let text = format!(
         "Color = free type {{ Red, Green }};
-Option = free type (T: free Type) {{ None, Some(value: T) }};
+#[role(Option)] Option = free type (T: free Type) {{ None, Some(value: T) }};
 deep = function (option: {type_}) -> Color {{
     match option {{ {pattern} {{ found }} _ {{ .Green }} }}
 }};
@@ -557,7 +561,7 @@ built: {type_} = {value};
 fn thousands_of_calls_that_leave_binders_out_cost_their_binders() {
     use std::fmt::Write;
     let mut text = String::from(
-        "Natural = type { Zero, Successor(predecessor: Self) };
+        "#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 apply = function (T: Type = _, f: function (x: T) -> T, x: T) -> T { f(x) };
 long = function (start: Natural) -> Natural {
     x0 = start;
@@ -631,8 +635,8 @@ step0: function (word: Word, count: Count) -> Word;
 /// mathematics: structures that hold types and functions between them,
 /// used at several levels at once.
 const STRUCTURES: &str = "
-Natural = type { Zero, Successor(predecessor: Self) };
-List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
+#[role(List)] List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
 Pack = ghost type { Pack(T: Type, value: T) };
 Category = ghost type {
     Category(
@@ -673,9 +677,9 @@ i0: S0(Natural) = .S0(function (a, b) { a });
 fn two_spines_that_wait_are_compared_in_their_depth() {
     const DEPTH: usize = 2_000;
     let mut text = String::from(
-        "Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+        "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
 Bool = type { No, Yes };
 not = function (b: Bool) -> Bool { match b { .No { .Yes } .Yes { .No } } };
 identity = function (b: Bool) -> Bool { b };
@@ -1067,10 +1071,10 @@ fn the_kernel_checks_a_cast_and_an_ap_written_by_hand() {
     use std::sync::Arc;
 
     let (prelude, kernel) = elaborated_under(
-        "Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
-Natural = type { Zero, Successor(predecessor: Self) };
+        "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 external Family: function (n: Natural) -> free Type;
 external Grid: function (n: Natural, m: Natural) -> free Type;
 ",
@@ -1183,11 +1187,11 @@ external Grid: function (n: Natural, m: Natural) -> free Type;
     assert_eq!(admitted(Written::SideOfAnother), Err(Wrong::Mismatch));
 }
 
-const COMPUTING: &str = "Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+const COMPUTING: &str = "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
 Bool = type { No, Yes };
-Natural = type { Zero, Successor(predecessor: Self) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
 not = function (b: Bool) -> Bool { match b { .No { .Yes } .Yes { .No } } };
 add = function (a: Natural, b: Natural) -> Natural {
     match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
@@ -1468,26 +1472,26 @@ proved: Equal(is_even(size), .Yes) = .Reflexivity;
     assert_eq!((verdicts[0], verdicts[4]), (false, true));
 }
 
-const NUMBERS: &str = "Unit = proposition type { () };
-Empty = proposition type { };
-Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
-Natural = type { Zero, Successor(predecessor: Self) };
-natural_sum = function (a: Natural, b: Natural) -> Natural {
+const NUMBERS: &str = "#[role(Unit)] Unit = proposition type { () };
+#[role(Empty)] Empty = proposition type { };
+#[role(Equal)] Equal = proposition type (T: Type = _, left: T, right: T) { Reflexivity: Self(left, left) };
+#[role(Natural)] Natural = type { Zero, Successor(predecessor: Self) };
+#[role(natural_sum)] natural_sum = function (a: Natural, b: Natural) -> Natural {
     match a { .Zero { b } .Successor(p) { .Successor(self(p, b)) } }
 };
-natural_product = function (a: Natural, b: Natural) -> Natural {
+#[role(natural_product)] natural_product = function (a: Natural, b: Natural) -> Natural {
     match a { .Zero { .Zero } .Successor(p) { natural_sum(b, self(p, b)) } }
 };
-half = function (n: Natural) -> Natural {
+#[role(half)] half = function (n: Natural) -> Natural {
     match n {
         .Zero { .Zero }
         .Successor(m) { match m { .Zero { .Zero } .Successor(k) { .Successor(self(k)) } } }
     }
 };
-power_of_two = function (w: Natural) -> Natural {
+#[role(power_of_two)] power_of_two = function (w: Natural) -> Natural {
     match w { .Zero { .Successor(.Zero) } .Successor(v) { natural_sum(self(v), self(v)) } }
 };
-List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
+#[role(List)] List = type (T: Type) { Nil, Prepend(head: T, tail: Self(T)) };
 ";
 
 /// One followed by that many zeros.

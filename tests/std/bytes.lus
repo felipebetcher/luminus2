@@ -35,9 +35,11 @@
 // its layout is its bytes (lang.md 2.10). What makes one and reads one is here.
 
 // The byte that is the number `n`. It runs, and it is nothing at runtime.
+#[role(number)]
 public external number: function (n: u8) -> Byte;
 
 // Byte `k` of the address `of`. It is erased: it names a byte in a content.
+#[role(piece)]
 public external piece: ghost function (T: Type = _, of: Pointer(T), k: Natural) -> Byte;
 
 // The number of any Byte: `n` for number(n), and for a piece that byte of the
@@ -69,6 +71,7 @@ public digits = function (n: Natural, count: Natural) -> List(Byte) {
 
 // The bytes of an integer: those of its pattern, one for each 8 bits of its
 // width. It is what `rep` gives of an integer.
+#[role(fixed_integer_bytes)]
 public fixed_integer_bytes = function (sign: Sign = _, width: Width = _, x: FixedInteger(sign, width)) -> List(Byte) {
     digits(pattern(x), natural_total_quotient(bits(width), 8))
 };
@@ -81,6 +84,7 @@ public pieces = function (T: Type = _, at: Pointer(T)) -> List(Byte) {
 
 // An address seen through its layout: its number, the size of a cell of T,
 // and its pieces. It is what `rep` gives of an address.
+#[role(address_rep)]
 public address_rep = function (T: Type = _, at: Pointer(T)) -> (number: Natural, reach: Natural, word: List(Byte)) {
     (address(at), size(T), pieces(at))
 };
@@ -288,10 +292,12 @@ public serialize = function (layout: Layout, value: Rep(layout), at: Natural) ->
 // The bytes that a value is: a list of size(T) contents of Byte, with .Uninitialized
 // for each byte of padding (lang.md 3.5). The checker reads a call of it by
 // the layout of T, as it is written: it does not unfold it.
+#[role(to_bytes)]
 public to_bytes = function (T: Type = _, item: T) -> List(Content(Byte)) {
     fit(size(T), serialize(layout(T), rep(item), 0))
 };
 
+#[role(length_of_bytes_is_size)]
 public length_of_bytes_is_size = function (T: Type = _, item: T) -> length(to_bytes(item)) == size(T) {
     length_of_fit_is_count(serialize(layout(T), rep(item), 0))
 };
@@ -371,11 +377,13 @@ public BoundedRep = function (layout: Layout, value: Rep(layout)) -> ghost Type 
     }
 };
 
+#[role(Bounded)]
 public Bounded = function (T: Type = _, value: T) -> ghost Type { BoundedRep(layout(T), rep(value)) };
 
 // A value the program has in hand has every address bounded: each way to
 // make a Pointer owes the bound (lang.md 2.10). The checker proves `Bounded` of a
 // value in hand by it, and the kernel checks that the value is one.
+#[role(held_bounded)]
 external held_bounded: function (T: Type = _, value: T) -> Bounded(value);
 
 // Whether the bytes of a value of a layout give all of the value: no field
@@ -383,6 +391,7 @@ external held_bounded: function (T: Type = _, value: T) -> Bounded(value);
 // several constructors goes without a tag, and no array of cells holds
 // cells of no size (lang.md 3.5). At the niche shape every record is asked,
 // held or not: a field no byte holds is lost either way.
+#[role(whole)]
 public whole = function (layout: Layout) -> Bool {
     match layout {
         .Scalar(kind, _, _) {
@@ -498,6 +507,7 @@ public tag_past_last = function (t: u8, above: 255 <= t, other: t != 255) -> Emp
 // the layout of T, which keeps every part of a value (lang.md 3.5). The
 // checker fills a hole of it: it reads the value off the bytes and writes
 // each proof.
+#[role(Valid)]
 public Valid = ghost type (T: Type, bytes: List(Content(Byte))) {
     public (
         value: T,
@@ -524,6 +534,7 @@ public from_bytes = ghost function (T: Type = _, bytes: List(Content(Byte)) = _,
 // `agree` makes the two contents one, so they are the bytes of a filled value
 // exactly (lang.md 3.5). Either way T keeps every part of a value. The
 // checker fills a hole of it as it fills Valid.
+#[role(Kept)]
 public Kept = ghost type (T: Type, bytes: List(Content(Byte)), part: Part) {
     public Alone(whole: whole(layout(T)) == .Yes, alone: part == 1),
     public Exact(value: T, whole: whole(layout(T)) == .Yes, filled: Filled(value), same: to_bytes(value) == bytes),
@@ -1262,6 +1273,7 @@ public external layout_apart: function (T: Type = _, value: T, whole: whole(layo
     -> laid_apart(layout(T), rep(value)) == .Yes;
 
 // The bytes of a value of a whole type are read back by its layout.
+#[role(to_bytes_reads_back)]
 public to_bytes_reads_back = function (T: Type = _, item: T, whole: whole(layout(T)) == .Yes)
     -> Reads(layout(T), rep(item), to_bytes(item), 0) {
     serialized_value_reads_back(layout(T), rep(item), layout_apart(item, whole))
@@ -1819,6 +1831,7 @@ public read_and_padded_bytes_are_to_bytes = function (
 // leaves no byte free: a narrower cell read and not written gives back the
 // bytes it was read from (lang.md 2.10). `pads` holds by computation at a
 // type with no padding, an integer among them.
+#[role(bytes_of_valid_value)]
 public bytes_of_valid_value = function (
     T: Type = _,
     bytes: List(Content(Byte)) = _,
@@ -1847,6 +1860,7 @@ size_is_at_most_byte_array_size = function (T: Type) -> size(T) <= size(Array(By
     _
 };
 
+#[role(numbers)]
 public numbers = function (values: List(u8)) -> List(Byte) {
     match values {
         .Nil { .Nil }
@@ -1863,6 +1877,7 @@ public length_of_numbers_is_length = function (values: List(u8)) -> length(numbe
 
 // The integer of a sign and a width whose bytes are `values`, the lowest
 // first (lang.md 3.5). It is erased: it names the value bytes are read as.
+#[role(from_numbers)]
 public external from_numbers: ghost function (sign: Sign, width: Width = _, values: List(u8)) -> FixedInteger(sign, width);
 
 public external bytes_from_numbers: function (
@@ -1874,6 +1889,7 @@ public external bytes_from_numbers: function (
 
 // The address `of` at another type: the same word. It is erased: it names
 // the address bytes are read as, and owes no bound, which `Valid` asks.
+#[role(address_as)]
 public external address_as: ghost function (U: Type = _, T: Type, of: Pointer(U)) -> Pointer(T);
 
 public external address_as_number: function (U: Type = _, T: Type, of: Pointer(U))
@@ -1918,12 +1934,14 @@ public slice_commutes_with_numbers = function (values: List(u8), at: Natural, co
 };
 
 // Numbers written out, read as an integer.
+#[role(numbers_read_as_integer)]
 public numbers_read_as_integer = function (sign: Sign, width: Width, values: List(u8), long: length(values) == natural_total_quotient(bits(width), 8))
     -> contents(numbers(values)) == contents(fixed_integer_bytes(from_numbers(sign, width = width, values))) {
     congruence(function (bytes) { contents(bytes) }, symmetry(bytes_from_numbers(sign, width, values, long)))
 };
 
 // Numbers from `at` on, read as an integer.
+#[role(numbers_at_read_as_integer)]
 public numbers_at_read_as_integer = function (
     sign: Sign,
     width: Width,
@@ -1939,6 +1957,7 @@ public numbers_at_read_as_integer = function (
 };
 
 // The number at `at` of `values`, as a byte; zero past their end.
+#[role(number_at)]
 public number_at = ghost function (values: List(u8), at: Natural) -> Byte {
     match values {
         .Nil { number(n = 0) }
@@ -1952,6 +1971,7 @@ public number_at = ghost function (values: List(u8), at: Natural) -> Byte {
 };
 
 // The number at `at` of the numbers of `values`, read as a Byte.
+#[role(number_at_reads_as_byte)]
 public number_at_reads_as_byte = function (values: List(u8), at: Natural, inside: at < length(numbers(values)))
     -> take(1, drop(at, contents(numbers(values)))) == contents(.Prepend(number_at(values, at), .Nil)) {
     match values {
@@ -1966,6 +1986,7 @@ public number_at_reads_as_byte = function (values: List(u8), at: Natural, inside
 };
 
 // The pieces of an address, read as the address at another type.
+#[role(pieces_of_retyped_address_are_same)]
 public pieces_of_retyped_address_are_same = function (U: Type = _, T: Type, of: Pointer(U))
     -> contents(pieces(of)) == contents(pieces(address_as(T, of))) {
     congruence(function (bytes) { contents(bytes) }, symmetry(address_as_pieces(T, of)))
@@ -1973,6 +1994,7 @@ public pieces_of_retyped_address_are_same = function (U: Type = _, T: Type, of: 
 
 // An address read at another type is bounded where a cell of that type at
 // its number is.
+#[role(retyped_address_is_bounded)]
 public retyped_address_is_bounded = function (
     U: Type = _,
     T: Type,
@@ -1986,6 +2008,7 @@ public retyped_address_is_bounded = function (
 
 // An address read at a type no larger than the one it points to keeps its
 // bound.
+#[role(retyped_smaller_address_keeps_bound)]
 public retyped_smaller_address_keeps_bound = function (
     U: Type = _,
     T: Type,
@@ -2520,6 +2543,7 @@ public array_of_whole_is_whole = function (
 
 // The bytes of an array are a value of it where they are its cells read
 // one by one from them.
+#[role(read_cells_make_valid_array)]
 public read_cells_make_valid_array = function (
     T: free Type = _,
     n: Natural = _,

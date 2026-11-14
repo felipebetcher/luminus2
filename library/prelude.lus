@@ -30,14 +30,17 @@
 // as a value of class `ghost` is, so where a type is chosen by a `match`, the
 // branch that holds no token and no fact is Unit, and a binder of that type
 // takes nothing and gives nothing (lang.md 4.8, 4.10).
+#[role(Unit)]
 public Unit = proposition type { public () };
 
 // The proposition that does not hold. A `match` on it with no branch gives
 // any value (lang.md 1.3, rule 4).
+#[role(Empty)]
 public Empty = proposition type { };
 
 // Not(P) is the type of functions from a proof of P to the empty type: a
 // claim, whatever P is.
+#[role(Not)]
 public Not = function (P: Type) -> proposition Type {
     function (proof: P) -> Empty
 };
@@ -53,16 +56,19 @@ public absurd = function (T: Type = _, e: Empty = _) -> T { match e { } };
 // computes from the type of its sides, so two functions equal at every point
 // are equal. A `match` on a proof of it takes its branch where its two sides
 // are one, whatever the proof is.
+#[role(Equal)]
 public Equal = proposition type (T: Type = _, left: T, right: T) {
     public Reflexivity: Self(left, left),
 };
 
+#[role(symmetry)]
 public symmetry = function (T: Type = _, a: T = _, b: T = _, equal: a == b) -> b == a {
     match equal {
         .Reflexivity { .Reflexivity }
     }
 };
 
+#[role(transitivity)]
 public transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, ab: a == b, bc: b == c) -> a == c {
     match bc {
         .Reflexivity { ab }
@@ -72,6 +78,7 @@ public transitivity = function (T: Type = _, a: T = _, b: T = _, c: T = _, ab: a
 // Apply a function to both sides. `f` occurs in the result only applied, where
 // unification cannot find it, so it is positional:
 // cong(function (n) { .Successor(n) }, eq).
+#[role(congruence)]
 public congruence = function (
     A: Type = _,
     B: Type = _,
@@ -128,6 +135,7 @@ public congruence_with = function (
 // whose result is a `Computes` is a rule: a call that is stuck and matches
 // `from` is read as `to`, in the blocks after the lemma's (theory.md, Rules
 // of computation). The lemma is its proof.
+#[role(Computes)]
 public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
     from == to
 };
@@ -139,6 +147,7 @@ public Computes = function (T: Type = _, from: T, to: T) -> proposition Type {
 // Dec and Maybe are of class `free` whatever they hold: their tag runs and their
 // proofs are erased.
 
+#[role(Option)]
 public Option = type (T: Type) {
     public None,
     public Some(value: T),
@@ -146,6 +155,7 @@ public Option = type (T: Type) {
 
 // A result that can fail. A function that gives up hands back what it was
 // given, because nothing here can be dropped.
+#[role(Result)]
 public Result = type (T: Type, E: Type) {
     public Ok(value: T),
     public Error(reason: E),
@@ -178,6 +188,7 @@ public Bool = ghost type { public Yes, public No };
 // Splits(T) says that every token a T holds has a part, so that a T may be
 // held by two at once: an access to a cell of T is split by part only under it
 // (memory.lus). A hole fills it by looking at T.
+#[role(Splits)]
 public external Splits: function (T: Type) -> ghost Type;
 
 // Objective(P) says that a P does not depend on what a thread has seen: what
@@ -187,6 +198,7 @@ public external Splits: function (T: Type) -> ghost Type;
 // A hole fills it by looking at P, as it fills Splits. `P: Type`: a lambda
 // that captures a variable whose type may be of class `ghost` asks it of that type
 // too (lang.md 2.5).
+#[role(Objective)]
 public external Objective: function (P: Type) -> ghost Type;
 
 // Capturable(P) says that a P is objective held at `ghost`, as what a lambda
@@ -195,6 +207,7 @@ public external Objective: function (P: Type) -> ghost Type;
 // 3.8). It is the fact a lambda that captures a value of a type the judgment
 // does not decide asks of that type, and that a generic declaration takes for
 // it. Objective(P) gives it too.
+#[role(Capturable)]
 public external Capturable: function (P: Type) -> ghost Type;
 
 // NoMask(S) says that S mentions no Mask or Opened, which are never stored
@@ -215,6 +228,7 @@ public external NoMask: function (S: Type) -> ghost Type;
 // decides it at T (lang.md 1.3, rule 4). Quotient holds it too, for the
 // Equivalent that the equality of two classes computes to; Equivalent is
 // declared first, since the block of Quotient names it.
+#[role(Equivalent)]
 public Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _, a: T, b: T) {
     public Step(x: T = _, y: T = _, related: Related(x, y)): Self(Related, x, y),
     public Same(x: T = _): Self(Related, x, x),
@@ -222,6 +236,7 @@ public Equivalent = proposition type (T: Type = _, Related: function (a: T, b: T
     public Through(x: T = _, y: T = _, z: T = _, first: Self(Related, x, y), then: Self(Related, y, z)): Self(Related, x, z),
 };
 
+#[role(Quotient)]
 public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> proposition Type, objective: Objective(T) = _) {
     public Class(value: T),
 };
@@ -239,11 +254,13 @@ public Quotient = type (T: Type = _, Related: function (a: T, b: T) -> propositi
 // and of the orders are private to this module: a program writes `a + b` and
 // `a <= b` (lang.md 2.12).
 
+#[role(Natural)]
 public Natural = type {
     public Zero,
     public Successor(predecessor: Self),
 };
 
+#[role(natural_sum)]
 natural_sum = function (a: Natural, b: Natural) -> Natural {
     match a {
         .Zero { b }
@@ -253,6 +270,7 @@ natural_sum = function (a: Natural, b: Natural) -> Natural {
 
 // Truncated subtraction: sub(a, b) = 0 when b > a. Recursion is on b, so
 // sub(n, .Zero) reduces to n by computation alone.
+#[role(truncated_difference)]
 public truncated_difference = function (a: Natural, b: Natural) -> Natural {
     match b {
         .Zero { a }
@@ -266,6 +284,7 @@ public truncated_difference = function (a: Natural, b: Natural) -> Natural {
 };
 
 // n / 2, rounded down. Recursion is two steps at a time.
+#[role(half)]
 public half = function (n: Natural) -> Natural {
     match n {
         .Zero { .Zero }
@@ -282,6 +301,7 @@ public half = function (n: Natural) -> Natural {
 // w. `w` occurs nowhere else, so it is positional: pow2(64). On a closed width
 // the checker computes it in binary, so pow2(64) is the literal
 // 18446744073709551616 (lang.md 2.11).
+#[role(power_of_two)]
 public power_of_two = function (w: Natural) -> Natural {
     match w {
         .Zero { 1 }
@@ -291,6 +311,7 @@ public power_of_two = function (w: Natural) -> Natural {
 
 // The product. It is the spec of `*`, and a product of two numbers that are
 // not closed is an atom to a hole (lang.md 3.1).
+#[role(natural_product)]
 natural_product = function (a: Natural, b: Natural) -> Natural {
     match a {
         .Zero { .Zero }
@@ -302,6 +323,7 @@ natural_product = function (a: Natural, b: Natural) -> Natural {
 // `d`, and each time it is at zero one more quotient is counted and it starts
 // again. quotient_count gives the quotients counted, and remainder_count what `u` is at
 // the end: `d` less the remainder.
+#[role(quotient_count)]
 quotient_count = function (a: Natural, d: Natural, q: Natural, u: Natural) -> Natural {
     match a {
         .Zero { q }
@@ -314,6 +336,7 @@ quotient_count = function (a: Natural, d: Natural, q: Natural, u: Natural) -> Na
     }
 };
 
+#[role(remainder_count)]
 remainder_count = function (a: Natural, d: Natural, u: Natural) -> Natural {
     match a {
         .Zero { u }
@@ -329,6 +352,7 @@ remainder_count = function (a: Natural, d: Natural, u: Natural) -> Natural {
 // The quotient, rounded down, and the remainder. Both are total: div(a, 0) is
 // 0 and rem(a, 0) is `a`. What divides on the machine owes that the divisor is
 // not zero (fixed_integers.lus).
+#[role(natural_total_quotient)]
 public natural_total_quotient = function (a: Natural, b: Natural) -> Natural {
     match b {
         .Zero { .Zero }
@@ -336,6 +360,7 @@ public natural_total_quotient = function (a: Natural, b: Natural) -> Natural {
     }
 };
 
+#[role(natural_total_remainder)]
 public natural_total_remainder = function (a: Natural, b: Natural) -> Natural {
     match b {
         .Zero { a }
@@ -481,6 +506,7 @@ public rotation = function (w: Natural, s: Natural, n: Natural) -> Natural {
 // `m <= n`, which is it at two Natural (lang.md 2.12). A call of a lemma names
 // the numbers of a `<=` it takes, since nothing is found under a function
 // (lang.md 2.3).
+#[role(NaturalLessOrEqual)]
 NaturalLessOrEqual = function (m: Natural, n: Natural) -> proposition Type {
     match m {
         .Zero { Unit }
@@ -494,6 +520,7 @@ NaturalLessOrEqual = function (m: Natural, n: Natural) -> proposition Type {
 };
 
 // `m < n`, which is `m + 1 <= n`.
+#[role(NaturalLess)]
 NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
     .Successor(m) <= n
 };
@@ -502,14 +529,17 @@ NaturalLess = function (m: Natural, n: Natural) -> proposition Type {
 // (lang.md 2.12). Each owes what the machine's owes and keeps the proof in its
 // term: `b <= a`, and a divisor that is not zero. Each computes as `truncated_difference`,
 // `natural_total_quotient` and `natural_total_remainder`, which are total and are called by name.
+#[role(natural_difference)]
 natural_difference = function (a: Natural, b: Natural, fits: b <= a) -> Natural {
     truncated_difference(a, b)
 };
 
+#[role(natural_quotient)]
 natural_quotient = function (a: Natural, b: Natural, nonzero: b != 0) -> Natural {
     natural_total_quotient(a, b)
 };
 
+#[role(natural_remainder)]
 natural_remainder = function (a: Natural, b: Natural, nonzero: b != 0) -> Natural {
     natural_total_remainder(a, b)
 };
@@ -637,6 +667,7 @@ equal_successor = ghost function (a: Natural = _, b: Natural = _, known: Decisio
 // proof left out is decided from the equations of the branches (lang.md 3.1).
 // The steps of the contents split on an equality of two indices with it
 // (lang.md 3.1).
+#[role(decide_natural_equal)]
 decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decision(a == b) {
     match a {
         .Zero {
@@ -656,6 +687,7 @@ decide_natural_equal = ghost function (a: Natural = _, b: Natural = _) -> Decisi
 
 // Whether one number is at most another, and below it. Recursion is on both:
 // a step of one successor is conversion, as it is of `NaturalLessOrEqual`.
+#[role(decide_natural_less_or_equal)]
 decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decision(a <= b) {
     match a {
         .Zero { .Yes }
@@ -668,6 +700,7 @@ decide_natural_less_or_equal = ghost function (a: Natural, b: Natural) -> Decisi
     }
 };
 
+#[role(decide_natural_less)]
 decide_natural_less = ghost function (a: Natural, b: Natural) -> Decision(a < b) {
     decide_natural_less_or_equal(.Successor(a), b)
 };
@@ -885,12 +918,14 @@ public common_factor_keeps_quotient_scales_remainder = function (k: Natural, t: 
 // those, with no "at least zero" and a difference that is not truncated
 // (lang.md 3.1).
 
+#[role(Integer)]
 public Integer = type {
     public NonNegative(value: Natural),
     public Negative(predecessor: Natural),
 };
 
 // a - b, of two natural numbers.
+#[role(signed_difference)]
 public signed_difference = function (a: Natural, b: Natural) -> Integer {
     match b {
         .Zero { .NonNegative(a) }
@@ -903,6 +938,7 @@ public signed_difference = function (a: Natural, b: Natural) -> Integer {
     }
 };
 
+#[role(integer_negation)]
 public integer_negation = function (x: Integer) -> Integer {
     match x {
         .NonNegative(a) { signed_difference(.Zero, a) }
@@ -921,6 +957,7 @@ public magnitude = function (x: Integer) -> Natural {
 // Whether two integers are equal: of one constructor, and of equal numbers in
 // it. Each refutation left to a hole is decided from the equations of its
 // branch (lang.md 3.1).
+#[role(decide_integer_equal)]
 decide_integer_equal = ghost function (a: Integer = _, b: Integer = _) -> Decision(a == b) {
     match a {
         .NonNegative(m) {
@@ -948,6 +985,7 @@ decide_integer_equal = ghost function (a: Integer = _, b: Integer = _) -> Decisi
     }
 };
 
+#[role(integer_sum)]
 integer_sum = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
@@ -965,10 +1003,12 @@ integer_sum = function (x: Integer, y: Integer) -> Integer {
     }
 };
 
+#[role(integer_difference)]
 integer_difference = function (x: Integer, y: Integer) -> Integer {
     x + integer_negation(y)
 };
 
+#[role(integer_product)]
 integer_product = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
@@ -988,6 +1028,7 @@ integer_product = function (x: Integer, y: Integer) -> Integer {
 
 // The quotient rounded towards zero, and the remainder that goes with it, which
 // has the sign of `x`: what the division of the machine gives.
+#[role(integer_total_quotient)]
 public integer_total_quotient = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
@@ -1005,6 +1046,7 @@ public integer_total_quotient = function (x: Integer, y: Integer) -> Integer {
     }
 };
 
+#[role(integer_total_remainder)]
 public integer_total_remainder = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) { .NonNegative(natural_total_remainder(a, magnitude(y))) }
@@ -1015,6 +1057,7 @@ public integer_total_remainder = function (x: Integer, y: Integer) -> Integer {
 // The quotient by a natural number rounded down, and the remainder that goes
 // with it, which is never below zero: -1 gives -1 and m - 1. They are the spec
 // of a shift right of a signed integer, and of its bits.
+#[role(floored_quotient)]
 public floored_quotient = function (x: Integer, m: Natural) -> Integer {
     match x {
         .NonNegative(a) { .NonNegative(natural_total_quotient(a, m)) }
@@ -1022,6 +1065,7 @@ public floored_quotient = function (x: Integer, m: Natural) -> Integer {
     }
 };
 
+#[role(modulo)]
 public modulo = function (x: Integer, m: Natural) -> Natural {
     match x {
         .NonNegative(a) { natural_total_remainder(a, m) }
@@ -1031,6 +1075,7 @@ public modulo = function (x: Integer, m: Natural) -> Natural {
 
 // The lesser and the greater of two integers, the spec of `fixed_integer_minimum` and `fixed_integer_maximum` on a
 // signed type. Of two numbers below zero the lesser has the greater `predecessor`.
+#[role(integer_minimum)]
 public integer_minimum = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
@@ -1048,6 +1093,7 @@ public integer_minimum = function (x: Integer, y: Integer) -> Integer {
     }
 };
 
+#[role(integer_maximum)]
 public integer_maximum = function (x: Integer, y: Integer) -> Integer {
     match x {
         .NonNegative(a) {
@@ -1067,6 +1113,7 @@ public integer_maximum = function (x: Integer, y: Integer) -> Integer {
 
 // The orders. A number below zero is below every other, and two of them are in
 // the order opposite to that of their `predecessor`.
+#[role(IntegerLessOrEqual)]
 IntegerLessOrEqual = function (x: Integer, y: Integer) -> proposition Type {
     match x {
         .NonNegative(a) {
@@ -1084,16 +1131,19 @@ IntegerLessOrEqual = function (x: Integer, y: Integer) -> proposition Type {
     }
 };
 
+#[role(IntegerLess)]
 IntegerLess = function (x: Integer, y: Integer) -> proposition Type {
     x + 1 <= y
 };
 
 // What `x / y` and `x % y` stand for where an `Integer` is expected: `integer_total_quotient`
 // and `integer_total_remainder` with the proof that `y` is not zero (lang.md 2.12).
+#[role(integer_quotient)]
 integer_quotient = function (x: Integer, y: Integer, nonzero: y != 0) -> Integer {
     integer_total_quotient(x, y)
 };
 
+#[role(integer_remainder)]
 integer_remainder = function (x: Integer, y: Integer, nonzero: y != 0) -> Integer {
     integer_total_remainder(x, y)
 };
@@ -1414,6 +1464,7 @@ public integer_positive_factor_cancels_from_less = function (x: Integer, y: Inte
 };
 
 // Whether one integer is at most another, and below it.
+#[role(decide_integer_less_or_equal)]
 decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decision(a <= b) {
     match b - a {
         .NonNegative(k) { .Yes }
@@ -1421,6 +1472,7 @@ decide_integer_less_or_equal = ghost function (a: Integer, b: Integer) -> Decisi
     }
 };
 
+#[role(decide_integer_less)]
 decide_integer_less = ghost function (a: Integer, b: Integer) -> Decision(a < b) {
     decide_integer_less_or_equal(a + 1, b)
 };
@@ -1451,6 +1503,7 @@ public Or = proposition type (A: proposition Type, B: proposition Type) {
 // is arithmetic, and `trichotomy` computes, so a proof splits on two values
 // with no classical axiom. `LessOrEqual` is `Not(Less(b, a))` unless the
 // instance gives its own, as a number gives the claim its `<=` is.
+#[role(Order)]
 public Order = ghost type (T: Type) {
     public (
         Less: function (a: T, b: T) -> proposition Type,
@@ -1480,6 +1533,7 @@ public PartialOrder = ghost type (T: Type) {
 };
 
 // A total order on copyable data, and the comparison that runs.
+#[role(DecidableOrder)]
 public DecidableOrder = free type (T: free Type) {
     public (
         order: Order(T),
@@ -1488,12 +1542,14 @@ public DecidableOrder = free type (T: free Type) {
 };
 
 // The equality of copyable data, decided in code.
+#[role(DecidableEquality)]
 public DecidableEquality = free type (T: free Type) {
     public (decide: function (a: T, b: T) -> Decision(a == b)),
 };
 
 // The operations of arithmetic. Each owes what its `Owes` says, nothing by
 // default; the class of the operation is that of `T` at the instance.
+#[role(Addition)]
 public Addition = type (T: Type) {
     public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
@@ -1501,6 +1557,7 @@ public Addition = type (T: Type) {
     ),
 };
 
+#[role(Subtraction)]
 public Subtraction = type (T: Type) {
     public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
@@ -1508,6 +1565,7 @@ public Subtraction = type (T: Type) {
     ),
 };
 
+#[role(Multiplication)]
 public Multiplication = type (T: Type) {
     public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
@@ -1515,6 +1573,7 @@ public Multiplication = type (T: Type) {
     ),
 };
 
+#[role(Division)]
 public Division = type (T: Type) {
     public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
@@ -1522,6 +1581,7 @@ public Division = type (T: Type) {
     ),
 };
 
+#[role(Remainder)]
 public Remainder = type (T: Type) {
     public (
         Owes: function (a: T, b: T) -> ghost Type = function (a, b) { Unit },
@@ -1568,6 +1628,7 @@ decide_order_of_integer = ghost function (x: Integer, y: Integer) -> Comparison(
 
 // The decision of `Not(P)` from one of `P`: its two cases swapped. `decide`
 // takes it where no instruction decides the negation (lang.md 2.12).
+#[role(decide_not)]
 public decide_not = function (P: ghost Type, decided: Decision(P), objective: Objective(P)) -> Decision(Not(P)) {
     match decided {
         .Yes(proof = holds) { .No(refutation = function (refuted) { refuted(holds) }) }
@@ -1589,31 +1650,43 @@ public decided_is_double_negation = function (P: proposition Type = _, decision:
 // The instances of the numbers of the prelude, which the table gives. A
 // program never writes one: where the table fills the binder, writing its
 // instance is LUS2046 (lang.md 4.7).
+#[role(order_of_natural)]
 public order_of_natural: Order(Natural) = .(NaturalLess, LessOrEqual = NaturalLessOrEqual, _, _, decide_order_of_natural, _, _);
+#[role(order_of_integer)]
 public order_of_integer: Order(Integer) = .(IntegerLess, LessOrEqual = IntegerLessOrEqual, _, _, decide_order_of_integer, _, _);
 
+#[role(addition_of_natural)]
 public addition_of_natural: Addition(Natural) = .(sum = function (a, b) { a + b });
+#[role(subtraction_of_natural)]
 public subtraction_of_natural: Subtraction(Natural) = .(
     Owes = function (a, b) { b <= a },
     difference = function (a, b, owes = fits) { a - b },
 );
+#[role(multiplication_of_natural)]
 public multiplication_of_natural: Multiplication(Natural) = .(product = function (a, b) { a * b });
+#[role(division_of_natural)]
 public division_of_natural: Division(Natural) = .(
     Owes = function (a, b) { b != 0 },
     quotient = function (a, b, owes = nonzero) { a / b },
 );
+#[role(remainder_of_natural)]
 public remainder_of_natural: Remainder(Natural) = .(
     Owes = function (a, b) { b != 0 },
     remainder = function (a, b, nonzero) { a % b },
 );
 
+#[role(addition_of_integer)]
 public addition_of_integer: Addition(Integer) = .(sum = function (a, b) { a + b });
+#[role(subtraction_of_integer)]
 public subtraction_of_integer: Subtraction(Integer) = .(difference = function (a, b) { a - b });
+#[role(multiplication_of_integer)]
 public multiplication_of_integer: Multiplication(Integer) = .(product = function (a, b) { a * b });
+#[role(division_of_integer)]
 public division_of_integer: Division(Integer) = .(
     Owes = function (a, b) { b != 0 },
     quotient = function (a, b, owes = nonzero) { a / b },
 );
+#[role(remainder_of_integer)]
 public remainder_of_integer: Remainder(Integer) = .(
     Owes = function (a, b) { b != 0 },
     remainder = function (a, b, nonzero) { a % b },
@@ -1622,13 +1695,16 @@ public remainder_of_integer: Remainder(Integer) = .(
 // One function for each operation, which reads an instance of its trait.
 // Where the table fills the instance, the name is the operator written out,
 // and it stands unapplied: `Sorted(Less, items)`.
+#[role(Less)]
 public Less = function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type { order.Less(a, b) };
+#[role(LessOrEqual)]
 public LessOrEqual = function (T: Type = _, order: constant Order(T) = _, a: T, b: T) -> proposition Type {
     order.LessOrEqual(a, b)
 };
 
 // The least and the greatest of two values of an order that runs, written
 // once for every type that has one.
+#[role(minimum)]
 public minimum = function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T {
     match decidable_order.decide(a, b) {
         .Less { a }
@@ -1636,6 +1712,7 @@ public minimum = function (T: free Type = _, decidable_order: constant Decidable
         .Greater { b }
     }
 };
+#[role(maximum)]
 public maximum = function (T: free Type = _, decidable_order: constant DecidableOrder(T) = _, a: T, b: T) -> T {
     match decidable_order.decide(a, b) {
         .Less { b }
@@ -1644,18 +1721,23 @@ public maximum = function (T: free Type = _, decidable_order: constant Decidable
     }
 };
 
+#[role(sum)]
 public sum = function (T: Type, addition: constant Addition(T), a: T, b: T, owes: addition.Owes(a, b)) -> T {
     addition.sum(a, b, owes = owes)
 };
+#[role(difference)]
 public difference = function (T: Type, subtraction: constant Subtraction(T), a: T, b: T, owes: subtraction.Owes(a, b)) -> T {
     subtraction.difference(a, b, owes = owes)
 };
+#[role(product)]
 public product = function (T: Type, multiplication: constant Multiplication(T), a: T, b: T, owes: multiplication.Owes(a, b)) -> T {
     multiplication.product(a, b, owes = owes)
 };
+#[role(quotient)]
 public quotient = function (T: Type, division: constant Division(T), a: T, b: T, owes: division.Owes(a, b)) -> T {
     division.quotient(a, b, owes = owes)
 };
+#[role(remainder)]
 public remainder = function (T: Type, remainder: constant Remainder(T), a: T, b: T, owes: remainder.Owes(a, b)) -> T {
     remainder.remainder(a, b, owes)
 };
@@ -1667,6 +1749,7 @@ public remainder = function (T: Type, remainder: constant Remainder(T), a: T, b:
 // arithmetic. It is declared here, after Natural, which it gives. A Trade says with
 // it how deep the part it keeps may be (trade.lus).
 
+#[role(depth)]
 public external depth: function (P: Type) -> Natural;
 
 // ---- Termination -----------------------------------------------------------
@@ -1679,6 +1762,7 @@ public external depth: function (P: Type) -> Natural;
 // constructor and only erased fields, so code that runs may take it apart, and
 // nothing of it reaches the binary.
 
+#[role(Accessible)]
 public Accessible = ghost type (T: Type = _, less: function (small: T, big: T) -> ghost Type, x: T) {
     public (below: function (y: T = _, smaller: less(y, x)) -> Self(less, y)),
 };
@@ -1689,6 +1773,7 @@ public Accessible = ghost type (T: Type = _, less: function (small: T, big: T) -
 // nodes than the value: it is the measure of a parameter of an inductive
 // type, which an order of measures reads where the parameter goes down
 // structurally (lang.md 2.14).
+#[role(nodes)]
 public external nodes: function (T: Type = _, value: T) -> Natural;
 
 // Everything below n is accessible. Recursion is on n, at n1, the
@@ -1707,6 +1792,7 @@ public every_natural_below_is_accessible = function (n: Natural, m: Natural = _,
 // Every Natural is accessible. A fuel parameter starts here: `fuel: Accessible(Less, m) =
 // every_natural_is_accessible()`, and a call from outside leaves it out. `Less` stands
 // unapplied: its instance is the order of Natural, from the table (lang.md 4.7).
+#[role(every_natural_is_accessible)]
 public every_natural_is_accessible = function (n: Natural = _) -> Accessible(Less, n) {
     .(function (smaller) { every_natural_below_is_accessible(n, smaller) })
 };
@@ -1715,6 +1801,7 @@ public every_natural_is_accessible = function (n: Natural = _) -> Accessible(Les
 // part does, or when the first part stays and the second goes down. The second
 // constructor carries an equation and not a repeated index, so a hole decides
 // Lexicographic as "less, or equal and less" (lang.md 3.1).
+#[role(Lexicographic)]
 public Lexicographic = ghost type (
     A: Type = _,
     B: Type = _,
@@ -1797,6 +1884,7 @@ public lexicographic_pairs_are_accessible = function (
 // function of the pair. The checker nests an order of three measures or more
 // as (first = m1, second = (first = m2, ...)), so a part that stays is always
 // a Natural, and gives `all_b` of the rest with this (lang.md 2.14).
+#[role(natural_first_pairs_are_accessible)]
 public natural_first_pairs_are_accessible = function (
     B: Type = _,
     less_b: function (small: B, big: B) -> ghost Type = _,
@@ -1818,11 +1906,13 @@ public natural_first_pairs_are_accessible = function (
 // the program, so `ghost` before `type` declares it erased. A binder that writes
 // `tracked` holds a list of tokens: `nodes: tracked List(Entry)` (lang.md 2.4).
 
+#[role(List)]
 public List = ghost type (T: Type) {
     public Nil,
     public Prepend(head: T, tail: Self(T)),
 };
 
+#[role(length)]
 public length = function (T: Type = _, items: List(T)) -> Natural {
     match items {
         .Nil { .Zero }
@@ -1830,6 +1920,7 @@ public length = function (T: Type = _, items: List(T)) -> Natural {
     }
 };
 
+#[role(append)]
 public append = function (T: Type = _, left: List(T), right: List(T)) -> List(T) {
     match left {
         .Nil { right }
@@ -1837,6 +1928,7 @@ public append = function (T: Type = _, left: List(T), right: List(T)) -> List(T)
     }
 };
 
+#[role(replicate)]
 public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
     match count {
         .Zero { .Nil }
@@ -1844,6 +1936,7 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
     }
 };
 
+#[role(take)]
 public take = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
     match count {
         .Zero { .Nil }
@@ -1856,6 +1949,7 @@ public take = function (T: Type = _, count: Natural, items: List(T)) -> List(T) 
     }
 };
 
+#[role(drop)]
 public drop = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
     match count {
         .Zero { items }
@@ -1958,6 +2052,7 @@ public append_prepend_front = function (T: Type = _, head: T = _, front: List(T)
     .Reflexivity
 };
 
+#[role(length_of_append_is_sum_of_lengths)]
 public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
     -> length(append(left, right)) == length(left) + length(right) {
     match left {
@@ -1974,6 +2069,7 @@ public appending_one_adds_one_to_length = function (T: Type = _, items: List(T),
     }
 };
 
+#[role(length_of_replicate_is_count)]
 public length_of_replicate_is_count = function (T: Type = _, count: Natural = _, item: T)
     -> length(replicate(count, item)) == count {
     match count {
@@ -2006,6 +2102,7 @@ public length_of_take_is_count = function (
 // of the checker reads it. It is how the length of a `take` is read where a
 // list is given for the content of an array (lang.md 2.10). The two holes are
 // arithmetic: a number less itself, and one more on both sides.
+#[role(length_of_take_is_minimum)]
 public length_of_take_is_minimum = function (T: Type = _, items: List(T), count: Natural)
     -> length(take(count, items)) == truncated_difference(length(items), truncated_difference(length(items), count)) {
     match count {
@@ -2023,6 +2120,7 @@ public length_of_take_is_minimum = function (T: Type = _, items: List(T), count:
 };
 
 // Truncated: past the end, drop gives .Nil and the length is zero.
+#[role(length_of_drop_is_difference)]
 public length_of_drop_is_difference = function (T: Type = _, items: List(T), count: Natural)
     -> length(drop(count, items)) == truncated_difference(length(items), count) {
     match count {
@@ -2185,6 +2283,7 @@ public drop_past_end_is_empty = function (T: Type = _, list: List(T), n: Natural
 // nothing defined is no Byte: it is the content .Uninitialized of its cell, as for
 // every cell, and it is not read. So the bytes of memory are a list of
 // contents, a List(Content(Byte)). bytes.lus makes and reads them.
+#[role(Byte)]
 public external Byte: free Type;
 
 // What the bits of a scalar are: an integer, of a sign; a byte; an address, of
@@ -2220,9 +2319,11 @@ public Layout = ghost type {
     public Niche(constructors: Self, held: Natural, at: Natural, width: Natural, low: Natural, size: Natural, align: Natural),
 };
 
+#[role(layout)]
 public external layout: function (T: Type) -> Layout;
 
 // The size in bytes, padding included, and the alignment of a layout.
+#[role(size_of)]
 public size_of = function (layout: Layout) -> Natural {
     match layout {
         .Scalar(_, size, _) { size }
@@ -2286,9 +2387,10 @@ public NoSize = function (T: Type) -> ghost Type { size_of(layout(T)) == 0 };
 // are its values. In an erased position it is the list of the contents of its
 // cells.
 // It holds its T as a field does, so T is `strict`.
-#[polarity(T = strict)]
+#[role(Array), polarity(T = strict)]
 public external Array: function (T: linear Type, n: Natural) -> linear Type;
 
+#[role(Content)]
 public Content = ghost type (T: Type) {
     public Uninitialized,
     public Initialized(value: T),
@@ -2310,6 +2412,7 @@ public equal_initialized_give_equal_values = function (T: Type = _, a: T = _, b:
 // array, `cells: ghost Array(T, n)`, and never as a bare list: its length is then
 // known to be `n`. A list given where the content of an Array(T, n) is
 // expected owes that its length is `n`, which the checker decides.
+#[role(array_length)]
 public external array_length: function (T: linear Type = _, n: Natural = _, a: ghost Array(T, n)) -> length(a) == n;
 
 // A content that is full: what a read asks of the cell it reads (lang.md
@@ -2360,10 +2463,12 @@ public Rep = function (layout: Layout) -> Type {
 // `address_rep` of bytes.lus), at a record whatever the value is, at
 // an array as `rep_cells` of its cells, and at a type of several constructors
 // where the value is one of them (lang.md 2.10).
+#[role(rep)]
 public external rep: ghost function (T: Type = _, value: T) -> Rep(layout(T));
 
 // The contents of the cells of an array, each value seen through the layout
 // of the element.
+#[role(rep_cells)]
 public rep_cells = function (T: Type = _, cells: List(Content(T))) -> List(Content(Rep(layout(T)))) {
     match cells {
         .Nil { .Nil }
@@ -2424,6 +2529,7 @@ public FilledRep = function (layout: Layout, value: Rep(layout)) -> ghost Type {
     }
 };
 
+#[role(Filled)]
 public Filled = function (T: Type = _, value: T) -> ghost Type {
     FilledRep(layout(T), rep(value))
 };
@@ -2431,10 +2537,12 @@ public Filled = function (T: Type = _, value: T) -> ghost Type {
 // Every value of T is filled: T holds no array. A hole fills it for a type
 // that is known, and a generic function that reads a T whole takes it as a
 // premise and passes it on.
+#[role(Solid)]
 public Solid = function (T: Type) -> ghost Type {
     function (value: ghost T) -> Filled(value)
 };
 
+#[role(Full)]
 public Full = ghost type (T: Type = _, content: Content(T)) {
     public (value: T = _, filled: Filled(value)): Self(.Initialized(value)),
 };
@@ -2451,6 +2559,7 @@ public full_content_is_initialized_filled_value = function (T: Type = _, content
 };
 
 // The content of an array full of `items`.
+#[role(contents)]
 public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
     match items {
         .Nil { .Nil }
@@ -2458,6 +2567,7 @@ public contents = function (T: Type = _, items: List(T)) -> List(Content(T)) {
     }
 };
 
+#[role(content_at)]
 public content_at = function (T: Type = _, c: List(Content(T)), i: Natural) -> Content(T) {
     match c {
         .Nil { .Uninitialized }
@@ -2470,6 +2580,7 @@ public content_at = function (T: Type = _, c: List(Content(T)), i: Natural) -> C
     }
 };
 
+#[role(update)]
 public update = function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T)) -> List(Content(T)) {
     match c {
         .Nil { .Nil }
@@ -2483,6 +2594,7 @@ public update = function (T: Type = _, c: List(Content(T)), i: Natural, value: C
 };
 
 // A cell just written holds what was written.
+#[role(update_writes_its_index)]
 public update_writes_its_index = function (
     T: Type = _,
     c: List(Content(T)),
@@ -2502,6 +2614,7 @@ public update_writes_its_index = function (
 };
 
 // A write to another cell leaves this one as it was.
+#[role(update_keeps_other_indices)]
 public update_keeps_other_indices = function (
     T: Type = _,
     c: List(Content(T)),
@@ -2531,6 +2644,7 @@ public update_keeps_other_indices = function (
     }
 };
 
+#[role(append_keeps_left_contents)]
 public append_keeps_left_contents = function (
     T: Type = _,
     left: List(Content(T)),
@@ -2549,6 +2663,7 @@ public append_keeps_left_contents = function (
     }
 };
 
+#[role(append_shifts_right_contents)]
 public append_shifts_right_contents = function (
     T: Type = _,
     left: List(Content(T)),
@@ -2567,6 +2682,7 @@ public append_shifts_right_contents = function (
     }
 };
 
+#[role(every_content_of_replicate_is_value)]
 public every_content_of_replicate_is_value = function (T: Type = _, n: Natural, value: Content(T) = _, i: Natural, in_range: i < n)
     -> content_at(replicate(n, value), i) == value {
     match n {
@@ -2581,6 +2697,7 @@ public every_content_of_replicate_is_value = function (T: Type = _, n: Natural, 
 };
 
 // A cell of a full array holds the element at its index.
+#[role(contents_hold_initialized_elements)]
 public contents_hold_initialized_elements = function (T: Type = _, items: List(T), i: Natural, in_bounds: i < length(items))
     -> content_at(contents(items), i) == .Initialized(nth(items, i, in_bounds)) {
     match items {
@@ -2595,6 +2712,7 @@ public contents_hold_initialized_elements = function (T: Type = _, items: List(T
 };
 
 // The two pieces of an array cut by range: `take` and `drop` of the content.
+#[role(take_keeps_contents_below_count)]
 public take_keeps_contents_below_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural, in_range: i < n)
     -> content_at(take(n, c), i) == content_at(c, i) {
     match n {
@@ -2613,6 +2731,7 @@ public take_keeps_contents_below_count = function (T: Type = _, c: List(Content(
     }
 };
 
+#[role(drop_shifts_contents_by_count)]
 public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural)
     -> content_at(drop(n, c), i) == content_at(c, n + i) {
     match n {
@@ -2626,6 +2745,7 @@ public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)
     }
 };
 
+#[role(update_keeps_length)]
 public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T))
     -> length(update(c, i, value)) == length(c) {
     match c {
@@ -2639,6 +2759,7 @@ public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natu
     }
 };
 
+#[role(contents_keep_length)]
 public contents_keep_length = function (T: Type = _, items: List(T)) -> length(contents(items)) == length(items) {
     match items {
         .Nil { .Reflexivity }
@@ -2815,15 +2936,18 @@ public type_without_array_is_solid = function (T: Type, none: has_array(layout(T
 // A value the program has in hand is filled (lang.md 2.10): an array in hand
 // is n values, each in its cell. The checker writes it in the proof of a hole
 // for such a value alone, and the kernel checks that the value is one.
+#[role(held)]
 external held: function (T: Type = _, value: T) -> Filled(value);
 
 // The cells of a list of contents are full, each of a filled value: what
 // `Filled` of an array of T computes to.
+#[role(FilledCells)]
 public FilledCells = function (T: Type = _, cells: List(Content(T))) -> ghost Type {
     AllFull(function (cell) { FilledRep(layout(T), cell) }, rep_cells(cells))
 };
 
 // A full cell of a filled value, before full cells.
+#[role(prepend_keeps_cells_filled)]
 public prepend_keeps_cells_filled = function (
     T: Type = _,
     value: T,
@@ -2835,6 +2959,7 @@ public prepend_keeps_cells_filled = function (
 };
 
 // Full cells, then full cells.
+#[role(append_keeps_cells_filled)]
 public append_keeps_cells_filled = function (
     T: Type = _,
     left: List(Content(T)),
@@ -2866,6 +2991,7 @@ public contents_of_solid_type_are_filled = function (T: Type = _, items: List(T)
 };
 
 // Cells that all hold one filled value.
+#[role(replicate_of_filled_is_filled)]
 public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, value: T, here: Filled(value))
     -> FilledCells(replicate(count, .Initialized(value))) {
     match count {
@@ -2875,6 +3001,7 @@ public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, va
 };
 
 // The first cells of full cells.
+#[role(take_keeps_cells_filled)]
 public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
     -> FilledCells(take(count, cells)) {
     match count {
@@ -2894,6 +3021,7 @@ public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: L
 };
 
 // The cells after the first ones of full cells.
+#[role(drop_keeps_cells_filled)]
 public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
     -> FilledCells(drop(count, cells)) {
     match count {
@@ -2913,6 +3041,7 @@ public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: L
 };
 
 // Full cells with one of them written with a filled value.
+#[role(update_with_filled_keeps_cells_filled)]
 public update_with_filled_keeps_cells_filled = function (
     T: Type = _,
     cells: List(Content(T)),
@@ -2960,6 +3089,7 @@ public element_of_filled_contents_is_filled = function (
 
 // A cell of full cells, at an index inside them, is full: what a read at an
 // index that is not known owes of an array in hand (lang.md 3.1).
+#[role(content_of_filled_cells_is_full)]
 public content_of_filled_cells_is_full = function (
     T: Type = _,
     cells: List(Content(T)),

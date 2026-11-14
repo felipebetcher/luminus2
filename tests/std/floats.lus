@@ -57,6 +57,7 @@ public fraction_bits = function (precision: Precision) -> Natural {
 // as its width, at an alignment of its size (lang.md section 5). It is one
 // declared former, so unification finds the precision from the type of a
 // value.
+#[role(Float)]
 public external Float: function (precision: Precision) -> free Type;
 
 public f32 = Float(.Single);
@@ -71,11 +72,13 @@ public f64 = Float(.Double);
 // stay where they are, and a NaN keeps every one, its sign and its payload
 // too.
 
+#[role(bits_of)]
 public external bits_of: function (precision: Precision = _, x: Float(precision)) -> Natural;
 
 public external to_bits: function (precision: constant Precision = _, x: Float(precision))
     -> (bits: FixedInteger(.Unsigned, width_of(precision)), same: bits == bits_of(x));
 
+#[role(from_bits)]
 public external from_bits: function (
     precision: constant Precision,
     bits: FixedInteger(.Unsigned, width_of(precision)),
@@ -204,6 +207,7 @@ public Ordered = function (precision: Precision = _, a: Float(precision), b: Flo
     (left: class_of(precision, bits_of(a)) != .Nan, right: class_of(precision, bits_of(b)) != .Nan)
 };
 
+#[role(Before)]
 public Before = function (precision: Precision = _, a: Float(precision), b: Float(precision)) -> ghost Type {
     (
         ordered: Ordered(a, b),
@@ -211,6 +215,7 @@ public Before = function (precision: Precision = _, a: Float(precision), b: Floa
     )
 };
 
+#[role(BeforeOrSame)]
 public BeforeOrSame = function (precision: Precision = _, a: Float(precision), b: Float(precision)) -> ghost Type {
     (
         ordered: Ordered(a, b),
@@ -218,6 +223,7 @@ public BeforeOrSame = function (precision: Precision = _, a: Float(precision), b
     )
 };
 
+#[role(Same)]
 public Same = function (precision: Precision = _, a: Float(precision), b: Float(precision)) -> ghost Type {
     (
         ordered: Ordered(a, b),
@@ -227,15 +233,19 @@ public Same = function (precision: Precision = _, a: Float(precision), b: Float(
 
 // a < b, a <= b and a == b, each false where either is a NaN, and a != b,
 // true there. a > b is less of b and a, and a >= b is less_equal of them.
+#[role(decide_before)]
 external decide_before: function (precision: constant Precision, a: Float(precision), b: Float(precision))
     -> Decision(a < b);
 
+#[role(decide_before_or_same)]
 external decide_before_or_same: function (precision: constant Precision, a: Float(precision), b: Float(precision))
     -> Decision(a <= b);
 
+#[role(decide_same)]
 external decide_same: function (precision: constant Precision, a: Float(precision), b: Float(precision))
     -> Decision(a == b);
 
+#[role(decide_not_same)]
 external decide_not_same: function (precision: constant Precision, a: Float(precision), b: Float(precision))
     -> Decision(a != b);
 
@@ -862,19 +872,23 @@ public fused_outcome = function (precision: Precision, a: Natural, b: Natural, c
 // result, an infinity or a zero by the rules of IEEE-754, or any NaN. On
 // literals whose outcome is bits, each computes (lang.md 2.15).
 
+#[role(float_sum)]
 external float_sum: function (precision: constant Precision, a: Float(precision), b: Float(precision))
     -> (sum: Float(precision), same: Gives(precision, sum_outcome(precision, bits_of(a), bits_of(b)), bits_of(sum)));
 
+#[role(float_difference)]
 external float_difference: function (precision: constant Precision, a: Float(precision), b: Float(precision)) -> (
     difference: Float(precision),
     same: Gives(precision, difference_outcome(precision, bits_of(a), bits_of(b)), bits_of(difference)),
 );
 
+#[role(float_product)]
 external float_product: function (precision: constant Precision, a: Float(precision), b: Float(precision)) -> (
     product: Float(precision),
     same: Gives(precision, product_outcome(precision, bits_of(a), bits_of(b)), bits_of(product)),
 );
 
+#[role(float_quotient)]
 external float_quotient: function (precision: constant Precision, a: Float(precision), b: Float(precision)) -> (
     quotient: Float(precision),
     same: Gives(precision, quotient_outcome(precision, bits_of(a), bits_of(b)), bits_of(quotient)),
@@ -906,18 +920,22 @@ public external to_precision: function (from: constant Precision = _, precision:
 // with the precision open as well as at `f64`. A float operation rounds and
 // owes nothing. Floats have no order trait: the `<=` of IEEE 754 is no order.
 
+#[role(addition_of_float)]
 public addition_of_float = function (precision: constant Precision) -> Addition(Float(precision)) {
     .(sum = function (a, b) { a + b })
 };
 
+#[role(subtraction_of_float)]
 public subtraction_of_float = function (precision: constant Precision) -> Subtraction(Float(precision)) {
     .(difference = function (a, b) { a - b })
 };
 
+#[role(multiplication_of_float)]
 public multiplication_of_float = function (precision: constant Precision) -> Multiplication(Float(precision)) {
     .(product = function (a, b) { a * b })
 };
 
+#[role(division_of_float)]
 public division_of_float = function (precision: constant Precision) -> Division(Float(precision)) {
     .(quotient = function (a, b) { a / b })
 };

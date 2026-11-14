@@ -1,5 +1,6 @@
 public Text = std.memory.Text;
 
+#[role(Event)]
 public Event = ghost type {
     public Read(descriptor: i32, bytes: List(u8)),
     public Wrote(descriptor: i32, bytes: List(u8)),
@@ -8,8 +9,10 @@ public Event = ghost type {
     public Joined(did: List(Self)),
 };
 
+#[role(Effects)]
 public external Effects: function (done: List(Event)) -> tracked Type;
 
+#[role(Exited)]
 public Exited = tracked type { };
 
 // `exit` ends the process with a status, and never returns: it gives an

@@ -60,7 +60,7 @@
 
 // No value of it holds a T, so T is `unused`: a type may hold a Pointer to
 // itself (theory.md, What a type is made of).
-#[polarity(T = unused)]
+#[role(Pointer), polarity(T = unused)]
 public external Pointer: function (T: Type) -> free Type;
 
 // The size of a T in bytes, and its alignment, by its layout (lang.md 2.10,
@@ -123,6 +123,7 @@ public Above = ghost type {
     More(n: Natural, rest: Self),
 };
 
+#[role(Part)]
 public Part = ghost type {
     Whole(n: Natural),
     Fraction(whole: Natural, rest: Above),
@@ -140,6 +141,7 @@ above_fraction = function (a: Above) -> (top: Natural, bottom: Natural) {
 };
 
 // The numerator and the denominator of a part, in lowest terms.
+#[role(part_top)]
 public part_top = function (p: Part) -> Natural {
     match p {
         .Whole(n) { .Successor(n) }
@@ -150,6 +152,7 @@ public part_top = function (p: Part) -> Natural {
     }
 };
 
+#[role(part_bottom)]
 public part_bottom = function (p: Part) -> Natural {
     match p {
         .Whole(n) { 1 }
@@ -175,6 +178,7 @@ above_of = function (fuel: Natural, top: Natural, bottom: Natural) -> Above {
 };
 
 // The part top / bottom, for top and bottom above zero, in its one spelling.
+#[role(part_fraction)]
 public part_fraction = function (top: Natural, bottom: Natural) -> Part {
     whole = natural_total_quotient(top, bottom);
     left = natural_total_remainder(top, bottom);
@@ -186,6 +190,7 @@ public part_fraction = function (top: Natural, bottom: Natural) -> Part {
 
 // The sum of two parts, the half of a part, and the product of two: the part
 // `inner` of a token held inside a content whose access has part `outer`.
+#[role(part_sum)]
 part_sum = function (p: Part, q: Part) -> Part {
     part_fraction(
         part_top(p) * part_bottom(q) + part_top(q) * part_bottom(p),
@@ -193,10 +198,12 @@ part_sum = function (p: Part, q: Part) -> Part {
     )
 };
 
+#[role(part_half)]
 public part_half = function (p: Part) -> Part {
     part_fraction(part_top(p), 2 * part_bottom(p))
 };
 
+#[role(part_product)]
 part_product = function (outer: Part, inner: Part) -> Part {
     part_fraction(
         part_top(outer) * part_top(inner),
@@ -206,11 +213,13 @@ part_product = function (outer: Part, inner: Part) -> Part {
 
 // The quotient of two parts, exact: `p / q`, total, since a part is above
 // zero (lang.md 2.12).
+#[role(part_quotient)]
 part_quotient = function (p: Part, q: Part) -> Part {
     part_fraction(part_top(p) * part_bottom(q), part_bottom(p) * part_top(q))
 };
 
 // The inverse of a part, `1 / p`, total since a part is above zero.
+#[role(part_inverse)]
 public part_inverse = function (p: Part) -> Part {
     part_fraction(part_bottom(p), part_top(p))
 };
@@ -225,10 +234,12 @@ public part = function (n: Natural, positive: 0 < n = _) -> Part {
 // The orders, by cross products. These, `part_sum` and `part_product` are
 // private: a program writes `p + q`, `p * q`, `p <= q` and `p < q`, which are
 // they at two parts (lang.md 2.12).
+#[role(PartLessOrEqual)]
 PartLessOrEqual = function (p: Part, q: Part) -> proposition Type {
     part_top(p) * part_bottom(q) <= part_top(q) * part_bottom(p)
 };
 
+#[role(PartLess)]
 PartLess = function (p: Part, q: Part) -> proposition Type {
     part_top(p) * part_bottom(q) < part_top(q) * part_bottom(p)
 };
@@ -254,6 +265,7 @@ above_fraction_is_above_one = function (a: Above) -> (
     }
 };
 
+#[role(part_top_is_positive)]
 public part_top_is_positive = function (p: Part) -> 0 < part_top(p) {
     match p {
         .Whole(n) { _ }
@@ -264,6 +276,7 @@ public part_top_is_positive = function (p: Part) -> 0 < part_top(p) {
     }
 };
 
+#[role(part_bottom_is_positive)]
 public part_bottom_is_positive = function (p: Part) -> 0 < part_bottom(p) {
     match p {
         .Whole(n) { _ }
@@ -397,6 +410,7 @@ above_of_keeps_ratio = function (fuel: Natural, t: Natural, b: Natural, positive
     }
 };
 
+#[role(part_fraction_keeps_ratio)]
 public part_fraction_keeps_ratio = function (t: Natural, b: Natural, above: 0 < t, positive: 0 < b)
     -> part_top(part_fraction(t, b)) * b == t * part_bottom(part_fraction(t, b)) {
     known = quotient_and_remainder_rebuild_dividend(t, b, positive);
@@ -686,6 +700,7 @@ public equal_cross_products_give_equal_parts = function (
 
 // Two parts whose cross products are equal are one part: each is the part of
 // its top and its bottom.
+#[role(parts_of_equal_cross_products_are_equal)]
 parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cross: part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a))
     -> a == b {
     same = equal_cross_products_give_equal_parts(
@@ -702,6 +717,7 @@ parts_of_equal_cross_products_are_equal = function (a: Part = _, b: Part = _, cr
 
 // The entries of `decide` at two parts (lang.md 2.12): each decides the
 // claim on the cross products, which is the claim on the parts.
+#[role(decide_part_equal)]
 decide_part_equal = ghost function (a: Part = _, b: Part = _) -> Decision(a == b) {
     match part_top(a) * part_bottom(b) == part_top(b) * part_bottom(a) {
         .Yes(proof = cross) { .Yes(proof = parts_of_equal_cross_products_are_equal(cross)) }
@@ -715,10 +731,12 @@ decide_part_equal = ghost function (a: Part = _, b: Part = _) -> Decision(a == b
     }
 };
 
+#[role(decide_part_less)]
 decide_part_less = ghost function (a: Part, b: Part) -> Decision(a < b) {
     part_top(a) * part_bottom(b) < part_top(b) * part_bottom(a)
 };
 
+#[role(decide_part_less_or_equal)]
 decide_part_less_or_equal = ghost function (a: Part, b: Part) -> Decision(a <= b) {
     part_top(a) * part_bottom(b) <= part_top(b) * part_bottom(a)
 };
@@ -803,6 +821,7 @@ decide_order_of_part = ghost function (a: Part = _, b: Part = _) -> Comparison(a
 // `content` is what the cell holds, .Uninitialized or a value, and for an array the
 // list of the contents of its cells. Access(at, content) is the whole access.
 
+#[role(Access)]
 public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
     -> tracked Type;
 
@@ -810,11 +829,13 @@ public external Access: function (T: Type = _, at: Pointer(T), content: Content(
 // its access is gone for good, so nobody writes the cell, moves out of it or
 // ends it. It is copied as any fact is, and it answers a request that only
 // reads (lang.md 4.6). `freeze` and `thaw` below make one and read through one.
+#[role(Frozen)]
 public external Frozen: function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type;
 
 // A token a cut gave out, with its type, as a shell names it: the `taken` of
 // a shell is a list of them, in the order of the fields (lang.md 2.10). A
 // piece only names its token, so it holds it erased.
+#[role(Piece)]
 public Piece = ghost type {
     public (T: tracked Type = _, token: ghost T),
 };
@@ -834,6 +855,7 @@ public Piece = ghost type {
 // constructor in its declaration, from 0; `.None` where the content states
 // the constructor (lang.md 2.10). The cut, the start and the mend are built
 // into the checker, and nothing declared here makes a shell or takes one.
+#[role(Shell)]
 public external Shell: function (
     T: Type = _,
     at: Pointer(T),
@@ -858,6 +880,7 @@ public external Shell: function (
 
 // A read at a type of class `free`. It copies: any part of the access reads, and
 // the access comes back as it was.
+#[role(read)]
 public external read: function (
     T: free Type = _,
     at: Pointer(T),
@@ -869,6 +892,7 @@ public external read: function (
 
 // A read at any other type. The value moves out, so it asks the whole access
 // and leaves the cell .Uninitialized.
+#[role(move_out)]
 public external move_out: function (
     T: linear Type = _,
     at: Pointer(T),
@@ -878,6 +902,7 @@ public external move_out: function (
 ) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized));
 
 // A write over .Uninitialized. Nothing is dropped: there was nothing in the cell.
+#[role(write)]
 public external write: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T)
     -> (access: Access(at, value));
 
@@ -887,6 +912,7 @@ public external write: function (T: linear Type = _, at: Pointer(T), access: Acc
 // cells. `cells` is the content of the array. A write at an index over a
 // content of class `free` is `forget_at` then `write_at`, and the two updates it
 // leaves are one by `second_update_overwrites_first` of the prelude.
+#[role(read_at)]
 public external read_at: function (
     T: free Type = _,
     n: Natural = _,
@@ -899,6 +925,7 @@ public external read_at: function (
     access: Access(at, cells, part = part),
 ) -> (got: T, same: .Initialized(got) == content_at(cells, i), access);
 
+#[role(move_out_at)]
 public external move_out_at: function (
     T: linear Type = _,
     n: Natural = _,
@@ -916,6 +943,7 @@ public external move_out_at: function (
 
 // `empty` says of the cell at `i` what `write` asks of its access: nothing is
 // in it, so nothing is dropped.
+#[role(write_at)]
 public external write_at: function (
     T: linear Type = _,
     n: Natural = _,
@@ -956,10 +984,12 @@ element_fits_in_array_of_one = function (T: linear Type) -> size(T) <= size(Arra
     _
 };
 
+#[role(at_cell)]
 public at_cell = ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T) {
     retype(U = T, at = at_offset(at, i), fits = element_fits_in_array_of_one(T))
 };
 
+#[role(index)]
 public external index: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: u64, inside: i < n = _)
     -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)));
 
@@ -1025,6 +1055,7 @@ public external offset_zero_is_retype: function (
 
 // The number of an address. It takes no token, so it is a function of its
 // argument, and it exposes nothing: it is no way back to the address.
+#[role(address)]
 public external address: function (T: Type = _, at: Pointer(T)) -> u64;
 
 // The same address at another type has the same number.
@@ -1050,10 +1081,12 @@ public external address_offset: function (
 // `a == b` on two addresses: one comparison of their numbers. Two addresses of
 // two allocations are never equal, whatever their numbers, so it decides
 // nothing of the addresses themselves (lang.md 2.12).
+#[role(decide_address_equal)]
 external decide_address_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
     -> Decision(address(at = a) == address(at = b));
 
 // `a != b` on two addresses, the same comparison the other way.
+#[role(decide_address_not_equal)]
 external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
     -> Decision(address(at = a) != address(at = b));
 
@@ -1213,6 +1246,7 @@ public libc: Region = .Libc;
 // gave, of the kind `by`. It is a token apart from the access, and it has a
 // part as an access has. Allocation(at) is the whole one, of `heap`, and only the
 // whole one frees.
+#[role(Allocation)]
 public external Allocation: function (T: Type = _, at: Pointer(T), by: Region = heap, part: Part = 1)
     -> tracked Type;
 
@@ -1259,6 +1293,7 @@ public external join_allocation: tracked function (
 // a count whose size in bytes does not fit in 64 bits. In the program `made` is
 // one word, the address or zero.
 
+#[role(allocate)]
 public external allocate: function (T: linear Type, instance: Name = _, state: Heap(instance = instance) = _, fits: Unit = _)
     -> (state, made: Option((at: Pointer(T), access: Access(at, .Uninitialized), allocation: Allocation(at))));
 
@@ -1556,11 +1591,14 @@ public external static: function (T: linear Type, value: constant T) -> constant
 // by the statement that opens what `cell` gave (LUS4031), so it never leaves
 // the frame, and since it is used once, every path ends the cell once. None
 // of the three is public: a program writes the local.
+#[role(Frame)]
 external Frame: function (T: linear Type = _, at: Pointer(T)) -> tracked Type;
 
+#[role(cell)]
 external cell: function (T: linear Type)
     -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at));
 
+#[role(end_cell)]
 external end_cell: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, mark: Frame(at))
     -> Unit;
 
@@ -1585,6 +1623,7 @@ public external alloca: function (T: linear Type, count: u64)
 // A content of class `free` needs nothing to end, so it may be forgotten where
 // .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of
 // the content, as a write is, and not an equation.
+#[role(forget)]
 public external forget: tracked function (
     T: free Type = _,
     at: Pointer(T),
@@ -1614,6 +1653,7 @@ public external gather: tracked function (
 // is split with its access, so every token it holds has to have a part:
 // `splits`, which the checker decides by looking at T (Splits in prelude.lus).
 // An access below part 1 never holds a token that cannot be shared.
+#[role(split_part)]
 public external split_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1624,6 +1664,7 @@ public external split_part: tracked function (
     access: Access(at, content, part = p + q) = _,
 ) -> (left: Access(at, content, part = p), right: Access(at, content, part = q));
 
+#[role(join_part)]
 public external join_part: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1704,6 +1745,7 @@ public forget_at = tracked function (
 // freeze by name, `pinned = memory.freeze(at = table);`, and what it binds is
 // the fact; the checker calls both around a request that only reads and that a
 // Frozen answers (lang.md 4.6).
+#[role(freeze)]
 public external freeze: tracked function (
     T: Type = _,
     at: Pointer(T),
@@ -1712,6 +1754,7 @@ public external freeze: tracked function (
     access: Access(at, content, part = part) = _,
 ) -> Frozen(at, content);
 
+#[role(thaw)]
 public external thaw: tracked function (
     T: Type,
     at: Pointer(T),
@@ -1724,6 +1767,7 @@ public external thaw: tracked function (
 // The bytes of a string, ending in a zero byte. It has no size of its own, so
 // it is never a local or a field: it is held behind a Pointer, and
 // Pointer(Text) is `char *` in C.
+#[role(Text)]
 public external Text: free Type;
 
 // What the checker writes for a value in read-only static data (lang.md 2.11,
@@ -1734,10 +1778,15 @@ public external Text: free Type;
 // request that only reads (lang.md 4.6). The value is a key, so the address
 // is known when the program is built. None is public: a program writes the
 // literal or `.pointer`.
+#[role(text_of)]
 external text_of: ghost function (bytes: List(u8)) -> Text;
+#[role(text_address)]
 external text_address: function (bytes: constant List(u8)) -> Pointer(Text);
+#[role(text_frozen)]
 external text_frozen: function (bytes: constant List(u8)) -> Frozen(text_address(bytes), text_of(bytes));
+#[role(constant_address)]
 external constant_address: function (T: Type = _, value: constant T) -> Pointer(T);
+#[role(constant_frozen)]
 external constant_frozen: function (T: Type = _, value: constant T)
     -> Frozen(constant_address(value), value);
 
@@ -2024,6 +2073,7 @@ public external placed: tracked function (
 // The laws of the order are holes: a hole reads a claim on parts as one on
 // rationals (lang.md 3.1).
 
+#[role(order_of_part)]
 public order_of_part: Order(Part) = .(
     PartLess,
     LessOrEqual = PartLessOrEqual,
@@ -2033,6 +2083,9 @@ public order_of_part: Order(Part) = .(
     function (a, b, no_less) { part_not_below_gives_at_most(a, b, no_less) },
     function (a, b, at_most) { part_at_most_gives_not_below(a, b, at_most) },
 );
+#[role(addition_of_part)]
 public addition_of_part: Addition(Part) = .(sum = function (p, q) { p + q });
+#[role(multiplication_of_part)]
 public multiplication_of_part: Multiplication(Part) = .(product = function (p, q) { p * q });
+#[role(division_of_part)]
 public division_of_part: Division(Part) = .(quotient = function (p, q) { p / q });

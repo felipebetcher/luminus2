@@ -9,5 +9,7 @@ public View = ghost type {
     (stamps: List(Stamp)),
 };
 
+#[role(In)]
 public external In: function (v: View) -> ghost Type;
+#[role(At)]
 public external At: function (P: tracked Type, v: View) -> tracked Type;

@@ -21,6 +21,7 @@
 (ThreadId, Mask) = std.invariant;
 
 // The handle of a thread that gives an R when it ends.
+#[role(Thread)]
 public external Thread: function (R: Type) -> linear Type;
 
 // Makes a thread that runs `run` on `state`. It gives the handle, .Ok, or the

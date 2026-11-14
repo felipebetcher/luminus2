@@ -29,9 +29,13 @@
 //! definition: the checker spends `n` times each from the attribute on,
 //! and the block states `n` on what the statement defines, which the
 //! kernel reads. The others are checked and change nothing else.
-//! `role`, `instance`, `unfold_closed`, `property`, `reaches` and `log`
-//! are checked by the form of the statement and their arguments, and are
-//! then not built yet (LUS9004, with the section of the rule of each).
+//! `role(name)` names the role the declaration plays
+//! (`language/library.md`, Roles), and a name that is no role is LUS1015;
+//! whether the declaration has the role's shape is checked once it is
+//! declared (`definition.rs`, `state_known`). `instance`, `unfold_closed`,
+//! `property`, `reaches` and `log` are checked by the form of the
+//! statement and their arguments, and are then not built yet (LUS9004,
+//! with the section of the rule of each).
 //!
 //! Time: O(the attributes and their arguments), and the binders of the
 //! type where `polarity` names some.
@@ -44,6 +48,7 @@ use luminus_syntax::{Children, Expression, Node, Statement, Token};
 use luminus_terms::{Kind, Polarities, Polarity};
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, token as at_token};
+use crate::library::Name;
 use crate::marks::{Marking, marking};
 
 /// One attribute of `language/syntax.md`, Attributes.
@@ -138,7 +143,7 @@ const TABLE: &[Entry] = &[
         name: "role",
         arguments: Shape::Name,
         place: Place::Library,
-        not_built: Some("library.md#roles"),
+        not_built: None,
         says: "`role(name)` stands before a definition or an `external` in a file under the root `std`",
     },
     Entry {
@@ -233,6 +238,9 @@ pub(crate) struct Attributes {
     /// `polarity(...)`, and each binder it names with the polarity it
     /// states.
     polarity: Option<(Node, Vec<(Token, Polarity)>)>,
+    /// The role `role(name)` says the declaration plays, and where it is
+    /// written.
+    pub(crate) role: Option<(Name, Node)>,
 }
 
 /// The attributes of a statement, checked against the table and against
@@ -306,6 +314,20 @@ pub(crate) fn read(
                     _ => 8,
                 };
                 read.tag = Some((bytes, node));
+            }
+            Place::Library => {
+                let Argument::Name(text) = argument else {
+                    unreachable!("the argument of `role` is a name")
+                };
+                let Some(role) = Name::of_spelling(text) else {
+                    return Err(check.run_mut().error(
+                        Code::AttributeDoesNotFit,
+                        at_node(node),
+                        Message::new("no role is named `{name}`")
+                            .with("name", Named::Text(text.to_owned())),
+                    ));
+                };
+                read.role = Some((role, node));
             }
             Place::Sort => {
                 let named = arguments

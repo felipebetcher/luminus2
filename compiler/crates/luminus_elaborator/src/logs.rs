@@ -219,28 +219,26 @@ impl<K: Copy + Eq + Hash, V, S: BuildHasher> Log for Keyed<K, V, S> {
 macro_rules! logs {
     ($($(#[$doc:meta])* $name:ident: $type:ty,)*) => {
         #[derive(Default)]
-        pub(crate) struct Logs<'s> {
+        pub(crate) struct Logs {
             $($(#[$doc])* pub(crate) $name: $type,)*
         }
 
-        pub(crate) struct Mark<'s> {
+        pub(crate) struct Mark {
             $($name: <$type as Log>::Mark,)*
-            lifetime: std::marker::PhantomData<&'s ()>,
         }
 
-        impl<'s> Logs<'s> {
-            pub(crate) fn mark(&mut self) -> Mark<'s> {
+        impl Logs {
+            pub(crate) fn mark(&mut self) -> Mark {
                 Mark {
                     $($name: self.$name.mark(),)*
-                    lifetime: std::marker::PhantomData,
                 }
             }
 
-            pub(crate) fn keep(&mut self, mark: Mark<'s>) {
+            pub(crate) fn keep(&mut self, mark: Mark) {
                 $(self.$name.keep(mark.$name);)*
             }
 
-            pub(crate) fn truncate(&mut self, mark: Mark<'s>) {
+            pub(crate) fn truncate(&mut self, mark: Mark) {
                 $(self.$name.truncate(mark.$name);)*
             }
         }
@@ -270,7 +268,7 @@ logs! {
     /// The definitions of the statement in work that may be names the
     /// rules know: each is stated once its cycle of calls is closed
     /// (`definition.rs`, `state_known`).
-    known_owed: Appended<(&'s str, Member)>,
+    known_owed: Appended<((crate::library::Name, luminus_syntax::Node), Member)>,
     /// The types whose class was asked of a rule while another type of
     /// the block lacked constructors, each with the statement and the
     /// place of its name: they are asked again when the block ends.

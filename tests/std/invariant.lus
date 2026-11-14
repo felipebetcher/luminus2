@@ -22,6 +22,7 @@ public Kind = ghost type {
 
 // The invariant `name` holds a content of type P. A fact: any number of
 // holders know the invariant. The search finds it by its name (lang.md 4.6).
+#[role(Invariant)]
 public external Invariant: function (name: Name, P: lowest tracked Type, kind: Kind, level: Natural) -> ghost Type;
 
 // The bound of a Mask: .Top, above every level, or .At(level).
@@ -36,4 +37,5 @@ public Bound = ghost type {
 // (lang.md 4.2). The function a thread runs takes that of its thread at .Top
 // and gives it back at .Top. No function makes a Mask: `open` lowers it and
 // `close` gives it back.
+#[role(Mask)]
 public external Mask: function (thread: ThreadId, bound: Bound) -> tracked Type;
