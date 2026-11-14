@@ -37,7 +37,7 @@ tally = function (bytes: Array(u8, 4)) -> u64 {
     first = bytes[0];
     (count) = count_ones(a = first);
     below: ones(8, first) <= 8 = ones_are_at_most_width(8, first);
-    (to = slot) = convert(x = count, sign = .Unsigned, width = .Bits64);
+    (to = slot) = convert(sign = .Unsigned, width = .Bits64, x = count);
     mutable counts[slot] = 1;
     counts[slot]
 };
@@ -151,8 +151,8 @@ wrong = function (
 main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // On literals each operation computes, and the checker holds its value:
     // 0x1234 is 0x3412 with its bytes the other way, and 0x2C48 with its bits.
-    (result = swapped) = constant swap_bytes(a = 4660, sign = .Unsigned, width = .Bits16);
-    (result = mirrored) = constant reverse_bits(a = 4660, sign = .Unsigned, width = .Bits16);
+    (result = swapped) = constant swap_bytes(sign = .Unsigned, width = .Bits16, a = 4660);
+    (result = mirrored) = constant reverse_bits(sign = .Unsigned, width = .Bits16, a = 4660);
     known: swapped + mirrored == 24666 = _;
 
     bytes: Array(u8, 3) = [202, 7, 250];

@@ -146,7 +146,7 @@ first_signed = function (v: i32x4) -> i32 {
 wrong = function (x: u32, y: u32, s: i32, t: i64, b: u8) -> u64 {
     (v = a) = splat(lanes = .X4, x);
     (v = c) = splat(lanes = .X4, x = y);
-    (v = k, same = threes) = splat(lanes = .X4, x = 3, sign = .Unsigned, width = .Bits32);
+    (v = k, same = threes) = splat(sign = .Unsigned, width = .Bits32, lanes = .X4, x = 3);
     (result = mixed) = insert(v = a, i = 1, x = y);
     (difference = difference) = wrapping_difference(a, b = c);
     (product = product) = wrapping_product(a, b = c);
@@ -165,7 +165,7 @@ wrong = function (x: u32, y: u32, s: i32, t: i64, b: u8) -> u64 {
     (result = turned_left) = rotate_left(a, b = k);
     (result = turned_right) = rotate_right(a, b = k);
     (v = negative) = splat(lanes = .X4, x = s);
-    (v = ones, same = units) = splat(lanes = .X4, x = 1, sign = .Signed, width = .Bits32);
+    (v = ones, same = units) = splat(sign = .Signed, width = .Bits32, lanes = .X4, x = 1);
     unit = function (i: Natural, below: i < count(.X4)) -> lane(ones, i) < 32 {
         unit_lane = units(i, below);
         _

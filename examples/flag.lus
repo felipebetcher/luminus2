@@ -69,8 +69,8 @@ start = tracked function (
         P = function (name) { Flag(at, flag_id) },
         Left = function (name) { Stake(name, 1) },
         kind = .Atomic,
-        fill = function () { },
         level = 1,
+        fill = function () { },
     );
     (id = flag_id)
 };

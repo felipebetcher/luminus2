@@ -137,7 +137,7 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     // On literals each operation that gives a float or an integer computes,
     // and the checker holds its value: 2^24 + 3 is a tie between two
     // floats of `f32`, and goes to the even one, 2^24 + 4.
-    (x = tie) = constant from_integer(precision = .Single, n = 16777219, sign = .Signed, width = .Bits32);
+    (x = tie) = constant from_integer(sign = .Signed, width = .Bits32, precision = .Single, n = 16777219);
     rounded_up: bits_of(tie) == 1266679810 = _;
     (n = cut) = constant to_integer(
         sign = .Unsigned,
