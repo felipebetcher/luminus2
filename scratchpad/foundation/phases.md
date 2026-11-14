@@ -135,7 +135,7 @@ by the kernel and the elaborator, and how a test runs.
 
 24. Done. The search for tokens. `tokens.md`: The search for tokens.
 
-24b. The cut and the mend. `memory.md`: A record in a cell, Arrays;
+24b. The cut and the mend by field. `memory.md`: A record in a cell;
     `tokens.md`: The moves of the checker, What the checker knows of its
     tokens.
 
@@ -151,30 +151,17 @@ by the kernel and the elaborator, and how a test runs.
       as any move. `x.f` and `x.f.pointer` of a local with an address,
       `p.f` of an address, and `mutable x.f = e;` of one (LUS9003
       today).
-    - A variant in a cell and a `match` on an address (`syntax.md`, A
-      `match` on an address): the branches cut the cell at their
-      constructor and cast the access along their hypothesis; with no
-      access in scope the tag is read through a shell where the layout
-      has a tag shape, else LUS4018 with the fix `#[tagged(u8)]`; a
-      scrutinee of another kind refused by positivity under a type of the
-      block (`rows.rs`, `kind`).
-    - The cut and the mend of an array by range and by cell (`cut`,
-      `mend`, `as_cell`, `as_array`, `spread`, `gather`), with
-      `offset_of_offset` and `cell_of_offset_range_is_shifted_cell`, the
-      piece a request falls in decided by arithmetic, the contents of the
-      pieces spelled as `memory.md` says, one move of a token of an array
-      per place in a statement. `forget_at` and the pair facts of
-      `library/memory.lus` wait on it (LUS4008 today).
-    - The five facts of `tokens.md` (`bounded`, `apart` and
-      `held_ranges_do_not_overlap`, `agree`, `below_frozen`, `placed`),
-      each written after the binding that brings its token in and read as
-      a hypothesis where a hole speaks of what it speaks of: `apart` is
-      what lets decided equality prove two addresses apart.
+    - The facts of `tokens.md` but `held_ranges_do_not_overlap` (24d):
+      `bounded`, `apart`, `agree`, `below_frozen` and `placed`, each
+      stated where `phase-24b.md` says and read as a hypothesis where a hole
+      speaks of what it speaks of: `apart` is what lets decided equality
+      prove two addresses apart.
     - A part bound in front of its statement is reached through its
       `as_written` name, and "never used" names a token the search filled.
     - Which tokens convert is `Check::single` and `TypeClass::single`
       (`convert.rs`, `class.rs`): the search reads them and adds no rule.
-    - A token with no name (`tokens.md`) is not read.
+    - A token or a fact a statement left with no name (`tokens.md`) is
+      not read.
 
 24c. Where paths meet. `values.md`: The carried type; `syntax.md`:
     `match`.
@@ -203,7 +190,45 @@ by the kernel and the elaborator, and how a test runs.
       carried by a field of a local (a tuple a call gave back, not
       opened) is carried as the whole local.
 
-24d. The rest of `Valid` and the moves over bytes. `proofs.md`: `Valid`;
+24d. Arrays by range and by cell. `memory.md`: Arrays; `tokens.md`:
+    Cutting and mending, Opening.
+
+    Owes:
+
+    - The cut and the mend of an array by range and by cell (`cut`,
+      `mend`, `as_cell`, `as_array`, `spread`, `gather`), with
+      `offset_of_offset` and `cell_of_offset_range_is_shifted_cell`, the
+      piece a request falls in decided by arithmetic, the contents of the
+      pieces spelled as `memory.md` says, one move of a token of an array
+      per place in a statement. `forget_at` and the pair facts of
+      `library/memory.lus` wait on it (LUS4008 today). A range and a cell
+      are steps of an address (`addresses.rs`).
+    - `held_ranges_do_not_overlap`, the fact of two ranges of one array.
+    - A content that is no constructor of `Content`, as `content_at(cells,
+      i)` after a cut, opened by `full_content_is_initialized_filled_value`
+      where a step inside the cell asks it (`tokens.md`, Opening).
+    - The view of a cell of a some-type at its full type, full at the
+      parameters its content packs and empty at any (`memory.md`,
+      Views): an array whose length an erased field gives, as a field of a
+      record in a cell, is reached through it.
+
+24e. A variant in a cell. `memory.md`: A variant in a cell; `syntax.md`:
+    A `match` on an address.
+
+    Owes:
+
+    - A variant in a cell and a `match` on an address: the branches cut
+      the cell at their constructor and cast the access along their
+      hypothesis; with no access in scope the tag is read through a shell
+      where the layout has a tag shape, else LUS4018 with the fix
+      `#[tagged(u8)]`; a scrutinee of another kind refused by positivity
+      under a type of the block (`rows.rs`, `kind`). The field address
+      reads its constructor (`Field`, `constructor`).
+    - The start of a constructor in an empty cell, with the shell's
+      `kept`: `mutable p.dereference = .D(f = .Uninitialized);`, of a
+      record by `.(...)`, of a local, and of a cell of an array.
+
+24f. The rest of `Valid` and the moves over bytes. `proofs.md`: `Valid`;
     `memory.md`: Bytes.
 
     Owes:
