@@ -137,23 +137,8 @@ by the kernel and the elaborator, and how a test runs.
     cell; `tokens.md`: The moves of the checker, What the checker knows
     of its tokens.
 
-24c. Where paths meet. `syntax.md`: `match`, Tokens; `values.md`:
+24c. Done. Where paths meet. `syntax.md`: `match`, Tokens; `values.md`:
     `loop`, Tokens.
-
-    Owes:
-
-    - "A path that leaves a block holding a cell ends the cell first" is
-      written in three places (a jump and an end of a part, `ended_value`,
-      `ending_cells`), and it was missed in each once. One point where a
-      path leaves a block ends what the block holds, for every way out.
-    - The tokens where the paths of a `match` meet: the first branch that
-      falls through fixes the tokens every other leaves, each asked at
-      the end of the others; LUS4023 where one differs; the parts that
-      differ open as erased fields.
-    - The exits of a loop meet as the ends of a `match` do: every token
-      the loop carries comes back after it, but one an exit's value took.
-      A loop's call tokens are requests of the search where a use on the
-      path spent them (`loops.rs`, `carried_operand`).
 
 24d. Arrays by range and by cell. `memory.md`: Arrays; `tokens.md`:
     Cutting and mending, Opening.
