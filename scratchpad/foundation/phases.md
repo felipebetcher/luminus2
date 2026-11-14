@@ -12,9 +12,7 @@ first, and `CLAUDE.md` how a design is judged. `language/` is the
 specification. `compiler/architecture.md` and the `CLAUDE.md` of each
 crate say what exists: read what your phase touches.
 `scratchpad/foundation/README.md`, `cache.md` and `levels.md` hold what
-was measured and what the user asked, as hypotheses to weigh. The earlier
-compiler, in `/Users/me/dev/luminus/compiler`, shows what was tried and
-what it cost; none of its code is kept.
+was measured and what the user asked, as hypotheses to weigh.
 
 Research the best known way to do each part before you design it, and
 design for every program that can be written, not for the library.
