@@ -130,14 +130,18 @@ by the kernel and the elaborator, and how a test runs.
 23. Done. Cells and paths, second part: locals with an address, arrays,
     the steps of the contents. `memory.md`.
 
-23a. `Valid` and bytes. `proofs.md`: `Valid`.
+23a. Done. `Valid` and bytes. `proofs.md`: `Valid`.
 
 24. The search for tokens. `tokens.md`: The search for tokens.
 
     Owes:
 
-    - Moved from phase 23a, the rest of `Valid` (`luminus_elaborator`,
-      `valid.rs`), each a proof the checker writes under binders or along
+    - A list seen as an array is a `Sized`, and each reader that steps a
+      list has to remember to read through it (`Check::through_sized`):
+      the steps of the contents and decided equality each missed it once.
+      The reading that gives a list to its readers is to see through it,
+      so that no reader can miss it.
+    - The rest of `Valid` (`luminus_elaborator`, `valid.rs`), each a proof the checker writes under binders or along
       a branch, as the search writes its moves: a hole of `Kept`
       (`.Alone` where the part converts to `1`, `.Exact` with `same` by
       computation or `read_and_padded_bytes_are_to_bytes`), which only
@@ -164,7 +168,7 @@ by the kernel and the elaborator, and how a test runs.
       at the address asked, a local or a field of one, used where the
       binder stood (`Check::found_at`). The search proper grows this one
       stage.
-    - Moved from phase 23, the model of a record as its fields, which
+    - The model of a record as its fields, which
       the cut and the mend are (`memory.md`, Records, A record in a
       cell): two branches that use one record, one whole and one field
       by field, are refused as disagreeing (`count.rs`, top, Records;
@@ -179,8 +183,7 @@ by the kernel and the elaborator, and how a test runs.
       for `rows.rs`, `kind`, refused by positivity under a type of the
       block. A record, a cell of one and a branch on one are one
       model, built once.
-    - Moved from phase 23, with the token a loop carries below: a loop
-      whose body writes a local with an address carries its cell, its
+    - A loop whose body writes a local with an address carries its cell, its
       content an erased written variable of the loop and its access over
       it, so a counter, an accumulator or a buffer filled in place is a
       plain loop (`memory.md`, A local with an address); and a jump out
@@ -196,7 +199,7 @@ by the kernel and the elaborator, and how a test runs.
       `loops.rs`, `written_through`): the search finds it, forgets a
       content of class `free` before a write, and takes the equation
       `same` of a read apart where its value is bound.
-    - Moved from phase 23: `.pointer` of a constant (`values.md`, The
+    - `.pointer` of a constant (`values.md`, The
       address of a constant), the address of its value in read-only
       static data, a value form that comes with
       `Frozen(table.pointer, .Initialized(table))`, which the search
@@ -234,7 +237,7 @@ by the kernel and the elaborator, and how a test runs.
 
     Owes:
 
-    - Moved from phase 23: `memory.static` (`values.md`, `memory.static`),
+    - `memory.static` (`values.md`, `memory.static`),
       a cell of static memory whose name is its address and whose access
       is in scope in `main` from its first statement: the cell, its
       access and `main` come together. Today `name =
