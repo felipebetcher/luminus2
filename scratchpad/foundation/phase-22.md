@@ -243,3 +243,12 @@ its tests. A needs the reads of E.
   node of the terms for its bytes, which are a `Text` in an erased
   position, and it is used only through `Frozen(literal, bytes)`, which
   the search for tokens reads. Nothing before the search can use one.
+- **Paths of an address built.** `p.dereference` reads, `mutable
+  p.dereference = e;` writes, `p.dereference.pointer` is `p`; each leaves
+  the access to the search (LUS9003 until phase 24). A declared value in
+  the program that is no address is LUS2031; the oracle's poison value
+  is held `ghost` for it.
+- **`mutable v.f = e;` of a local with no address, to phase 23
+  (proposed).** `memory.md` reads it with the cut of a record in a cell:
+  a record is its fields, each path counted, a whole use the constructor
+  of the fields as they are then. One model, built once there.

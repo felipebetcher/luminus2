@@ -1,0 +1,14 @@
+// A declared value in the program is an address, given by the linker: a
+// value form, which nothing opens.
+
+(Pointer) = std.memory;
+
+external port: Pointer(u64);
+copied = port;
+kept: Pointer(u64) = port;
+passed = function (at: Pointer(u64)) -> Pointer(u64) { at };
+given = passed(at = port);
+
+// Any other declared value of a `free` type would be a hidden load.
+external count: u64; //~ ERROR LUS2031
+external flag: Bool;

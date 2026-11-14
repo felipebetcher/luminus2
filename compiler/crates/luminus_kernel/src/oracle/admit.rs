@@ -172,7 +172,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// What the class of its type asks of a declared member or of a
     /// definition (`language/syntax.md`, Definitions): a declared type
     /// writes its class, and no value used once stands at the top level,
-    /// where nothing could use it once, nor a declared value of `Empty`.
+    /// where nothing could use it once, nor a declared value of `Empty`,
+    /// nor one in the program that is no address.
     /// `mark` is the mark a declaration writes before its type: it fits
     /// the type as on a binder, and the class is the one the name then
     /// holds the value at.
@@ -222,7 +223,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 _ => false,
             };
-        if nothing_gives || empty {
+        // A declared value in the program is an address the linker
+        // gives; of any other `free` type, each mention would be a
+        // hidden load.
+        let in_program = match mark {
+            Some(Class::Ghost | Class::Tracked) => false,
+            _ => {
+                let class = self.class_of(type_)?;
+                class.in_program == crate::rules::class::Answer::Yes
+                    && class.used_once == crate::rules::class::Answer::No
+            }
+        };
+        let address = matches!(
+            self.known_head(type_)?,
+            Some(luminus_terms::Known::Former {
+                table: Some(luminus_terms::Table::Address),
+                ..
+            })
+        );
+        if nothing_gives || empty || (external && in_program && !address) {
             return Err(Wrong::Fault(FaultKind::DeclaredValueNothingGives).into());
         }
         Ok(())

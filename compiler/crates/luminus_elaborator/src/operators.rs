@@ -1283,32 +1283,41 @@ fn comparison<'s>(
     call_written(check, node, function, vec![(Some("P"), equal)])
 }
 
-/// The module of `Pointer` where an operand is an address, by the
-/// address of its block: an operand whose type is `Pointer(T)` of the
-/// module it is the `Pointer` of. None where neither is an address.
+/// The module of `Pointer` where an operand is an address (`pointer_home`).
+/// None where neither is an address.
 fn address_home(check: &mut Ck<'_>, operands: &[Operand; 2]) -> Elab<Option<usize>> {
     for operand in operands {
         let Operand::Walked { part, .. } = operand else {
             continue;
         };
-        if check.waits_on(part.type_())?.is_some() {
-            continue;
-        }
-        let weak = check.weak_head(part.type_())?;
-        let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
-            continue;
-        };
-        let Some(home) = crate::expression::address(of.block) else {
-            continue;
-        };
-        if let Some((block, member)) = check.run_mut().library_member_in(Name::Pointer, home)
-            && member == of.member
-            && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
-        {
+        if let Some(home) = pointer_home(check, part.type_())? {
             return Ok(Some(home));
         }
     }
     Ok(None)
+}
+
+/// The module of `Pointer` where a type is an address, by the address of
+/// its block: `Pointer(T)` of the module it is the `Pointer` of. None for
+/// any other type, and for one that waits.
+pub(crate) fn pointer_home(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<usize>> {
+    if check.waits_on(type_)?.is_some() {
+        return Ok(None);
+    }
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(of, Some(_)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    let Some(home) = crate::expression::address(of.block) else {
+        return Ok(None);
+    };
+    Ok(check
+        .run_mut()
+        .library_member_in(Name::Pointer, home)
+        .filter(|(block, member)| {
+            *member == of.member && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+        })
+        .map(|_| home))
 }
 
 /// `==` and `!=` on two addresses (`language/values.md`, Operators,

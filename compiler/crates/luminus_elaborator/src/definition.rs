@@ -1095,6 +1095,9 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::DecideFixedIntegerEqual
         | Name::DecideFixedIntegerNotEqual
         | Name::Content
+        | Name::Read
+        | Name::MoveOut
+        | Name::Write
         | Name::AddressOf
         | Name::DecideAddressEqual
         | Name::DecideAddressNotEqual

@@ -46,6 +46,7 @@ use crate::expression::{
     Item, Operand, SourceBinders, call_with, check_against, stand_at, unknown_type,
 };
 use crate::front;
+use crate::library::Name;
 
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
@@ -1718,12 +1719,18 @@ pub(crate) fn write<'s>(
 ) -> Elab<()> {
     let statement = check.run().statement;
     let text = statement.token_text(name);
-    if steps.into_iter().next().is_some() {
-        return Err(crate::expression::not_read(
-            check,
-            item,
-            "a write through a field",
-        ));
+    let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
+    match steps[..] {
+        [] => {}
+        // `mutable p.dereference = e;` is `write(at = p, value = e)`.
+        [Postfix::Dereference] => return written_through(check, item, name, value),
+        _ => {
+            return Err(crate::expression::not_read(
+                check,
+                item,
+                "a write through a field or an index",
+            ));
+        }
     }
     let Some((Value::Local(local), _)) = local_of(check, text) else {
         return Err(check.run_mut().error(
@@ -1749,6 +1756,62 @@ pub(crate) fn write<'s>(
     let constant = check.is_constant(local);
     crate::expression::bind_written(check, name, (type_, constant), value)?;
     Ok(())
+}
+
+/// `mutable p.dereference = e;` (`language/memory.md`, Paths): the
+/// statement `write(at = p, value = e)` of the module of `Pointer`, whose
+/// access comes back into scope with no name. The access is a token the
+/// call leaves out, which the search finds, and which forgets a content
+/// of class `free` first.
+fn written_through<'s>(check: &mut Ck<'s>, item: Node, name: Token, value: Node) -> Elab<()> {
+    let statement = check.run().statement;
+    let text = statement.token_text(name);
+    let Some((Value::Local(local), _)) = local_of(check, text) else {
+        return Err(check.run_mut().error(
+            Code::WriteToTopLevelDefinition,
+            at_token(name),
+            Message::new("`{name}` is no local: a top-level definition is never written")
+                .with("name", crate::expression::text(text)),
+        ));
+    };
+    let type_ = check.local_type(local);
+    let Some(home) = crate::operators::pointer_home(check, type_)? else {
+        return Err(check.run_mut().error(
+            Code::NoSuchField,
+            at_token(name),
+            Message::new(
+                "`.dereference` names the cell an address points to, and this is no `Pointer`",
+            ),
+        ));
+    };
+    let Some((block, member)) = check.run_mut().library_member_in(Name::Write, home) else {
+        return Err(crate::literals::missing(
+            check,
+            item,
+            Name::Write,
+            "a write of a cell",
+        ));
+    };
+    let mut walk = move |check: &mut Ck<'s>| {
+        let function = crate::resolve::member(check, block, member)?;
+        let at = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, local)?))?;
+        crate::expression::call_written(
+            check,
+            item,
+            function,
+            vec![
+                (
+                    Some("at"),
+                    crate::expression::Operand::Walked {
+                        node: item,
+                        part: at,
+                    },
+                ),
+                (Some("value"), crate::expression::Operand::Node(value)),
+            ],
+        )
+    };
+    crate::expression::bind_walked(check, item, &mut walk)
 }
 
 /// A function written in a body that calls itself, in work: the join

@@ -602,3 +602,49 @@ external decide_address_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
 // `a != b` on two addresses, the same comparison the other way.
 external decide_address_not_equal: function (T: Type, a: Pointer(T), b: Pointer(T))
     -> Decision(address(at = a) != address(at = b));
+
+// ---- The access to a cell --------------------------------------------------
+// Access(at, content, part) is a token: it is used once, and it has no bytes.
+// `content` is what the cell holds, .Uninitialized or a value, and for an array the
+// list of the contents of its cells. Access(at, content) is the whole access.
+
+public external Access: function (T: Type = _, at: Pointer(T), content: Content(T), part: Part = 1)
+    -> tracked Type;
+
+// ---- Reads and writes ------------------------------------------------------
+// `p.dereference` and `p.f` where a value is expected are calls of `read` or of
+// `move_out`, and `mutable p.dereference = e;` is a call of `write`, as an operator is
+// a call of an extern of fixed_integers.lus (lang.md 2.10). Each is one load or one
+// store. The call names `at`, and `value` for a write: the access is found,
+// and what comes back goes into scope with no name. A write over a content of
+// class `free` is `forget` then `write`: the content needs nothing to end, and
+// the store is the same.
+//
+// A read gives the value and the equation between it and the content, which
+// the checker takes apart where it binds the value: the value read is the
+// content, by conversion. `full` is decided by the checker (lang.md 3.1).
+
+// A read at a type of class `free`. It copies: any part of the access reads, and
+// the access comes back as it was.
+public external read: function (
+    T: free Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    full: Full(content) = _,
+    access: Access(at, content, part = part) = _,
+) -> (got: T, same: .Initialized(got) == content, access);
+
+// A read at any other type. The value moves out, so it asks the whole access
+// and leaves the cell .Uninitialized.
+public external move_out: function (
+    T: linear Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    full: Full(content) = _,
+    access: Access(at, content) = _,
+) -> (got: T, same: .Initialized(got) == content, access: Access(at, .Uninitialized));
+
+// A write over .Uninitialized. Nothing is dropped: there was nothing in the cell.
+public external write: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T)
+    -> (access: Access(at, value));

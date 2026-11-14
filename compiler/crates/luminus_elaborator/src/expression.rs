@@ -753,6 +753,81 @@ pub(crate) fn checked(
     }
 }
 
+/// `p.dereference` where a value is expected (`language/memory.md`,
+/// Paths): a read of the cell at `p`, `read(at = p)` at a type of class
+/// `free` and `move_out(at = p)` at any other, bound in front of its
+/// statement, which gives the value read. Its access is a token the call
+/// leaves out, which the search finds. In an erased position no path
+/// goes through an address (LUS2011): a content is named through its
+/// access. On what is not a `Pointer` it is LUS2011.
+fn dereferenced(check: &mut Ck<'_>, node: Node, primary: Node) -> Elab<Typed<Unknown>> {
+    if matches!(check.standing(), Standing::Erased) {
+        return Err(check.run_mut().error(
+            Code::NoSuchField,
+            at_node(node),
+            Message::new(
+                "where nothing runs no path goes through an address: name what the cell holds through its access",
+            ),
+        ));
+    }
+    let began = check.began();
+    let at = walked(check, primary)?;
+    let Operand::Walked { part, .. } = &at else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let weak = check.weak_head(part.type_())?;
+    let pointer = match check.shape(weak)? {
+        (Shape::Rigid(of, Some(arguments)), _) if arguments.count() == 1 => {
+            match address(of.block) {
+                Some(home) => check
+                    .run_mut()
+                    .library_member_in(Name::Pointer, home)
+                    .filter(|(block, member)| {
+                        *member == of.member
+                            && of.block.is_some_and(|of| std::sync::Arc::ptr_eq(of, block))
+                    })
+                    .map(|_| (home, check.argument_at(arguments, 0))),
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    let Some((home, held)) = pointer else {
+        return Err(check.run_mut().error(
+            Code::NoSuchField,
+            at_node(node),
+            Message::new(
+                "`.dereference` names the cell an address points to, and this is no `Pointer`",
+            ),
+        ));
+    };
+    let free = matches!(check.class_of(held?)?, class if class.in_program == luminus_kernel::Answer::Yes && class.used_once == luminus_kernel::Answer::No);
+    let name = if free { Name::Read } else { Name::MoveOut };
+    let Some((block, member)) = check.run_mut().library_member_in(name, home) else {
+        return Err(crate::literals::missing(
+            check,
+            node,
+            name,
+            "a read of a cell",
+        ));
+    };
+    let function = crate::resolve::member(check, block, member)?;
+    let read = call_written(check, node, function, vec![(Some("at"), at)])?;
+    let read = match crate::front::bound(check, node, &began, read)? {
+        Ok(name) => name,
+        Err(_) => {
+            return Err(check.run_mut().error(
+                Code::OperatorCannotBeUsed,
+                at_node(node),
+                Message::new(
+                    "a read of a cell takes its access, and no statement stands here to bind it in front: write it in the body of a function",
+                ),
+            ));
+        }
+    };
+    field_written(check, read, 0)
+}
+
 /// A `T` where a `Content(T)` is expected is its `.Initialized`
 /// (`language/memory.md`, A cell and its content): a value of `T`, and a
 /// constructor of `T`, a literal or a call whose type only that place
@@ -1148,6 +1223,35 @@ fn operand<'s>(
         return Err(crate::loops::not_a_jump(check, node));
     }
     let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
+    // `p.dereference` names the cell `p` points to: read where a value
+    // is expected, and `p` again where `.pointer` follows.
+    if let Some(Postfix::Dereference) = postfixes.first() {
+        postfixes.remove(0);
+        let addressed = matches!(postfixes.first(), Some(Postfix::Pointer));
+        if addressed {
+            postfixes.remove(0);
+        }
+        let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
+        let mut typed = if addressed {
+            infer(check, primary)?
+        } else {
+            dereferenced(check, node, primary)?
+        };
+        for postfix in postfixes {
+            let subject = subjects.pop().expect("one subject for each postfix");
+            typed = named(check, node, &subject.began(), typed)?;
+            typed = match postfix {
+                Postfix::Call(entries) => call(check, node, typed, subject, entries)?,
+                // `p.dereference.x` is `p.x`, a field of a cell.
+                Postfix::Field(_) if !addressed => {
+                    return Err(not_read(check, node, "a field of a cell"));
+                }
+                Postfix::Field(name) => project(check, typed, subject, name)?,
+                _ => return Err(not_read(check, node, "this after a cell")),
+            };
+        }
+        return Ok(typed);
+    }
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.
     let mut reached = None;
@@ -1246,11 +1350,15 @@ fn operand<'s>(
         },
         (None, None, None) => infer(check, primary)?,
     };
+    // A name and the fields after it are a place, which has an address.
+    let mut place = matches!(statement.expression(primary), Expression::Name(_));
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
         // What stands before a postfix has a name where it gives a new
         // value.
         typed = named(check, node, &subject.began(), typed)?;
+        let was_place = place;
+        place = place && matches!(postfix, Postfix::Field(_));
         let (name, entries) = match postfix {
             Postfix::Call(entries) => {
                 typed = call(check, node, typed, subject, entries)?;
@@ -1272,6 +1380,23 @@ fn operand<'s>(
                 (Some(name), entries)
             }
             Postfix::UnnamedConstructor(entries) => (None, Some(entries)),
+            // The address of a place: a local or a field of one has an
+            // address where its scope takes it (phase 23); anything else
+            // is no place.
+            Postfix::Pointer if was_place => {
+                return Err(not_read(
+                    check,
+                    node,
+                    "the address of a local or of its field",
+                ));
+            }
+            Postfix::Pointer => {
+                return Err(check.run_mut().error(
+                    Code::NotAPlace,
+                    at_node(node),
+                    Message::new("`.pointer` names the address of a place, and this value has none: keep the value in a variable first"),
+                ));
+            }
             _ => return Err(not_read(check, node, "this after an operand")),
         };
         // What stands before the dot is the type of the constructor.
@@ -3217,11 +3342,32 @@ pub(crate) fn bind_written(
     .map(|_| ())
 }
 
+/// What gives the value of a statement the checker writes, in place of
+/// the walk of its node.
+pub(crate) type Walk<'a, 's> = &'a mut dyn FnMut(&mut Ck<'s>) -> Elab<Typed<Unknown>>;
+
 fn bind<'s>(
     check: &mut Ck<'s>,
     name: Option<Token>,
     declared: Option<Declared>,
     value: Node,
+) -> Elab<(u32, Value<Unknown>)> {
+    bind_with(check, name, declared, value, None)
+}
+
+/// A statement that binds a value with no name, which `walk` gives: a
+/// part the checker writes where the source writes another form, as a
+/// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
+pub(crate) fn bind_walked<'s>(check: &mut Ck<'s>, node: Node, walk: Walk<'_, 's>) -> Elab<()> {
+    bind_with(check, None, None, node, Some(walk)).map(|_| ())
+}
+
+fn bind_with<'s>(
+    check: &mut Ck<'s>,
+    name: Option<Token>,
+    declared: Option<Declared>,
+    value: Node,
+    walk: Option<Walk<'_, 's>>,
 ) -> Elab<(u32, Value<Unknown>)> {
     let (mark, constant, declared) = match declared {
         Some(Declared::Written(declared_type)) => {
@@ -3260,6 +3406,7 @@ fn bind<'s>(
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
+        _ if let Some(walk) = walk => walk(check),
         _ if crate::loops::jumps_out(check, value) => {
             crate::loops::label(check, value, binding.expected())
         }

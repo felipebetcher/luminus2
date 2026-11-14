@@ -37,8 +37,8 @@ c = function (word: Word) -> Word {
 };
 
 // Nothing runs at the top level.
-external zero: Word;
-d: Word = fresh(zero); //~ ERROR LUS4021
+external zeroed: function () -> Word;
+d: Word = fresh(zeroed()); //~ ERROR LUS4021
 
 // A call through a function value that is not known, in a type.
 e = function (step: function (word: Word) -> Word, word: Word) -> Word {

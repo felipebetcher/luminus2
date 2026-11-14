@@ -54,8 +54,8 @@ Wrong = free type { (token: Token) }; //~ ERROR LUS2018
 // A value used once at the top level.
 external loose: Token; //~ ERROR LUS2031
 external make: function (word: Word) -> Resource;
-external word: Word;
-kept: Resource = make(word); //~ ERROR LUS2031
+external word: function () -> Word;
+kept: Resource = make(word()); //~ ERROR LUS2031
 // The same of a name declared ahead, said at its definition.
 kept_ahead: Resource;
-kept_ahead = make(word); //~ ERROR LUS2031
+kept_ahead = make(word()); //~ ERROR LUS2031

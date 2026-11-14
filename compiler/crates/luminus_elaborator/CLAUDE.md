@@ -197,6 +197,13 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   A statement form that takes the value of a part that jumps out of itself
   some other way than by a name, as a pattern does, joins `label` where it
   walks it.
+- `expression` reads `p.dereference` as `read(at = p)` or
+  `move_out(at = p)` by the class of what `p` points to, bound in front
+  (`dereferenced`), and `p.dereference.pointer` as `p`; `loops` reads
+  `mutable p.dereference = e;` as the statement `write(at = p, value =
+  e)`. Each leaves the access out for the search. A file that writes a
+  step of Cells and paths reaches `std.memory` (`blocks.rs`,
+  `writes_cells`).
 - `local`: a member a block binds by name, written over the locals it
   mentions and those their types name, in the order of the scope: a
   function with a key, at the top of the block, whose first binders
@@ -407,13 +414,13 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the value unification
 would give, in the message of LUS2021; a write through a field or an
-address; a path
+index, a field or an index step through an address, and `.pointer` of a
+local (phase 23); a path
 refined as it stands, which is refined in the type expected alone, as
 any scrutinee that is no name; a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
-which waits for the search for tokens; the edge to `std.memory` of a file that writes a
-step of Cells and paths, which waits for those forms; a
+which waits for the search for tokens; a
 string, an array and a vector, whose values are of `memory.lus`; a
 function the
 checker runs, `-> constant U`, which waits for the checker's memory

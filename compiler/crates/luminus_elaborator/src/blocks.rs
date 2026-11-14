@@ -663,6 +663,27 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
     paths
 }
 
+/// The first step of Cells and paths a file writes (`language/memory.md`,
+/// Paths), as its statement and the node: `.dereference`, `.pointer` or
+/// an index step, each a call of `std.memory`, which the file therefore
+/// reaches. None where it writes none. O(the nodes of the file).
+#[must_use]
+pub fn writes_cells(statements: &[Statement<'_>]) -> Option<(u32, Node)> {
+    for (index, statement) in statements.iter().enumerate() {
+        for node in (0..statement.node_count()).map(Node::from_index) {
+            if matches!(
+                statement.kind(node),
+                luminus_syntax::NodeKind::Dereference
+                    | luminus_syntax::NodeKind::Pointer
+                    | luminus_syntax::NodeKind::Index
+            ) {
+                return Some((index as u32, node));
+            }
+        }
+    }
+    None
+}
+
 /// The names a statement of the top level writes: the name of a
 /// definition or of a declaration, and each name of a pattern on a
 /// module. Each is in scope from the statement after, and hides a root

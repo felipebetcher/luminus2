@@ -46,7 +46,7 @@ Tree = type { Leaf, Fork(left: Self, right: Self) };
 
 // A default on a field: on any field of a type that is erased, and on
 // no field that runs.
-external zero: Word;
+external zero: ghost Word;
 Erased = ghost type { Kept(word: Word = zero) };
 Runs = type { Kept(word: Word = zero) }; //~ ERROR LUS2022
 

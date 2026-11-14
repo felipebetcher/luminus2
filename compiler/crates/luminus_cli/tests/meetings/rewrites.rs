@@ -100,9 +100,14 @@ pub enum Rewrite {
 
 /// What the rewrites that match on a value declare, at the top of the
 /// file, each by the name it declares: a type of two constructors, a
-/// value of it that waits, and a proof about it, which never unfolds.
+/// declared function that gives a value of it that waits (a declared
+/// value in the program is an address), and a proof about it, which
+/// never unfolds.
 const MEETING: (&str, &str) = ("Meeting", "Meeting = free type { Here, There };\n");
-const WAITING: (&str, &str) = ("meeting_where", "external meeting_where: Meeting;\n");
+const WAITING: (&str, &str) = (
+    "meeting_where",
+    "external meeting_where: function () -> Meeting;\n",
+);
 const PROOF: (&str, &str) = (
     "meeting_same",
     "meeting_same = function (m: Meeting) -> Equal(m, m) { .Reflexivity };\n",
@@ -508,15 +513,15 @@ pub fn sites(
         }
         Rewrite::UnderWaitingMatch => each(&|place| {
             place.waits()?;
-            Some(place.around(&["match meeting_where { .Here ", " .There ", " }"], true))
+            Some(place.around(&["match meeting_where() { .Here ", " .There ", " }"], true))
         }),
         Rewrite::UnderDefault => each(&|place| {
             place.waits()?;
-            Some(place.around(&["match meeting_where { .Here ", " _ ", " }"], true))
+            Some(place.around(&["match meeting_where() { .Here ", " _ ", " }"], true))
         }),
         Rewrite::UnderOrPattern => each(&|place| {
             place.waits()?;
-            Some(place.around(&["match meeting_where { .Here | .There ", " }"], true))
+            Some(place.around(&["match meeting_where() { .Here | .There ", " }"], true))
         }),
         Rewrite::UnderProof => each(&|place| {
             place.waits()?;
@@ -524,7 +529,7 @@ pub fn sites(
         }),
         Rewrite::BindingWithElse => each(&|place| {
             place.waits()?;
-            let mut pieces = vec![text("{ .Here = meeting_where else { .There ")];
+            let mut pieces = vec![text("{ .Here = meeting_where() else { .There ")];
             pieces.extend(place.block());
             pieces.push(text(" }; "));
             pieces.push(Piece::Source(place.value.clone()));

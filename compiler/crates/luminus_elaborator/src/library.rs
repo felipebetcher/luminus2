@@ -119,6 +119,10 @@ names! {
     Unaligned = "Unaligned",
     Float = "Float",
     LayoutOf = "layout",
+    // A read and a write of a cell (`language/memory.md`).
+    Read = "read",
+    MoveOut = "move_out",
+    Write = "write",
     // The number of an address, and `==` and `!=` on two.
     AddressOf = "address",
     DecideAddressEqual = "decide_address_equal",

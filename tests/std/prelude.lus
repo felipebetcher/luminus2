@@ -1233,3 +1233,130 @@ public Content = ghost type (T: Type) {
     public Uninitialized,
     public Initialized(value: T),
 };
+
+// What a scalar is seen as: its bytes, and for an address beside them its
+// number and the size of a cell of what it points to, which say where that
+// cell ends (lang.md 2.10).
+public ScalarRep = function (kind: Scalar) -> Type {
+    match kind {
+        .Number(_) { List(Byte) }
+        .Byte { List(Byte) }
+        .Address { (number: Natural, reach: Natural, word: List(Byte)) }
+        .Code { List(Byte) }
+    }
+};
+
+// The value of a type seen through its layout (lang.md 2.10).
+public Rep = function (layout: Layout) -> Type {
+    match layout {
+        .Scalar(kind, _, _) { ScalarRep(kind) }
+        .Array(element, _) { List(Content(self(element))) }
+        .Unaligned(inner) { self(inner) }
+        .Record(fields, _, _) { self(fields) }
+        .Field(_, layout, rest) { (head: self(layout), tail: self(rest)) }
+        .Erased(rest) { self(rest) }
+        .End { Unit }
+        .Tagged(constructors, _, _, _, _) { self(constructors) }
+        .Untagged(constructors, _, _) { self(constructors) }
+        .Choice(record, rest) { Result(self(record), self(rest)) }
+        .Last(record) { self(record) }
+        .Niche(constructors, _, _, _, _, _, _) { self(constructors) }
+    }
+};
+
+// `value` seen through the layout of its type. It is declared with no body:
+// the checker computes it where the layout of T computes, at an integer, a
+// Byte and a Pointer whatever the value is (`fixed_integer_bytes`, the byte, and
+// `address_rep` of bytes.lus), at a record whatever the value is, at
+// an array as `rep_cells` of its cells, and at a type of several constructors
+// where the value is one of them (lang.md 2.10).
+public external rep: ghost function (T: Type = _, value: T) -> Rep(layout(T));
+
+// The contents of the cells of an array, each value seen through the layout
+// of the element.
+public rep_cells = function (T: Type = _, cells: List(Content(T))) -> List(Content(Rep(layout(T)))) {
+    match cells {
+        .Nil { .Nil }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { .Prepend(.Uninitialized, self(rest)) }
+                .Initialized(value) { .Prepend(.Initialized(rep(value)), self(rest)) }
+            }
+        }
+    }
+};
+
+// Every cell is full, of a value `P` holds of.
+public AllFull = function (T: Type = _, P: function (value: T) -> ghost Type, cells: List(Content(T)))
+    -> ghost Type {
+    match cells {
+        .Nil { Unit }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { Empty }
+                .Initialized(value) { (head: P(value), tail: self(P, rest)) }
+            }
+        }
+    }
+};
+
+// `P` of the value of an `.Ok`, or `Q` of the reason of an `.Error`.
+public OnSide = function (
+    A: Type = _,
+    B: Type = _,
+    P: function (value: A) -> ghost Type,
+    Q: function (reason: B) -> ghost Type,
+    result: Result(A, B),
+) -> ghost Type {
+    match result {
+        .Ok(value) { P(value) }
+        .Error(reason) { Q(reason) }
+    }
+};
+
+// Every cell of every array of a value seen through a layout is full.
+public FilledRep = function (layout: Layout, value: Rep(layout)) -> ghost Type {
+    match layout {
+        .Scalar(_, _, _) { Unit }
+        .Array(element, _) { AllFull(function (cell) { self(element, cell) }, value) }
+        .Unaligned(inner) { self(inner, value) }
+        .Record(fields, _, _) { self(fields, value) }
+        .Field(_, layout, rest) { (head: self(layout, value.head), tail: self(rest, value.tail)) }
+        .Erased(rest) { self(rest, value) }
+        .End { Unit }
+        .Tagged(constructors, _, _, _, _) { self(constructors, value) }
+        .Untagged(constructors, _, _) { self(constructors, value) }
+        .Choice(record, rest) {
+            OnSide(function (this) { self(record, this) }, function (other) { self(rest, other) }, value)
+        }
+        .Last(record) { self(record, value) }
+        .Niche(constructors, _, _, _, _, _, _) { self(constructors, value) }
+    }
+};
+
+public Filled = function (T: Type = _, value: T) -> ghost Type {
+    FilledRep(layout(T), rep(value))
+};
+
+// Every value of T is filled: T holds no array. A hole fills it for a type
+// that is known, and a generic function that reads a T whole takes it as a
+// premise and passes it on.
+public Solid = function (T: Type) -> ghost Type {
+    function (value: ghost T) -> Filled(value)
+};
+
+public Full = ghost type (T: Type = _, content: Content(T)) {
+    public (value: T = _, filled: Filled(value)): Self(.Initialized(value)),
+};
+
+// A full content taken apart: the value it holds, that the value is filled,
+// and that the content is `.Initialized` of it. The checker opens the content of a
+// cell with it where a step inside the cell asks `.Initialized` of a value
+// (lang.md 4.6).
+public full_content_is_initialized_filled_value = function (T: Type = _, content: Content(T) = _, full: Full(content))
+    -> (value: ghost T = _, filled: Filled(value), same: content == .Initialized(value)) {
+    match full {
+        .(filled, value = value) { (filled, .Reflexivity) }
+    }
+};
+

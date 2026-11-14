@@ -1,0 +1,34 @@
+// A read and a write of a cell are calls of `memory.lus` that take its
+// access, which a call may name.
+
+(Pointer, Access, read, move_out, write) = std.memory;
+
+// A read gives the value and that it is the content: reading is knowing.
+peek = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, held: Access(at, value), same: Content.Initialized(got) == Content.Initialized(value)) {
+    (got, same, access) = read(at = at, full = .(filled = .()), access = held);
+    (got = got, held = access, same = same)
+};
+
+// A write fills an empty cell, and its access then says what it holds.
+fill = function (at: Pointer(u64), held: Access(at, .Uninitialized)) -> (held: Access(at, 7)) {
+    (access) = write(at = at, access = held, value = 7);
+    (held = access)
+};
+
+// `p.dereference` is a read, and `mutable p.dereference = e;` a write: each
+// leaves out the access, which the search for tokens finds.
+deref = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> u64 {
+    at.dereference //~ ERROR LUS9003
+};
+address = function (at: Pointer(u64)) -> Pointer(u64) { at.dereference.pointer };
+erased = function (at: Pointer(u64)) -> ghost Type { Equal(at.dereference, 1) }; //~ ERROR LUS2011
+not_an_address = function (count: u64) -> u64 { count.dereference }; //~ ERROR LUS2011
+set = function (at: Pointer(u64), held: Access(at, .Uninitialized)) {
+    mutable at.dereference = 3; //~ ERROR LUS9003
+};
+
+// `.pointer` names the address of a place: a value that is none has no
+// address.
+made = function () -> u64 { 3 };
+nowhere = function () -> Pointer(u64) { made().pointer }; //~ ERROR LUS2038

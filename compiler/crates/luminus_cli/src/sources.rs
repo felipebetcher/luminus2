@@ -28,7 +28,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use luminus_diagnostics::{Code, Diagnostic, File, Location, Message, Source, Value};
-use luminus_elaborator::{Reached, reaches};
+use luminus_elaborator::{Reached, reaches, writes_cells};
 use luminus_structures::Lines;
 use luminus_syntax::{SyntaxTree, parse};
 
@@ -41,6 +41,9 @@ const LIBRARY: &str = "std";
 /// in the order they are looked in. Each has those before it in scope,
 /// and not itself.
 const BARE: [&str; 2] = ["prelude", "fixed_integers"];
+/// The module of that root a file that writes a step of Cells and paths
+/// reaches (`language/memory.md`, Paths).
+const MEMORY: &str = "memory";
 
 /// The name the roots of a run are shown under, where an error is about
 /// them.
@@ -538,6 +541,17 @@ impl Loader<'_> {
                         .map(|token| statement.token_text(token).to_owned())
                         .collect();
                     written.push(Written { names, place });
+                }
+                // A step of Cells and paths is a call of `std.memory`.
+                if names.contains(LIBRARY)
+                    && file.module != format!("{LIBRARY}.{MEMORY}")
+                    && let Some((index, node)) = writes_cells(&statements)
+                {
+                    let place = statements[index as usize].node_bytes(node);
+                    written.push(Written {
+                        names: vec![LIBRARY.to_owned(), MEMORY.to_owned()],
+                        place: place.start..place.end,
+                    });
                 }
             }
             Ok((file, written))
