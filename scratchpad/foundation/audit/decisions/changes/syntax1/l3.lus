@@ -1,7 +1,14 @@
+// Two `type`s a block binds are two types, alike or not.
 f = function (n: Natural) -> Natural {
     P = type L { A, B };
     Q = type M { A, B };
     x: P = .A;
-    y: Q = x;
+    y: Q = x;               // error: LUS2001
+    n
+};
+// Two `type`s that nothing binds, written alike, are one type.
+g = function (n: Natural) -> Natural {
+    a: type { A, B } = .A;
+    b: type { A, B } = a;
     n
 };
