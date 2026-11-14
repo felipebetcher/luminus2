@@ -291,6 +291,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.compare(left, right, Mode::AsWritten)
     }
 
+    /// Whether two types are one as written, their levels aside: what a
+    /// comparison tried keeps goes where it does not show them one.
+    pub(crate) fn one_shape_as_written(
+        &mut self,
+        left: Value<R::Unknown>,
+        right: Value<R::Unknown>,
+    ) -> Answer<bool> {
+        let trial = self.trial();
+        let one = self.levels_aside(|check| check.compare(left, right, Mode::AsWritten))?
+            == Conversion::Equal;
+        if !one {
+            self.give_up(trial);
+        }
+        Ok(one)
+    }
+
     /// Compares two values; `fit` says the left one is to fit the right
     /// one, and not to be it.
     fn compare_towards(
@@ -827,9 +843,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// Two values of which one at least is an `Equal`: as written where
-    /// both are, and then by what each stands for
-    /// (`equality.rs`). None where neither is an `Equal`.
+    /// Two values of which one at least is an `Equal`: by what each
+    /// stands for, its row (`equality.rs`). None where neither is an
+    /// `Equal`.
+    ///
+    /// The outermost pair is compared by its sides first, where two calls
+    /// of one definition are one as written. Inside rows, two sides that
+    /// convert give rows that convert, so where both rows open the rows
+    /// alone answer, and the sides are compared directly only where a row
+    /// does not open (a side that waits, an unknown). The rows of two
+    /// equalities whose sides differ deep down are then read once down to
+    /// where they differ, O(the nodes read), where comparing the sides
+    /// first at each level of the rows read them again at each.
     fn compare_equalities(
         &mut self,
         left: Value<R::Unknown>,
@@ -844,10 +869,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         if one.is_none() && other.is_none() {
             return Ok(None);
         }
-        if let (Some(one), Some(other)) = (one, other) {
-            let trial = self.trial();
+        let as_sides = |check: &mut Self,
+                        one: crate::rules::equality::Equality<R::Unknown>,
+                        other: crate::rules::equality::Equality<R::Unknown>,
+                        mode|
+         -> Answer<Conversion<R::Unknown>> {
+            let trial = check.trial();
             let mut written = equal_if(
-                self.state
+                check
+                    .state
                     .same_global(one.former.global(), other.former.global()),
             );
             for (one, other) in [
@@ -858,23 +888,44 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 if written == Conversion::Different {
                     break;
                 }
-                written = written.and(self.compare(one, other, mode)?);
+                written = written.and(check.compare(one, other, mode)?);
             }
+            // As written, what does not show the two one is given up.
+            if written == Conversion::Different
+                || (mode == Mode::AsWritten && written != Conversion::Equal)
+            {
+                check.give_up(trial);
+            }
+            Ok(written)
+        };
+        if let (Some(one), Some(other)) = (one, other)
+            && self.state.rows_depth == 0
+        {
+            let written = as_sides(self, one, other, mode)?;
             if written != Conversion::Different {
                 return Ok(Some(written));
             }
-            self.give_up(trial);
         }
         let row = |check: &mut Self, equality, value| match equality {
             Some(equality) => check.row(equality),
             None => Ok(Some(crate::rules::equality::Row::Type(value))),
         };
+        let both = one.is_some() && other.is_some();
+        let rows = (row(self, one, left)?, row(self, other, right)?);
+        if let (Some(one), Some(other)) = (one, other)
+            && self.state.rows_depth > 0
+            && !matches!(rows, (Some(_), Some(_)))
+        {
+            let written = as_sides(self, one, other, mode)?;
+            if written != Conversion::Different {
+                return Ok(Some(written));
+            }
+        }
         // Of two equalities, one that stands for nothing else is compared
         // as it is with what the other stands for:
         // `Equal(natural(a), natural(b))` beside the `Equal(a, b)` of two
         // integers of a fixed type.
-        let both = one.is_some() && other.is_some();
-        let (one, other) = match (row(self, one, left)?, row(self, other, right)?) {
+        let (one_row, other_row) = match rows {
             (Some(one), Some(other)) => (one, other),
             (Some(one), None) if both => (one, crate::rules::equality::Row::Type(right)),
             (None, Some(other)) if both => (crate::rules::equality::Row::Type(left), other),
@@ -886,20 +937,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // rows tells them apart: a pair met inside its own rows is one.
         // This is how two recursive types are compared (recalled, not
         // read: Amadio and Cardelli, "Subtyping recursive types", TOPLAS
-        // 1993). O(the pairs in work) comparisons as written.
-        for at in 0..self.state.rows_in_work.len() {
-            let [earlier_left, earlier_right] = self.state.rows_in_work[at];
-            let trial = self.trial();
-            let same = self.compare(left, earlier_left, Mode::AsWritten)? == Conversion::Equal
-                && self.compare(right, earlier_right, Mode::AsWritten)? == Conversion::Equal;
-            if same {
-                return Ok(Some(Conversion::Equal));
+        // 1993). Only an equality of types holds itself so: the rows of
+        // an equality of values go down the fields of the sides, which
+        // end. O(the pairs of types in work) comparisons as written.
+        let of_types = match one.or(other) {
+            Some(equality) => matches!(self.weak_head(equality.of)?, Value::Sort(..)),
+            None => false,
+        };
+        if of_types {
+            for at in 0..self.state.rows_in_work.len() {
+                let [earlier_left, earlier_right] = self.state.rows_in_work[at];
+                let trial = self.trial();
+                let same = self.compare(left, earlier_left, Mode::AsWritten)? == Conversion::Equal
+                    && self.compare(right, earlier_right, Mode::AsWritten)? == Conversion::Equal;
+                if same {
+                    return Ok(Some(Conversion::Equal));
+                }
+                self.give_up(trial);
             }
-            self.give_up(trial);
+            self.state.rows_in_work.push([left, right]);
         }
-        self.state.rows_in_work.push([left, right]);
-        let answer = self.rows_one(one, other, mode);
-        self.state.rows_in_work.pop();
+        self.state.rows_depth += 1;
+        let answer = self.rows_one(one_row, other_row, mode);
+        self.state.rows_depth -= 1;
+        if of_types {
+            self.state.rows_in_work.pop();
+        }
         answer.map(Some)
     }
 

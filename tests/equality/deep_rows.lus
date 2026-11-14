@@ -1,0 +1,12 @@
+// Two `Equal`s whose sides differ 2^16 constructors down are compared by
+// their rows, each read once down to where the sides differ: no row
+// compares its sides again, and a field whose type reads no field
+// before it is not cast. `budget(n)` raises the budgets of the
+// definition for the checker and the kernel (`language/errors.md`,
+// Limits), and the comparison is refused for what it is.
+Count = type { Zero, More(less: Self) };
+double = function (n: Count) -> Count { match n { .Zero { .Zero } .More(m) { .More(.More(self(m))) } } };
+grow = function (n: Count) -> Count { match n { .Zero { .More(.Zero) } .More(m) { double(self(m)) } } };
+c: Count = .More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.More(.Zero))))))))))))))));
+#[budget(1000)]
+differ: Equal(grow(c), double(grow(c))) = .Reflexivity; //~ ERROR LUS2001

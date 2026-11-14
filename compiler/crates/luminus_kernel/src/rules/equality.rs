@@ -39,6 +39,12 @@
 //! such a record would (Lean, `is_non_rec_structure`; Agda,
 //! `isSingletonRecord`).
 //!
+//! The field of the left side is cast to the type of the field under the
+//! right side's fields before it, except where the two types are one as
+//! written: a cast between two types that are one is its value, so a
+//! field whose type reads no field before it is held as it is, and the
+//! rows of a value many constructors deep hold no cast inside a cast.
+//!
 //! A row that is a type of its own is that type as a value. A row over
 //! the binders of the function type, or over the fields, is no value: it
 //! is a telescope over those binders that gives the types of the row
@@ -566,7 +572,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let (before, after) = (self.parameter(&left)?, self.parameter(&right)?);
             let one = self.field_of_side(sides[0], field)?;
             let other = self.field_of_side(sides[1], field)?;
-            let seen = self.cast_value(before, after, one);
+            // A cast between two types that are one is its value
+            // (`cast.rs`), so a field whose type reads no field before it
+            // is not cast: the rows of a value many constructors deep then
+            // hold no cast inside a cast at each.
+            let seen = if self.one_shape_as_written(before, after)? {
+                one
+            } else {
+                self.cast_value(before, after, one)
+            };
             let equal = self.equal_at(former, after, seen, other);
             self.state.region.give(types.start + field, equal);
             self.give(&mut left, one)?;

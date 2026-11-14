@@ -152,9 +152,11 @@ pub(crate) struct State<'s, U> {
     /// What `Run::solved` answered when it was last asked
     /// (`towards_weak_head`).
     solved_seen: u64,
-    /// The pairs of equalities whose rows a comparison is inside of, the
-    /// outermost first (`convert.rs`, `compare_equalities`).
+    /// The pairs of equalities of types whose rows a comparison is
+    /// inside of, the outermost first (`convert.rs`, `compare_equalities`).
     pub(crate) rows_in_work: Vec<[Value<U>; 2]>,
+    /// How many rows of equalities a comparison is inside of.
+    pub(crate) rows_depth: u32,
 }
 
 /// What is known of the kind of a function type.
@@ -376,6 +378,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             solving: true,
             own_blocks: Vec::new(),
             rows_in_work: Vec::new(),
+            rows_depth: 0,
             levels_aside: 0,
             solved_seen: 0,
         }
