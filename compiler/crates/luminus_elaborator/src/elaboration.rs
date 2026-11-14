@@ -52,7 +52,7 @@ use luminus_structures::{PersistentMap, WordBuildHasher};
 use luminus_syntax::{Node, Statement, Token};
 use luminus_terms::{Block, Class, Import, Kind, Member, Read, Site, Target, Term, Unknown};
 
-use crate::front::Front;
+use crate::context::Context;
 use crate::logs::Logs;
 use crate::names::{At, Constructor, Found, Module, NameRead, Names, Place, Program, Stands};
 use crate::unknowns::{Role, UnknownEntry, Unknowns, Waiting, Waits};
@@ -77,8 +77,8 @@ pub(crate) struct Standing {
 
 /// Where a walk stands, besides the binders of its scope: where it
 /// stood, how many binders the writer stands under, and whether the
-/// parts in work around it (what is bound in front, the loops, the
-/// ends) are its own or set aside. A walk taken up elsewhere and a
+/// parts in work around it (the frames of the context, `context.rs`)
+/// are its own or set aside. A walk taken up elsewhere and a
 /// member written at the top of a block go there through `elsewhere`
 /// alone, which brings all of it back on every path.
 pub(crate) struct Surroundings {
@@ -114,16 +114,12 @@ pub(crate) fn elsewhere<'s, T>(
     run.aliases = standing.aliases;
     let parts = match to.parts {
         Parts::Kept => None,
-        Parts::Apart => Some((
-            std::mem::take(&mut run.fronts),
-            std::mem::take(&mut run.loops),
-            std::mem::take(&mut run.ends),
-        )),
+        Parts::Apart => Some(std::mem::take(&mut run.context)),
     };
     let answer = walk(check);
     let run = check.run_mut();
-    if let Some((fronts, loops, ends)) = parts {
-        (run.fronts, run.loops, run.ends) = (fronts, loops, ends);
+    if let Some(context) = parts {
+        run.context = context;
     }
     run.writer.attach(detached);
     run.move_to(from.0.scope);
@@ -267,10 +263,6 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) fields: HashMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
-    /// The calls whose arguments are walked, innermost last: which of
-    /// their binders are given last and what the search found for them
-    /// (`tokens.rs`).
-    pub(crate) calls: Vec<crate::tokens::CallInWork>,
     /// The statements of the blocks in work whose local has its address
     /// taken after it in its block (`cells.rs`, `address_taken`).
     pub(crate) address_taken: std::collections::HashSet<luminus_syntax::Node>,
@@ -279,9 +271,6 @@ pub(crate) struct Elaboration<'s> {
     innermost_of: HashMap<Local<Unknown>, usize, WordBuildHasher>,
     pub(crate) binders: Vec<BinderRecord<'s>>,
     spans: Vec<Span>,
-    /// The statements of blocks whose value is being walked, innermost
-    /// last, each by a number of its own.
-    pub(crate) statements_open: Vec<u32>,
     pub(crate) statements_made: u32,
     pub(crate) locals: HashMap<Local<Unknown>, u32, WordBuildHasher>,
 
@@ -290,6 +279,8 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) unknowns: Unknowns<'s>,
     /// What the block appends as it goes (`logs.rs`).
     pub(crate) logs: Logs<'s>,
+    /// The parts in work around the walk (`context.rs`).
+    pub(crate) context: Context<'s>,
     /// Whether the closure of decided equality is asking the arithmetic
     /// of two numbers (`equality.rs`): that hole does not ask the closure
     /// again.
@@ -331,9 +322,6 @@ pub(crate) struct Elaboration<'s> {
     /// The refinement in force, as the rules last told the walk
     /// (`sync_refinement`).
     pub(crate) refined: Option<Refinement<Unknown>>,
-    /// Where a part that gives a new value is bound, innermost last
-    /// (`front.rs`).
-    pub(crate) fronts: Vec<Front<'s>>,
     /// Which sequences written so far have ended, by their serial
     /// (`Writing::serial`), and what a statement reserved in front of a
     /// statement of one gave once its part was walked, for the sequence
@@ -354,27 +342,16 @@ pub(crate) struct Elaboration<'s> {
     /// The names each part of the statement in work writes and does not
     /// bind (`blocks.rs`, `writes`), read when first asked.
     pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
-    /// The parts in work whose ends give what they write
-    /// (`loops.rs`), innermost last.
-    pub(crate) ends: Vec<crate::loops::Ends<'s>>,
     /// The `match`es whose ends meet, in work or decided (`meetings.rs`).
     pub(crate) meetings: Vec<crate::meetings::Meeting<'s>>,
     /// How many branches around the walk are for a constructor that does
     /// not fit: an end there is reached by no value (`rows.rs`).
     pub(crate) unreached: u32,
-    /// The loops in work, innermost last.
-    pub(crate) loops: Vec<crate::loops::InWork<'s>>,
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
     /// of its token, read when first asked (`loops.rs`, `read_after`).
     pub(crate) name_places: Option<crate::loops::NamePlaces<'s>>,
-    /// The functions written in a body that call themselves, in work,
-    /// innermost last.
-    pub(crate) selves: Vec<crate::loops::Recursive<'s>>,
-    /// The fuels of the join points whose bodies are in work
-    /// (`measure.rs`).
-    pub(crate) fuels: Vec<crate::measure::Fuel>,
     /// The locals of the scope by the locals their types name
     /// (`loops.rs`, `Dependents`).
     pub(crate) dependents: crate::loops::Dependents,
@@ -412,18 +389,17 @@ impl<'s> Elaboration<'s> {
             refined: None,
             fields: HashMap::new(),
             scope: Vec::new(),
-            calls: Vec::new(),
             address_taken: std::collections::HashSet::new(),
             innermost: HashMap::new(),
             innermost_of: HashMap::default(),
             binders: Vec::new(),
             spans: Vec::new(),
-            statements_open: Vec::new(),
             statements_made: 0,
             locals: HashMap::default(),
             clock: 0,
             unknowns: Unknowns::default(),
             logs: Logs::default(),
+            context: Context::default(),
             closing: false,
             result_parameters: None,
             signature_holes: Vec::new(),
@@ -437,21 +413,16 @@ impl<'s> Elaboration<'s> {
             site_places: Vec::new(),
             rule_mentions: HashMap::new(),
             reads: RefCell::default(),
-            fronts: Vec::new(),
             sequences_ended: Vec::new(),
             closed: Vec::new(),
             local_members: Vec::new(),
             self_closed: None,
             reservations_open: Vec::new(),
             writes: None,
-            ends: Vec::new(),
             meetings: Vec::new(),
             unreached: 0,
-            loops: Vec::new(),
             body: None,
             name_places: None,
-            selves: Vec::new(),
-            fuels: Vec::new(),
             dependents: crate::loops::Dependents::default(),
             forming: None,
             decided: HashMap::default(),
@@ -485,7 +456,6 @@ impl<'s> Elaboration<'s> {
             .stand_in(luminus_kernel::Fresh::NEW, Environment::EMPTY);
         self.unknowns.start();
         self.logs.kept_decisions.clear();
-        self.statements_open.clear();
         self.result_parameters = None;
         self.signature_holes.clear();
         self.self_value = None;
@@ -493,14 +463,10 @@ impl<'s> Elaboration<'s> {
         self.self_type = None;
         self.self_label = None;
         self.mentions_untyped = None;
-        self.fronts.clear();
         self.writes = None;
-        self.ends.clear();
-        self.loops.clear();
+        self.context = Context::default();
         self.body = None;
         self.name_places = None;
-        self.selves.clear();
-        self.fuels.clear();
         self.logs.fueled.clear();
         self.logs.fuel_makers.clear();
         self.defining = None;

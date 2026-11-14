@@ -128,13 +128,13 @@ pub(crate) fn calling<'s, T>(
     } else {
         Vec::new()
     };
-    check.run_mut().calls.push(CallInWork {
+    check.run_mut().context.push(CallInWork {
         last,
         asked: Vec::new(),
         found: None,
     });
     let walked = walk(check);
-    check.run_mut().calls.pop();
+    check.run_mut().context.pop::<CallInWork>();
     walked
 }
 
@@ -142,8 +142,8 @@ pub(crate) fn calling<'s, T>(
 pub(crate) fn goes_last(check: &Ck<'_>, position: usize) -> bool {
     check
         .run()
-        .calls
-        .last()
+        .context
+        .last::<CallInWork>()
         .and_then(|call| call.last.get(position))
         .copied()
         .unwrap_or(false)
@@ -152,7 +152,7 @@ pub(crate) fn goes_last(check: &Ck<'_>, position: usize) -> bool {
 /// Notes a token the call in work gives last, with its type where it is
 /// first asked.
 pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unknown>) {
-    if let Some(call) = check.run_mut().calls.last_mut() {
+    if let Some(call) = check.run_mut().context.last_mut::<CallInWork>() {
         call.asked.push((position, type_));
     }
 }
@@ -162,7 +162,7 @@ pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unkno
 /// the moves stand there, after what those arguments bound in front, and
 /// before the binders given last are made.
 pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
-    let Some(call) = check.run().calls.last() else {
+    let Some(call) = check.run().context.last::<CallInWork>() else {
         return Ok(());
     };
     let asked = call.asked.clone();
@@ -202,7 +202,7 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
             rest = other;
         }
     }
-    if let Some(call) = check.run_mut().calls.last_mut() {
+    if let Some(call) = check.run_mut().context.last_mut::<CallInWork>() {
         call.found = Some(found);
     }
     Ok(())
@@ -243,7 +243,7 @@ pub(crate) fn answered_last(
     parameter: Parameter<Unknown>,
     name: Option<String>,
 ) -> Elab<Option<Typed<Unknown>>> {
-    let answer = check.run().calls.last().and_then(|call| {
+    let answer = check.run().context.last::<CallInWork>().and_then(|call| {
         call.found
             .as_ref()?
             .iter()

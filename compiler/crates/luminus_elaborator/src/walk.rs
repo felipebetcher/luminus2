@@ -152,7 +152,10 @@ pub(crate) fn postpone<'s>(
         placeholder,
         type_,
         later,
-        statement: run.statements_open.last().copied(),
+        statement: run
+            .context
+            .last::<crate::context::OpenStatement>()
+            .map(|open| open.0),
         reservation,
     };
     let refined = run.refined;
@@ -211,7 +214,13 @@ pub(crate) fn take_up(check: &mut Ck<'_>, kept: u32, forced: bool) -> Elab<()> {
     if !reserved && raised != luminus_kernel::Verdict::Term {
         // The call gives a new value: the statement that binds it must
         // know before its name is bound.
-        if walk.statement.is_some() && check.run().statements_open.last() == walk.statement.as_ref()
+        if walk.statement.is_some()
+            && check
+                .run()
+                .context
+                .last::<crate::context::OpenStatement>()
+                .map(|open| open.0)
+                == walk.statement
         {
             check.gives_new_value();
         } else if walk.statement.is_some() {

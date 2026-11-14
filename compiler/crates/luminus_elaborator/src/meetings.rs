@@ -161,7 +161,10 @@ pub(crate) fn end<'s>(
     depth: usize,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let meeting = check.run().ends[ends]
+    let meeting = check
+        .run()
+        .context
+        .get::<crate::loops::Ends>(ends)
         .meeting()
         .ok_or(luminus_kernel::Wrong::Malformed)?;
     let asked = value_asked(check, ends, meeting)?;
@@ -221,7 +224,7 @@ pub(crate) fn end<'s>(
 /// loop's body where the loop's exits meet.
 fn value_asked(check: &mut Ck<'_>, ends: usize, meeting: usize) -> Elab<Expected<Unknown>> {
     let outside = check.run().meetings[meeting].value;
-    let here = check.run().ends[ends].value();
+    let here = check.run().context.get::<crate::loops::Ends>(ends).value();
     if here == outside.type_() {
         return Ok(outside);
     }
@@ -1160,7 +1163,12 @@ pub(crate) fn decided_before(check: &mut Ck<'_>, node: Node, asked: Expected<Unk
     let Some(ends) = crate::loops::ends_of(check, Some(asked)) else {
         return Ok(());
     };
-    let Some(meeting) = check.run().ends[ends].meeting() else {
+    let Some(meeting) = check
+        .run()
+        .context
+        .get::<crate::loops::Ends>(ends)
+        .meeting()
+    else {
         return Ok(());
     };
     // Where an end walked already fixed that tokens cross, what opens is
@@ -1192,7 +1200,12 @@ pub(crate) fn decided_if_read(
     let Some(ends) = crate::loops::ends_of(check, Some(asked)) else {
         return Ok(());
     };
-    let Some(meeting) = check.run().ends[ends].meeting() else {
+    let Some(meeting) = check
+        .run()
+        .context
+        .get::<crate::loops::Ends>(ends)
+        .meeting()
+    else {
         return Ok(());
     };
     let value = check.run().meetings[meeting].value.type_();

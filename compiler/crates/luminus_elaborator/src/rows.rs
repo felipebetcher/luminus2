@@ -824,9 +824,9 @@ impl Rows {
                     }
                     _ => self.open(check, &mut writing, &rows, place, pattern)?,
                 };
-                check.run_mut().fronts.push(Front::Writing(writing));
+                check.run_mut().context.push(Front::Writing(writing));
                 let body = check.nested(|check| self.tree(check, split, expected));
-                let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
+                let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
                     return Err(Wrong::Malformed.into());
                 };
                 writing.finish(check, depth, body?)

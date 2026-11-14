@@ -491,6 +491,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          either way finds the same binder",
     ),
     (
+        "luminus_elaborator/src/context.rs",
+        &["KIND", "KINDS"],
+        "a mark: the kind of a frame, and how many kinds there are",
+    ),
+    (
         "luminus_kernel/src/rules/layout.rs",
         &["WORD"],
         "the bytes of a word of the target, which an address and a code address are \

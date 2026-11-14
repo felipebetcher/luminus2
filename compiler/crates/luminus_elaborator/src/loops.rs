@@ -102,7 +102,7 @@ pub(crate) struct InWork<'s> {
     join: Value<Unknown>,
     /// The scope where its name came in: a local bound since hides it.
     depth: usize,
-    /// The part whose result it gives, among `Elaboration::ends`.
+    /// The part whose result it gives, by the place of its frame (`context.rs`).
     ends: usize,
     written: Vec<&'s str>,
     carried: Vec<Handed<'s>>,
@@ -114,7 +114,7 @@ impl InWork<'_> {
         self.depth
     }
 
-    /// The part whose result it gives, among `Elaboration::ends`.
+    /// The part whose result it gives, by the place of its frame (`context.rs`).
     pub(crate) fn ends(&self) -> usize {
         self.ends
     }
@@ -167,10 +167,10 @@ fn read_after<'s>(check: &mut Ck<'s>, node: Node, names: &[&'s str]) -> Vec<&'s 
     // An end of a part in work hands out what it writes, and a call of a
     // loop in work that follows passes all it writes and carries.
     let handed_on = |name: &str| {
-        run.ends
-            .iter()
-            .any(|ends| ends.written.contains(&name) || carries(&ends.carried, name))
-            || run.loops.iter().any(|in_work| {
+        run.context
+            .iter::<Ends>()
+            .any(|(_, ends)| ends.written.contains(&name) || carries(&ends.carried, name))
+            || run.context.iter::<InWork>().any(|(_, in_work)| {
                 (in_work.written.contains(&name) || carries(&in_work.carried, name))
                     && follows(in_work.name)
             })
@@ -497,9 +497,10 @@ pub(crate) fn ends_of(check: &Ck<'_>, expected: Option<Expected<Unknown>>) -> Op
     let expected = expected?.type_();
     check
         .run()
-        .ends
-        .iter()
-        .rposition(|ends| ends.result.type_() == expected)
+        .context
+        .iter::<Ends>()
+        .find(|(_, ends)| ends.result.type_() == expected)
+        .map(|(at, _)| at)
 }
 
 /// The tuple a part's end gives: the current value of each name written,
@@ -513,14 +514,14 @@ pub(crate) fn exit<'s>(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let (written, carried) = {
-        let ends = &check.run().ends[ends];
+        let ends = &check.run().context.get::<Ends>(ends);
         (ends.written.clone(), ends.carried.clone())
     };
     // The value ran as a statement of the block, whatever its type
     // (`paths.rs`), and the tuple holds its name.
     stand_at(check, at_node(node));
     // A meeting decided to give the value alone gives it so.
-    if let Some(meeting) = check.run().ends[ends].meeting
+    if let Some(meeting) = check.run().context.get::<Ends>(ends).meeting
         && !crate::meetings::gives_tuple(check, meeting)
     {
         return match value {
@@ -532,7 +533,7 @@ pub(crate) fn exit<'s>(
         };
     }
     let value = value.map(Value::Local);
-    if let Some((label, _)) = check.run().ends[ends].label {
+    if let Some((label, _)) = check.run().context.get::<Ends>(ends).label {
         // The end of a label's entry goes on with the rest of its
         // sequence: a call of the label with what the tuple would hold.
         let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
@@ -550,7 +551,7 @@ pub(crate) fn exit<'s>(
                 check.walked_apart(|check| check.variable(Fresh::NEW, local))?
             }
             _ => {
-                let asked = check.run().ends[ends].value;
+                let asked = check.run().context.get::<Ends>(ends).value;
                 let asked = check.written_typed(asked)?;
                 let asked = check.as_expected(&asked)?;
                 check.walked_apart(|check| {
@@ -628,7 +629,7 @@ fn searched(check: &Ck<'_>, handed: Handed<'_>) -> Elab<bool> {
 /// `name.break(...)`.
 #[derive(Clone, Copy)]
 pub(crate) struct Jump<'s> {
-    /// Which loop of `Elaboration::loops`.
+    /// Which loop in work, by the place of its frame (`context.rs`).
     pub(crate) of: usize,
     pub(crate) breaks: bool,
     entries: Children<'s>,
@@ -670,9 +671,12 @@ pub(crate) fn jump<'s>(check: &Ck<'s>, node: Node) -> Option<Jump<'s>> {
 /// The loop in work a name names, where no local bound since hides it.
 pub(crate) fn loop_named(check: &Ck<'_>, name: &str) -> Option<usize> {
     let run = check.run();
-    let of = run.loops.iter().rposition(|in_work| in_work.name == name)?;
+    let (of, _) = run
+        .context
+        .iter::<InWork>()
+        .find(|(_, in_work)| in_work.name == name)?;
     match run.find_depth(name) {
-        Some(depth) if depth >= run.loops[of].depth => None,
+        Some(depth) if depth >= run.context.get::<InWork>(of).depth => None,
         _ => Some(of),
     }
 }
@@ -715,18 +719,18 @@ pub(crate) fn jumped<'s>(
     value: Option<luminus_kernel::Local<Unknown>>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
-    let gives = check.run().loops[jump.of].ends;
+    let gives = check.run().context.get::<InWork>(jump.of).ends;
     // An end of a label's entry is an end of the part at whose end the
     // label's sequence stands.
     let mut at = ends;
     while at != gives {
-        let Some((_, outer)) = check.run().ends[at].label else {
+        let Some((_, outer)) = check.run().context.get::<Ends>(at).label else {
             return Err(not_a_jump(check, node));
         };
         at = outer;
     }
     if jump.breaks {
-        return match check.run().ends[gives].meeting {
+        return match check.run().context.get::<Ends>(gives).meeting {
             Some(meeting) => {
                 crate::meetings::broken(check, node, (gives, meeting), value, expected)
             }
@@ -747,7 +751,7 @@ fn call_loop<'s>(
     entries: Option<Children<'s>>,
 ) -> Elab<Typed<Unknown>> {
     let (join, written, carried) = {
-        let in_work = &check.run().loops[of];
+        let in_work = &check.run().context.get::<InWork>(of);
         (
             in_work.join,
             in_work.written.clone(),
@@ -824,8 +828,7 @@ pub(crate) fn loop_<'s>(
             let (meeting, result) =
                 crate::meetings::begin(check, node, (handed.0.clone(), named.clone()), value)?;
             let depth = check.run().scope.len();
-            let run = check.run_mut();
-            run.ends.push(Ends {
+            let ends = check.run_mut().context.push(Ends {
                 result,
                 written: handed.0.clone(),
                 carried: named.clone(),
@@ -834,7 +837,7 @@ pub(crate) fn loop_<'s>(
                 depth,
                 meeting: Some(meeting),
             });
-            (run.ends.len() - 1, Some((value, meeting)))
+            (ends, Some((value, meeting)))
         }
     };
     let walked = join_point(
@@ -856,7 +859,7 @@ pub(crate) fn loop_<'s>(
         Ok((call, tuple))
     });
     if own.is_some() {
-        check.run_mut().ends.pop();
+        check.run_mut().context.pop::<Ends>();
     }
     let (call, tuple) = walked?;
     let Some((value, meeting)) = own else {
@@ -929,10 +932,13 @@ fn join_in<'s>(
     let fueled = !unbounded && crate::measure::available(check);
     let fuel_at = given + invariants.len();
     let count = fuel_at + usize::from(fueled);
-    let result = check.run().ends[ends].result;
+    let result = check.run().context.get::<Ends>(ends).result;
     // Where its exits meet and what crosses is not decided yet, its result
     // is decided with the meeting, and read under its binders.
-    let meeting = check.run().ends[ends]
+    let meeting = check
+        .run()
+        .context
+        .get::<Ends>(ends)
         .meeting
         .filter(|&meeting| !crate::meetings::is_decided(check, meeting));
     writing.reserve(check, 1);
@@ -964,13 +970,13 @@ fn join_in<'s>(
     // A loop none of whose binders takes a value used once carries no
     // token, and a call of it reads whether it gives one from its result:
     // nothing crosses its exits, which is decided before its body.
-    if check.run().ends[ends].meeting.is_some()
+    if check.run().context.get::<Ends>(ends).meeting.is_some()
         && !matches!(
             check.takes_or_gives_used_once(binding.expected().type_()),
             Ok(true)
         )
     {
-        crate::meetings::decided_before(check, node, check.run().ends[ends].result)?;
+        crate::meetings::decided_before(check, node, check.run().context.get::<Ends>(ends).result)?;
     }
     // The join point is a name of the sequence with no name of the
     // source: the loop's name is in scope in its body alone.
@@ -984,10 +990,12 @@ fn join_in<'s>(
         written: written.to_vec(),
         carried: carried.to_vec(),
     };
-    check.run_mut().loops.push(in_work);
+    // The fuel outlives the frame: `measure::ends` reads it after the
+    // body.
     if let (Some(made), Value::Local(join)) = (made, binding.name()) {
         crate::measure::begins(check, join, fuel_at, made);
     }
+    check.run_mut().context.push(in_work);
     let inside = check.run().scope.len();
     let source = SourceBinders::new(check, &invariants);
     let expected = binding.expected();
@@ -1032,39 +1040,42 @@ fn join_in<'s>(
         // type gives, by which its ends are told, and the value of each
         // is read under the binders.
         |check, _, asked| {
-            let saved: Vec<(Expected<Unknown>, Value<Unknown>)> = check
+            let saved: Vec<(usize, Expected<Unknown>, Value<Unknown>)> = check
                 .run()
-                .ends
-                .iter()
-                .map(|end| (end.result, end.value))
+                .context
+                .iter::<Ends>()
+                .map(|(at, end)| (at, end.result, end.value))
                 .collect();
             let mut seen = Vec::with_capacity(saved.len());
-            for (at, &(result, value)) in saved.iter().enumerate() {
+            for &(at, result, value) in &saved {
                 let result = if at == ends { asked } else { result };
-                seen.push((result, rebinding.read(check, value, inside)?));
+                seen.push((at, result, rebinding.read(check, value, inside)?));
             }
-            for (end, (result, value)) in check.run_mut().ends.iter_mut().zip(seen) {
+            let context = &mut check.run_mut().context;
+            for (at, result, value) in seen {
+                let end = context.get_mut::<Ends>(at);
                 (end.result, end.value) = (result, value);
             }
             let walked = front::body(check, asked, |check| self::body(check, body, asked));
-            for (end, (result, value)) in check.run_mut().ends.iter_mut().zip(saved) {
+            let context = &mut check.run_mut().context;
+            for (at, result, value) in saved {
+                let end = context.get_mut::<Ends>(at);
                 (end.result, end.value) = (result, value);
             }
             walked
         },
     );
     check.run_mut().leave(inside);
-    let in_work = check.run_mut().loops.pop();
+    let in_work = check.run_mut().context.pop::<InWork>();
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.run_mut().fuels.pop();
+                check.run_mut().context.pop::<crate::measure::Fuel>();
             }
             return Err(stop);
         }
     };
-    let in_work = in_work.ok_or(luminus_kernel::Wrong::Malformed)?;
     let calls = check.join_calls()?;
     let place = check.run_mut().place(at_node(node));
     let order = match (unbounded, fueled) {
@@ -1761,7 +1772,7 @@ fn handed_to_label<'s>(check: &mut Ck<'s>, node: Node) -> Elab<(Vec<&'s str>, Ve
     let statement = run.statement;
     // A call of the loop in work after the part passes all it writes
     // and carries.
-    let Some((until, handed, also)) = run.loops.last().map(|in_work| {
+    let Some((until, handed, also)) = run.context.last::<InWork>().map(|in_work| {
         (
             in_work.node,
             in_work.written.clone(),
@@ -1862,7 +1873,7 @@ pub(crate) fn label<'s>(
         check.run_mut().enter(None, binding.name());
         crate::unify::fits(check, own.type_(), result.type_(), at_node(node))?;
         let depth = check.run().scope.len();
-        check.run_mut().ends.push(Ends {
+        check.run_mut().context.push(Ends {
             result: own,
             written: written.clone(),
             carried: carried.clone(),
@@ -1877,7 +1888,7 @@ pub(crate) fn label<'s>(
         // The entry is a body of its own, where what it binds in front
         // stands.
         let entry = front::body(check, own, |check| check_against(check, node, own));
-        check.run_mut().ends.pop();
+        check.run_mut().context.pop::<Ends>();
         let entry = entry?;
         check.label_ends(
             &mut writing.sequence,
@@ -2016,7 +2027,7 @@ pub(crate) fn writing_part<'s>(
         }
     };
     let depth = check.run().scope.len();
-    check.run_mut().ends.push(Ends {
+    check.run_mut().context.push(Ends {
         result: asked,
         written: written.clone(),
         carried: Vec::new(),
@@ -2042,7 +2053,7 @@ pub(crate) fn writing_part<'s>(
             .map_err(Stop::from)
             .and_then(|walked| walked)
     });
-    check.run_mut().ends.pop();
+    check.run_mut().context.pop::<Ends>();
     let walked = walked?;
     let after = match meeting {
         Some(meeting) => {
@@ -2250,17 +2261,20 @@ pub(crate) fn calls_itself(check: &Ck<'_>, label: Option<Token>, body: Option<No
 
 /// The join point `self` names, where it names one.
 pub(crate) fn self_join(check: &Ck<'_>) -> Option<luminus_kernel::Local<Unknown>> {
-    check.run().selves.last().map(|recursive| recursive.join)
+    check
+        .run()
+        .context
+        .last::<Recursive>()
+        .map(|recursive| recursive.join)
 }
 
 /// The join point a label names, where no local bound since hides it.
 pub(crate) fn label_join(check: &Ck<'_>, name: &str) -> Option<luminus_kernel::Local<Unknown>> {
     let run = check.run();
-    let recursive = run
-        .selves
-        .iter()
-        .rev()
-        .find(|recursive| recursive.label == Some(name))?;
+    let (_, recursive) = run
+        .context
+        .iter::<Recursive>()
+        .find(|(_, recursive)| recursive.label == Some(name))?;
     match run.find_depth(name) {
         Some(depth) if depth >= recursive.depth => None,
         _ => Some(recursive.join),
@@ -2330,14 +2344,16 @@ fn recursive_join<'s>(
     };
     check.run_mut().enter(None, binding.name());
     let depth = check.run().scope.len();
-    check
-        .run_mut()
-        .selves
-        .push(Recursive { label, join, depth });
+    // The fuel outlives the frame: `measure::ends` reads it after the
+    // body.
     let fuel_at = names.len();
     if let Some(made) = made {
         crate::measure::begins(check, join, fuel_at, made);
     }
+    check
+        .run_mut()
+        .context
+        .push(Recursive { label, join, depth });
     let expected = binding.expected();
     let function = check.function(
         Fresh::NEW,
@@ -2361,13 +2377,13 @@ fn recursive_join<'s>(
         },
         |check, _, asked| front::body(check, asked, |check| self::body(check, body, asked)),
     );
-    check.run_mut().selves.pop();
+    check.run_mut().context.pop::<Recursive>();
     check.run_mut().leave(depth);
     let function = match function {
         Ok(function) => function,
         Err(stop) => {
             if fueled {
-                check.run_mut().fuels.pop();
+                check.run_mut().context.pop::<crate::measure::Fuel>();
             }
             return Err(stop);
         }

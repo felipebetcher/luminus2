@@ -41,8 +41,8 @@ pub(crate) enum Leaves {
 enum Way<'s> {
     /// A call or a `break` of a loop in work.
     Jump(crate::loops::Jump<'s>),
-    /// An end of a part in work, by its place among
-    /// `Elaboration::ends`.
+    /// An end of a part in work, by the place of its frame
+    /// (`context.rs`).
     End(usize),
     /// The value of what it leaves.
     Value(Leaves),
@@ -54,9 +54,12 @@ impl Way<'_> {
     fn depth(&self, check: &Ck<'_>) -> usize {
         let run = check.run();
         match self {
-            Way::Jump(jump) if jump.breaks => run.ends[run.loops[jump.of].ends()].depth(),
-            Way::Jump(jump) => run.loops[jump.of].depth(),
-            Way::End(ends) => run.ends[*ends].depth(),
+            Way::Jump(jump) if jump.breaks => run
+                .context
+                .get::<crate::loops::Ends>(run.context.get::<crate::loops::InWork>(jump.of).ends())
+                .depth(),
+            Way::Jump(jump) => run.context.get::<crate::loops::InWork>(jump.of).depth(),
+            Way::End(ends) => run.context.get::<crate::loops::Ends>(*ends).depth(),
             Way::Value(Leaves::Block(depth) | Leaves::Around(depth)) => *depth,
         }
     }
@@ -89,7 +92,12 @@ pub(crate) fn leave<'s>(
                 true => {
                     let value = crate::loops::break_value(check, node, jump)?;
                     let run = check.run();
-                    let asked = run.ends[run.loops[jump.of].ends()].value();
+                    let asked = run
+                        .context
+                        .get::<crate::loops::Ends>(
+                            run.context.get::<crate::loops::InWork>(jump.of).ends(),
+                        )
+                        .value();
                     name(check, value, Some(asked))?
                 }
                 false => None,
@@ -113,10 +121,16 @@ pub(crate) fn leave<'s>(
             {
                 return crate::expression::check_against(check, value, expected);
             }
-            if check.run().ends[ends].meeting().is_some() {
+            if check
+                .run()
+                .context
+                .get::<crate::loops::Ends>(ends)
+                .meeting()
+                .is_some()
+            {
                 return crate::meetings::end(check, node, (ends, value), depth, expected);
             }
-            let asked = check.run().ends[ends].value();
+            let asked = check.run().context.get::<crate::loops::Ends>(ends).value();
             let named = name(check, value, Some(asked))?;
             crate::cells::ended_at(check, node, depth)?;
             crate::loops::exit(check, node, ends, named, expected)

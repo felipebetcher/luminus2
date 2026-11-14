@@ -657,7 +657,7 @@ fn computed(
     let runs = !matches!(
         check.standing(),
         Standing::Erased | Standing::Constant { .. }
-    ) && !check.run().fronts.is_empty();
+    ) && check.run().context.any::<crate::front::Front>();
     let typed = if runs {
         check.computed(walk)?.part()
     } else {
@@ -3350,7 +3350,7 @@ fn block_in<'s>(
     // The block is a front: a part of a statement, or of its value, that
     // gives a new value is bound in it.
     let writing = Writing::new(check, items.len(), expected);
-    check.run_mut().fronts.push(Front::Writing(writing));
+    check.run_mut().context.push(Front::Writing(writing));
     let mut walked = Ok(());
     // The statements and the value, which a later statement may take the
     // address of a local in.
@@ -3373,7 +3373,9 @@ fn block_in<'s>(
             check.run_mut().address_taken.insert(item);
         }
         let begun = check.statement_depth();
-        if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
+        if let Some(Front::Writing(writing)) =
+            check.run_mut().context.last_mut::<crate::front::Front>()
+        {
             writing.statement = begun;
         }
         let since = Since::begin(check);
@@ -3388,7 +3390,7 @@ fn block_in<'s>(
     }
     // A statement that takes a value apart with other branches gave the
     // block the type those branches have.
-    let expected = match check.run().fronts.last() {
+    let expected = match check.run().context.last::<crate::front::Front>() {
         Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
@@ -3401,7 +3403,7 @@ fn block_in<'s>(
         Ok(written)
     });
     check.run_mut().aliases = aliases;
-    let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
+    let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
@@ -3510,14 +3512,14 @@ fn member_of_its_own(check: &Ck<'_>, value: Node) -> bool {
         _ => value,
     };
     if matches!(statement.expression(form), Expression::Type { .. }) {
-        return !check.run().fronts.is_empty();
+        return check.run().context.any::<crate::front::Front>();
     }
     crate::local::has_key(check, value)
         && !matches!(
             check.standing(),
             luminus_kernel::Standing::Erased | luminus_kernel::Standing::Constant { .. }
         )
-        && !check.run().fronts.is_empty()
+        && check.run().context.any::<crate::front::Front>()
 }
 
 /// A member a block binds by name (`member_of_its_own`).
@@ -3756,7 +3758,8 @@ pub(crate) fn bind_unnamed(
     type_: Option<Value<Unknown>>,
 ) -> Elab<Value<Unknown>> {
     let begun = check.statement_depth();
-    if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
+    if let Some(Front::Writing(writing)) = check.run_mut().context.last_mut::<crate::front::Front>()
+    {
         writing.statement = begun;
     }
     let declared = type_.map(|type_| Declared::Of(type_, false));
@@ -3893,7 +3896,8 @@ fn bind_with<'s>(
     settle_statement(check, since)?;
     let run = check.run_mut();
     run.statements_made += 1;
-    run.statements_open.push(run.statements_made);
+    run.context
+        .push(crate::context::OpenStatement(run.statements_made));
     // A part that jumps out of itself, with the rest of its sequence
     // after it, is the entry of a label in front of the statement.
     let typed = match binding.expected() {
@@ -3917,7 +3921,10 @@ fn bind_with<'s>(
         Some(expected) => check_against(check, value, expected),
         None => infer(check, value),
     };
-    check.run_mut().statements_open.pop();
+    check
+        .run_mut()
+        .context
+        .pop::<crate::context::OpenStatement>();
     let typed = typed?;
     // The name is blamed where it is written.
     stand_at(check, name.map_or(at_node(value), at_token));
@@ -4414,9 +4421,9 @@ fn transport<'s>(
             // The binding is held as the variable is.
             let mut writing = Writing::new(check, 1, Some(expected));
             writing.bind_in_place_of(check, other, of, name, mark)?;
-            check.run_mut().fronts.push(Front::Writing(writing));
+            check.run_mut().context.push(Front::Writing(writing));
             let walked = check_against(check, *body, expected);
-            let Some(Front::Writing(writing)) = check.run_mut().fronts.pop() else {
+            let Front::Writing(writing) = check.run_mut().context.pop::<Front>() else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
             writing.finish(check, depth, walked?)
@@ -4849,7 +4856,7 @@ fn refined_path<'s>(
             _ => return Ok(None),
         }
     }
-    if steps.is_empty() || check.run().fronts.is_empty() {
+    if steps.is_empty() || !check.run().context.any::<crate::front::Front>() {
         return Ok(None);
     }
     let Some((Value::Local(mut at), _)) = crate::loops::local_of(check, statement.token_text(head))

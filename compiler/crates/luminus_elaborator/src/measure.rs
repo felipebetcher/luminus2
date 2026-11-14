@@ -525,7 +525,7 @@ fn library_applied(
 pub(crate) fn begins(check: &mut Ck<'_>, join: Local<Unknown>, position: usize, made: Made) {
     let run = check.run_mut();
     run.logs.fueled.push((join, position));
-    run.fuels.push(Fuel {
+    run.context.push(Fuel {
         join,
         position,
         fuel_type: made.fuel_type,
@@ -539,7 +539,7 @@ pub(crate) fn begins(check: &mut Ck<'_>, join: Local<Unknown>, position: usize, 
 /// The fuel binder of the function of the join point whose body is
 /// walked next.
 pub(crate) fn binder_entered(check: &mut Ck<'_>, local: Value<Unknown>) {
-    if let (Some(fuel), Value::Local(local)) = (check.run_mut().fuels.last_mut(), local) {
+    if let (Some(fuel), Value::Local(local)) = (check.run_mut().context.last_mut::<Fuel>(), local) {
         fuel.binder = Some(local);
     }
 }
@@ -564,9 +564,10 @@ pub(crate) fn at_call(
         return None;
     }
     let inside = run
-        .fuels
-        .iter()
-        .rposition(|fuel| fuel.join == join && fuel.position == position);
+        .context
+        .iter::<Fuel>()
+        .find(|(_, fuel)| fuel.join == join && fuel.position == position)
+        .map(|(at, _)| at);
     Some(match inside {
         Some(inside) => inner_call(check, inside, parameter, at),
         None => entry(check, join, parameter, at),
@@ -586,7 +587,7 @@ fn inner_call(
         at,
         refined: run.refined,
     };
-    run.fuels[inside].calls.push(call);
+    run.context.get_mut::<Fuel>(inside).calls.push(call);
     Ok(typed)
 }
 
@@ -639,11 +640,7 @@ pub(crate) fn ends(
     place: Place,
     what: &str,
 ) -> Elab<Vec<u32>> {
-    let fuel = check
-        .run_mut()
-        .fuels
-        .pop()
-        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    let fuel = check.run_mut().context.pop::<Fuel>();
     let binder = fuel.binder.ok_or(luminus_kernel::Wrong::Malformed)?;
     let (every, every_type) = library_applied(check, Name::EveryNaturalIsAccessible, &[])?;
     if let Some(order) = crate::termination::join_order(calls, place) {

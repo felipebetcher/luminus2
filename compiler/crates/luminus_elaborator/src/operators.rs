@@ -924,7 +924,7 @@ fn machine_result(
     let in_place = matches!(
         check.standing(),
         Standing::Erased | Standing::Constant { .. }
-    ) || check.run().fronts.is_empty();
+    ) || !check.run().context.any::<crate::front::Front>();
     let typed = if in_place {
         typed
     } else {

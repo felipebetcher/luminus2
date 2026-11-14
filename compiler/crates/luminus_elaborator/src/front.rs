@@ -76,12 +76,12 @@ pub(crate) fn body<'s>(
     let depth = run.scope.len();
     let begun = check.statement_depth();
     let run = check.run_mut();
-    run.fronts.push(Front::Body(expected, begun));
+    run.context.push(Front::Body(expected, begun));
     let walked = walk(check);
-    let front = check.run_mut().fronts.pop();
+    let front = check.run_mut().context.pop::<Front>();
     let typed = walked?;
     match front {
-        Some(Front::Writing(writing)) => writing.finish(check, depth, typed),
+        Front::Writing(writing) => writing.finish(check, depth, typed),
         _ => Ok(typed),
     }
 }
@@ -89,16 +89,16 @@ pub(crate) fn body<'s>(
 /// Walks a part with no front around it: one whose walk is taken up
 /// late.
 pub(crate) fn closed<'s, T>(check: &mut Ck<'s>, walk: impl FnOnce(&mut Ck<'s>) -> T) -> T {
-    check.run_mut().fronts.push(Front::Closed);
+    check.run_mut().context.push(Front::Closed);
     let answer = walk(check);
-    check.run_mut().fronts.pop();
+    check.run_mut().context.pop::<Front>();
     answer
 }
 
 /// Takes the sequence of the innermost front, to add a statement to it.
 /// The front is closed until `put` gives the sequence back.
 pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
-    let front = check.run_mut().fronts.last_mut()?;
+    let front = check.run_mut().context.last_mut::<Front>()?;
     match std::mem::replace(front, Front::Closed) {
         Front::Writing(writing) => Some(writing),
         Front::Body(expected, begun) => {
@@ -111,7 +111,7 @@ pub(crate) fn take<'s>(check: &mut Ck<'s>) -> Option<Writing<'s>> {
 }
 
 pub(crate) fn put<'s>(check: &mut Ck<'s>, writing: Writing<'s>) {
-    if let Some(front) = check.run_mut().fronts.last_mut() {
+    if let Some(front) = check.run_mut().context.last_mut::<Front>() {
         *front = Front::Writing(writing);
     }
 }
@@ -132,7 +132,7 @@ pub(crate) fn named(
         return Ok(typed);
     }
     let members = check.undecided_since(mark).to_vec();
-    let top_level = check.run().fronts.is_empty();
+    let top_level = !check.run().context.any::<Front>();
     let Some(mut writing) = take(check) else {
         if verdict == Verdict::Undecided {
             // It stands where it is: refused where a member it leans on
@@ -217,7 +217,7 @@ pub(crate) fn bound_local(
 /// Where the statement in work began, in the innermost front that takes
 /// a statement; none where none does.
 pub(crate) fn statement_began(check: &Ck<'_>) -> Option<StatementDepth> {
-    match check.run().fronts.last()? {
+    match check.run().context.last::<Front>()? {
         Front::Writing(writing) => Some(writing.statement),
         Front::Body(_, begun) => Some(*begun),
         Front::Closed => None,
