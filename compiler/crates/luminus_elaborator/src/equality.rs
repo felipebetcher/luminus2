@@ -1431,7 +1431,7 @@ fn same_stuck(check: &Ck<'_>, before: Value<Unknown>, after: Value<Unknown>) -> 
 
 /// The member and the arguments of a call of a definition, where a
 /// neutral is one.
-fn called<'s>(
+pub(crate) fn called<'s>(
     check: &Ck<'s>,
     neutral: luminus_kernel::Neutral<Unknown>,
 ) -> Option<(

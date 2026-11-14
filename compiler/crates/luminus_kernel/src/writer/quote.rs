@@ -1022,6 +1022,7 @@ impl Quote {
                     to,
                     value,
                     proof,
+                    statement,
                 } => {
                     // A cast a rule made on the way holds no proof: no
                     // term says it.
@@ -1031,7 +1032,13 @@ impl Quote {
                     };
                     let (from, to) = (part(check, from)?, part(check, to)?);
                     let (proof, value) = (part(check, proof)?, part(check, value)?);
-                    Self::builder(check).cast(from, to, proof, value)
+                    match statement {
+                        Some(statement) => {
+                            let statement = part(check, statement)?;
+                            Self::builder(check).sized(to, value, proof, statement)
+                        }
+                        None => Self::builder(check).cast(from, to, proof, value),
+                    }
                 }
                 HeadShape::Ap {
                     family,

@@ -32,3 +32,25 @@ given = function (none: ghost List(Content(u64)), long: Equal(length(none), 5)) 
     cells: ghost Array(u64, 5) = none;
     .()
 };
+
+// The length of a list of cells is stepped to a number by the lemmas of
+// the prelude: a list built from an array of `n` cells is seen as an
+// array where its length is decided (`language/proofs.md`, Contents).
+written = function (n: Natural, cells: ghost Array(u64, n), i: Natural) -> Unit {
+    after: ghost Array(u64, n) = update(cells, i, .Uninitialized);
+    front: ghost Array(u64, 2) = take(2, cells); //~ ERROR LUS3001
+    .()
+};
+halves = function (n: Natural, cells: ghost Array(u64, n), k: Natural, within: k <= n) -> Unit {
+    front: ghost Array(u64, k) = take(k, cells);
+    back: ghost Array(u64, truncated_difference(n, k)) = drop(k, cells);
+    whole: ghost Array(u64, n) = append(take(k, cells), drop(k, cells));
+    empty: ghost Array(u64, n) = [.Uninitialized; n];
+    .()
+};
+
+// An array has the class of what it holds, and one of no cell is `free`.
+Coin = linear type { Heads, Tails };
+copied = function (cells: Array(u64, 2)) -> (one: Array(u64, 2), other: Array(u64, 2)) { (cells, cells) };
+kept = function (coins: Array(Coin, 2)) -> (one: Array(Coin, 2), other: Array(Coin, 2)) { (coins, coins) }; //~ ERROR LUS4001
+none = function (coins: Array(Coin, 0)) -> (one: Array(Coin, 0), other: Array(Coin, 0)) { (coins, coins) };

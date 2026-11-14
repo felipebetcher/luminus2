@@ -1322,8 +1322,25 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 repeated,
                 type_,
             } => self.array(run, instance, environment, [type_, cells], items, repeated)?,
-            // A list of cells seen as an array is that list.
-            Form::Sized { cells, .. } => return Ok(Control::Enter(inside(cells))),
+            // A list of cells seen as an array is that list, where a rule
+            // that compares opens it: a cast from the array type to
+            // itself, which keeps how it was written.
+            Form::Sized {
+                type_,
+                cells,
+                length,
+                statement,
+            } => {
+                let type_ = self.argument(run, instance, type_, environment)?;
+                let node = crate::rules::value::CastNode {
+                    from: type_,
+                    to: type_,
+                    value: self.argument(run, instance, cells, environment)?,
+                    proof: Some(self.argument(run, instance, length, environment)?),
+                    statement: Some(self.argument(run, instance, statement, environment)?),
+                };
+                self.region.cast(node)
+            }
             Form::Cast {
                 from,
                 to,
@@ -1335,6 +1352,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     to: self.argument(run, instance, to, environment)?,
                     value: self.argument(run, instance, value, environment)?,
                     proof: Some(self.argument(run, instance, proof, environment)?),
+                    statement: None,
                 };
                 self.region.cast(node)
             }
@@ -1398,6 +1416,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         Ok(Control::Return(value))
     }
 
+    /// The list of a list of cells seen as an array, alone, with nothing
+    /// that eliminates it; none for any other value.
+    pub(crate) fn sized_cells(&self, value: Value<U>) -> Option<Value<U>> {
+        let Value::Neutral(neutral) = value else {
+            return None;
+        };
+        let node = self.region.neutrals[neutral.0];
+        let (Head::Cast(cast), None, None) = (node.head, node.of, node.elimination) else {
+            return None;
+        };
+        let cast = self.region.casts[cast.0];
+        cast.statement.map(|_| cast.value)
+    }
+
     /// One step of forcing a value that what waits on top reads: the
     /// value where nothing of it is suspended, or what computes it.
     fn forced<R: Run<'s, Unknown = U>>(
@@ -1456,6 +1488,16 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
         waiting: Pending<U>,
         value: Value<U>,
     ) -> Result<Control<U>, Wrong> {
+        // A list seen as an array is that list to whatever takes it
+        // apart: nothing compares to open it.
+        if matches!(
+            waiting,
+            Pending::Eliminate(_) | Pending::Match(_) | Pending::Statement { .. }
+        ) && let Some(cells) = self.sized_cells(value)
+        {
+            self.pending.push(waiting);
+            return Ok(Control::Return(cells));
+        }
         Ok(match waiting {
             Pending::Eliminate(Elimination::Apply(arguments)) => {
                 self.apply(run, value, arguments)?
@@ -2032,7 +2074,6 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             | Form::Match { .. }
             | Form::Projection { .. }
             | Form::Cast { .. }
-            | Form::Sized { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {
                 let suspension = self.region.suspensions.push(SuspensionNode {
@@ -2045,6 +2086,9 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 });
                 Ok(Value::Suspended(Suspended(suspension)))
             }
+            // A list of cells seen as an array is its node at once: a
+            // suspension forced towards a weak head would keep the list
+            // the node opens to, which is of another type.
             // A tuple and a list hold their parts as arguments, a number
             // more than a value its rest, and an unknown its solution: each
             // comes back here for what it holds, so one written inside

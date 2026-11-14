@@ -651,6 +651,53 @@ public external move_out: function (
 public external write: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, value: T)
     -> (access: Access(at, value));
 
+// The same three at an index: `x[i]` where a value is expected, and
+// `mutable x[i] = e;`. Each takes the access to the array, owes `inside`, and
+// leaves `update` in the content. One load or one store at the offset of `i`
+// cells. `cells` is the content of the array. A write at an index over a
+// content of class `free` is `forget_at` then `write_at`, and the two updates it
+// leaves are one by `second_update_overwrites_first` of the prelude.
+public external read_at: function (
+    T: free Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    part: Part = _,
+    i: u64,
+    inside: i < n = _,
+    full: Full(content_at(cells, i)) = _,
+    access: Access(at, cells, part = part),
+) -> (got: T, same: .Initialized(got) == content_at(cells, i), access);
+
+public external move_out_at: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    i: u64,
+    inside: i < n,
+    full: Full(content_at(cells, i)),
+    access: Access(at, cells),
+) -> (
+    got: T,
+    same: .Initialized(got) == content_at(cells, i),
+    access: Access(at, update(cells, i, .Uninitialized)),
+);
+
+// `empty` says of the cell at `i` what `write` asks of its access: nothing is
+// in it, so nothing is dropped.
+public external write_at: function (
+    T: linear Type = _,
+    n: Natural = _,
+    at: Pointer(Array(T, n)),
+    cells: ghost Array(T, n) = _,
+    i: u64,
+    inside: i < n = _,
+    empty: content_at(cells, i) == .Uninitialized = _,
+    access: Access(at, cells) = _,
+    value: T,
+) -> (access: Access(at, update(cells, i, value)));
+
 // The heap of malloc, an allocation and its end, and the heap of the
 // checker's memory (lang.md 2.10, 2.15).
 public Region = ghost type {

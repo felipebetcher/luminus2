@@ -2061,6 +2061,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             inside.push(constructor.global());
         }
+        // A tuple holds its fields alone: what its telescope was given
+        // before them (the frames of the row of an `Equal`) is no field.
+        let before = record
+            .telescope
+            .as_ref()
+            .map_or(0, |telescope| telescope.given);
         let mut whole = true;
         for _ in 0..record.fields() {
             let Some(telescope) = &mut record.telescope else {
@@ -2088,7 +2094,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 arguments: given.filter(|given| given.count > 0),
                 ..constructor
             }),
-            None => self.state.region.tuple(given.unwrap_or(Arguments::NONE)),
+            None => self
+                .state
+                .region
+                .tuple(given.map_or(Arguments::NONE, |given| Arguments {
+                    start: given.start + before,
+                    count: given.count - before,
+                })),
         }))
     }
 

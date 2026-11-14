@@ -81,7 +81,7 @@
 //! time. A mention at other arguments costs the classes of those
 //! arguments, each kept. Space: one answer for each type value asked.
 
-use luminus_terms::{Class, Declaration, Kind};
+use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
 use crate::rules::evaluate::Arm;
@@ -392,6 +392,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::Rigid(rigid) => {
                 let node = self.state.region.rigids[rigid.0];
+                if let Some(class) = self.array_class(node)? {
+                    return Ok(class);
+                }
                 match self.stated_class(node)? {
                     Some(class) => Ok(TypeClass {
                         token: class == Class::Tracked && self.is_token_former(node.global())?,
@@ -411,6 +414,45 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Value::Local(_) | Value::Neutral(_) => self.selected_class(type_),
             other => Err(self.refuse(other, Wrong::NotAType)),
         }
+    }
+
+    /// The class of an `Array(T, n)`, which is that of `T`, and `free` at
+    /// a length that is zero (`language/memory.md`, Arrays): its
+    /// declaration states `linear Type`, the most a declared former can
+    /// say. None for any other type.
+    fn array_class(
+        &mut self,
+        node: crate::rules::value::RigidNode,
+    ) -> Rule<'s, Option<TypeClass>, R> {
+        if !matches!(
+            self.known_name(node.global()),
+            Some(Known::Former {
+                table: Some(luminus_terms::Table::Array),
+                ..
+            })
+        ) {
+            return Ok(None);
+        }
+        let Some(arguments) = node.arguments.filter(|arguments| arguments.count() == 2) else {
+            return Ok(None);
+        };
+        let held = self
+            .state
+            .region
+            .value(arguments.start)
+            .ok_or(Wrong::Malformed)?;
+        let length = self
+            .state
+            .region
+            .value(arguments.start + 1)
+            .ok_or(Wrong::Malformed)?;
+        if self
+            .closed_natural(length)?
+            .is_some_and(|words| words.is_empty())
+        {
+            return Ok(Some(TypeClass::FREE));
+        }
+        Ok(Some(self.class_of(held)?))
     }
 
     /// Whether a type is known to be a proposition, asked of the result

@@ -67,6 +67,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             to,
             value,
             proof: None,
+            statement: None,
         })
     }
 
@@ -288,6 +289,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             self.state.region.casts[left.0],
             self.state.region.casts[right.0],
         );
+        // Two lists seen as arrays are one where their lists are.
+        if left.statement.is_some() || right.statement.is_some() {
+            return [
+                (left.value, right.value),
+                (left.value, right.value),
+                (left.value, right.value),
+            ];
+        }
         [
             (left.from, right.from),
             (left.to, right.to),

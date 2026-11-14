@@ -160,10 +160,15 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   `Check::over_variable`), then splits the variable; LUS3002 where the
   goal is not proved.
 - `contents`: a hole of `Full(content)`, which a read asks, decided at
-  the end of its statement where the content is `.Initialized(v)`: the
-  constructor of `Full` at `v`, `filled` the one value `Filled(v)` has
-  where the layout of the type of `v` computes it; LUS4005 otherwise.
-  A fact `Solid(T)` in scope does not answer yet.
+  the end of its statement from the hypotheses of its scope: of
+  `.Initialized(v)` with `v` filled, or of `content_at(cells, i)` with
+  the cells filled and `i` below their length; LUS4005 otherwise. A
+  value is filled by a fact `Filled(v)` or `Solid(T)`, or where its
+  layout computes and holds no array; cells by a fact, or read as
+  written by the lemmas of the prelude. And the steps of the lengths:
+  each `length` of a list that decided arithmetic reads, stepped by the
+  lemma of the head of the list or by `array_length`, a hypothesis the
+  checker states (`decided.rs`).
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder

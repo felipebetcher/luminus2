@@ -843,6 +843,17 @@ fn former_of(block: &Block, type_: Term) -> Option<(&Block, Member, u32, u32)> {
 /// The class the sort of a member's declared type states, past every
 /// binder.
 fn sort_class(block: &Block, member: Member) -> Option<Class> {
+    // An `Array` has the class of what it holds, which its declaration
+    // does not state (`language/memory.md`, Arrays).
+    if matches!(
+        block.known(member),
+        Some(luminus_terms::Known::Former {
+            table: Some(luminus_terms::Table::Array),
+            ..
+        })
+    ) {
+        return None;
+    }
     let mut result = block.declaration(member)?.type_();
     while let Form::FunctionType { result: inner, .. } = block.form(result) {
         result = inner;

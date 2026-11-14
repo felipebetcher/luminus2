@@ -111,6 +111,9 @@ pub enum HeadShape<'s, U> {
         to: Value<U>,
         value: Value<U>,
         proof: Option<Value<U>>,
+        /// Where the cast is a list of cells seen as an array: the
+        /// mention of `array_length`.
+        statement: Option<Value<U>>,
     },
     /// What a member with no body gives at its arguments.
     Member(Value<U>),
@@ -344,6 +347,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((shape, value))
     }
 
+    /// A value at its weak head, a literal as the constructor it stands
+    /// for: a number of the `Natural` and a list one constructor at a
+    /// time. O(1) beside the weak head, the words of a number aside.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn constructor_written(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
+        let weak = self.weak_head(value)?;
+        self.state.constructor_form(&self.run, weak)
+    }
+
     /// A number or a list, one level deep. O(the words of a number).
     #[must_use]
     pub fn literal(&self, literal: Literal<R::Unknown>) -> LiteralShape<R::Unknown> {
@@ -400,6 +418,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         to: cast.to,
                         value: cast.value,
                         proof: cast.proof,
+                        statement: cast.statement,
                     }
                 }
                 Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),

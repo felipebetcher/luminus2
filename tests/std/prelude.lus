@@ -671,6 +671,75 @@ public replicate = function (T: Type = _, count: Natural, item: T) -> List(T) {
     }
 };
 
+public take = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
+    match count {
+        .Zero { .Nil }
+        .Successor(count1) {
+            match items {
+                .Nil { .Nil }
+                .Prepend(head, tail) { .Prepend(head, self(count1, tail)) }
+            }
+        }
+    }
+};
+
+public drop = function (T: Type = _, count: Natural, items: List(T)) -> List(T) {
+    match count {
+        .Zero { items }
+        .Successor(count1) {
+            match items {
+                .Nil { .Nil }
+                .Prepend(_, tail) { self(count1, tail) }
+            }
+        }
+    }
+};
+
+public length_of_append_is_sum_of_lengths = function (T: Type = _, left: List(T), right: List(T))
+    -> length(append(left, right)) == length(left) + length(right) {
+    match left {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail, right)) }
+    }
+};
+
+public length_of_replicate_is_count = function (T: Type = _, count: Natural = _, item: T)
+    -> length(replicate(count, item)) == count {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) { congruence(function (n) { .Successor(n) }, self(item)) }
+    }
+};
+
+public length_of_take_is_minimum = function (T: Type = _, items: List(T), count: Natural)
+    -> length(take(count, items)) == truncated_difference(length(items), truncated_difference(length(items), count)) {
+    match count {
+        .Zero { _ }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) {
+                    shorter = self(tail, count1);
+                    _
+                }
+            }
+        }
+    }
+};
+
+public length_of_drop_is_difference = function (T: Type = _, items: List(T), count: Natural)
+    -> length(drop(count, items)) == truncated_difference(length(items), count) {
+    match count {
+        .Zero { .Reflexivity }
+        .Successor(count1) {
+            match items {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { self(tail, count1) }
+            }
+        }
+    }
+};
+
 // Which of three claims holds, with its proof: the answer of an order.
 public Comparison = free type (Smaller: ghost Type, Same: ghost Type, Larger: ghost Type) {
     public Less(proof: Smaller = _),
@@ -1277,6 +1346,26 @@ public update = function (T: Type = _, c: List(Content(T)), i: Natural, value: C
     }
 };
 
+public update_keeps_length = function (T: Type = _, c: List(Content(T)), i: Natural, value: Content(T))
+    -> length(update(c, i, value)) == length(c) {
+    match c {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) { congruence(function (n) { .Successor(n) }, self(tail, i1, value)) }
+            }
+        }
+    }
+};
+
+public contents_keep_length = function (T: Type = _, items: List(T)) -> length(contents(items)) == length(items) {
+    match items {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) { congruence(function (n) { .Successor(n) }, self(tail)) }
+    }
+};
+
 // What a scalar is seen as: its bytes, and for an address beside them its
 // number and the size of a cell of what it points to, which say where that
 // cell ends (lang.md 2.10).
@@ -1406,4 +1495,130 @@ public full_content_is_initialized_filled_value = function (T: Type = _, content
 public Option = type (T: Type) {
     public None,
     public Some(value: T),
+};
+
+// The cells of an array shown filled, and what keeps them so.
+public FilledCells = function (T: Type = _, cells: List(Content(T))) -> ghost Type {
+    AllFull(function (cell) { FilledRep(layout(T), cell) }, rep_cells(cells))
+};
+
+public content_of_filled_cells_is_full = function (
+    T: Type = _,
+    cells: List(Content(T)),
+    at: Natural,
+    all: FilledCells(cells),
+    inside: at < length(cells),
+) -> Full(content_at(cells, at)) {
+    match cells {
+        .Nil { match inside { } }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { match all { } }
+                .Initialized(_) {
+                    match at {
+                        .Zero { .(all.head) }
+                        .Successor(at1) { self(rest, at1, all.tail, inside) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public prepend_keeps_cells_filled = function (
+    T: Type = _,
+    value: T,
+    rest: List(Content(T)),
+    here: Filled(value),
+    others: FilledCells(rest),
+) -> FilledCells(.Prepend(.Initialized(value), rest)) {
+    (here, others)
+};
+
+public append_keeps_cells_filled = function (
+    T: Type = _,
+    left: List(Content(T)),
+    right: List(Content(T)),
+    first: FilledCells(left),
+    second: FilledCells(right),
+) -> FilledCells(append(left, right)) {
+    match left {
+        .Nil { second }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { match first { } }
+                .Initialized(value) {
+                    (first.head, self(rest, right, first.tail, second))
+                }
+            }
+        }
+    }
+};
+
+public replicate_of_filled_is_filled = function (T: Type = _, count: Natural, value: T, here: Filled(value))
+    -> FilledCells(replicate(count, .Initialized(value))) {
+    match count {
+        .Zero { .() }
+        .Successor(count1) { (here, self(count1, value, here)) }
+    }
+};
+
+public take_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
+    -> FilledCells(take(count, cells)) {
+    match count {
+        .Zero { .() }
+        .Successor(count1) {
+            match cells {
+                .Nil { .() }
+                .Prepend(cell, rest) {
+                    match cell {
+                        .Uninitialized { match all { } }
+                        .Initialized(_) { (all.head, self(count1, rest, all.tail)) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public drop_keeps_cells_filled = function (T: Type = _, count: Natural, cells: List(Content(T)), all: FilledCells(cells))
+    -> FilledCells(drop(count, cells)) {
+    match count {
+        .Zero { all }
+        .Successor(count1) {
+            match cells {
+                .Nil { .() }
+                .Prepend(cell, rest) {
+                    match cell {
+                        .Uninitialized { match all { } }
+                        .Initialized(_) { self(count1, rest, all.tail) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public update_with_filled_keeps_cells_filled = function (
+    T: Type = _,
+    cells: List(Content(T)),
+    at: Natural,
+    value: T,
+    all: FilledCells(cells),
+    here: Filled(value),
+) -> FilledCells(update(cells, at, .Initialized(value))) {
+    match cells {
+        .Nil { .() }
+        .Prepend(cell, rest) {
+            match cell {
+                .Uninitialized { match all { } }
+                .Initialized(old) {
+                    match at {
+                        .Zero { (here, all.tail) }
+                        .Successor(at1) { (all.head, self(rest, at1, value, all.tail, here)) }
+                    }
+                }
+            }
+        }
+    }
 };

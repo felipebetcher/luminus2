@@ -1,0 +1,36 @@
+// A cell of an array is read where it is full: the cells are shown filled
+// and the index is below their length (`language/proofs.md`, `Full`).
+
+(Pointer, Access, read_at, write_at) = std.memory;
+
+// Cells written out, each a value of a type that holds no array.
+second = function (at: Pointer(Array(u64, 3)), held: Access(at, [1, 2, 3]))
+    -> (got: u64, held: Access(at, [1, 2, 3])) {
+    (got, same, access) = read_at(at = at, i = 1, access = held);
+    (got = got, held = access)
+};
+any = function (at: Pointer(Array(u64, 3)), i: u64, inside: i < 3, held: Access(at, [1, 2, 3]))
+    -> (got: u64, held: Access(at, [1, 2, 3])) {
+    (got, same, access) = read_at(at = at, i = i, access = held);
+    (got = got, held = access)
+};
+
+// Cells the program wrote, as the update of cells shown filled.
+again = function (n: Natural, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n), all: FilledCells(cells),
+                  i: u64, inside: i < n, held: Access(at, cells))
+    -> (got: u64, held: Access(at, update(cells, natural(i), 7))) {
+    (access) = write_at(at = at, i = i, access = held, value = 7); //~ ERROR LUS3002
+    (got, same, after) = read_at(at = at, i = i, access = access);
+    (got = got, held = after)
+};
+
+// A cell with nothing in it, or past the cells shown filled, is not read.
+empty = function (at: Pointer(Array(u64, 2)), held: Access(at, [.Uninitialized; 2])) -> (got: u64, held: Access(at, [.Uninitialized; 2])) {
+    (got, same, access) = read_at(at = at, i = 0, access = held); //~ ERROR LUS4005
+    (got = got, held = access)
+};
+unknown = function (n: Natural, at: Pointer(Array(u64, n)), cells: ghost Array(u64, n), i: u64, inside: i < n, held: Access(at, cells))
+    -> (got: u64, held: Access(at, cells)) {
+    (got, same, access) = read_at(at = at, i = i, access = held); //~ ERROR LUS4005
+    (got = got, held = access)
+};

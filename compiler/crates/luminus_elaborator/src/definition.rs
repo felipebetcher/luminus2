@@ -1075,6 +1075,27 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::Accessible
         | Name::EveryNaturalIsAccessible
         | Name::Length
+        | Name::Append
+        | Name::Take
+        | Name::Drop
+        | Name::Update
+        | Name::Contents
+        | Name::ContentAt
+        | Name::LengthOfAppend
+        | Name::LengthOfReplicate
+        | Name::LengthOfTake
+        | Name::LengthOfDrop
+        | Name::UpdateKeepsLength
+        | Name::ContentsKeepLength
+        | Name::FilledCells
+        | Name::Solid
+        | Name::ContentOfFilledCellsIsFull
+        | Name::PrependKeepsCellsFilled
+        | Name::AppendKeepsCellsFilled
+        | Name::ReplicateOfFilledIsFilled
+        | Name::TakeKeepsCellsFilled
+        | Name::DropKeepsCellsFilled
+        | Name::UpdateWithFilledKeepsCellsFilled
         | Name::Replicate
         | Name::NaturalDifference
         | Name::NaturalQuotient

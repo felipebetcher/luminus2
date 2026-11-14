@@ -464,9 +464,12 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
     }
     // `Full(content)`, which a read asks.
     if matches!(role, Role::Binder { .. } | Role::Hole { .. }) {
-        let from = stand_under(check, refined);
-        let decided = crate::contents::full(check, unknown, type_);
-        stand_under(check, from);
+        let decided = in_own_scope(check, unknown, |check, own| {
+            let from = stand_under(check, refined);
+            let decided = crate::contents::full(check, own, type_, at);
+            stand_under(check, from);
+            decided
+        });
         match decided.map_err(|stop| blame(check, stop, at))? {
             crate::contents::Decided::Full => return drain(check),
             crate::contents::Decided::NotFull => {

@@ -639,6 +639,11 @@ pub(crate) struct CastNode<U> {
     pub(crate) to: Value<U>,
     pub(crate) value: Value<U>,
     pub(crate) proof: Option<Value<U>>,
+    /// Of a list of cells seen as an array (`Form::Sized`), a cast from
+    /// the array type to itself whose proof is the length: the mention of
+    /// `array_length` that states it, so that it is written back as it
+    /// was written.
+    pub(crate) statement: Option<Value<U>>,
 }
 
 /// What a telescope that shows the row of an `Equal` adds to the
@@ -1451,7 +1456,9 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     /// A value of the type `from` seen at the type `to`: the value itself
     /// where the two types are one value of the region.
     pub(crate) fn cast(&mut self, node: CastNode<U>) -> Value<U> {
-        if node.from == node.to {
+        // A list seen as an array keeps its node, of another type than
+        // its value, until a rule that compares opens it.
+        if node.from == node.to && node.statement.is_none() {
             return node.value;
         }
         let cast = Cast(self.casts.push(node));

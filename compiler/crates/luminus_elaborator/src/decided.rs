@@ -323,24 +323,31 @@ fn decided_from(
         return Ok(Ok(Decided::NotAGoal));
     };
     // The facts the checker states of the atoms read, after those of the
-    // scope, and the problem read again with them.
+    // scope, and the problem read again with them. A step of a length
+    // brings atoms of its own, which are stepped in turn: each is a part
+    // of the list before it, so the steps end.
     let mut made = built_in(check, &reading)?;
     made.extend(crate::judgment::depth_bounds(check, own, &reading)?);
-    let reading = if made.is_empty() {
-        reading
-    } else {
+    let mut stepped = Vec::new();
+    made.extend(crate::contents::length_steps(
+        check,
+        &reading,
+        &mut stepped,
+    )?);
+    let mut reading = reading;
+    while !made.is_empty() {
         hypotheses.extend(made);
         let types: Vec<Value<Unknown>> = hypotheses.iter().map(|(_, type_)| *type_).collect();
-        match check.read_hole(&types, goal)? {
+        reading = match check.read_hole(&types, goal)? {
             Some(reading) => reading,
             None => return Ok(Ok(Decided::NotAGoal)),
-        }
-    };
+        };
+        made = crate::contents::length_steps(check, &reading, &mut stepped)?;
+    }
     let mut answer = decide(&reading.problem, PIVOTS);
     // What the closure of the equations proves of the atoms read, where
     // the problem is not refuted without it: it only adds facts, so it is
     // asked where it can change the answer (`equality.rs`, `of_atoms`).
-    let mut reading = reading;
     if !matches!(answer, Answer::Refuted(_)) {
         let atoms: Vec<(Value<Unknown>, bool)> = reading
             .unknowns

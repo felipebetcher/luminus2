@@ -246,6 +246,7 @@ impl<U> CastNode<U> {
         visitor.value(&mut self.to);
         visitor.value(&mut self.value);
         optional(&mut self.proof, visitor);
+        optional(&mut self.statement, visitor);
     }
 }
 
