@@ -1544,6 +1544,23 @@ public close_checker_heap = function (heap: Heap = _) -> constant Unit {
 public external static: function (T: linear Type, value: constant T) -> constant Pointer(T);
 
 // ---- The stack -------------------------------------------------------------
+// The cell of a local with an address (lang.md 2.10, A local with an
+// address): where the local is bound the checker writes a call of `cell`,
+// which gives the address of a new cell in the frame, its whole access, empty,
+// and its frame mark; at each end of the local's scope it writes a call of
+// `end_cell`, which takes the whole access, empty, and the mark. The mark is
+// taken by nothing else: a value that holds one is taken only by `end_cell` or
+// by the statement that opens what `cell` gave (LUS4031), so it never leaves
+// the frame, and since it is used once, every path ends the cell once. None
+// of the three is public: a program writes the local.
+external Frame: function (T: linear Type = _, at: Pointer(T)) -> tracked Type;
+
+external cell: function (T: linear Type)
+    -> (at: Pointer(T), access: Access(at, .Uninitialized), mark: Frame(at));
+
+external end_cell: function (T: linear Type = _, at: Pointer(T), access: Access(at, .Uninitialized) = _, mark: Frame(at))
+    -> Unit;
+
 // An array in the frame whose length arrives when the program runs is C99's
 // variable-length array. The checker writes a call of alloca as the cell of a
 // local with an address, so no call of it runs: it comes with its whole access,
@@ -1559,9 +1576,8 @@ public external alloca: function (T: linear Type, count: u64)
 // pieces that together cover it (lang.md 4.6). Each thing it does to a token is
 // a call that it writes of one of the tracked functions below, so what the
 // library assumes of memory is in their types. None is code, and a program has
-// no need to call one. The cell of a local, the address of a field and the cut
-// of a record by field, which gives its Shell, are built into the checker, and
-// are no declaration.
+// no need to call one. The address of a field and the cut of a record by field,
+// which gives its Shell, are built into the checker, and are no declaration.
 
 // A content of class `free` needs nothing to end, so it may be forgotten where
 // .Uninitialized is asked: before a `free`, at the end of a cell. It is a change of

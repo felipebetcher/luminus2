@@ -19,13 +19,15 @@ use luminus_terms::Unknown;
 use crate::elaboration::{Ck, Elab};
 use crate::library::Name;
 
-/// Fills the unknown of a token whose type is an `Access`, with the local
-/// that holds the access at its address; the local, where it did.
+/// Fills the unknown of a token whose type is an `Access`, with the local,
+/// or the field at any depth of a local that is a record or a tuple,
+/// that holds the access at its address, the innermost first; the local
+/// and the path of fields, where it did.
 pub(crate) fn found(
     check: &mut Ck<'_>,
     unknown: Unknown,
     type_: Value<Unknown>,
-) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+) -> Elab<Option<(luminus_kernel::Local<Unknown>, Vec<u32>)>> {
     let Some(asked) = access_at(check, type_)? else {
         return Ok(None);
     };
@@ -40,22 +42,112 @@ pub(crate) fn found(
         let Value::Local(variable) = local else {
             continue;
         };
-        let held = check.local_type(variable);
-        let Some(at) = access_at(check, held)? else {
-            continue;
-        };
-        if !check.converts_as_it_stands(at, asked)? {
-            continue;
+        // The local, then its fields, each a record met once on the way.
+        let mut work = vec![(local, check.local_type(variable), Vec::new(), Vec::new())];
+        while let Some((value, held, path, inside)) = work.pop() {
+            if let Some(at) = access_at(check, held)? {
+                if !check.converts_as_it_stands(at, asked)? {
+                    continue;
+                }
+                let trial = crate::elaboration::attempt(check);
+                let fits = check.fits(held, type_);
+                if fits.is_ok() && check.solve_to(unknown, value, None)?.is_ok() {
+                    crate::elaboration::keep(check, trial);
+                    return Ok(Some((variable, path)));
+                }
+                crate::elaboration::give_up(check, trial);
+                continue;
+            }
+            let Ok(Some((fields, _))) = crate::expression::field_signs(check, held) else {
+                continue;
+            };
+            let head = crate::unify::head_of(check, held)?;
+            if head.is_some() && inside.contains(&head) {
+                continue;
+            }
+            let mut inside = inside;
+            inside.push(head);
+            let Some(mut telescope) = fields.telescope else {
+                continue;
+            };
+            let mut inner = Vec::with_capacity(fields.count);
+            for field in 0..fields.count {
+                let field_type = check.parameter(&telescope)?;
+                let field_value = check.field_of(value, field as u32)?;
+                check.give(&mut telescope, field_value)?;
+                let mut deeper = path.clone();
+                deeper.push(field as u32);
+                inner.push((field_value, field_type, deeper, inside.clone()));
+            }
+            // The fields in their order, the first popped first.
+            work.extend(inner.into_iter().rev());
         }
-        let trial = crate::elaboration::attempt(check);
-        let fits = check.fits(held, type_);
-        if fits.is_ok() && check.solve_to(unknown, local, None)?.is_ok() {
-            crate::elaboration::keep(check, trial);
-            return Ok(Some(variable));
-        }
-        crate::elaboration::give_up(check, trial);
     }
     Ok(None)
+}
+
+/// The content the innermost access in scope at an address holds, a
+/// local or a field of one, as `found` reads them; none where none is.
+pub(crate) fn held_at(check: &mut Ck<'_>, address: Value<Unknown>) -> Elab<Option<Value<Unknown>>> {
+    let locals: Vec<Value<Unknown>> = check
+        .run()
+        .scope
+        .iter()
+        .rev()
+        .map(|entry| entry.local)
+        .collect();
+    for local in locals {
+        let Value::Local(variable) = local else {
+            continue;
+        };
+        let mut work = vec![(check.local_type(variable), Vec::new())];
+        while let Some((held, inside)) = work.pop() {
+            if let Some((at, content)) = access_parts(check, held)? {
+                if check.converts_as_it_stands(at, address)? {
+                    return Ok(Some(content));
+                }
+                continue;
+            }
+            let Ok(Some((fields, _))) = crate::expression::field_signs(check, held) else {
+                continue;
+            };
+            let head = crate::unify::head_of(check, held)?;
+            if head.is_some() && inside.contains(&head) {
+                continue;
+            }
+            let mut inside = inside;
+            inside.push(head);
+            let Some(mut telescope) = fields.telescope else {
+                continue;
+            };
+            let mut inner = Vec::with_capacity(fields.count);
+            for _ in 0..fields.count {
+                let field_type = check.parameter(&telescope)?;
+                check.bind(&mut telescope)?;
+                inner.push((field_type, inside.clone()));
+            }
+            work.extend(inner.into_iter().rev());
+        }
+    }
+    Ok(None)
+}
+
+/// The address and the content of an `Access`; none for any other type.
+fn access_parts(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    let Some(at) = access_at(check, type_)? else {
+        return Ok(None);
+    };
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Ok(None);
+    };
+    if arguments.count() < 3 {
+        return Ok(None);
+    }
+    Ok(Some((at, check.argument_at(arguments, 2)?)))
 }
 
 /// The address of an `Access`; none for any other type.

@@ -409,12 +409,25 @@ fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
         entry.refined,
     );
     let from = stand_under(check, refined);
+    // The token is found, and used where its binder stood, in the scope
+    // the unknown was made in.
     let found = in_own_scope(check, unknown, |check, _| {
-        crate::tokens::found(check, unknown, type_)
+        let Some((local, path)) = crate::tokens::found(check, unknown, type_)? else {
+            return Ok::<_, crate::elaboration::Stop>(false);
+        };
+        let _used = check.found_at(&later, |check| {
+            let subjects: Vec<luminus_kernel::Subject> =
+                path.iter().map(|_| check.subject()).collect();
+            let mut part = check.variable(luminus_kernel::Fresh::NEW, local)?;
+            for (field, subject) in path.into_iter().zip(subjects.into_iter().rev()) {
+                part = check.projection(luminus_kernel::Fresh::NEW, part, &subject, field)?;
+            }
+            Ok::<_, crate::elaboration::Stop>(part)
+        })?;
+        Ok(true)
     });
     stand_under(check, from);
-    if let Some(local) = found.map_err(|stop| blame(check, stop, at))? {
-        check.found_at(&later, local);
+    if found.map_err(|stop| blame(check, stop, at))? {
         drain(check)?;
     }
     Ok(())

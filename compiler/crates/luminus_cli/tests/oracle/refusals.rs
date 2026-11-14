@@ -152,6 +152,19 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
                 Owed("the name of a join point given as an argument where code runs"),
             ),
             FaultKind::UndecidedPath => (68, Mutant),
+            FaultKind::NotInHand => (
+                72,
+                Owed(
+                    "`held` of a value that is no name held in the program: no operator writes a call of it",
+                ),
+            ),
+            FaultKind::FrameMarkOutOfPlace => (
+                71,
+                Owed(
+                    "the mark of a cell in the frame given where its cell does not end, as \
+                     the result of the function: no operator moves a mark",
+                ),
+            ),
             FaultKind::CheckerMemoryEscapes => (
                 2035,
                 Owed(
@@ -249,6 +262,8 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::UndecidedPath));
     reasons.push(Wrong::NotRefuted);
     reasons.push(Wrong::Fault(F::CalledThroughMayNotEnd));
+    reasons.push(Wrong::Fault(F::FrameMarkOutOfPlace));
+    reasons.push(Wrong::Fault(F::NotInHand));
     reasons
 }
 

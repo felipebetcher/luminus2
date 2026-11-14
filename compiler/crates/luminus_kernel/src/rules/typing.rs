@@ -1214,6 +1214,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             called
         };
         let mut given = Vec::new();
+        // `end_cell` takes the mark of its cell at its binder of a
+        // `Frame`.
+        self.frame_binder = self.mark_binder(function, &telescope).map_err(refusal)?;
         let (parts, held) = self.fill(
             &mut telescope,
             (erased, None),
@@ -1274,6 +1277,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         self.called(erased, verdict, &members, runs_action);
+        self.held_in_hand(function, &telescope).map_err(refusal)?;
         if let Some(mention) = in_cycle {
             let arguments = self.given(&telescope);
             self.called_in_cycle(mention, arguments).map_err(refusal)?;
@@ -1347,6 +1351,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let first = telescope.given as usize;
         let mut parts = Vec::with_capacity(count);
         let mut held = Vec::new();
+        let frame_binder = self.frame_binder.take();
         for position in 0..count {
             let erased = erased || first + position < parameters;
             let (parameter, raised, computed) = self
@@ -1354,13 +1359,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 .map_err(refusal)?;
             let (mark, expected) = (parameter.mark, parameter.expected);
             let mut part = argument(self, parameter)?;
+            self.frame_taken = frame_binder == Some(first + position);
             // What a field holds that may not end is the value's, under
             // the field; an argument of a former stands (`holds.rs`).
             let holding = match builds {
                 Some(_) => part.holding_taken(),
                 None => None,
             };
-            let value = self.value_at(&part, expected)?;
+            let value = self.value_at(&part, expected);
+            self.frame_taken = false;
+            let value = value?;
             if let Some(Builds::Constructor { .. }) = builds {
                 held.push(holding);
             }
@@ -1379,6 +1387,64 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             parts.push(part);
         }
         Ok((parts, held))
+    }
+
+    /// Refuses a call of the member stated `held` whose value is no name
+    /// held in the program: only a value the program has in hand is
+    /// filled by it. O(1).
+    fn held_in_hand(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Result<(), Wrong> {
+        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+            return Ok(());
+        };
+        let global = self.state.region.rigids[rigid.0].global();
+        if self.known_name(global) != Some(Known::Held) {
+            return Ok(());
+        }
+        let given = self.given(telescope);
+        let value = self
+            .state
+            .region
+            .value(given.start + given.count - 1)
+            .ok_or(Wrong::Malformed)?;
+        let in_hand = match self.state.force(&self.run, value)? {
+            Value::Local(local) => matches!(self.in_hand(local), Ok(true)),
+            _ => false,
+        };
+        if in_hand {
+            Ok(())
+        } else {
+            Err(Wrong::Fault(crate::rules::count::FaultKind::NotInHand))
+        }
+    }
+
+    /// The position of the binder of a `Frame` where the callee is stated
+    /// `end_cell`, which alone takes the mark of a cell in the frame.
+    fn mark_binder(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Result<Option<usize>, Wrong> {
+        let Value::Rigid(rigid) = self.state.force(&self.run, function)? else {
+            return Ok(None);
+        };
+        let global = self.state.region.rigids[rigid.0].global();
+        if self.known_name(global) != Some(Known::EndCell) {
+            return Ok(None);
+        }
+        let mut telescope = *telescope;
+        while telescope.given < telescope.count {
+            let position = telescope.given as usize;
+            let binder = self.parameter(&telescope)?;
+            if self.known_head(binder)? == Some(Known::Frame) {
+                return Ok(Some(position));
+            }
+            self.bind(&mut telescope)?;
+        }
+        Ok(None)
     }
 
     /// A part asked at a type: it was walked where the rule entered for
@@ -2459,7 +2525,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         count: usize,
         mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>) -> Option<Name>,
     ) -> Rule<'s, (), R> {
-        self.take(&value)?;
+        // A statement that opens a value takes what holds a frame mark:
+        // its names are the mark and what goes with it.
+        self.frame_taken = true;
+        let taken = self.take(&value);
+        self.frame_taken = false;
+        taken?;
         let value_type = value.type_();
         let whole = self.value(&value)?;
         let mut record = self.record_or_refuse(value_type)?;
@@ -3536,7 +3607,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let type_ = self.mention_local(local);
         let level = level.unwrap_or_default();
         let holding = self.local_holding(local);
-        let typed = self.typed(node, type_, holding, |builder| builder.at(level));
+        let mut typed = self.typed(node, type_, holding, |builder| builder.at(level));
+        typed.made.frame = self.holds_frame(type_)?;
         Ok(typed)
     }
 

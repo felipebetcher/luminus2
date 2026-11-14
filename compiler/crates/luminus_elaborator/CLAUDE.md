@@ -74,6 +74,18 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   walked at its own and cast. A list of cells where an array is expected
   (`expression.rs`, `fit_or_cast`, `checked`) is `Sized`, its length a
   hole decided at the end of the statement.
+- `tokens`: the base of the search for tokens: where an `Access` is
+  left out, the innermost local in scope, or field at any depth of one,
+  that is an access at the address asked, searched at the end of a
+  statement before the stages that read what it fixes, and used where
+  the binder stood (`Check::found_at`).
+- `cells`: a local with an address, whose `.pointer` or index is taken
+  in its scope or whose type holds an array: `cell` of `memory.lus`
+  where it is bound, opened into its address (its name), its access and
+  its frame mark, then the write of its value; a read by name,
+  `mutable x = e;`, `x.pointer` and `x[i]` through its address; at the
+  end of its block, before the value, `forget` where free and
+  `end_cell`. A jump out of such a block is not read yet.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a

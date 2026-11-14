@@ -665,23 +665,59 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
 
 /// The first step of Cells and paths a file writes (`language/memory.md`,
 /// Paths), as its statement and the node: `.dereference`, `.pointer` or
-/// an index step, each a call of `std.memory`, which the file therefore
-/// reaches. None where it writes none. O(the nodes of the file).
+/// an index step, each a call of `std.memory`, or a local of a body
+/// whose written type names `Array` and is not held erased, a cell in the
+/// frame: the file therefore reaches `std.memory`. None where it writes
+/// none. O(the nodes of the file).
 #[must_use]
 pub fn writes_cells(statements: &[Statement<'_>]) -> Option<(u32, Node)> {
     for (index, statement) in statements.iter().enumerate() {
         for node in (0..statement.node_count()).map(Node::from_index) {
-            if matches!(
-                statement.kind(node),
+            match statement.kind(node) {
                 luminus_syntax::NodeKind::Dereference
-                    | luminus_syntax::NodeKind::Pointer
-                    | luminus_syntax::NodeKind::Index
-            ) {
-                return Some((index as u32, node));
+                | luminus_syntax::NodeKind::Pointer
+                | luminus_syntax::NodeKind::Index => return Some((index as u32, node)),
+                luminus_syntax::NodeKind::Block => {
+                    for item in statement.children(node) {
+                        if let StatementForm::Definition {
+                            declared_type: Some(declared),
+                            ..
+                        } = statement.statement(item)
+                            && names_an_array(*statement, declared)
+                        {
+                            return Some((index as u32, item));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
     None
+}
+
+/// Whether a written type names `Array`, with no mark that erases it at
+/// its head.
+fn names_an_array(statement: Statement<'_>, declared: Node) -> bool {
+    if matches!(
+        crate::marks::marking(statement, declared),
+        crate::marks::Marking::Holding {
+            class: luminus_terms::Class::Ghost | luminus_terms::Class::Tracked,
+            ..
+        }
+    ) {
+        return false;
+    }
+    let mut work = vec![declared];
+    while let Some(at) = work.pop() {
+        if let luminus_syntax::Expression::Name(name) = statement.expression(at)
+            && statement.token_text(name) == "Array"
+        {
+            return true;
+        }
+        work.extend(statement.children(at));
+    }
+    false
 }
 
 /// The names a statement of the top level writes: the name of a

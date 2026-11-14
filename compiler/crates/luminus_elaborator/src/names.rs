@@ -390,6 +390,8 @@ pub struct Program {
     homes: HashMap<usize, Arc<Module>, WordBuildHasher>,
     /// Whether a module states a rule of computation.
     any_rules: bool,
+    /// The path of the module of memory, from the library's root.
+    memory: Option<String>,
 }
 
 impl Program {
@@ -417,6 +419,23 @@ impl Program {
         }
         self.any_rules |= !module.names.rules.is_empty();
         self.modules.insert(file, Stands::Module(module));
+    }
+
+    /// The path of the module of memory, which a step of Cells and paths
+    /// and the cell of a local with an address reach.
+    pub fn memory(&mut self, path: String) {
+        self.memory = Some(path);
+    }
+
+    /// The module of memory, where the run reached it.
+    pub(crate) fn memory_module(&self) -> Option<&Arc<Module>> {
+        let Reached::File(file) = self.reached(self.memory.as_deref()?)? else {
+            return None;
+        };
+        match self.modules.get(&file)? {
+            Stands::Module(module) => Some(module),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_root(&self, name: &str) -> bool {

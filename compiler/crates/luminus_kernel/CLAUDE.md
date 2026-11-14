@@ -578,6 +578,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
   `repeated`).
+- The cell of a local with an address is the call of `cell` and
+  `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
+  (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
+  `Frame`, or a tuple with one in a field, `Check::holds_frame`) is
+  taken only where `end_cell` takes its mark or where a statement opens
+  it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
+  leaves the frame and the count ends each cell once. `held`
+  (`Known::Held`) stands only on a name held in the program
+  (`Check::in_hand`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).

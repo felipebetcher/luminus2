@@ -173,6 +173,14 @@ by the kernel and the elaborator, and how a test runs.
 
 23a. `Valid` and bytes. `proofs.md`: `Valid`.
 
+    Owes:
+
+    - From phase 23: `rep` at an array is `rep_cells` of its cells, so
+      that `Filled` of a whole array computes to `FilledCells`: a whole
+      array a program has in hand (`held`) is then shown to have its
+      cells filled. Two lines of `waits.txt` (a local array read whole
+      into another).
+
 24. The search for tokens. `tokens.md`: The search for tokens.
 
     Owes:

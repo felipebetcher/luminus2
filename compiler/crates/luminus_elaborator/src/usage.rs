@@ -48,6 +48,8 @@ pub(crate) fn code(kind: FaultKind) -> Code {
         FaultKind::DefaultWhereItRuns => Code::DefaultDoesNotFit,
         FaultKind::Waits => Code::CannotInfer,
         FaultKind::NotClosed => Code::TermNotClosed,
+        FaultKind::FrameMarkOutOfPlace => Code::FrameMarkOutOfPlace,
+        FaultKind::NotInHand => Code::ReadOfCellNotFull,
         FaultKind::Stuck => Code::ConstantIsStuck,
         FaultKind::CheckerMemoryEscapes => Code::ComputedValueCannotReachRuntime,
         FaultKind::UndecidedPath => Code::ConstantDependsOnInput,
@@ -77,6 +79,12 @@ pub(crate) fn text(kind: FaultKind) -> &'static str {
         }
         FaultKind::JoinCaptured => {
             "`{name}` is used once, and is used here from around a function that calls itself: take it as a binder"
+        }
+        FaultKind::NotInHand => {
+            "`held` stands on a value the program has in hand alone: give `Filled` of this value"
+        }
+        FaultKind::FrameMarkOutOfPlace => {
+            "the mark of a cell in the frame is taken only where the cell ends: it does not leave the frame"
         }
         FaultKind::MayNotEndErased => {
             "this may not end: an `unbounded` loop, or a definition that holds one, stands where nothing runs or in a tracked function"

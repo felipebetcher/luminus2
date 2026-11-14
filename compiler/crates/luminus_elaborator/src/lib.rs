@@ -6,6 +6,7 @@ mod arrays;
 mod attributes;
 mod blocks;
 mod call;
+mod cells;
 mod contents;
 mod decided;
 mod definition;

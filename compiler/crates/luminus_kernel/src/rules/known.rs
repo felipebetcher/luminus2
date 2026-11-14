@@ -176,6 +176,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Known::List => self.is_list(global)?,
             Known::Content => self.is_content(global)?,
             Known::ArrayLength => self.is_array_length(global)?,
+            Known::Frame => self.is_frame(global)?,
+            Known::EndCell => self.is_end_cell(global)?,
+            Known::Held => matches!(
+                self.state.declaration(&self.run, global, Part::Kind),
+                Some(Declaration::External { .. })
+            ),
             Known::Sign => self.is_enumeration(global, 2)?,
             Known::Width => self.is_enumeration(global, 4)?,
             Known::Part | Known::Rational => self.is_part(global)?,
@@ -715,6 +721,77 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(equal.len() == 3
             && self.known_head(equal[0])? == Some(Known::Natural)
             && self.same(equal[2], own[1])?)
+    }
+
+    /// `Frame`: a declared former of a type and an address of it to the
+    /// `tracked` sort.
+    fn is_frame(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, own, result)) = self.opened_binders(type_, 2)? else {
+            return Ok(false);
+        };
+        let pointer = matches!(
+            self.known_applied(types[1])?,
+            Some((Known::Former { table: Some(Table::Address), .. }, ref given))
+                if given.len() == 1 && self.same(given[0], own[0])?
+        );
+        Ok(matches!(self.weak_head(types[0])?, Value::Sort(..))
+            && pointer
+            && matches!(
+                self.weak_head(result)?,
+                Value::Sort(Some(luminus_terms::Class::Tracked), _)
+            ))
+    }
+
+    /// `end_cell`: a declared function to `Unit` with a binder of a
+    /// `Frame`.
+    fn is_end_cell(&mut self, global: Global) -> Rule<'s, bool, R> {
+        if !matches!(
+            self.state.declaration(&self.run, global, Part::Kind),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(false);
+        }
+        let type_ = self.state.type_by_rule(&self.run, global)?;
+        let Some((types, _, result)) = self.opened_binders(type_, 4)? else {
+            return Ok(false);
+        };
+        let mut marks = 0;
+        for type_ in types {
+            if matches!(self.known_head(type_)?, Some(Known::Frame)) {
+                marks += 1;
+            }
+        }
+        Ok(marks == 1 && self.known_head(result)? == Some(Known::Unit))
+    }
+
+    /// Whether a type holds the mark of a cell in the frame: a `Frame`,
+    /// or a tuple type with one in a field, at any depth of tuples.
+    pub(crate) fn holds_frame(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
+        let mut work = vec![type_];
+        while let Some(type_) = work.pop() {
+            match self.weak_head(type_)? {
+                Value::TupleType(closure) => {
+                    let mut telescope = self.telescope_of(closure)?;
+                    while telescope.given() < telescope.count() {
+                        work.push(self.parameter(&telescope)?);
+                        self.bind(&mut telescope)?;
+                    }
+                }
+                other => {
+                    if matches!(self.known_head(other)?, Some(Known::Frame)) {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The known name at the weak head of a value, with its arguments;

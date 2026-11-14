@@ -285,6 +285,10 @@ pub(crate) struct Made {
     pub(crate) position: Position,
     /// Its events in the log of the count, where it was walked apart.
     pub(crate) apart: Option<Apart>,
+    /// Whether it is a local that holds the mark of a cell in the frame,
+    /// which only `end_cell` and the statement that opens what `cell`
+    /// gave take (`Check::take`, LUS4031).
+    pub(crate) frame: bool,
 }
 
 impl<U: Copy> Typed<U> {
@@ -497,6 +501,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 depth,
                 position: self.position(),
                 apart: None,
+                frame: false,
             },
             value: std::cell::Cell::new(None),
             holding,
@@ -528,6 +533,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     fn take_place(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        // The mark of a cell in the frame is taken where its cell ends, or
+        // where what `cell` gave is opened: nothing else holds one.
+        if part.made.frame && !self.frame_taken {
+            return Err(Wrong::Fault(
+                crate::rules::count::FaultKind::FrameMarkOutOfPlace,
+            ));
+        }
         // A run that reads walks each part where its term stands.
         if !<R::Writing as Writing>::WRITES {
             return Ok(());
@@ -747,6 +759,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 depth,
                 position: self.position(),
                 apart: None,
+                frame: false,
             },
             value: std::cell::Cell::new(None),
             holding: None,

@@ -367,6 +367,12 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) fields: HashMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
+    /// The cells of the locals with an address in scope, by their
+    /// address, which their name stands for (`cells.rs`).
+    pub(crate) cells: HashMap<Local<Unknown>, crate::cells::Cell>,
+    /// The statements of the blocks in work whose local has its address
+    /// taken after it in its block (`cells.rs`, `address_taken`).
+    pub(crate) address_taken: std::collections::HashSet<luminus_syntax::Node>,
     innermost: HashMap<&'s str, usize>,
     /// The innermost entry of each origin in scope.
     innermost_of: HashMap<Local<Unknown>, usize, WordBuildHasher>,
@@ -563,6 +569,8 @@ impl<'s> Elaboration<'s> {
             block_types: Vec::new(),
             fields: HashMap::new(),
             scope: Vec::new(),
+            cells: HashMap::new(),
+            address_taken: std::collections::HashSet::new(),
             innermost: HashMap::new(),
             innermost_of: HashMap::default(),
             binders: Vec::new(),

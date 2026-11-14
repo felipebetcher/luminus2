@@ -44,6 +44,12 @@ pub struct Check<'s, R: Run<'s>> {
     /// taken: a comparison that would answer that two values differ is
     /// stuck on it (`computation.rs`).
     pub(crate) rule_waits: Option<R::Unknown>,
+    /// Whether the rule that takes a part now is one that takes a frame
+    /// mark: `end_cell` at its mark, a statement that opens a value.
+    pub(crate) frame_taken: bool,
+    /// The binder of a `Frame` of the call whose arguments are filled
+    /// next, where it is a call of `end_cell`.
+    pub(crate) frame_binder: Option<usize>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -53,6 +59,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             run,
             state: State::new(region, limits),
             count: Count::new(),
+            frame_taken: false,
+            frame_binder: None,
             classes_inside: Vec::new(),
             class_met_again: usize::MAX,
             class_of_argument: false,

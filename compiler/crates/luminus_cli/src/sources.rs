@@ -45,6 +45,13 @@ const BARE: [&str; 2] = ["prelude", "fixed_integers"];
 /// reaches (`language/memory.md`, Paths).
 const MEMORY: &str = "memory";
 
+/// The path of the module of memory, which a step of Cells and paths and
+/// a local with an address reach.
+#[must_use]
+pub fn memory_path() -> String {
+    format!("{LIBRARY}.{MEMORY}")
+}
+
 /// The name the roots of a run are shown under, where an error is about
 /// them.
 const COMMAND: &str = "<roots>";
@@ -545,6 +552,9 @@ impl Loader<'_> {
                 // A step of Cells and paths is a call of `std.memory`.
                 if names.contains(LIBRARY)
                     && file.module != format!("{LIBRARY}.{MEMORY}")
+                    && !BARE
+                        .iter()
+                        .any(|bare| file.module == format!("{LIBRARY}.{bare}"))
                     && let Some((index, node)) = writes_cells(&statements)
                 {
                     let place = statements[index as usize].node_bytes(node);

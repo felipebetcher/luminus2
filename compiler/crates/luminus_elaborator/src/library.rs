@@ -149,6 +149,16 @@ names! {
     // What a cell holds, and its full form (`language/memory.md`).
     Content = "Content",
     ArrayLength = "array_length",
+    // The cell of a local with an address (`language/memory.md`).
+    Frame = "Frame",
+    FrameCell = "cell",
+    Held = "held",
+    EndCell = "end_cell",
+    Forget = "forget",
+    ReadAt = "read_at",
+    MoveOutAt = "move_out_at",
+    WriteAt = "write_at",
+    IndexOf = "index",
     Full = "Full",
     Filled = "Filled",
     DecideNot = "decide_not",

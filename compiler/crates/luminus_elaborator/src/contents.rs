@@ -200,10 +200,16 @@ fn filled(
         return Ok(Some(check.instance(every, &[value])?));
     }
     let _ = at;
-    match check.one_value(goal) {
-        Ok(found) => Ok(found),
-        Err(_) => Ok(None),
+    if let Ok(Some(found)) = check.one_value(goal) {
+        return Ok(Some(found));
     }
+    // A value the program has in hand: a name held in the program.
+    if let Value::Local(local) = check.force(value)?
+        && matches!(check.in_hand(local), Ok(true))
+    {
+        return Ok(lemma(check, Name::Held, &[held, value])?.map(|(proof, _)| proof));
+    }
+    Ok(None)
 }
 
 /// A proof of `FilledCells(cells)` of a `held`: a fact in scope, or the

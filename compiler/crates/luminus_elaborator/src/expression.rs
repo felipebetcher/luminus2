@@ -1146,6 +1146,10 @@ fn mention<'s>(check: &mut Ck<'s>, node: Node, name: Token) -> Elab<Typed<Unknow
             let Value::Local(local) = local else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
+            // A local with an address is read through its cell.
+            if let Some(cell) = crate::cells::cell_of(check, local) {
+                return crate::cells::read(check, node, local, cell);
+            }
             return Ok(check.variable(Fresh::NEW, local)?);
         }
         Resolved::Own(Some(member)) => return own(check, member),
@@ -1357,7 +1361,38 @@ fn operand<'s>(
         }
         _ => None,
     };
+    // A local with an address that `.pointer` or an index follows is not
+    // read: the step is through its address.
+    let addressed_local = match statement.expression(primary) {
+        Expression::Name(name)
+            if matches!(postfixes.peek(), Some(Postfix::Pointer | Postfix::Index(_))) =>
+        {
+            let written = statement.token_text(name);
+            match crate::loops::local_of(check, written) {
+                Some((Value::Local(local), _)) if crate::cells::cell_of(check, local).is_some() => {
+                    Some(local)
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    // An index right after a name reaches an element through the address
+    // the name holds, or is: the address is walked where the call that
+    // reads the element takes it.
+    let mut indexed = match statement.expression(primary) {
+        Expression::Name(name) if matches!(postfixes.peek(), Some(Postfix::Index(_))) => {
+            let written = statement.token_text(name);
+            match crate::loops::local_of(check, written) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
     let mut typed = match (operation, reached, local) {
+        (_, _, _) if let Some(at) = addressed_local => check.variable(Fresh::NEW, at)?,
+        (_, _, _) if let Some(head) = indexed => check.variable(Fresh::NEW, head)?,
         (Some(typed), _, _) => {
             postfixes.next();
             subjects.pop();
@@ -1383,6 +1418,16 @@ fn operand<'s>(
     };
     // A name and the fields after it are a place, which has an address.
     let mut place = matches!(statement.expression(primary), Expression::Name(_));
+    // `x.pointer` of a local with an address is the address of its cell,
+    // which its name stands for.
+    if let Some(at) = addressed_local
+        && matches!(postfixes.peek(), Some(Postfix::Pointer))
+    {
+        postfixes.next();
+        subjects.pop();
+        typed = check.variable(Fresh::NEW, at)?;
+        place = false;
+    }
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
         // What stands before a postfix has a name where it gives a new
@@ -1411,15 +1456,10 @@ fn operand<'s>(
                 (Some(name), entries)
             }
             Postfix::UnnamedConstructor(entries) => (None, Some(entries)),
-            // The address of a place: a local or a field of one has an
-            // address where its scope takes it (phase 23); anything else
-            // is no place.
+            // The address of a place: a local with an address, which is
+            // its cell's; a field of one is the cut's (phase 24).
             Postfix::Pointer if was_place => {
-                return Err(not_read(
-                    check,
-                    node,
-                    "the address of a local or of its field",
-                ));
+                return Err(not_read(check, node, "the address of a field of a local"));
             }
             Postfix::Pointer => {
                 return Err(check.run_mut().error(
@@ -1427,6 +1467,21 @@ fn operand<'s>(
                     at_node(node),
                     Message::new("`.pointer` names the address of a place, and this value has none: keep the value in a variable first"),
                 ));
+            }
+            // An element of an array, through the address of the array:
+            // that of a local with an address, or an address of one.
+            Postfix::Index(index) if let Some(head) = indexed.take() => {
+                let pointer = matches!(postfixes.peek(), Some(Postfix::Pointer));
+                if pointer {
+                    postfixes.next();
+                    subjects.pop();
+                }
+                typed = crate::cells::element(check, node, head, index, pointer)?;
+                place = false;
+                continue;
+            }
+            Postfix::Index(_) => {
+                return Err(not_read(check, node, "an index after a field or a call"));
             }
             _ => return Err(not_read(check, node, "this after an operand")),
         };
@@ -2996,7 +3051,26 @@ fn block_in<'s>(
     let writing = Writing::new(check, items.len(), expected);
     check.run_mut().fronts.push(Front::Writing(writing));
     let mut walked = Ok(());
-    for item in items {
+    // The statements and the value, which a later statement may take the
+    // address of a local in.
+    let mut statements = items.clone();
+    statements.extend(value);
+    for (place, item) in items.into_iter().enumerate() {
+        // A local the statement binds whose address is taken after it.
+        let source = check.run().statement;
+        let bound = match source.statement(item) {
+            StatementForm::Definition { name, .. } => Some(name),
+            StatementForm::Binding { pattern, .. } => match source.pattern(pattern) {
+                Pattern::Name(name) => Some(name),
+                _ => None,
+            },
+            _ => None,
+        };
+        if bound.is_some_and(|name| {
+            crate::cells::address_taken(check, source.token_text(name), &statements[place + 1..])
+        }) {
+            check.run_mut().address_taken.insert(item);
+        }
         let begun = check.statement_depth();
         if let Some(Front::Writing(writing)) = check.run_mut().fronts.last_mut() {
             writing.statement = begun;
@@ -3015,9 +3089,16 @@ fn block_in<'s>(
         Some(Front::Writing(writing)) => writing.sequence.expected(),
         _ => None,
     };
+    // The cells the block bound end before its value is given: the
+    // value is named first, where a cell was bound.
+    let cells = walked.is_ok() && crate::cells::bound_since(check, depth);
     let walked = walked.and_then(|()| {
         let since = Since::begin(check);
-        let written = value_of(check, expected)?;
+        let written = if cells {
+            ended_value(check, node, value, expected, depth)?
+        } else {
+            value_of(check, expected)?
+        };
         crate::unify::settle_hypotheses(check, since)?;
         Ok(written)
     });
@@ -3026,6 +3107,43 @@ fn block_in<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     writing.finish(check, depth, walked?)
+}
+
+/// The value of a block that bound a cell: the value bound as a statement
+/// with no name, the cells ended, and the name of the value. A block whose
+/// value jumps out of it does not end its cells yet.
+fn ended_value<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    value: Option<Node>,
+    expected: Option<Expected<Unknown>>,
+    depth: usize,
+) -> Elab<Typed<Unknown>> {
+    if crate::loops::ends_of(check, expected).is_some()
+        || value.is_some_and(|value| crate::loops::is_jump(check, value))
+    {
+        return Err(not_read(
+            check,
+            node,
+            "a jump out of a block that holds a local with an address",
+        ));
+    }
+    let named = match value {
+        Some(value) => {
+            let declared = expected.map(|expected| Declared::Of(expected.type_(), false));
+            let since = Since::begin(check);
+            let bound = bind(check, None, declared, value)?.1;
+            settle_statement(check, since)?;
+            Some(bound)
+        }
+        None => None,
+    };
+    crate::cells::ended(check, node, depth)?;
+    match named {
+        Some(Value::Local(local)) => Ok(check.variable(Fresh::NEW, local)?),
+        Some(_) => Err(luminus_kernel::Wrong::Malformed.into()),
+        None => block_value(check, node, None, expected),
+    }
 }
 
 /// The sequence of the block in work, taken to add a statement to it.
@@ -3154,6 +3272,30 @@ fn member_in_block(check: &mut Ck<'_>, name: Token, value: Node) -> Elab<()> {
     }
 }
 
+/// A local just bound that has an address (`cells.rs`): its `.pointer`
+/// or an index of it is taken after it in its block, or its type holds an
+/// array, where it holds a value in the program. It is then a cell in the
+/// frame, which its name stands for from here on.
+fn addressed<'s>(check: &mut Ck<'s>, item: Node, name: Token, binding: Value<Unknown>) -> Elab<()> {
+    let taken = check.run_mut().address_taken.remove(&item);
+    let Value::Local(local) = binding else {
+        return Ok(());
+    };
+    // A local bound where nothing runs, or a constant, has no cell.
+    if !check.bound_where_counted(local) || check.is_constant(local) {
+        return Ok(());
+    }
+    let type_ = check.local_type(local);
+    if !taken && !crate::cells::holds_array(check, type_)? {
+        return Ok(());
+    }
+    let class = check.class_of(type_)?;
+    if class.in_program != luminus_kernel::Answer::Yes {
+        return Ok(());
+    }
+    crate::cells::bind(check, item, name, local)
+}
+
 fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
     let source = check.run().statement;
     if module_bound(check, item)? {
@@ -3173,13 +3315,15 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
             declared_type,
             value,
             ..
-        } => bind(
-            check,
-            Some(name),
-            declared_type.map(Declared::Written),
-            value,
-        )
-        .map(|_| ()),
+        } => {
+            let (_, binding) = bind(
+                check,
+                Some(name),
+                declared_type.map(Declared::Written),
+                value,
+            )?;
+            addressed(check, item, name, binding)
+        }
         StatementForm::Expression(value) => bind(check, None, None, value).map(|_| ()),
         StatementForm::Binding {
             pattern,
@@ -3197,7 +3341,8 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                     member_in_block(check, name, value)
                 }
                 Pattern::Name(name) if others.is_empty() => {
-                    bind(check, Some(name), None, value).map(|_| ())
+                    let (_, binding) = bind(check, Some(name), None, value)?;
+                    addressed(check, item, name, binding)
                 }
                 Pattern::Hole if others.is_empty() => bind(check, None, None, value).map(|_| ()),
                 _ => {
@@ -3391,6 +3536,59 @@ fn bind<'s>(
 /// write of a cell (`loops.rs`, `write`). `node` is where it is blamed.
 pub(crate) fn bind_walked<'s>(check: &mut Ck<'s>, node: Node, walk: Walk<'_, 's>) -> Elab<()> {
     bind_with(check, None, None, node, Some(walk)).map(|_| ())
+}
+
+/// As `bind_walked`, and the value of the binding.
+pub(crate) fn bind_walked_value<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    walk: Walk<'_, 's>,
+) -> Elab<Value<Unknown>> {
+    bind_with(check, None, None, node, Some(walk)).map(|(_, binding)| binding)
+}
+
+/// A statement of the block in work that opens a local of a record or a
+/// tuple into a name for each field, as `names` writes them, a field with
+/// none written given none: the locals.
+pub(crate) fn opened_statement<'s>(
+    check: &mut Ck<'s>,
+    whole: luminus_kernel::Local<Unknown>,
+    names: &[Option<&'s str>],
+) -> Elab<Vec<luminus_kernel::Local<Unknown>>> {
+    let count = names.len();
+    let interned: Vec<Option<luminus_terms::Name>> = names
+        .iter()
+        .map(|name| name.map(|name| check.run_mut().writer.name(name)))
+        .collect();
+    let mut writing = writing(check)?;
+    writing.new_statement();
+    writing.reserve(check, count);
+    let mut bindings = Vec::with_capacity(count);
+    let opened = (|| {
+        let subject = check.subject();
+        let part = check.variable(Fresh::NEW, whole)?;
+        check.open_statement(
+            &mut writing.sequence,
+            part,
+            &subject,
+            count,
+            |_, field, binding| {
+                bindings.push(binding);
+                interned[field]
+            },
+        )?;
+        Ok::<_, Stop>(())
+    })();
+    let mut locals = Vec::with_capacity(count);
+    for (binding, name) in bindings.into_iter().zip(names) {
+        writing.entered(check, *name, binding);
+        if let Value::Local(local) = binding {
+            locals.push(local);
+        }
+    }
+    front::put(check, writing);
+    opened?;
+    Ok(locals)
 }
 
 fn bind_with<'s>(

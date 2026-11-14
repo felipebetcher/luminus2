@@ -1497,6 +1497,11 @@ public Option = type (T: Type) {
     public Some(value: T),
 };
 
+// A value the program has in hand is filled (lang.md 2.10): an array in hand
+// is n values, each in its cell. The checker writes it in the proof of a hole
+// for such a value alone, and the kernel checks that the value is one.
+external held: function (T: Type = _, value: T) -> Filled(value);
+
 // The cells of an array shown filled, and what keeps them so.
 public FilledCells = function (T: Type = _, cells: List(Content(T))) -> ghost Type {
     AllFull(function (cell) { FilledRep(layout(T), cell) }, rep_cells(cells))

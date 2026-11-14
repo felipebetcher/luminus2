@@ -177,6 +177,7 @@ pub fn check_with(sources: &Sources, kernel: &Kernel) -> Report {
     for (path, reached) in sources.reached() {
         program.reach(path.clone(), *reached);
     }
+    program.memory(crate::sources::memory_path());
     let mut modules: Vec<Option<Arc<Module>>> = vec![None; count];
     {
         // The files of one height reach none of each other.

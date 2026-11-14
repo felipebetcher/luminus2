@@ -184,6 +184,14 @@ pub enum FaultKind {
     /// definition that may not end, stands where nothing runs or in a
     /// tracked function (`language/syntax.md`, Termination).
     MayNotEndErased,
+    /// A value that holds the mark of a cell in the frame is taken where
+    /// it is no mark of `end_cell` and no value a statement opens: the
+    /// mark would leave the frame (`language/memory.md`, A local with an
+    /// address).
+    FrameMarkOutOfPlace,
+    /// `held` stands on a value that is no name held in the program: the
+    /// value is not known filled (`language/memory.md`, Arrays, in hand).
+    NotInHand,
 }
 
 impl FaultKind {
@@ -1384,6 +1392,35 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// Whether a local was bound where uses are counted: a write to it
     /// where nothing is counted changes nothing after it
     /// (`language/syntax.md`, Blocks).
+    /// Whether a local is a name the program holds where code runs: a
+    /// value in hand (`language/memory.md`, Arrays), which `held` fills.
+    ///
+    /// # Errors
+    ///
+    /// What reading the class of its type refuses.
+    pub fn in_hand(&mut self, local: Local<R::Unknown>) -> Result<bool, Refusal<R::Unknown>> {
+        let (Origin::Bound(Holding::Held {
+            mark,
+            tracked: false,
+        })
+        | Origin::Field {
+            holding:
+                Holding::Held {
+                    mark,
+                    tracked: false,
+                },
+            ..
+        }) = self.state.region.locals[local.0].origin
+        else {
+            return Ok(false);
+        };
+        let type_ = self.state.region.locals[local.0].type_;
+        Ok(matches!(
+            self.held(mark, type_, crate::rules::class::Held::Linear)?,
+            crate::rules::class::Held::Free | crate::rules::class::Held::Linear
+        ))
+    }
+
     #[must_use]
     pub fn bound_where_counted(&self, local: Local<R::Unknown>) -> bool {
         matches!(
@@ -1494,12 +1531,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     }
 
     /// A token whoever searches found for a binder a call left out,
-    /// where `later` marked the binder: the token is used there, as a
-    /// part written there would use it. O(1).
-    pub fn found_at(&mut self, later: &Later<R::Unknown, R::Place>, local: Local<R::Unknown>) {
-        self.resume(later, (), |check, ()| {
-            check.mention_local(local);
-        });
+    /// where `later` marked the binder: `walk` walks the part found
+    /// there, a local or a field of one, which is used there as a part
+    /// written there would be. O(1) beside the walk.
+    pub fn found_at<T>(
+        &mut self,
+        later: &Later<R::Unknown, R::Place>,
+        walk: impl FnOnce(&mut Self) -> T + Send,
+    ) -> T {
+        self.resume(later, (), |check, ()| walk(check)).0
     }
 
     /// Walks a part where `later` marked it: the events of the walk are
