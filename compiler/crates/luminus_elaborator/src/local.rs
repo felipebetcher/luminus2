@@ -419,21 +419,23 @@ fn callee_at_locals<'s>(
     entries: Option<Children<'s>>,
     subject: Subject,
 ) -> Elab<Typed<Unknown>> {
-    let statement = check.run().statement;
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    let mut operands: Vec<Operand> = Vec::new();
     for &local in closed {
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-        operands.push((None, Operand::Walked { node, part }));
+        operands.push(Operand::Walked { node, part });
     }
-    for entry in entries.into_iter().flatten() {
-        let entry = statement.entry(entry);
-        let name = entry.name.map(|name| statement.token_text(name));
-        operands.push((name, Operand::Node(entry.value)));
-    }
-    if operands.is_empty() {
+    let entries = entries.filter(|entries| entries.into_iter().next().is_some());
+    if operands.is_empty() && entries.is_none() {
         return Ok(function);
     }
-    call_with(check, node, function, subject, operands)
+    let written = match entries {
+        Some(entries) => Some((
+            entries,
+            crate::expression::callee_of(check, function.type_())?,
+        )),
+        None => None,
+    };
+    call_with(check, node, function, subject, operands, written)
 }
 
 /// A member a block bound, named where it is no callee (LUS2018).
@@ -509,23 +511,25 @@ pub(crate) fn former_at<'s>(
             .ok_or(luminus_kernel::Wrong::Malformed)?;
         levels.push(level);
     }
-    let statement = run.statement;
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+    let mut operands: Vec<Operand> = Vec::new();
     for level in levels {
         let Value::Local(local) = check.run().scope[level as usize].local else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-        operands.push((None, Operand::Walked { node, part }));
-    }
-    for entry in entries.into_iter().flatten() {
-        let entry = statement.entry(entry);
-        let name = entry.name.map(|name| statement.token_text(name));
-        operands.push((name, Operand::Node(entry.value)));
+        operands.push(Operand::Walked { node, part });
     }
     let function = own(check, former)?;
-    if operands.is_empty() {
+    let entries = entries.filter(|entries| entries.into_iter().next().is_some());
+    if operands.is_empty() && entries.is_none() {
         return Ok(function);
     }
-    call_with(check, node, function, subject, operands)
+    let written = match entries {
+        Some(entries) => Some((
+            entries,
+            crate::expression::callee_of(check, function.type_())?,
+        )),
+        None => None,
+    };
+    call_with(check, node, function, subject, operands, written)
 }

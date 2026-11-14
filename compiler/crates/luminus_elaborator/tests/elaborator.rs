@@ -276,7 +276,7 @@ fn a_type_written_back_keeps_the_site_it_was_read_at() {
         "{NATURALS}external Word: ghost Type;
 external word: Word;
 identity = function (T: Type, value: T) -> T {{ value }};
-same = identity(_, word);"
+same = identity(T = _, value = word);"
     );
     let all = elaborated(&text);
     let block = all.last().unwrap().block.clone().unwrap();
@@ -423,11 +423,11 @@ fn a_long_body_and_a_wide_match_are_counted_in_what_is_written() {
     text.push_str(" };\n");
     text.push_str("long = function (t0: Token, choice: Choice) -> Token {\n");
     for index in 1..=statements {
-        writeln!(text, "    t{index} = step(t{});", index - 1).unwrap();
+        writeln!(text, "    t{index} = step(token = t{});", index - 1).unwrap();
     }
     text.push_str("    match choice {\n");
     for branch in 0..branches {
-        writeln!(text, "        .C{branch} {{ step(t{statements}) }}").unwrap();
+        writeln!(text, "        .C{branch} {{ step(token = t{statements}) }}").unwrap();
     }
     text.push_str("    }\n};\n");
     let all = elaborated(&text);
@@ -567,7 +567,7 @@ long = function (start: Natural) -> Natural {
     for index in 1..=statements {
         writeln!(
             text,
-            "    x{index} = apply(function (n) {{ .Successor(n) }}, x{});",
+            "    x{index} = apply(f = function (n) {{ .Successor(n) }}, x = x{});",
             index - 1
         )
         .unwrap();
@@ -609,8 +609,8 @@ step0: function (word: Word, count: Count) -> Word;
     writeln!(
         text,
         "step0 = function (word, count) {{ match count {{
-            .Zero {{ eat(make(word)) }}
-            .Successor(rest) {{ step{last}(eat(make(word)), rest) }}
+            .Zero {{ eat(resource = make(word)) }}
+            .Successor(predecessor = rest) {{ step{last}(word = eat(resource = make(word)), count = rest) }}
         }} }};"
     )
     .unwrap();
@@ -776,7 +776,7 @@ fn family(name: &str, n: usize) -> String {
             for k in 1..=n {
                 line(format!("    p{k} = Pack.Pack(Pack, p{});", k - 1));
                 line(format!(
-                    "    l{k}: List(Type) = .Prepend(List(Type), .Prepend(Pack, .Nil));"
+                    "    l{k}: List(Type) = .Prepend(head = List(Type), tail = .Prepend(head = Pack, tail = .Nil));"
                 ));
             }
             line(format!("    p{n}\n}};"));
@@ -792,7 +792,7 @@ fn family(name: &str, n: usize) -> String {
                 ));
                 line(format!("p{k}: Pack = .Pack(Category, a{k});"));
                 line(format!(
-                    "l{k}: List(Type) = .Prepend(Pack, .Prepend(Category, .Nil));"
+                    "l{k}: List(Type) = .Prepend(head = Pack, tail = .Prepend(head = Category, tail = .Nil));"
                 ));
             }
         }

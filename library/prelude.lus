@@ -1759,7 +1759,7 @@ public lexicographic_accessible = function lexicographic_accessible(
     ) {
         // `y`, the pair below, is implicit: bound by name, to take it apart.
         // The indices of `smaller` then speak of its two parts.
-        .(function (smaller, y = pair) {
+        .(function (y = pair, smaller) {
             (first, second) = pair;
             match smaller {
                 .LexicographicFirst(down) {

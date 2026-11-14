@@ -102,7 +102,7 @@ use luminus_kernel::{
 use luminus_syntax::{Children, Node, Pattern, Token};
 use luminus_terms::Unknown;
 
-use crate::call::{Entries, read_entries};
+use crate::call::{Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node, sync_refinement, token as at_token};
 use crate::expression::{
     Operand, Writing, builds, call_with, check_against, field_signs, stand_at, text,
@@ -618,6 +618,10 @@ impl Rows {
             _ => None,
         };
         let callee = builds(check, self.places[place].type_)?;
+        let one = match statement.pattern(pattern) {
+            Pattern::Tuple { .. } => One::FieldOnly,
+            _ => One::Field,
+        };
         let read = read_entries(
             check,
             pattern,
@@ -625,7 +629,7 @@ impl Rows {
             signs,
             callee,
             Entries::Patterns,
-            true,
+            one,
         )?;
         Ok(read
             .into_iter()
@@ -1154,7 +1158,7 @@ impl Rows {
         expected: Expected<Unknown>,
     ) -> Elab<Typed<Unknown>> {
         let statement = check.run().statement;
-        let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+        let mut operands: Vec<Operand> = Vec::new();
         for name in names {
             let Some(&(_, place)) = row
                 .names
@@ -1164,11 +1168,11 @@ impl Rows {
                 return Err(Wrong::Malformed.into());
             };
             let part = check.walked_apart(|check| self.placed(check, place))?;
-            operands.push((None, Operand::Walked { node: body, part }));
+            operands.push(Operand::Walked { node: body, part });
         }
         for &origin in carried {
             let part = crate::loops::current_standing(check, origin)?;
-            operands.push((None, Operand::Walked { node: body, part }));
+            operands.push(Operand::Walked { node: body, part });
         }
         stand_at(check, at_node(body));
         let subject = check.subject();
@@ -1179,7 +1183,7 @@ impl Rows {
         // The facts of the path, which the call leaves out, are proved
         // here, where the hypotheses of the path are in scope.
         let since = crate::unify::Since::begin(check);
-        let called = call_with(check, body, function, subject, operands)?;
+        let called = call_with(check, body, function, subject, operands, None)?;
         crate::unify::settle_statement(check, since)?;
         crate::expression::checked(check, body, called, expected)
     }

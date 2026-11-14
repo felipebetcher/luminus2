@@ -117,6 +117,8 @@ codes! {
     EntryMissingOrGivenTwice = 2055, Error, "an entry is missing or given twice", ["syntax.md#application"];
     NamesOfPathsDisagree = 2056, Error, "the names of an or-pattern or of a row reached on two paths do not agree", ["syntax.md#match"];
     GhostBinderReadsAsCounted = 2057, Warning, "a binder held `ghost` that reads as counted: write `ghost`", ["theory.md#where-marks-are-written"];
+    EntryOutOfOrder = 2058, Error, "an entry stands before one for a binder declared earlier", ["syntax.md#application", "syntax.md#match"];
+    EntryWithoutName = 2059, Error, "an entry with no name where the callee runs", ["syntax.md#application", "syntax.md#match", "syntax.md#tuple-types"];
     ClassTakenApartWithoutBranch = 2060, Error, "a class of a quotient is taken apart into data where no branch shows it gives one value for related values", ["syntax.md#match"];
     ArithmeticHoleFails = 3001, Error, "an arithmetic hole fails", ["proofs.md#decided-arithmetic"];
     EqualityHoleFails = 3002, Error, "an equality hole fails", ["proofs.md#decided-equality"];

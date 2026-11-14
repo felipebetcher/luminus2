@@ -324,6 +324,17 @@ fix. At an erased callee a written binder is read by its place, and may be
 given under its name too, in its place: `join(b, a)` is `join(a = b, b = a)`,
 and `Less(b, a)` the order the other way.
 
+A name moves the place on, never back. An entry after `name = e` fills the
+next written binder after `name`, so a written binder that does not run may
+be passed over by naming the one after it: with `twin: ghost function (T: Type, a:
+T, b: T) -> T`, `twin(a = x, y)` is `twin(T = _, a = x, b = y)`. A name for a
+binder an entry before already filled by its place is given twice: `twin(u64,
+x, T = u64)` reads `u64` as `T`, and is LUS2055. `_` is an
+entry as any other, so where the callee runs it stands under its name too,
+`name = _`. A pattern that does not want a field leaves it out rather than
+naming it `_`: `.Some` takes any `.Some`, and `.(second = s)` and `(second)`
+take `second` alone ([Patterns](#match)).
+
 A written binder that runs is never left out, and an entry given twice is
 an error (LUS2055). A written binder that does not run may be left out, and
 is then found as a `= _` one is. Entries run in the order written, which is
@@ -356,9 +367,6 @@ ArrayList(items, A = mine)              // a former, erased: A is implicit, by n
 
 `array_list.get(index = mid, vector)` is LUS2058, and `minimum(x, y)` at a
 function that runs LUS2059.
-
-```
-```
 
 A call reads the roles of the type it goes through: a function given to a
 field of another function type is called as that field declares.
@@ -479,7 +487,7 @@ type at the parameters `value` packs ([Views](memory.md#views)).
 
 **Lambdas.** A lambda's parameter list is positional ([Functions](#functions)).
 It lists the binders its type writes, and binds an implicit one by name when it
-needs it, `function (smaller, y = pair) { ... }`; the others are in scope with
+needs it, at its place, `function (y = pair, smaller) { ... }`; the others are in scope with
 no name. So a lambda for a tracked function type whose binders are all implicit
 is `function () { ... }`. A lambda given as an entry whose type names an
 unknown of its statement, one a token found at the end of the statement
@@ -1503,7 +1511,9 @@ the type the first one makes, to declare.
 **One entry.** A tuple pattern `(name)` or `(name = pattern)` binds that field
 of a tuple of any length, the others left out ([`match`](#match)). With one
 entry the name always names a field, never a position: a field that does not
-exist is LUS2011. A tuple value of one entry is `(name = e)`, or `(name)` where
+exist is LUS2011. A tuple whose fields have no names, as the equality of two
+types ([Conversion and equality](theory.md#conversion-and-equality)), is taken
+by place. A tuple value of one entry is `(name = e)`, or `(name)` where
 a tuple type with a field `name` is expected; any other `(e)` is refused by
 the [Grammar](#grammar). A tuple type where a value is expected is LUS2023,
 and a tuple value where a type is expected, `(u64, u64)`, is LUS2036.

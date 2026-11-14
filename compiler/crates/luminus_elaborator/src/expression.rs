@@ -116,7 +116,7 @@ use luminus_syntax::{
 };
 use luminus_terms::{Class, Kind, Kinded, Member, Read, Target, Unknown};
 
-use crate::call::{Callee, Entries, argument, hole, read_entries};
+use crate::call::{Callee, Entries, One, argument, hole, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, blame, node as at_node, token as at_token};
 use crate::front::{self, Front, named};
 use crate::library::Name;
@@ -1802,11 +1802,16 @@ pub(crate) fn call<'s>(
     // the parameters of the type given already.
     let mut signs = check.signature(&telescope)?;
     signs.drain(..telescope.given() as usize);
-    let callee = match check.telescope_kind(&telescope)? {
-        Kind::Erased => Callee::Erased,
-        Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
-    };
-    let filled = read_entries(check, node, entries, &signs, callee, Entries::Values, false)?;
+    let callee = kind_of_callee(check, &telescope)?;
+    let filled = read_entries(
+        check,
+        node,
+        entries,
+        &signs,
+        callee,
+        Entries::Values,
+        One::ByPlace,
+    )?;
     stand_at(check, at_node(node));
     let count = signs.len();
     let called = check.value(&function)?;
@@ -1913,38 +1918,53 @@ pub(crate) fn call_written(
     fill_and_call(check, node, function, subject, signs, filled)
 }
 
-/// The rule of a call over operands the checker gives, as
-/// `call_written`, of a function walked since `subject` was asked.
-pub(crate) fn call_with(
-    check: &mut Ck<'_>,
+/// What a function is as a callee, by the kind of its type: erased, or
+/// counted where it runs, is tracked or is run by the checker.
+fn kind_of_callee(check: &mut Ck<'_>, telescope: &luminus_kernel::Telescope) -> Elab<Callee> {
+    Ok(match check.telescope_kind(telescope)? {
+        Kind::Erased => Callee::Erased,
+        Kind::Runs | Kind::Tracked | Kind::Checked => Callee::Counted,
+    })
+}
+
+/// What a function of a type is as a callee.
+pub(crate) fn callee_of(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Callee> {
+    let telescope = check.telescope(type_)?;
+    kind_of_callee(check, &telescope)
+}
+
+/// The rule of a call over operands the checker gives, of a function
+/// walked since `subject` was asked: they fill its first binders, in
+/// order, and the entries the source writes after them, where there are,
+/// are read against the binders left as any list is (`call.rs`).
+pub(crate) fn call_with<'s>(
+    check: &mut Ck<'s>,
     node: Node,
     function: Typed<Unknown>,
     subject: Subject,
-    operands: Vec<(Option<&str>, Operand)>,
+    given: Vec<Operand>,
+    written: Option<(Children<'s>, Callee)>,
 ) -> Elab<Typed<Unknown>> {
     let telescope = check.telescope(function.type_())?;
     let signs = check.signature(&telescope)?;
-    let mut filled: Vec<Option<Operand>> = (0..signs.len()).map(|_| None).collect();
-    for (name, operand) in operands {
-        let named = name.and_then(|name| {
-            signs
-                .iter()
-                .position(|sign| sign.name.as_deref() == Some(name))
-        });
-        match (name, named.filter(|position| filled[*position].is_none())) {
-            (_, Some(position)) => filled[position] = Some(operand),
-            // An operand with no name fills the first binder left.
-            (None, None) => match filled.iter().position(Option::is_none) {
-                Some(position) => filled[position] = Some(operand),
-                None => return Err(Stop::from(luminus_kernel::Wrong::ArgumentCount)),
-            },
-            (Some(_), None) => {
-                return Err(check.run_mut().error(
-                    Code::NoSuchField,
-                    at_node(operand.node()),
-                    Message::new("the loop has no invariant of this name"),
-                ));
-            }
+    let count = given.len();
+    if count > signs.len() {
+        return Err(Stop::from(luminus_kernel::Wrong::ArgumentCount));
+    }
+    let mut filled: Vec<Option<Operand>> = given.into_iter().map(Some).collect();
+    filled.resize_with(signs.len(), || None);
+    if let Some((entries, callee)) = written {
+        let read = read_entries(
+            check,
+            node,
+            entries.into_iter(),
+            &signs[count..],
+            callee,
+            Entries::Values,
+            One::ByPlace,
+        )?;
+        for (slot, entry) in filled[count..].iter_mut().zip(read) {
+            *slot = entry.map(Operand::Node);
         }
     }
     stand_at(check, at_node(node));
@@ -2062,7 +2082,15 @@ fn construct<'s>(
     let callee = builds(check, expected.type_())?;
     let entries = entries.into_iter().flatten();
     let (Shape::FunctionType, _) = check.shape(weak)? else {
-        read_entries(check, node, entries, &[], callee, Entries::Values, true)?;
+        read_entries(
+            check,
+            node,
+            entries,
+            &[],
+            callee,
+            Entries::Values,
+            One::Field,
+        )?;
         return checked(check, node, head, expected);
     };
     let telescope = check.telescope(declared)?;
@@ -2075,7 +2103,7 @@ fn construct<'s>(
         of_fields,
         callee,
         Entries::Values,
-        true,
+        One::Field,
     )?;
     let subject = check.subject();
     let count_all = signs.len();
@@ -2197,18 +2225,18 @@ pub(crate) fn record_of(
         count,
         parameters,
     } = constructing(check, node, type_, Which::Only)?;
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::with_capacity(count + parts.len());
+    let mut operands: Vec<Operand> = Vec::with_capacity(count + parts.len());
     for position in 0..count {
         let Some(parameters) = parameters else {
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let value = check.argument_at(parameters, position)?;
         let part = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(value)?))?;
-        operands.push((None, Operand::Walked { node, part }));
+        operands.push(Operand::Walked { node, part });
     }
-    operands.extend(parts.into_iter().map(|part| (None, part)));
+    operands.extend(parts);
     let subject = check.subject();
-    let built = call_with(check, node, head, subject, operands)?;
+    let built = call_with(check, node, head, subject, operands, None)?;
     checked(check, node, built, expected)
 }
 
@@ -2737,7 +2765,15 @@ fn tuple<'s>(
         },
     };
     let callee = builds(check, expected.type_())?;
-    let fields = read_entries(check, node, entries, &signs, callee, Entries::Values, true)?;
+    let fields = read_entries(
+        check,
+        node,
+        entries,
+        &signs,
+        callee,
+        Entries::Values,
+        One::Field,
+    )?;
     let count = signs.len();
     let fill = |check: &mut Ck<'_>| {
         check.tuple(Fresh::NEW, expected, count, |check, parameter| {
@@ -4138,7 +4174,7 @@ fn lambda<'s>(
         &signs,
         Callee::Erased,
         Entries::Patterns,
-        false,
+        One::ByPlace,
     )?;
     let mut names = Vec::with_capacity(signs.len());
     for (pattern, sign) in patterns.iter().zip(&signs) {

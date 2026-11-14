@@ -402,6 +402,13 @@ impl<'tree> Statement<'tree> {
             .bytes_of_tokens(first, first + self.token_count(node) as u32)
     }
 
+    /// The text of a node, from its first token to its last.
+    #[must_use]
+    pub fn node_text(self, node: Node) -> &'tree str {
+        let bytes = self.node_bytes(node);
+        &self.tree.text[bytes.start as usize..bytes.end as usize]
+    }
+
     /// The tokens a node covers, in the order of the source.
     pub fn tokens(self, node: Node) -> impl Iterator<Item = Token> {
         let first = self.first_token(node);

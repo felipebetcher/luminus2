@@ -596,15 +596,12 @@ pub(crate) fn exit<'s>(
     if let Some((label, _)) = check.run().context.get::<Ends>(ends).label {
         // The end of a label's entry goes on with the rest of its
         // sequence: a call of the label with what the tuple would hold.
-        let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+        let mut operands: Vec<Operand> = Vec::new();
         for name in &written {
-            operands.push((
-                None,
-                Operand::Walked {
-                    node,
-                    part: current(check, name)?,
-                },
-            ));
+            operands.push(Operand::Walked {
+                node,
+                part: current(check, name)?,
+            });
         }
         let part = match value {
             Some(Value::Local(local)) => {
@@ -619,13 +616,13 @@ pub(crate) fn exit<'s>(
                 })?
             }
         };
-        operands.push((None, Operand::Walked { node, part }));
+        operands.push(Operand::Walked { node, part });
         for handed in &carried {
-            operands.push((None, carried_operand(check, node, *handed)?));
+            operands.push(carried_operand(check, node, *handed)?);
         }
         let subject = check.subject();
         let function = check.variable(Fresh::NEW, label)?;
-        let called = call_with(check, node, function, subject, operands)?;
+        let called = call_with(check, node, function, subject, operands, None)?;
         return crate::expression::checked(check, node, called, expected);
     }
     // A token handed on is asked of the search, as a call asks one it
@@ -822,10 +819,10 @@ fn call_loop<'s>(
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
     let statement = check.run().statement;
-    let mut operands = handed_operands(check, node, &written, &carried)?;
+    let operands = handed_operands(check, node, &written, &carried)?;
     for entry in entries.into_iter().flatten() {
         let entry = statement.entry(entry);
-        let Some(name) = entry.name else {
+        if entry.name.is_none() {
             return Err(check.run_mut().error(
                 Code::WrongNumberOfArguments,
                 at_node(entry.value),
@@ -833,12 +830,12 @@ fn call_loop<'s>(
                     "a call of a loop gives an invariant by its name: the written variables go by themselves",
                 ),
             ));
-        };
-        operands.push((Some(statement.token_text(name)), Operand::Node(entry.value)));
+        }
     }
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, join)?;
-    call_with(check, node, function, subject, operands)
+    let written = entries.map(|entries| (entries, crate::call::Callee::Counted));
+    call_with(check, node, function, subject, operands, written)
 }
 
 /// A `loop` (`language/values.md`, `loop`): its join point bound in front
@@ -1319,14 +1316,14 @@ fn handed_operands<'s>(
     node: Node,
     written: &[&'s str],
     carried: &[Handed<'s>],
-) -> Elab<Vec<(Option<&'s str>, Operand)>> {
-    let mut operands: Vec<(Option<&str>, Operand)> = Vec::new();
+) -> Elab<Vec<Operand>> {
+    let mut operands: Vec<Operand> = Vec::new();
     for name in written {
         let part = current(check, name)?;
-        operands.push((None, Operand::Walked { node, part }));
+        operands.push(Operand::Walked { node, part });
     }
     for &handed in carried {
-        operands.push((None, carried_operand(check, node, handed)?));
+        operands.push(carried_operand(check, node, handed)?);
     }
     Ok(operands)
 }
@@ -1346,7 +1343,7 @@ fn call_loop_at_entry<'s>(
     let operands = handed_operands(check, node, written, carried)?;
     let subject = check.subject();
     let function = check.variable(Fresh::NEW, local)?;
-    call_with(check, node, function, subject, operands)
+    call_with(check, node, function, subject, operands, None)
 }
 
 /// What a loop carries, with the value of each cell it writes before the
@@ -2273,9 +2270,9 @@ pub(crate) fn local_recursion<'s>(
             return Err(luminus_kernel::Wrong::Malformed.into());
         };
         let part = check.walked_apart(|check| check.variable(Fresh::NEW, local))?;
-        operands.push((None, Operand::Walked { node, part }));
+        operands.push(Operand::Walked { node, part });
     }
-    let called = call_with(check, node, function, subject, operands)?;
+    let called = call_with(check, node, function, subject, operands, None)?;
     crate::expression::checked(check, node, called, result)
 }
 

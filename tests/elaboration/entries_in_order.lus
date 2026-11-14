@@ -1,0 +1,53 @@
+// Entries stand in the order of the declaration at every callee, and a
+// name never moves one: an entry before one declared earlier is LUS2058.
+// Where the callee runs, each written binder is named, `name = e` or the
+// bare `name` of a variable of that name: an entry with no name is LUS2059.
+// At an erased callee entries are read by their place, and may be named in
+// their place (syntax.md, Application, One order, Names at a callee that
+// runs).
+Natural = type { Zero, Successor(predecessor: Self) };
+Counted = free type { (a: u64, b: u64) };
+Erased = type { (a: Natural, b: Natural) };
+
+minimum = function (a: u64, b: u64) -> u64 { a };
+pick = function (a: Natural, b: Natural, c: Natural) -> Natural { c };
+twin = ghost function (T: Type, a: T, b: T) -> T { b };
+
+// A function that runs: each entry under its name.
+named = function (x: u64, y: u64) -> u64 { minimum(a = x, b = y) };
+bare = function (a: u64, b: u64) -> u64 { minimum(a, b) };
+unnamed = function (x: u64, y: u64) -> u64 { minimum(x, y) }; //~ ERROR LUS2059 //~ ERROR LUS2059
+crossed = function (a: u64, b: u64) -> u64 { minimum(b, a) }; //~ ERROR LUS2059 //~ ERROR LUS2059
+reordered = function (x: u64, y: u64) -> u64 { minimum(b = y, a = x) }; //~ ERROR LUS2058
+// The fix of LUS2058 follows the names: `minimum(a, b = y)`.
+late = function (a: u64, y: u64) -> u64 { minimum(b = y, a) }; //~ ERROR LUS2058
+
+// An erased callee: by place, whatever the names.
+by_place = function (a: Natural, b: Natural) -> Equal(pick(b, a, a), a) { .Reflexivity };
+named_in_place = function (x: Natural, y: Natural) -> Equal(pick(a = y, b = x, c = x), x) { .Reflexivity };
+// A name moves the place on: `T` is left out and found, and `y` is `b`.
+passed_over = function (x: Natural, y: Natural) -> Equal(twin(a = x, y), y) { .Reflexivity };
+// A name for a binder an entry before filled by its place is given twice.
+given_twice = function (x: Natural, y: Natural) -> Natural { pick(x, a = y, x) }; //~ ERROR LUS2055
+out_of_order = function (x: Natural, y: Natural) -> Natural { pick(b = y, a = x, x) }; //~ ERROR LUS2058
+
+// A constructor follows the class of its type.
+built = function (a: u64, b: u64) -> u64 { Counted.(a, b).a };
+built_named = function (x: u64, y: u64) -> u64 { Counted.(a = x, b = y).a };
+built_unnamed = function (x: u64, y: u64) -> u64 { Counted.(x, y).a }; //~ ERROR LUS2059 //~ ERROR LUS2059
+built_crossed = function (a: u64, b: u64) -> u64 { Counted.(b, a).a }; //~ ERROR LUS2059 //~ ERROR LUS2059
+built_reordered = function (x: u64, y: u64) -> u64 { Counted.(b = y, a = x).a }; //~ ERROR LUS2058
+built_by_place = function (a: Natural, b: Natural) -> Equal(Erased.(b, a).a, b) { .Reflexivity };
+
+// A pattern follows its constructor.
+taken = function (c: Counted) -> u64 { .(a, b) = c; a };
+taken_crossed = function (c: Counted) -> u64 { .(b, a) = c; a }; //~ ERROR LUS2059 //~ ERROR LUS2059
+taken_by_place = function (e: Erased) -> Equal(e.a, e.a) { .(b, a) = e; .Reflexivity };
+// A pattern that does not want a field leaves it out.
+only_second = function (c: Counted) -> u64 { .(b) = c; b };
+ignored = function (c: Counted) -> u64 { .(a, _) = c; a }; //~ ERROR LUS2059
+
+// A lambda's list names its binders as it likes, in order: `b` names the
+// first binder, `a` the second.
+Join = function (a: u64, b: u64) -> u64;
+first: Join = function (b, a) { b };

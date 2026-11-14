@@ -2,15 +2,28 @@
 //! (`language/syntax.md`, Application). A call, a constructor, a tuple, a
 //! lambda and a pattern read their entries here, so the rule has one text.
 //!
-//! **Which binder an entry fills.** `name = e` fills the binder of that
-//! name. A bare name fills the written binder of its name where the callee
-//! is counted, and where it is the one entry of a constructor or of a
-//! tuple. Every other entry goes by position: it fills the written binders
-//! that are still open, in the order of the declaration. So entries
-//! written the other way are read as if written so, and the class of the
-//! callee decides only what a bare name means. A binder is written where
-//! it has no default, and implicit where it has one; a bare name never
-//! fills an implicit binder.
+//! **One order.** The entries stand in the order of the declaration and
+//! each is read by its place: one walk over the entries with a cursor
+//! over the binders. `name = e` fills the binder of that name, which
+//! stands after the cursor; any other entry fills the next written binder
+//! after it. A binder is written where it has no default, and implicit
+//! where it has one. An entry for a binder before the cursor that nothing
+//! filled is LUS2058. Its fix writes the entries in the order the names
+//! say was meant: the named ones at their binders, the others at the
+//! written binders no name took, in order, which is the reading a list in
+//! order gives (the two agree on every list in order, so the fix keeps
+//! what an accepted list means).
+//!
+//! **Names where the callee runs.** At a counted callee an entry that is
+//! not `name = e` is the bare name of the binder it fills, or it is
+//! LUS2059, one for each entry. Its fix writes the name, but where the
+//! entry is the bare name of another binder of the callee: only the
+//! program knows which of the two it meant.
+//!
+//! **One entry.** The one entry of a constructor or of a tuple that is a
+//! bare name of one of its fields fills that field; in a tuple pattern it
+//! must be one (LUS2011), but where the fields have no names, as the
+//! tuple of the equalities of two types (`language/theory.md`, Equality).
 //!
 //! **A binder with no entry** at a call is found: it becomes an unknown
 //! that carries its name and its default, which the end of its statement
@@ -18,13 +31,14 @@
 //! leaving it out is refused here. A token is an unknown that no
 //! comparison solves: the search fills it.
 //!
-//! Time: O(the entries and the binders). A name is found among the
-//! binders by a scan, and by a map where the binders are many. Space: one
-//! slot for each binder.
+//! Time: O(the entries and the binders), and O(e log e) for the fix of
+//! LUS2058 over `e` entries. A name is found among the binders by a scan,
+//! and by a map where the binders are many. Space: one slot for each
+//! binder.
 
 use std::collections::HashMap;
 
-use luminus_diagnostics::{Code, Message, Value as Named};
+use luminus_diagnostics::{Code, Diagnostic, Message, Value as Named};
 use luminus_kernel::{
     Argument, Asked, DefaultShape, Expected, Held, Parameter, Refusal, Sign, Standing, Typed,
 };
@@ -35,15 +49,15 @@ use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
 use crate::expression::check_against;
 use crate::unknowns::Role;
 
-/// What the entries are applied to, for what a bare name means.
+/// What the entries are applied to, for whether they are named.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Callee {
-    /// A function that runs or is tracked, or a constructor or a tuple of
-    /// a type that is not of class `ghost`: a bare name is the binder of
-    /// that name.
+    /// A function that runs or is tracked, a loop, or a constructor or a
+    /// tuple of a type that is not of class `ghost`: each written binder
+    /// is given under its name.
     Counted,
-    /// An erased function, a type former, or a constructor or a tuple of
-    /// a type of class `ghost`: a bare name goes by position.
+    /// An erased function, a type former, a constructor or a tuple of a
+    /// type of class `ghost`, or the list of a lambda: read by place.
     Erased,
 }
 
@@ -52,6 +66,18 @@ pub(crate) enum Callee {
 pub(crate) enum Entries {
     Values,
     Patterns,
+}
+
+/// What one entry that is a bare name means.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum One {
+    /// What it means among others: a call, a lambda, a former.
+    ByPlace,
+    /// The field of its name where there is one: a constructor, a tuple
+    /// value.
+    Field,
+    /// The field of its name, which must exist: a tuple pattern.
+    FieldOnly,
 }
 
 /// The name an entry is, where it is a bare name.
@@ -72,9 +98,7 @@ fn bare(statement: Statement<'_>, entries: Entries, value: Node) -> Option<Token
 const SCANNED: usize = 8;
 
 /// The node of the entry of each binder, in the order of the binders;
-/// none for a binder the list leaves out. `one_names` says a single bare
-/// name is the binder of that name whatever the callee, as it is for a
-/// constructor and a tuple.
+/// none for a binder the list leaves out.
 pub(crate) fn read_entries(
     check: &mut Ck<'_>,
     node: Node,
@@ -82,7 +106,7 @@ pub(crate) fn read_entries(
     signs: &[Sign],
     callee: Callee,
     kind: Entries,
-    one_names: bool,
+    one: One,
 ) -> Elab<Vec<Option<Node>>> {
     let statement = check.run().statement;
     let entries: Vec<Node> = entries.collect();
@@ -101,12 +125,38 @@ pub(crate) fn read_entries(
             .iter()
             .position(|sign| sign.name.as_deref() == Some(written)),
     };
-    let names_bare = callee == Callee::Counted || (one_names && entries.len() == 1);
     let mut filled: Vec<Option<Node>> = vec![None; signs.len()];
-    let mut by_position = Vec::new();
+    // One bare name of a constructor or a tuple names its field.
+    if let [entry] = entries[..]
+        && one != One::ByPlace
+    {
+        let form = statement.entry(entry);
+        if let (None, Some(name)) = (form.name, bare(statement, kind, form.value)) {
+            let written = statement.token_text(name);
+            match find(written) {
+                Some(position) => {
+                    filled[position] = Some(form.value);
+                    return Ok(filled);
+                }
+                // A field with no name is taken by its place.
+                None if one == One::FieldOnly && signs.iter().any(|sign| sign.name.is_some()) => {
+                    return Err(check.run_mut().error(
+                        Code::NoSuchField,
+                        at_token(name),
+                        Message::new("no field is named `{name}`")
+                            .with("name", Named::Text(written.to_owned())),
+                    ));
+                }
+                None => {}
+            }
+        }
+    }
+    // The binder each entry fills, and the entries read by their place.
+    let mut cursor = 0;
+    let mut by_place: Vec<(Node, usize)> = Vec::new();
     for &entry in &entries {
         let form = statement.entry(entry);
-        if let Some(name) = form.name {
+        let position = if let Some(name) = form.name {
             let written = statement.token_text(name);
             match find(written) {
                 None => {
@@ -125,40 +175,146 @@ pub(crate) fn read_entries(
                             .with("name", Named::Text(written.to_owned())),
                     ));
                 }
-                Some(position) => filled[position] = Some(form.value),
+                Some(position) if position < cursor => {
+                    return Err(out_of_order(check, &entries, signs, entry, find));
+                }
+                Some(position) => position,
             }
-            continue;
-        }
-        let named = bare(statement, kind, form.value)
-            .filter(|_| names_bare)
-            .and_then(|name| find(statement.token_text(name)))
-            .filter(|&position| {
-                signs[position].asked == Asked::Written && filled[position].is_none()
-            });
-        match named {
-            Some(position) => filled[position] = Some(form.value),
-            None => by_position.push(form.value),
-        }
+        } else {
+            let next = (cursor..signs.len()).find(|&at| signs[at].asked == Asked::Written);
+            match next {
+                Some(position) => {
+                    by_place.push((entry, position));
+                    position
+                }
+                None if (0..cursor)
+                    .any(|at| signs[at].asked == Asked::Written && filled[at].is_none()) =>
+                {
+                    return Err(out_of_order(check, &entries, signs, entry, find));
+                }
+                None => {
+                    let written = signs
+                        .iter()
+                        .filter(|sign| sign.asked == Asked::Written)
+                        .count();
+                    return Err(check.run_mut().error(
+                        Code::WrongNumberOfArguments,
+                        at_node(node),
+                        Message::new(
+                            "more entries by place than written binders: {count} are asked",
+                        )
+                        .with("count", Named::Count(written as u64)),
+                    ));
+                }
+            }
+        };
+        filled[position] = Some(form.value);
+        cursor = position + 1;
     }
-    let mut by_position = by_position.into_iter();
-    for (slot, sign) in filled.iter_mut().zip(signs) {
-        if slot.is_none() && sign.asked == Asked::Written {
-            *slot = by_position.next();
-        }
-    }
-    if by_position.next().is_some() {
-        let written = signs
-            .iter()
-            .filter(|sign| sign.asked == Asked::Written)
-            .count();
-        return Err(check.run_mut().error(
-            Code::WrongNumberOfArguments,
-            at_node(node),
-            Message::new("more entries by position than written binders: {count} are asked")
-                .with("count", Named::Count(written as u64)),
-        ));
+    if callee == Callee::Counted {
+        unnamed(check, kind, signs, &by_place, find)?;
     }
     Ok(filled)
+}
+
+/// LUS2059 for each entry of a counted callee read by its place that is
+/// not the bare name of its binder, with the name written as its fix but
+/// where it is the bare name of another binder.
+fn unnamed(
+    check: &mut Ck<'_>,
+    kind: Entries,
+    signs: &[Sign],
+    by_place: &[(Node, usize)],
+    find: impl Fn(&str) -> Option<usize>,
+) -> Elab<()> {
+    let statement = check.run().statement;
+    let mut reported = false;
+    for &(entry, position) in by_place {
+        // A binder with no name is given by its place alone.
+        let Some(name) = signs[position].name.as_deref() else {
+            continue;
+        };
+        let value = statement.entry(entry).value;
+        let other = match bare(statement, kind, value) {
+            Some(written) if statement.token_text(written) == name => continue,
+            Some(written) => find(statement.token_text(written)).is_some(),
+            None => false,
+        };
+        let run = check.run_mut();
+        let place = run.place(at_node(value));
+        let mut diagnostic = Diagnostic::new(
+            Code::EntryWithoutName,
+            place,
+            Message::new("this entry fills `{name}`: write `{name} = ...`")
+                .with("name", Named::Text(name.to_owned())),
+        );
+        if !other {
+            let first = statement.first_token(value);
+            let text = statement.token_text(first);
+            diagnostic =
+                diagnostic.with_edit(run.place(at_token(first)), format!("{name} = {text}"));
+        }
+        run.logs.diagnostics.push(diagnostic);
+        reported = true;
+    }
+    if reported {
+        return Err(crate::elaboration::Stop::Reported);
+    }
+    Ok(())
+}
+
+/// LUS2058 at `at`, an entry that stands after one for a binder declared
+/// later, with the entries in order as its fix: each named entry at its
+/// binder, and the others at the written binders no name took, in order.
+/// Where some entry has no binder in that reading, there is no fix.
+fn out_of_order(
+    check: &mut Ck<'_>,
+    entries: &[Node],
+    signs: &[Sign],
+    at: Node,
+    find: impl Fn(&str) -> Option<usize>,
+) -> crate::elaboration::Stop {
+    let statement = check.run().statement;
+    let named: Vec<Option<usize>> = entries
+        .iter()
+        .map(|&entry| {
+            statement
+                .entry(entry)
+                .name
+                .and_then(|name| find(statement.token_text(name)))
+        })
+        .collect();
+    let mut taken = vec![false; signs.len()];
+    for position in named.iter().flatten() {
+        taken[*position] = true;
+    }
+    let mut open = (0..signs.len()).filter(|&at| signs[at].asked == Asked::Written && !taken[at]);
+    let meant: Option<Vec<(usize, usize)>> = named
+        .iter()
+        .enumerate()
+        .map(|(index, named)| named.or_else(|| open.next()).map(|binder| (binder, index)))
+        .collect();
+    let run = check.run_mut();
+    let mut diagnostic = Diagnostic::new(
+        Code::EntryOutOfOrder,
+        run.place(at_node(at)),
+        Message::new("the entries go in the order of the declaration"),
+    );
+    if let Some(mut meant) = meant {
+        meant.sort_unstable();
+        if meant.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            run.logs.diagnostics.push(diagnostic);
+            return crate::elaboration::Stop::Reported;
+        }
+        for (index, &(_, from)) in meant.iter().enumerate() {
+            if from != index {
+                let text = statement.node_text(entries[from]);
+                diagnostic = diagnostic.with_edit(run.place(at_node(entries[index])), text);
+            }
+        }
+    }
+    run.logs.diagnostics.push(diagnostic);
+    crate::elaboration::Stop::Reported
 }
 
 /// The argument of a binder of a call, a constructor or a tuple: its

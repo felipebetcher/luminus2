@@ -1,0 +1,29 @@
+// A tuple takes its entries as a call does: in the order of the fields,
+// under their names where the tuple type is not `ghost` (syntax.md,
+// Application; Tuple types; `match`, Patterns).
+Pair = (first: u64, second: u64);
+first: u64 = 1;
+second: u64 = 2;
+meant: Pair = (first = second, second = first);
+in_order: Pair = (first, second);
+swapped: Pair = (second, first); //~ ERROR LUS2059 //~ ERROR LUS2059
+unnamed: Pair = (1, 2); //~ ERROR LUS2059 //~ ERROR LUS2059
+out_of_order: Pair = (second = 2, first = 1); //~ ERROR LUS2058
+// A tuple of a `ghost` type is read by its place.
+GhostPair = (low: Natural, high: Natural);
+low: Natural = 1;
+high: Natural = 2;
+by_place: GhostPair = (high, low);
+// A tuple pattern follows its type.
+taken = function (pair: Pair) -> u64 {
+    (second, first) = pair; //~ ERROR LUS2059 //~ ERROR LUS2059
+    first
+};
+renamed = function (pair: Pair) -> u64 {
+    (first = second, second = first) = pair;
+    first
+};
+taken_by_place = function (pair: GhostPair) -> Equal(pair.low, pair.low) {
+    (high, low) = pair;
+    .Reflexivity
+};

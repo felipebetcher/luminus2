@@ -16,7 +16,7 @@ use luminus_kernel::{Asked, BinderPart, DefaultPart, Expected, Fresh, Shape, Typ
 use luminus_syntax::{Children, Expression, Node, Postfix};
 use luminus_terms::{Class, Unknown};
 
-use crate::call::{Callee, Entries, read_entries};
+use crate::call::{Callee, Entries, One, read_entries};
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
 use crate::expression::{check_against, checked, infer, unknown_at};
 use crate::unknowns::Role;
@@ -118,7 +118,7 @@ pub(crate) fn formed<'s>(
             &signs,
             Callee::Erased,
             Entries::Values,
-            false,
+            One::ByPlace,
         )?,
         None => vec![None; signs.len()],
     };
@@ -146,7 +146,8 @@ pub(crate) fn formed<'s>(
         // A bare former whose parameters each have a default is the type
         // at them: with no parameter left out it is the type itself.
         if entries.is_none() && !signs.is_empty() {
-            return crate::expression::call_with(check, node, head, subject, Vec::new()).map(Some);
+            return crate::expression::call_with(check, node, head, subject, Vec::new(), None)
+                .map(Some);
         }
         return Ok(None);
     }
