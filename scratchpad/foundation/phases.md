@@ -127,25 +127,18 @@ by the kernel and the elaborator, and how a test runs.
 22. Done. Cells and paths, first part: addresses, accesses, reads and
     writes. `memory.md`.
 
-23. Cells and paths, second part: locals with an address, arrays, the
-    steps of the contents. Built: an array is the list of its cells
-    (`Form::Sized`, `Form::Array`, the fit of an array in its list); the
-    steps of the lengths and of `content_at`, `Filled` and `Full` of a
-    cell; the base of the search for tokens; a local with an address
-    (`cell`, `end_cell`, LUS4031); `held`; a path refined as it stands.
-    Moved, each with its reason in the owes of where it went: to phase
-    24 the model of a record as its fields (one use whole or by fields,
-    `mutable v.f = e;`, a field of a cell), a `match` on an address, the
-    loop that carries a cell and a jump out of a block with cells; to
-    phase 25 `memory.static`; to phase 31 the levels of the program; to
-    23a `rep` at an array; to block 8 a list in the left side of a rule
-    and a vector literal.
+23. Done. Cells and paths, second part: locals with an address, arrays,
+    the steps of the contents. `memory.md`.
 
 23a. `Valid` and bytes. `proofs.md`: `Valid`.
 
     Owes:
 
-    - From phase 23: `rep` at an array is `rep_cells` of its cells, so
+    - The steps of `content_at` do not read through a local bound to a
+      call that gives the list: `z = update(x, i, 5);` then
+      `content_at(z, j)` fails, while the same read written with the
+      call in place passes.
+    - `rep` at an array is `rep_cells` of its cells, so
       that `Filled` of a whole array computes to `FilledCells`: a whole
       array a program has in hand (`held`) is then shown to have its
       cells filled. Two lines of `waits.txt` (a local array read whole
