@@ -195,11 +195,16 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
     - one value, whose two walks disagree (`convert.rs:1600` and
       `typing.rs:2359`);
     - `holds_frame` (`known.rs`);
-    - `needs_tag` (`matching.rs`);
     - the walk of `layout.rs`;
     - positivity (`positive.rs`).
+  - `needs_tag` (`matching.rs`) stays apart, with a memo of its own. It
+    compares one former's constructors in pairs, and its answer holds for
+    the whole check, while the walk's memo is cut at each refinement.
   - The flags `class_*` and `codes_inside` of `Check` go. The memos
-    `classes`, `codes` and `tags` become one memo.
+    `classes` and `codes` become one memo.
+  - The leaf of a declared former, taken from unit 19: a former of class
+    `free` or `linear` gives data, and `Objective` and `Splits` are read
+    through its `strict` arguments.
   - The class of a field marked `tracked` over a `ghost type` (a7.9) is
     read on the walk.
 - **Rows.**
@@ -216,6 +221,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Library and model.** `#[polarity]` on the formers that need it, in
   `library/` and `tests/std`: `Pointer`, `Box`, `Array`, the sides of
   `Trade`, `Give`, and the left side of a wand. No `external` is added.
+  The polarities of `Pointer`, `Array` and `Trade` are owed as lemmas of
+  `model/` (section 3).
 - **Needs.** Unit 1, for arguments by name.
 - **Size.** L, about 3,500 lines. `s1 f1` measures it: about 600 new
   lines and 1,500 fewer where the walks were. Polarity and the programs
@@ -807,7 +814,9 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 19. Declared judgments, part one: `Objective`, depth, capture
 
-- **Subject.** The leaves of 1.2 for the judgments of tokens:
+- **Subject.** The leaves of 1.2 for the judgments of tokens. The leaf of
+  a declared former of class `free` or `linear`, data through its
+  `strict` arguments, is unit 3's.
   - `#[property(objective)]` and `#[reaches(binder)]`;
   - `judged_former` goes (`s2 f1.5`);
   - LUS3006 for a bound inside the type;
@@ -1893,6 +1902,10 @@ but none of these builds the compiler.
     tickets) before unit 44. It cannot check until unit 44, but its
     text and its model rows can be ready.
 - **The model.**
+  - **The polarities unit 3 declares**, as lemmas proved on the Mac:
+    `Trade` monotone in the sides it is positive or negative in, and
+    `Pointer(T)` depending on `T` only through its size. `Array`'s
+    `strict` binder is owed the same way.
   - **The rule of a turn that waits** (1.14). Its first stage stands:
     `waits/termination.v` proves it over an abstract system of threads,
     in the fixed form unit 44 builds, and `waits/counterexample.v` shows
