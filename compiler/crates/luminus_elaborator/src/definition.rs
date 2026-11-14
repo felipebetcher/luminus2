@@ -525,11 +525,13 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::External {
+            attributes,
             name,
             public,
             declared_type,
             ..
         } => {
+            crate::attributes::tagged(check, attributes, false)?;
             let written = new_name(check, name)?;
             // A mark before the type says how the name holds the value.
             let (mark, constant, unmarked) = crate::expression::marked_type(check, declared_type);
@@ -554,11 +556,11 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             untyped(check, written, declared.map(|_| ()))
         }
         StatementForm::Definition {
+            attributes,
             name,
             public,
             declared_type,
             value,
-            ..
         } => {
             let written = statement.token_text(name);
             let ahead = check
@@ -572,6 +574,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 _ => (None, value),
             };
             let is_type = matches!(statement.expression(form), Expression::Type { .. });
+            let tag = crate::attributes::tagged(check, attributes, is_type)?;
             if let Some(ahead) = ahead {
                 // The export is that of the declaration, and the name is
                 // `public` where either says so.
@@ -595,9 +598,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                 let mut constructors = Vec::new();
                 let outcome = type_definition(
                     check,
-                    name,
-                    class,
-                    form,
+                    (name, class, form, tag),
                     first,
                     &mut constructors,
                     Some(member),
@@ -620,8 +621,13 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     ));
                 }
                 let mut constructors = Vec::new();
-                let outcome =
-                    type_definition(check, name, class, form, first, &mut constructors, None);
+                let outcome = type_definition(
+                    check,
+                    (name, class, form, tag),
+                    first,
+                    &mut constructors,
+                    None,
+                );
                 let member = check.run().self_type;
                 if outcome.is_ok() {
                     state_known(check, written, member);
@@ -1425,14 +1431,44 @@ fn top_level_class(
 /// fails, with the constructors before that one.
 fn type_definition(
     check: &mut Ck<'_>,
-    name: Token,
-    class: Option<luminus_terms::Class>,
-    node: Node,
+    (name, class, node, tag): (
+        Token,
+        Option<luminus_terms::Class>,
+        Node,
+        Option<(u8, Node)>,
+    ),
     first: usize,
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
 ) -> Elab<()> {
-    type_over(check, (name, class, node), first, constructors, ahead, &[])
+    let bytes = tag.map(|(bytes, _)| bytes);
+    type_over(
+        check,
+        (name, class, node),
+        first,
+        constructors,
+        ahead,
+        &[],
+        bytes,
+    )?;
+    // `tagged(W)` stands before a `type` that needs a tag, not `ghost` or
+    // `tracked`, whose last constructor `W` holds.
+    if let Some((bytes, at)) = tag {
+        let Some(former) = check.run().self_type else {
+            return Ok(());
+        };
+        let last = constructors.len().saturating_sub(1) as u64;
+        let held = u32::from(bytes) * 8 >= 64 || last >> (u32::from(bytes) * 8) == 0;
+        let erased = matches!(
+            class,
+            Some(luminus_terms::Class::Ghost | luminus_terms::Class::Tracked)
+        );
+        let needs = check.own_needs_tag(former)?;
+        if !held || erased || !needs {
+            return Err(crate::attributes::misplaced(check, at));
+        }
+    }
+    Ok(())
 }
 
 /// A `type` whose first parameters stand for the locals of a body it
@@ -1452,6 +1488,7 @@ pub(crate) fn type_in_block(
         &mut constructors,
         None,
         closed,
+        None,
     )?;
     check.run().self_type.ok_or(Wrong::Malformed.into())
 }
@@ -1463,6 +1500,7 @@ fn type_over(
     constructors: &mut Vec<Constructor>,
     ahead: Option<Member>,
     closed: &[crate::expression::Item],
+    tag: Option<u8>,
 ) -> Elab<()> {
     let statement = check.run().statement;
     let Expression::Type {
@@ -1506,7 +1544,7 @@ fn type_over(
         None => reserve(check, at_token(name)),
     };
     let run = check.run_mut();
-    run.writer.former(former, &former_type, stated as u32);
+    run.writer.former(former, &former_type, stated as u32, tag);
     run.self_type = Some(former);
     run.own_types.insert(former, Vec::new());
     run.forming = Some(former);

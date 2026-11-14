@@ -28,8 +28,9 @@
 //!   constructor); with two built, the records with no tag where the
 //!   indices leave one constructor at each instance (`needs_tag`), the
 //!   niche shape where every constructor but one takes no byte and that
-//!   one's niche leaves out a value for each other, and the tag shape
-//!   otherwise. A field whose type waits on a variable leaves which are
+//!   one's niche leaves out a value for each other and the `type`
+//!   states no `#[tagged(W)]`, and the tag shape otherwise, its tag of
+//!   the bytes `W` states where it states one. A field whose type waits on a variable leaves which are
 //!   built waiting, and the type stuck.
 //! - It is stuck at a type variable, a sign or width not closed, a
 //!   declared type the table does not hold, a field that is stuck, a size
@@ -590,7 +591,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Err(Refusal::Wrong(wrong)) => return Err(wrong),
         };
-        self.laid_choices(words, &records, needs_tag)
+        let tag = match self.state.declaration(&self.run, global, Part::Kind) {
+            Some(Declaration::Former { tag, .. }) => tag,
+            _ => None,
+        };
+        self.laid_choices(words, &records, needs_tag, tag)
     }
 
     /// The records of several constructors: with no tag, in the niche
@@ -600,6 +605,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         records: &[Laid<R::Unknown>],
         needs_tag: bool,
+        stated: Option<u8>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let align = records.iter().map(|record| record.align).max().unwrap_or(1);
         let largest = records.iter().map(|record| record.size).max().unwrap_or(0);
@@ -629,7 +635,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let with_bytes: Vec<usize> = (0..records.len())
             .filter(|&at| records[at].size > 0)
             .collect();
-        if let [held] = with_bytes[..]
+        // `#[tagged(W)]` keeps the tag shape where the niche would apply.
+        if stated.is_none()
+            && let [held] = with_bytes[..]
             && let Some(niche) = records[held].niche
             && niche.left_out() >= others
         {
@@ -656,11 +664,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }));
         }
         let last = others;
-        let tag: u32 = match last {
-            0..=0xff => 1,
-            0x100..=0xffff => 2,
-            0x1_0000..=0xffff_ffff => 4,
-            _ => 8,
+        let tag: u32 = match (stated, last) {
+            // A stated tag that does not hold the last constructor lays
+            // nothing out.
+            (Some(bytes), _) if last >> (8 * u32::from(bytes)).min(127) != 0 => return Ok(None),
+            (Some(bytes), _) => u32::from(bytes),
+            (None, 0..=0xff) => 1,
+            (None, 0x100..=0xffff) => 2,
+            (None, 0x1_0000..=0xffff_ffff) => 4,
+            (None, _) => 8,
         };
         let align = align.max(u64::from(tag));
         let Some(start) = round_up(

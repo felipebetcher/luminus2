@@ -851,10 +851,12 @@ pub enum Declaration {
     },
     /// A `type`. The first `parameters` binders of its type are its
     /// parameters, the same variables in the result of every
-    /// constructor; the rest are its indices.
+    /// constructor; the rest are its indices. `tag` is the bytes of the
+    /// tag `#[tagged(W)]` fixes (`language/syntax.md`, Attributes).
     Former {
         type_: Term,
         parameters: u32,
+        tag: Option<u8>,
     },
     /// The constructor `number` of `former`, counted from zero.
     Constructor {

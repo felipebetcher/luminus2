@@ -12,6 +12,11 @@ field of a tuple that makes its own type, an operand that is a part of
 the next, is walked apart (`Check::walked_apart`); the default branch of
 a `match` is handed the scrutinee by its rule (`Offer::given_back`).
 
+- `attributes`: the attributes of a top-level statement, read in one
+  place: `tagged(W)` gives a `type` the bytes of its tag, which its
+  former states; LUS1014 for a name that is no attribute, LUS1015 for
+  `tagged` out of its place. The effects of `inline`, `noinline`,
+  `cold` and `budget(n)` are not read yet.
 - `blocks`: the statements of a file grouped into the blocks of
   `language/theory.md`, the strongly connected parts of what each
   statement mentions, each after those it mentions and in the order of

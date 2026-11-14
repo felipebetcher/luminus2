@@ -242,9 +242,17 @@ impl TermBuilder {
     }
 
     /// Declares a type or a type former, whose first `parameters`
-    /// binders are its parameters and the rest its indices.
-    pub fn former(&mut self, member: Member, type_: Term, parameters: u32) {
-        self.declare(member, Declaration::Former { type_, parameters });
+    /// binders are its parameters and the rest its indices, with the
+    /// bytes of the tag an attribute fixes.
+    pub fn former(&mut self, member: Member, type_: Term, parameters: u32, tag: Option<u8>) {
+        self.declare(
+            member,
+            Declaration::Former {
+                type_,
+                parameters,
+                tag,
+            },
+        );
     }
 
     /// Declares the next constructor of a former.

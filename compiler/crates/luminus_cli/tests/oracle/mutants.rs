@@ -826,7 +826,10 @@ fn head(block: &Block, type_: Term) -> Option<(&Block, Member)> {
 /// its binders.
 fn former_of(block: &Block, type_: Term) -> Option<(&Block, Member, u32, u32)> {
     let (other, member) = head(block, type_)?;
-    let Some(Declaration::Former { type_, parameters }) = other.declaration(member) else {
+    let Some(Declaration::Former {
+        type_, parameters, ..
+    }) = other.declaration(member)
+    else {
         return None;
     };
     let binders = match other.form(type_) {

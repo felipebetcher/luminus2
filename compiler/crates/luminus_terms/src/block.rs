@@ -254,10 +254,15 @@ impl TermBuilder {
                     },
                     0,
                 ),
-                Declaration::Former { type_, parameters } => (
+                Declaration::Former {
+                    type_,
+                    parameters,
+                    tag,
+                } => (
                     Declaration::Former {
                         type_: root(type_)?,
                         parameters,
+                        tag,
                     },
                     0,
                 ),

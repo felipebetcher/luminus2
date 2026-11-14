@@ -133,7 +133,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         match declaration {
-            Declaration::Former { type_, parameters } => self.former(type_, parameters),
+            Declaration::Former {
+                type_, parameters, ..
+            } => self.former(type_, parameters),
             Declaration::Constructor { type_, former, .. } => {
                 self.constructor(type_, former, &levels)
             }

@@ -120,9 +120,14 @@ pub(crate) fn share(mut from: Store) -> Store {
                 type_: sharer.term(type_),
                 mark,
             },
-            Declaration::Former { type_, parameters } => Declaration::Former {
+            Declaration::Former {
+                type_,
+                parameters,
+                tag,
+            } => Declaration::Former {
                 type_: sharer.term(type_),
                 parameters,
+                tag,
             },
             Declaration::Constructor {
                 type_,

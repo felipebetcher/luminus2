@@ -62,7 +62,7 @@ fn library(kernel: &mut Kernel) -> Library {
     let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
     let sort = builder.sort(None, site);
-    builder.former(natural, sort, 0);
+    builder.former(natural, sort, 0, None);
     let itself = builder.mention(Target::Own(natural), None);
     builder.constructor(zero, natural, itself);
     let field = builder.bind();
@@ -78,7 +78,7 @@ fn library(kernel: &mut Kernel) -> Library {
         let former = builder.reserve();
         let site = builder.site();
         let sort = builder.sort(Some(Class::Proposition), site);
-        builder.former(former, sort, 0);
+        builder.former(former, sort, 0, None);
         for _ in 0..constructors {
             let constructor = builder.reserve();
             let itself = builder.mention(Target::Own(former), None);
@@ -97,7 +97,7 @@ fn library(kernel: &mut Kernel) -> Library {
         (builder.reserve(), builder.reserve(), builder.reserve());
     let site = builder.site();
     let sort = builder.sort(None, site);
-    builder.former(integer, sort, 0);
+    builder.former(integer, sort, 0, None);
     for constructor in [non_negative, negative] {
         let itself = builder.mention(Target::Own(integer), None);
         let of = natural.mention(&mut builder);

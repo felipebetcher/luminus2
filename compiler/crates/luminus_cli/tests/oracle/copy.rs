@@ -489,13 +489,17 @@ impl<'b> Copy<'b> {
                 let type_ = self.root(member, type_);
                 self.builder.external_held(member, type_, mark);
             }
-            Declaration::Former { type_, parameters } => {
+            Declaration::Former {
+                type_,
+                parameters,
+                tag,
+            } => {
                 let type_ = self.root(member, type_);
                 let parameters = match self.change {
                     Change::Parameters(changed, parameters) if changed == member => parameters,
                     _ => parameters,
                 };
-                self.builder.former(member, type_, parameters);
+                self.builder.former(member, type_, parameters, tag);
             }
             Declaration::Constructor {
                 type_,

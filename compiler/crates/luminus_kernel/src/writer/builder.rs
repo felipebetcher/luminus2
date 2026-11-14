@@ -261,9 +261,16 @@ impl Writer {
         self.builder.external(member, nothing);
     }
 
-    /// A former, of a type a rule typed, with `parameters` parameters.
-    pub fn former(&mut self, member: Member, type_: &Typed<Unknown>, parameters: u32) {
-        self.builder.former(member, type_.term, parameters);
+    /// A former, of a type a rule typed, with `parameters` parameters
+    /// and the bytes of the tag an attribute fixes.
+    pub fn former(
+        &mut self,
+        member: Member,
+        type_: &Typed<Unknown>,
+        parameters: u32,
+        tag: Option<u8>,
+    ) {
+        self.builder.former(member, type_.term, parameters, tag);
     }
 
     /// A constructor of a former, of a type a rule typed.

@@ -66,7 +66,7 @@ fn naturals(kernel: &mut Kernel) -> Naturals {
     let mut builder = TermBuilder::new();
     let (natural, zero, successor) = (builder.reserve(), builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(natural, type_, 0);
+    builder.former(natural, type_, 0, None);
     let itself = builder.mention(Target::Own(natural), None);
     builder.constructor(zero, natural, itself);
     let successor_type = arrow(&mut builder, &[itself], itself);
@@ -153,7 +153,7 @@ fn sized(kernel: &mut Kernel, naturals: &Naturals) -> Sized {
     let natural = naturals.type_(&mut builder);
     let type_ = plain_type(&mut builder);
     let former_type = arrow(&mut builder, &[natural], type_);
-    builder.former(sized, former_type, 1);
+    builder.former(sized, former_type, 1, None);
     let size = builder.bind();
     let itself = builder.mention(Target::Own(sized), None);
     let size_term = builder.variable(size);
@@ -267,7 +267,7 @@ fn a_match_on_a_type_with_a_parameter_is_admitted() {
     let (option, none, some) = (builder.reserve(), builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
     let former_type = arrow(&mut builder, &[type_], type_);
-    builder.former(option, former_type, 1);
+    builder.former(option, former_type, 1, None);
     let itself = builder.mention(Target::Own(option), None);
     let t = builder.bind();
     let t_term = builder.variable(t);
@@ -423,7 +423,7 @@ fn what_does_not_stand_is_refused_with_its_reason() {
     let mut builder = TermBuilder::new();
     let (former, constructor) = (builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(former, type_, 0);
+    builder.former(former, type_, 0, None);
     let natural = naturals.type_(&mut builder);
     builder.constructor(constructor, former, natural);
     assert_eq!(
@@ -692,7 +692,7 @@ fn a_record_is_taken_apart_by_its_fields_alone() {
     let mut builder = TermBuilder::new();
     let (boxed, make) = (builder.reserve(), builder.reserve());
     let type_ = plain_type(&mut builder);
-    builder.former(boxed, type_, 0);
+    builder.former(boxed, type_, 0, None);
     let natural = naturals.type_(&mut builder);
     let itself = builder.mention(Target::Own(boxed), None);
     let make_type = arrow(&mut builder, &[natural], itself);
@@ -895,7 +895,7 @@ fn what_a_block_states_of_its_actions_is_checked() {
         builder.external(eat, eat_type);
         let site = builder.site();
         let free = builder.sort(Some(Class::Free), site);
-        builder.former(fuel, free, 0);
+        builder.former(fuel, free, 0, None);
         let fuel_type = builder.mention(Target::Own(fuel), None);
         let binders = [(builder.bind(), binder(fuel_type))];
         let more_type = builder.function_type(Kind::Erased, &binders, fuel_type);

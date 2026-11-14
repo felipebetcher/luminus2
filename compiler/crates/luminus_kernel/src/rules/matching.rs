@@ -1511,6 +1511,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(equations)
     }
 
+    /// Whether a `type` of the block in work needs a tag (`needs_tag`).
+    ///
+    /// # Errors
+    ///
+    /// What the unification of its indices refuses.
+    pub fn own_needs_tag(
+        &mut self,
+        former: luminus_terms::Member,
+    ) -> Result<bool, Refusal<R::Unknown>> {
+        let root = self.state.root;
+        let global = self
+            .state
+            .resolve(&self.run, root, luminus_terms::Target::Own(former));
+        self.needs_tag(global)
+    }
+
     /// Whether a `type` needs a tag: two of its constructors may meet
     /// (`language/proofs.md`, No size). A `type` with no index needs one
     /// where it has two constructors. With indices, the types two

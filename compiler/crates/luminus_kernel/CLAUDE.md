@@ -767,4 +767,4 @@ rational coefficient, and a form is made whole by the least common
 multiple of its denominators.
 The layout of a type and its niches are there, and floats as values
 with their row and their arithmetic on literals. Not there yet:
-addresses and arrays as values, with their rows, and `#[tagged(W)]`.
+arrays as values, with their rows.
