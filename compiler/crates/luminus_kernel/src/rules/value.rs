@@ -700,6 +700,10 @@ pub(crate) enum Elimination {
     Take(Closure, u32),
     /// The field of that number of the neutral.
     Project(u32),
+    /// The address of the field of that number of the record in the cell
+    /// at the neutral, an address (`Form::Field`): the closure is its
+    /// type, a `Pointer` of the cell of the field.
+    Address(Closure, u32),
 }
 
 #[derive(Clone, Copy, Debug)]

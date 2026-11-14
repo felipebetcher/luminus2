@@ -614,6 +614,15 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   leaves the frame and the count ends each cell once. `held`
   (`Known::Held`) stands only on a name held in the program
   (`Check::in_hand`).
+- `cells.rs` is a record in a cell (`language/memory.md`, A record in a
+  cell): the frame of a cell type, a record or a some-type whose value is
+  one, the parameters it leaves out first; what a field mentions; and
+  the address of a field (`Form::Field`), which states its type,
+  `Pointer` of the cell of the field, as a `match` states its motive,
+  since no rule makes the tuple type of a field that mentions others. Its
+  value is the address eliminated by the field (`Elimination::Address`),
+  which holds its type, so quote writes it back as the form it was; an
+  erased or `tracked` field has no cell (`NoCell`).
 - `layout.rs` is `layout(T)` (`Known::Layout`): the layout of a type as
   a value of `Layout`, read where a rule that compares opens the call,
   as the equation of an external is (`equation.rs`, `called_value`).

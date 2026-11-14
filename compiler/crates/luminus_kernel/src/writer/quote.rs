@@ -1089,6 +1089,15 @@ impl Quote {
                 Ok(Self::builder(check).projection(inner, field))
             }
             Some(EliminationShape::Match(closure)) => self.match_written(check, inner, closure),
+            Some(EliminationShape::Address(type_, field)) => {
+                let node = check.state.region.closures[type_.0];
+                let type_ =
+                    check
+                        .state
+                        .argument(&check.run, node.instance, node.term, node.environment)?;
+                let type_ = check.nested(|check| self.value(check, type_))?;
+                Ok(Self::builder(check).field(inner, type_, field))
+            }
             // The statement stands for the neutral: its value is written
             // by the reader, which reads it where the sequence stopped.
             Some(EliminationShape::Take(closure, cursor)) => {

@@ -1241,6 +1241,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     .push(Pending::Eliminate(Elimination::Project(field)));
                 return Ok(Control::Enter(inside(value)));
             }
+            Form::Field { at, type_, field } => {
+                let type_ = self.region.closure(inside(type_));
+                self.pending
+                    .push(Pending::Eliminate(Elimination::Address(type_, field)));
+                return Ok(Control::Enter(inside(at)));
+            }
             Form::Sequence { statements, .. } => {
                 let frame = self.region.frame(environment, statements.slots() as usize);
                 return self.sequence_from(run, closure, frame, 0, None, None);
@@ -1504,6 +1510,11 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             }
             Pending::Eliminate(Elimination::Project(field)) => {
                 Control::Return(self.field(run, value, field)?)
+            }
+            // The address of a field is the address it is of and a step:
+            // nothing opens it.
+            Pending::Eliminate(elimination @ Elimination::Address(..)) => {
+                Control::Return(self.eliminated(value, elimination)?)
             }
             Pending::Eliminate(Elimination::Match(made)) => {
                 let closure = self.region.closures[made.0];
@@ -2073,6 +2084,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             Form::Application { .. }
             | Form::Match { .. }
             | Form::Projection { .. }
+            | Form::Field { .. }
             | Form::Cast { .. }
             | Form::Ap { .. }
             | Form::Sequence { .. } => {

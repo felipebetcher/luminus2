@@ -1021,7 +1021,7 @@ fn rest_of(
 }
 
 /// A member of the module of memory at its arguments, as a value.
-fn memory_value(
+pub(crate) fn memory_value(
     check: &mut Ck<'_>,
     name: Name,
     arguments: &[Value<Unknown>],

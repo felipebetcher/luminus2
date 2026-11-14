@@ -1,0 +1,23 @@
+// A record in a cell (`language/memory.md`): each field in the program
+// has a cell, at the address of the record plus the offset of the field.
+
+(Pointer, Access) = std.memory;
+
+Pair = type { (left: u64, right: u64) };
+Nested = type { (head: u64, pair: Pair) };
+
+// The address of a field, of an address and of a local with an address.
+right_of = function (at: Pointer(Pair)) -> Pointer(u64) { at.right.pointer };
+deep = function (at: Pointer(Nested)) -> Pointer(u64) { at.pair.left.pointer };
+of_local = function () -> Pointer(u64) {
+    x: Pair = .(left = 1, right = 2);
+    x.left.pointer
+};
+
+// The address of a field is a value of its own, equal to itself where
+// nothing runs.
+same = function (at: Pointer(Pair)) -> Equal(at.right.pointer, at.right.pointer) { .Reflexivity };
+
+// An erased field has no cell.
+Counted = type { (count: u64, small: count < 10) };
+none = function (at: Pointer(Counted)) -> Pointer(u64) { at.small.pointer }; //~ ERROR LUS2038

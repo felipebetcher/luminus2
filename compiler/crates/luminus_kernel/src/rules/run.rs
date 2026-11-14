@@ -507,6 +507,12 @@ pub enum Wrong {
     TupleUnexpected,
     /// A value is taken apart by its fields, and its type is neither a
     /// tuple type nor a `type` of one constructor.
+    /// The address of a field that has no cell: one erased or
+    /// `tracked` (`language/memory.md`, A record in a cell).
+    NoCell,
+    /// The type an address of a field states is not the cell of the
+    /// field (`cells.rs`).
+    CellType,
     NotARecord,
     /// A `match` on a value whose type has eta: it is taken apart by its
     /// fields.

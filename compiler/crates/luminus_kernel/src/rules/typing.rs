@@ -3631,6 +3631,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         match form {
             Form::Projection { .. } => self.infer_projection(term, environment),
+            Form::Field { .. } => self.infer_field(term, environment),
             Form::Cast { .. } => self.infer_cast(term, environment),
             Form::Ap { .. } => self.infer_ap(term, environment),
             Form::Decided { .. } => self.infer_decided(term, environment),
@@ -3902,6 +3903,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let subject = self.subject();
         let value = self.infer(value, environment)?;
         self.projection(Self::read_node(term, environment), value, &subject, field)
+    }
+
+    /// The type of the address of a field of a finished term.
+    #[inline(never)]
+    fn infer_field(
+        &mut self,
+        term: Term,
+        environment: Environment,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        let Form::Field { at, type_, field } = self.run.root().form(term) else {
+            return Err(Wrong::Malformed.into());
+        };
+        let at = self.infer(at, environment)?;
+        self.field_address(Self::read_node(term, environment), at, field, |check| {
+            check.infer(type_, environment)
+        })
     }
 
     /// The type of a call of a finished term.

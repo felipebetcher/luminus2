@@ -398,7 +398,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     Some(Elimination::Apply(arguments)) => {
                         check.mentions_arguments(walk, arguments, 0, arguments.count, false)?
                     }
-                    Some(Elimination::Match(closure) | Elimination::Take(closure, _)) => {
+                    Some(
+                        Elimination::Match(closure)
+                        | Elimination::Take(closure, _)
+                        | Elimination::Address(closure, _),
+                    ) => {
                         let node = check.state.region.closures[closure.0];
                         check.mentions_term(walk, node)?
                     }

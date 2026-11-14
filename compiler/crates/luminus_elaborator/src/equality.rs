@@ -1444,6 +1444,10 @@ fn same_stuck(check: &Ck<'_>, before: Value<Unknown>, after: Value<Unknown>) -> 
             (Some(EliminationShape::Project(one)), Some(EliminationShape::Project(other))) => {
                 one == other
             }
+            (
+                Some(EliminationShape::Address(_, one)),
+                Some(EliminationShape::Address(_, other)),
+            ) => one == other,
             _ => false,
         }
 }

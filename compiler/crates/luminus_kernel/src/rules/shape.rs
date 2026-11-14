@@ -157,6 +157,9 @@ pub enum EliminationShape {
     Take(Closure, u32),
     /// The field of that number.
     Project(u32),
+    /// The address of the field of that number, of the type the closure
+    /// is, read through `address_type`.
+    Address(Closure, u32),
 }
 
 /// A term in its environment, not evaluated yet: the body of a function,
@@ -485,6 +488,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Elimination::Match(closure) => EliminationShape::Match(closure),
                 Elimination::Take(closure, cursor) => EliminationShape::Take(closure, cursor),
                 Elimination::Project(field) => EliminationShape::Project(field),
+                Elimination::Address(type_, field) => EliminationShape::Address(type_, field),
             }),
         }
     }

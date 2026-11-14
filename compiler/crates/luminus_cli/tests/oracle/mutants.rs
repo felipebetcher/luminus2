@@ -544,6 +544,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         | Form::TupleType { .. }
         | Form::Tuple { .. }
         | Form::Projection { .. }
+        | Form::Field { .. }
         | Form::Cast { .. }
         | Form::Sized { .. }
         | Form::Ap { .. }

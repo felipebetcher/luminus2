@@ -100,6 +100,15 @@ Each with its rule in `typing.rs`, both drivers, evaluation, conversion,
 quote, freeze and share, an oracle operator that breaks it, and its
 reasons in `refusals.rs`.
 
+A value of the kernel is a term in an environment, so the rules make no
+type no term wrote: the cell type of a field that mentions others is a
+tuple type, and the pieces of a cut a tuple type of accesses. So each
+form states its type as a term the elaborator writes through the rules,
+and its rule derives what the type must be and compares, by conversion
+and by the shape of each part, as a `match` states its motive. The
+address of a field is a neutral that eliminates the address by a field,
+holding its type, so quote writes it back as the form it was.
+
 - **The frame of a cell type.** A record (a tuple type or a `type` of one
   constructor), or a some-type whose value is a record: then the
   parameters it leaves out come first, and its fields are those of the

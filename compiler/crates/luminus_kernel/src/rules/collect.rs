@@ -199,7 +199,9 @@ impl Elimination {
     pub(crate) fn each<U, V: Visitor<U> + ?Sized>(&mut self, visitor: &mut V) {
         match self {
             Self::Apply(arguments) => visitor.arguments(arguments),
-            Self::Match(closure) | Self::Take(closure, _) => visitor.closure(closure),
+            Self::Match(closure) | Self::Take(closure, _) | Self::Address(closure, _) => {
+                visitor.closure(closure);
+            }
             Self::Project(_) => {}
         }
     }

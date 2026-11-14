@@ -1372,7 +1372,8 @@ fn operand<'s>(
     // read: the step is through its address.
     let addressed_local = match statement.expression(primary) {
         Expression::Name(name)
-            if matches!(postfixes.peek(), Some(Postfix::Pointer | Postfix::Index(_))) =>
+            if matches!(postfixes.peek(), Some(Postfix::Pointer | Postfix::Index(_)))
+                || ends_in_pointer(&postfixes) =>
         {
             let written = statement.token_text(name);
             match crate::loops::local_of(check, written) {
@@ -1492,11 +1493,29 @@ fn operand<'s>(
         typed = check.variable(Fresh::NEW, at)?;
         place = false;
     }
+    // Whether the walk is at the address of a field, which `.pointer`
+    // ends (`cells.rs`, `field_address`).
+    let mut addressing = false;
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
         // What stands before a postfix has a name where it gives a new
         // value.
         typed = named(check, node, &subject.began(), typed)?;
+        // A field of an address that `.pointer` ends, maybe after more
+        // fields, is the address of the field.
+        if let Postfix::Field(name) = postfix
+            && ends_in_pointer(&postfixes)
+            && check.pointed(typed.type_())?.is_some()
+        {
+            typed = crate::cells::field_address(check, node, typed, name)?;
+            addressing = true;
+            place = false;
+            continue;
+        }
+        if addressing && matches!(postfix, Postfix::Pointer) {
+            addressing = false;
+            continue;
+        }
         let was_place = place;
         place = place && matches!(postfix, Postfix::Field(_));
         let (name, entries) = match postfix {
@@ -1554,6 +1573,18 @@ fn operand<'s>(
         typed = construct(check, node, type_, Which::Name(name), entries)?;
     }
     Ok(typed)
+}
+
+/// Whether what follows is fields and then `.pointer`.
+fn ends_in_pointer<'s>(postfixes: &std::iter::Peekable<std::vec::IntoIter<Postfix<'s>>>) -> bool {
+    let mut ahead = postfixes.clone();
+    loop {
+        match ahead.next() {
+            Some(Postfix::Field(_)) => {}
+            Some(Postfix::Pointer) => return true,
+            _ => return false,
+        }
+    }
 }
 
 /// A term whose type the kernel finds. A part the kernel only checks

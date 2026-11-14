@@ -343,7 +343,7 @@ impl Sharer {
                 child(0, 0, false);
                 1
             }
-            Tag::Offset => {
+            Tag::Offset | Tag::Field => {
                 child(0, 0, false);
                 child(1, 1, false);
                 2
@@ -398,6 +398,7 @@ impl Sharer {
             Tag::Sequence => 4 + extra[3] as usize,
             Tag::Tuple => 1 + extra[0] as usize,
             Tag::Projection => 2,
+            Tag::Field => 3,
             Tag::Number | Tag::Offset => 3 + extra[2] as usize,
             Tag::List => 2 + extra[1] as usize,
             Tag::Array => 3 + (extra[2] >> 1) as usize,

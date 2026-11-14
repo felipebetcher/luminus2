@@ -1741,6 +1741,10 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
                 "the type of this value has no fields to read",
             ),
             Wrong::NotAFunction => (Code::CallOfWhatIsNoFunction, ""),
+            Wrong::NoCell => (
+                Code::NotAPlace,
+                "an erased or `tracked` field has no cell, and so no address",
+            ),
             Wrong::ArgumentCount | Wrong::BinderCount | Wrong::FieldCount => {
                 (Code::WrongNumberOfArguments, "")
             }
@@ -1777,6 +1781,7 @@ pub(crate) fn blame(check: &mut Ck<'_>, stop: Stop, at: At) -> Stop {
             | Wrong::MayNotEnd
             | Wrong::Position
             | Wrong::FormerType
+            | Wrong::CellType
             | Wrong::ConstructorResult => (
                 Code::CompilerFault,
                 "the checker wrote a term its own rules refuse",

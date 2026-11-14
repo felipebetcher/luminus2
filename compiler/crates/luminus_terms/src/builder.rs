@@ -735,6 +735,20 @@ impl TermBuilder {
         Term(self.large(Tag::Projection, range, start), 0)
     }
 
+    /// The address of a field of the record in the cell at `at`, of the
+    /// type `type_`.
+    pub fn field(&mut self, at: Term, type_: Term, field: u32) -> Term {
+        let start = self.store.extra.len();
+        let range = self
+            .store
+            .free_range(at.0)
+            .max(self.store.free_range(type_.0));
+        self.store
+            .extra
+            .extend([at.0.word(), type_.0.word(), field]);
+        Term(self.large(Tag::Field, range, start), 0)
+    }
+
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two are equal.
     pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {

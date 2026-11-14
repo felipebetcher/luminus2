@@ -97,6 +97,9 @@ only way to make one, and the block a finished one is frozen into.
   `Sized` is a list of cells seen as an array, with the proof of its
   length and the mention of `array_length` that states it. Only the
   checker writes a `Sized`.
+- `Field` is the address of a field of the record in the cell at an
+  address, with the type it states, `Pointer` of the cell of the field.
+  Only the checker writes one.
 - `Cast` and `Ap` are terms only the checker writes: a value seen at
   another type along a proof that the two types are equal, and the proof
   that a family gives equal types at two equal values.

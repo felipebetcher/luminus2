@@ -1186,6 +1186,10 @@ pub fn places(block: &Block) -> Vec<Place> {
                 work.extend(fields.iter().map(|field| (field, inside, false)));
             }
             Form::Projection { value, .. } => work.push((value, inside, false)),
+            Form::Field { at, type_, .. } => {
+                work.push((at, inside, false));
+                work.push((type_, inside, false));
+            }
             Form::Number { type_, .. } => work.push((type_, inside, false)),
             Form::Offset { type_, rest, .. } => {
                 work.push((type_, inside, false));

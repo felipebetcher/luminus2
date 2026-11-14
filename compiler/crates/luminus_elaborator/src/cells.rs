@@ -505,3 +505,62 @@ fn initialized(check: &mut Ck<'_>, content: Value<Unknown>) -> Elab<Option<Value
     }
     Ok(Some(check.argument_at(fields, 1)?))
 }
+
+/// The address of the field `name` of the record in the cell at `at`
+/// (`language/memory.md`, A record in a cell): of type `Pointer` of the
+/// cell of the field, written by the kernel's rule (`Check::field_address`).
+/// The field is read off the record of the frame of the cell, so a path
+/// goes through a some-type to its value.
+pub(crate) fn field_address(
+    check: &mut Ck<'_>,
+    node: Node,
+    at: luminus_kernel::Typed<Unknown>,
+    name: Token,
+) -> Elab<luminus_kernel::Typed<Unknown>> {
+    let written = check.run().statement.token_text(name);
+    let Some(of) = check.pointed(at.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let no_such_field = |check: &mut Ck<'_>| {
+        check.run_mut().error(
+            Code::NoSuchField,
+            crate::elaboration::token(name),
+            Message::new("the cell has no field `{name}`")
+                .with("name", luminus_diagnostics::Value::Text(written.to_owned())),
+        )
+    };
+    let Some(record) = check.cell_record(of)? else {
+        return Err(no_such_field(check));
+    };
+    let position = crate::expression::field_signs(check, record)?.and_then(|(_, signs)| {
+        signs
+            .iter()
+            .position(|field| field.name.as_deref() == Some(written))
+    });
+    let Some(position) = position else {
+        return Err(no_such_field(check));
+    };
+    let cell = match check.field_cell(of, position as u32)? {
+        luminus_kernel::FieldCell::Type(type_) => type_,
+        luminus_kernel::FieldCell::None => {
+            return Err(check.run_mut().error(
+                Code::NotAPlace,
+                crate::elaboration::token(name),
+                Message::new("an erased or `tracked` field has no cell, and so no address"),
+            ));
+        }
+        luminus_kernel::FieldCell::Mentions => {
+            return Err(crate::expression::not_read(
+                check,
+                node,
+                "the address of a field whose type names another field",
+            ));
+        }
+    };
+    let Some(pointer) = crate::tokens::memory_value(check, Name::Pointer, &[cell])? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    check.field_address(Fresh::NEW, at, position as u32, |check| {
+        Ok::<_, Stop>(check.written_typed(pointer)?)
+    })
+}

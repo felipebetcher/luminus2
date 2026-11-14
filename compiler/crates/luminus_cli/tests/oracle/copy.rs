@@ -1040,6 +1040,11 @@ impl<'b> Copy<'b> {
                 let value = self.term(value);
                 self.builder.projection(value, field)
             }
+            Form::Field { at, type_, field } => {
+                let at = self.term(at);
+                let type_ = self.term(type_);
+                self.builder.field(at, type_, field)
+            }
             Form::Cast {
                 from,
                 to,

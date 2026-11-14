@@ -623,6 +623,10 @@ impl Freezer<'_> {
                 }
             }
             Tag::Projection | Tag::Number => word(extra[0], 0),
+            Tag::Field => {
+                word(extra[0], 0);
+                word(extra[1], 0);
+            }
             Tag::Offset => {
                 word(extra[0], 0);
                 word(extra[1], 0);
@@ -898,6 +902,14 @@ impl Freezer<'_> {
                 (height, range) = (self.height(value), self.range(value, 0));
                 self.to.extra.extend([value, extra[1]]);
                 Node::new(Tag::Projection, range, start as u32)?
+            }
+            Tag::Field => {
+                let at = self.copied(piece, extra[0], 0);
+                let type_ = self.copied(piece, extra[1], 0);
+                height = self.height(at).max(self.height(type_));
+                range = self.range(at, 0).max(self.range(type_, 0));
+                self.to.extra.extend([at, type_, extra[2]]);
+                Node::new(Tag::Field, range, start as u32)?
             }
             Tag::Number => {
                 let type_ = self.copied(piece, extra[0], 0);

@@ -63,6 +63,20 @@ pub fn reached(reason: Wrong) -> (usize, Reach) {
         Wrong::FieldCount => (21, Mutant),
         Wrong::TupleUnexpected => (22, Mutant),
         Wrong::NotARecord => (23, Mutant),
+        Wrong::NoCell => (
+            73,
+            Owed(
+                "the address of a field whose number is that of an erased field of the same \
+                 record: no program takes the address of a field of a record with one",
+            ),
+        ),
+        Wrong::CellType => (
+            74,
+            Owed(
+                "the address of a field stating the type of the address of another field of \
+                 the record of another type: no program takes two such addresses",
+            ),
+        ),
         Wrong::RecordMatched => (24, Mutant),
         Wrong::FormerType => (25, Mutant),
         Wrong::ConstructorResult => (26, Mutant),
@@ -264,6 +278,8 @@ pub fn reasons() -> Vec<Wrong> {
     reasons.push(Wrong::Fault(F::CalledThroughMayNotEnd));
     reasons.push(Wrong::Fault(F::FrameMarkOutOfPlace));
     reasons.push(Wrong::Fault(F::NotInHand));
+    reasons.push(Wrong::NoCell);
+    reasons.push(Wrong::CellType);
     reasons
 }
 

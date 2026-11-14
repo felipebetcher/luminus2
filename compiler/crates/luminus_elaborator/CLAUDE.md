@@ -122,7 +122,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   a free content; at a jump out of the block, an end of a part around
   it, or a branch after `else` that gives the block's value, the cell
   ends first on that path (`loops.rs`, `end`; `expression.rs`,
-  `ending_cells`).
+  `ending_cells`). A field of an address, or of a local with an address,
+  that `.pointer` ends is the address of the field (`field_address`),
+  read off the record of the frame of the cell; one whose type names
+  another field is not read yet.
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a

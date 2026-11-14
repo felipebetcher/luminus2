@@ -1770,6 +1770,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 // A sequence that stopped holds no motive: its type is
                 // that expected of it, which the value does not say.
                 Some(Elimination::Take(..)) => return Ok(None),
+                Some(Elimination::Address(type_, _)) => {
+                    let node = self.state.region.closures[type_.0];
+                    self.state
+                        .evaluate(&self.run, node.instance, node.term, node.environment)?
+                }
                 Some(Elimination::Project(field)) => {
                     let Some(record) = self.record(before)? else {
                         return Ok(None);
@@ -1899,6 +1904,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.compare_takes((closure, stopped), (other, at), waited, mode)?
             }
             (Some(Elimination::Project(left)), Some(Elimination::Project(right))) => {
+                equal_if(left == right)
+            }
+            // The type of the address of a field is that of the field of
+            // the record at the address: the two addresses compare by it.
+            (Some(Elimination::Address(_, left)), Some(Elimination::Address(_, right))) => {
                 equal_if(left == right)
             }
             _ => Conversion::Different,

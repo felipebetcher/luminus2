@@ -994,6 +994,16 @@ pub enum Form<'t, U> {
         value: Term,
         field: u32,
     },
+    /// The address of the field `field`, counted from zero among the
+    /// fields of the record, in the cell at the address `at`, of the
+    /// type `type_`, `Pointer` of the cell of the field
+    /// (`language/memory.md`, A record in a cell). Only the checker
+    /// writes one.
+    Field {
+        at: Term,
+        type_: Term,
+        field: u32,
+    },
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two types are equal (`language/theory.md`, Cast). Only
     /// the checker writes one.
@@ -1186,6 +1196,10 @@ impl<'t, U> Form<'t, U> {
                 }
             }
             Self::Projection { value, .. } => part(value, 0),
+            Self::Field { at, type_, .. } => {
+                part(at, 0);
+                part(type_, 0);
+            }
             Self::Number { type_, .. } => part(type_, 0),
             Self::Offset { type_, rest, .. } => {
                 part(type_, 0);
@@ -1298,6 +1312,7 @@ impl<'t, U> Form<'t, U> {
             Self::TupleType { binders } => Form::TupleType { binders },
             Self::Tuple { fields } => Form::Tuple { fields },
             Self::Projection { value, field } => Form::Projection { value, field },
+            Self::Field { at, type_, field } => Form::Field { at, type_, field },
             Self::Number {
                 type_,
                 negative,

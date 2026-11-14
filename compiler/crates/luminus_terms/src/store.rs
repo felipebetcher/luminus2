@@ -103,11 +103,12 @@ pub(crate) enum Tag {
     Decided = 18,
     Array = 19,
     Sized = 20,
+    Field = 21,
 }
 
 impl Tag {
     /// Every tag, by its number.
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::Variable,
         Self::Mention,
         Self::Sort,
@@ -129,6 +130,7 @@ impl Tag {
         Self::Decided,
         Self::Array,
         Self::Sized,
+        Self::Field,
     ];
 }
 
@@ -519,6 +521,11 @@ impl Store {
             Tag::Projection => Form::Projection {
                 value: term_at(0, 0),
                 field: self.extra[start + 1],
+            },
+            Tag::Field => Form::Field {
+                at: term_at(0, 0),
+                type_: term_at(1, 1),
+                field: self.extra[start + 2],
             },
             Tag::Cast => Form::Cast {
                 from: term_at(0, 0),
