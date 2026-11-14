@@ -1833,6 +1833,160 @@ each unit researches before it builds.
 
 ---
 
+## Who owns what
+
+Two units that build the same mechanism do not combine, and two units
+that rewrite the same large file at once pay for it at the rebase. This
+section says which unit owns each mechanism more than one unit stands on,
+what each unit not yet started must use, and which units may run side by
+side. A unit that needs a change to a mechanism it does not own asks the
+owner through the coordinator (`scratchpad/foundation/units.md`). Paths
+are under `compiler/crates/`. "Elab" is `luminus_elaborator/src/`,
+"kernel" is `luminus_kernel/src/rules/`.
+
+### The shared mechanisms
+
+| Mechanism | Where | Owner | Used or extended by |
+|---|---|---|---|
+| The codes, one table | `luminus_diagnostics/src/code.rs` | the coordinator (below) | every unit with a new code |
+| The table of attributes: names, places, arguments | elab `attributes.rs` | 1 (done) | 2 `budget`, 3 `polarity`, 17 `role`, 19 `property` and `reaches`, 25 `instance`, 29 `unfold_closed`, 42 `log` |
+| `not_built` (LUS9004 with its section) | elab `expression.rs` | 2 | every unit that builds a form removes its call |
+| `Limits` and the budgets of the run | kernel `run.rs` | 2 | 24 (splits), 43 (measures), 50 (options of the command) |
+| `Context` (frames), `Unknowns` (trail), `Logs` (absorb, truncate) | elab `context.rs`, `unknowns.rs`, `logs.rs` | 11 (done) | 12, 13, 15, 16, 18 (the attempt's mark), 40, 41 |
+| The table of shapes of a `type` nothing binds; `Elaborated::types` | elab `local.rs`, `elaboration.rs` (`shapes`), `names.rs` | 6 (done) | 6b, 55 (a verdict kept by shape) |
+| The C prototype and what does not cross | kernel `crossing.rs` (`Prototype::refusals`), elab `crossing.rs` (symbols) | 7 (done) | 10 (at each copy), 49 (LUS6015), 54 (symbols in the block), 59, 60 |
+| The walk of a type: decomposition, driver, memo, polarity | kernel `walk.rs` | 3 | 4 (can be built), 5 (holds a type), 19 and 20 (declared leaves), 39 (layout), 44 (`Obligations` of its thread) |
+| `needs_tag`, with its own memo | kernel `matching.rs` | 3 | 4, 38 |
+| The one reader of entries | elab `call.rs` | 8 | 16 (binders the search fills), 25 (instance binders), 40 (lambdas) |
+| `Place { root, steps }` and its three consumers | elab `places.rs` | 13 | 14, 26 (forgetting at an index), 36, 37, 38, 46 (a static root), 47 (bytes) |
+| The registry of roles: `Role`, `Elaboration::role` | elab `library.rs`, `names.rs`, `definition.rs` (`state_known`) | 17 | every unit that reads a member of the library: 18 to 21, 23, 25, 26, 31, 32, 35, 42 to 47 |
+| The printer of core terms, and `data` a test reads | `luminus_diagnostics`, kernel `writer/quote.rs` | 22 | every unit after it writes its messages through it |
+| The driver of deciders: `decide → Proved, Fails, NotMine, Waits` | elab `unify.rs` (`settle`), `decided.rs` | 18 | 19, 20, 24, 27, 30, 32, 48 |
+| The one role of a number's operation, and the one reader of numbers | `luminus_terms/src/form.rs`, kernel `reading.rs`, `arithmetic.rs`, `known.rs` | 23 | 28, 29, 30, 43 |
+| The engine over the count's log, one analysis each | kernel `count.rs` (`replay`) | 21 | 12 (what may not end), 19 (LUS4028), 40 (captures), 44 |
+| The table of instances, an operator as an instance's field | elab `operators.rs` | 25 | 26, 34, 47, 49 |
+| Moves of a token as calls through traits | elab `tokens.rs` (`halved`, `joined`, `emptied`, `thawed`) | 26 | 34, 35, 47 |
+| The search: candidates, fixed arguments, requests | elab `tokens.rs` (`read`) | 16, then 16b | 26, 33, 34, 35, 40, 41, 47 |
+| Meetings: anti-unification at the ends of a block and a `match` | elab `meetings.rs`, `paths.rs` | 15 | 41 (a loop's head), 42 (logs) |
+| Rules with conditions; contents as lemmas matched by head | kernel `computation.rs`, `rules_in_force.rs`; elab `contents.rs` | 31 | 32, 33, 34, 47, 48 |
+| Steps of an address: relation, cut, mend | elab `addresses.rs` (`Step`) | 33 | 34, 35, 38, 47 |
+| The decoder of a layout node | kernel `layout.rs`, `rep.rs`; elab `valid.rs` | 39 | 36, 48, 49, 56 |
+| The copies a program makes | a new pass (unit 10's plan names it) | 10 | 56 (lowers them) |
+| Measures: lists, then an inferred measure, the turn that waits | elab `termination.rs`, `measure.rs` | 43 | 44, 45 |
+| The runner's marks, `FixRound`, `tests/meetings/waits.txt` | `luminus_cli/tests/programs.rs` | the coordinator | every unit |
+| The records of a block and the store | `luminus_cache`, `luminus_cli` | 54 | 55, 56 |
+
+### The codes
+
+All codes are in one table, `luminus_diagnostics/src/code.rs`. A number
+is never used twice, and each code names its sections of `language/`.
+Two units took LUS2058 at once because each took "the next free number"
+on its own branch.
+
+So a number is given out by the coordinator, never taken by a unit:
+1. A unit's plan lists each new code it needs, with its rule and
+   sections.
+2. The coordinator gives each one the next number.
+3. It lands the row in `code.rs` on `main` alone, in a commit of its own,
+   before the unit uses the number.
+4. The sentence of the rule in `language/` names that number.
+
+A branch then only uses numbers that are already on `main`, so two
+branches cannot meet on one.
+
+### What each unit not yet started stands on and meets
+
+"Stands on" is what it must use and not write again. "Meets" is the units
+that change the same mechanism or the same large file:
+- elab: `expression.rs` 5,000 lines, `equality.rs`, `rows.rs`, `loops.rs`,
+  `definition.rs`, `tokens.rs`, `unify.rs`;
+- kernel: `typing.rs`, `count.rs`, `convert.rs`, `layout.rs`.
+
+Unit 17's step 2 renames `Name` to `Role` across about 790 uses in 18
+files of the elaborator. Every branch open while it lands rebases over
+that rename, so it lands alone and early.
+
+| Unit | Stands on | Meets |
+|---|---|---|
+| 22 printer | codes; `data` of a report | every unit, lightly, at its messages; 17 (the rename) |
+| 4 rule 5 | the walk (3), `needs_tag` (3) | 3 (`walk.rs`); 37, 38 (`rows.rs`); 39 (`layout.rs`) |
+| 5 marks, lowest | the walk (3) | 3; 2 (`convert.rs`) |
+| 6b two faults | the table of shapes (6) | 17 (`definition.rs`) |
+| 9 constants | `not_built` (2) | 2, 8, 13 (`expression.rs`, `literals.rs`) |
+| 10 copies | constants (9), the C prototype (7) | 39 (`layout.rs`) |
+| 12 loops | `Context`, `Logs` (11), places (13) | 13, 15, 41 (`loops.rs`); 21 (`count.rs`) |
+| 14 rest of paths | places (13) | 36, 38, 46 (`places.rs`) |
+| 15 meetings | `Context` (11) | 12, 41 (`loops.rs`); 42 (`meetings.rs`) |
+| 16 the search | `Unknowns` (11), entries (8) | 8, 18 (`unify.rs`); 16b, 26, 33 (`tokens.rs`) |
+| 16b any head | the search (16) | 26, 33, 34 (`tokens.rs`) |
+| 18 deciders | roles (17), entries (8) | 8, 16, 28, 30 (`unify.rs`); 27, 28 (`equality.rs`) |
+| 19 judgments I | the walk (3), roles, deciders (18), the engine (21) | 20 (`walk.rs`, `definition.rs`); 40 (`count.rs`) |
+| 20 judgments II | as 19 | 19, 44 |
+| 21 atomic regions | roles (17) | 12, 19, 40 (`count.rs`) |
+| 23 numbers | roles (17) | 3, 33 (`form.rs`); 17 (`state_known`); `typing.rs` |
+| 24 cases | deciders (18) | 30, 31 |
+| 25 instances | the attribute table (1), roles, numbers (23) | 26, 49 (`operators.rs`) |
+| 26 moves | instances (25), declared leaves (20), the search (16b) | 33, 34, 47 (`tokens.rs`) |
+| 27 casts | deciders (18) | 28 (`equality.rs`); 40 (`expression.rs`) |
+| 28 shared equalities | deciders, numbers (23) | 27 (`equality.rs`); 18, 30 (`unify.rs`) |
+| 29 views | numbers (23), the attribute table | 5, 52 (`convert.rs`) |
+| 30 literals at keys | numbers, cases (24) | 28 (`unify.rs`); 9 (`literals.rs`) |
+| 31 rules with conditions | roles, cases (24) | 32 (`contents.rs`) |
+| 32 `Full`, `Filled` | rules (31), deciders | 31, 48 |
+| 33 steps of an address | moves (26), rules (31) | 26, 34 (`tokens.rs`, `addresses.rs`); 23 (`form.rs`) |
+| 34 arrays | steps (33), instances (25) | 35, 47 (`tokens.rs`) |
+| 35 facts | arrays (34) | 34, 47 |
+| 36 some-types | places (13), steps (33), the layout decoder (39) | 14, 38 (`places.rs`) |
+| 37 records by branch | places (13), rule 5 (4) | 4, 38 (`rows.rs`) |
+| 38 a variant in a cell | places, steps, `needs_tag`, `Full` (32) | 36, 37 (`rows.rs`, `places.rs`) |
+| 39 niches | the walk (3), copies (10) | 4, 10, 36, 49 (`layout.rs`) |
+| 40 functions and lambdas | entries (8), the search (16b), judgments (19), the engine (21) | 27 (`expression.rs`); 19, 21 (`count.rs`) |
+| 41 loops carry types | meetings (15), the search, `Logs` (11) | 12, 15 (`loops.rs`); 42 |
+| 42 logs and the trace | meetings (15), the attribute table | 41 |
+| 43 measures | views (29), `Limits` (2) | 44, 45 (`termination.rs`) |
+| 44 waits I | the walk's property (20), measures (43), lambdas (40) | 43, 45 |
+| 45 waits II | logs (42), waits I (44) | 44 |
+| 46 static memory | places (13), roles (17) | 14 (`places.rs`) |
+| 47 bytes | moves (26), steps (33), rules (31) | 34, 35 (`tokens.rs`); 48 |
+| 48 the rest of `Valid` | the layout decoder (39), `Full` (32), bytes (47) | 47 |
+| 49 vectors | instances (25), the layout decoder (39), the C prototype (7) | 39 |
+| 50 the command | `Limits` (2), `FixRound` | none |
+| 51 the library as root | everything | everything |
+| 52 conversion | | 2 (`compare_equalities`), 5, 29 (`convert.rs`) |
+| 54, 55 the cache | the copies (10), the table of shapes (6) | each other |
+| 56 to 61 code | copies (10), the layout decoder (39), the C prototype (7), instances (25) | each the next |
+
+### What may run side by side
+
+At most six lanes. Each lane is a chain: a unit starts when the unit
+before it in its lane has landed, and when its other needs have landed,
+named in brackets. Two units in different lanes do not rewrite the same
+large file at the same time. Where they meet, it is in a few lines.
+
+1. **Types:** 3 → 4 → 5 → 37 [13] → 39 [10] → 49 [25]
+2. **Keys and faults:** 2 → 6b → 9 → 10 [4] → 14 [13] → 36 [33, 39] → 38 [32, 37]
+3. **Decisions:** 8 → 18 [16, 17] → 24 → 27 → 28 [23] → 30 → 31 → 32 → 50
+4. **Paths and loops:** 13 → 12 → 15 → 40 [16b, 19, 21] → 41 [28] → 42
+5. **Roles:** 17 → 23 [3] → 21 [12] → 19 [18] → 20 → 25 → 29 → 43 → 44 [40] → 45 [42] → 46
+6. **Printer and search:** 22 → 16 [8] → 16b → 26 [20, 25] → 33 [31] → 34 → 35 → 47 → 48 [32]
+
+Then 51 alone. Then the cache (54, 55), and then code (56 to 61), one
+after the other, as the user ordered.
+
+These must not run side by side, whatever the lanes say:
+- 8, 16 and 18, all in `unify.rs`. That is why 18 waits for 16.
+- 12, 15 and 41, all in `loops.rs`.
+- 16, 16b, 26, 33, 34, 35 and 47, all in `tokens.rs`.
+- 12, 19, 21 and 40, all in `count.rs`. 21's engine comes before 19 and
+  40 extend it. 16 moves the search's support out of `count.rs` (`s1`,
+  smaller points), a few hundred lines that 12 must not be rewriting at
+  the same time.
+- 4, 10, 36 and 39, all in `layout.rs`. That is why 10 waits for 4.
+- 17's rename and anything that adds many uses of `Name`. Those wait for
+  it or are written against `Role`.
+
+Today 2, 3, 8, 13 and 17 run. The sixth lane takes 22 now.
+
 ## 2. Rows that fit no unit, or that need a word
 
 Every row of the maps is placed. Four groups need a word.
