@@ -84,3 +84,14 @@ nothing_on_a_ghost = function (n: ghost Natural) {
         .Successor(m) { }
     };
 };
+
+// A part that writes a local around it is the value of a name of what it
+// writes: a `match` there on a value out of the program runs.
+Spot = free type { (x: u64, y: u64) };
+moved_on_ghost = function (spot: Spot, flag: Bool) -> Spot {
+    match flag { //~ ERROR LUS4003
+        .Yes { mutable spot = .(x = 1, y = spot.y); }
+        .No { }
+    };
+    spot
+};

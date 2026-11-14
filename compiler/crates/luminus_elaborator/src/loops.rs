@@ -1677,7 +1677,7 @@ pub(crate) fn writing_part<'s>(
     check: &mut Ck<'s>,
     node: Node,
     expected: Option<Expected<Unknown>>,
-    walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>>,
+    walk: impl FnOnce(&mut Ck<'s>, Expected<Unknown>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<Option<Typed<Unknown>>> {
     if ends_of(check, expected).is_some() || check.run().body == Some(node) {
         return Ok(None);
@@ -1717,9 +1717,17 @@ pub(crate) fn writing_part<'s>(
         .copied()
         .filter(|name| matches!(local_of(check, name), Some((Value::Local(local), _)) if check.is_constant(local)))
         .collect();
-    let walked = walk(check, asked);
+    // The part is bound in front of the statement, as the value of a
+    // name of its tuple: it is walked apart, as that value, and stands
+    // where the statement in front takes it.
+    let walked = check.walked_apart(|check| {
+        check
+            .given_to_name(asked.type_(), |check| walk(check, asked))
+            .map_err(Stop::from)
+            .and_then(|walked| walked)
+    });
     check.run_mut().ends.pop();
-    let walked = walked?;
+    let walked = walked?.part();
     let opened = opened(check, node, &subject, walked, &written, &[])?;
     for name in constants {
         let Some((Value::Local(local), _)) = local_of(check, name) else {

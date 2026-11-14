@@ -1576,6 +1576,25 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// Walks a part given to a name of `type_`: where a driver binds the
+    /// part in front of the statement in work, it stands as the value of
+    /// that statement does (`Check::bind_type`), whatever position the
+    /// statement in work stands in. O(1) beside the walk.
+    ///
+    /// # Errors
+    ///
+    /// What the class of the type refuses.
+    pub fn given_to_name<T>(
+        &mut self,
+        type_: Value<R::Unknown>,
+        walk: impl FnOnce(&mut Self) -> T,
+    ) -> Result<T, Wrong> {
+        self.enter_held(type_, None, crate::rules::count::Given::Name)?;
+        let walked = walk(self);
+        self.leave();
+        Ok(walked)
+    }
+
     /// Marks where a part stands that is walked later. O(1).
     pub fn later(&mut self) -> Later<R::Unknown, R::Place> {
         let splice = (self.count.erased == 0).then(|| {
