@@ -301,28 +301,32 @@ are named in any order ([Modules and visibility](#modules-and-visibility)).
 **Written and implicit.** A binder is **implicit** if and only if its
 declaration writes a default: `= _`, found by the checker at each call that
 leaves it out, or `= e`, which the call then gets. Every other binder is
-**written**. An entry is given by name, `name = e`, or by position. The
-entries are read the same way at every callee, and for a call, a
-constructor, a tuple value and a pattern alike. The entries by name are read
-first, in any order. Every other entry is by position, a bare name too: the
-entries by position fill the written binders that no entry gave, in the
-order of the declaration. An implicit binder is left out, or given by name,
-before or after the written ones.
+**written**.
 
-**A name in the place of another.** An entry by position that is a bare name
-of a binder of the callee, written or implicit, other than the one it fills
-is LUS2058. Read by position it would say one thing and read by name
-another, and where the two binders have one type both type. With
-`join: function (a: M, b: M) -> M`, `join(b, a)` is LUS2058, and the program
-writes what it means: `join(a = b, b = a)` for the swap, or `join(a, b)`. A
-bare name that is the binder it fills, `nth(items, index, in_bounds)`, or
-that names no binder of the callee, `join(x, y)`, is read by position with
-no error. The error writes both readings, and has no fix, since only the
-program knows which it meant.
+**One order.** The entries of a call, a constructor, a tuple value and a
+pattern stand in the order of the declaration, at every callee: an entry
+for a binder declared later never stands before one for a binder declared
+earlier, and a name never moves an entry. An entry is read by its place: the
+entries fill the written binders in order, and an implicit binder is left
+out or given by name, `name = e`, at its place among them. An entry that
+stands before one declared earlier is LUS2058, whose fix puts the entries in
+order.
+
+**Names at a callee that runs.** At a counted callee each written binder is
+given under its name: `name = e`, or the bare `name` where the value is a
+variable of that name. An entry with no name there is LUS2059. Its fix
+writes the name of the binder its place fills, `minimum(a = x, b = y)` for
+`minimum(x, y)`, except where the entry is the bare name of another binder
+of the callee: `read(access, at)` against `(at, access)` would read `at =
+access`, and only the program knows what it meant, so that error has no
+fix. At an erased callee a written binder is read by its place, and may be
+given under its name too, in its place: `join(b, a)` is `join(a = b, b = a)`,
+and `Less(b, a)` the order the other way.
 
 A written binder that runs is never left out, and an entry given twice is
 an error (LUS2055). A written binder that does not run may be left out, and
-is then found as a `= _` one is. Entries run in the order written. A
+is then found as a `= _` one is. Entries run in the order written, which is
+the order of the declaration. A
 constructor or tuple of one entry may write `(name)`, which names the field
 `name` ([Tuple types](#tuple-types)), and a constructor whose entries are all
 left out may be written bare, `.Yes`, or `.()` where it has no name. A
@@ -344,8 +348,15 @@ public get = function (
 ) -> (got: T, same: got == nth(held.items, index, in_bounds) = _, read = _) { ... };
 
 (got = found, same = found_eq) = array_list.get(vector, index = mid);
-nth(items, index, in_bounds)            // by position, each name the binder it fills
-ArrayList(items, A = mine)              // A is implicit: by name
+nth(items, index, in_bounds)            // an erased callee: by place
+ArrayList(items, A = mine)              // a former, erased: A is implicit, by name at its place
+.Some(value = x)                        // a constructor of a type that runs: under its name
+```
+
+`array_list.get(index = mid, vector)` is LUS2058, and `minimum(x, y)` at a
+function that runs LUS2059.
+
+```
 ```
 
 A call reads the roles of the type it goes through: a function given to a
@@ -731,8 +742,9 @@ erased.
 
 **Lambdas.** A lambda takes its type, and whether it has a value, from context.
 Its parameter list is positional: each entry is a name or a pattern, and the
-lambda names its binders as it likes, but a name that is another binder of
-its type is LUS2058, as in a pattern ([Application](#application)). A pattern is a binding by a pattern at
+lambda names its binders as it likes, in the order of its type, whatever
+kind of function it is: its list declares new names and gives none. An
+implicit binder it needs is named at its place. A pattern is a binding by a pattern at
 the head of the body ([Blocks](#blocks)): one that a value of the binder's type
 may not fit is LUS2014. A call through a function value writes the names of
 its type there.
@@ -997,12 +1009,14 @@ that falls through meet there. A `match` adds to that rule:
   branches after `else` of a binding with exits. A branch that ends in a call
   of a loop does not fall through: it owes what that call owes.
 
-**Patterns.** The entries of a pattern are read as the entries of a call
-([Application](#application)): by name, then by position, and a bare name
-that is a field other than the one its place takes is LUS2058:
-`.(second, first)` against `(first, second)` is written
-`.(first = second, second = first)`. An implicit field is left out or given by name, and
-`name = _` leaves a field out. `(name)` alone binds the field of that name,
+**Patterns.** The entries of a pattern are read as the entries of a call to
+its constructor ([Application](#application)): in the order of the fields,
+each by its place. Of a type that runs each field stands under its name,
+`name = pattern` or the bare `name` that binds a variable of that name:
+`.Some(value = x)` or `.Some(value)`, and `.Some(x)` is LUS2059. Of an erased
+type a field is read by its place, `.Prepend(head, tail)`, and may be named
+in its place. A field left out is skipped, in order. An implicit field is
+left out or given by name, and `name = _` leaves a field out. `(name)` alone binds the field of that name,
 whatever its class. An entry that names no field is LUS2009, and a name one
 pattern binds twice is LUS1007.
 
@@ -1431,7 +1445,8 @@ part = part))`. A bare entry stands only in a result
   never needs a tag. A mark at the head of a binder's type holds it at another
   class ([Where marks are written](theory.md#where-marks-are-written)): `made:
   tracked (at: Pointer(T), access: Access(at, .Uninitialized))`.
-- **Values and patterns** take their entries as a call does
+- **Values and patterns** take their entries as a call does, in the order of
+  the fields, under their names where the tuple type is not `ghost`
   ([Application](#application)), and a pattern takes the fields as
   [`match`](#match) says; `_` ignores a field. A tuple value takes its type
   from the expected type where there is one, and a block with no value where
