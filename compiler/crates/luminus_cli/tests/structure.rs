@@ -404,6 +404,11 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
+                "luminus_elaborator/src/tokens.rs free found",
+                "a fit tried and given up: whether an access at the address asked is the token \
+                 asked, its content and part the unknowns the fit solves",
+            ),
+            (
                 "luminus_elaborator/src/judgment.rs free bound_at",
                 "a fit tried and given up: whether a fact of function type bounds the depth \
                  of a part, its binders the unknowns the fit solves",

@@ -340,6 +340,13 @@ pub(crate) fn drain(check: &mut Ck<'_>) -> Elab<()> {
 /// what each solution wakes.
 pub(crate) fn settle_statement(check: &mut Ck<'_>, since: Since) -> Elab<()> {
     drain(check)?;
+    // The search for tokens comes before the stages that read what a
+    // token fixes, as the content a read asks `Full` of.
+    let mut next = since.unknowns;
+    while let Some(&index) = check.run().unsettled.get(next) {
+        next += 1;
+        settle_token(check, index as usize)?;
+    }
     let mut next = since.unknowns;
     while let Some(&index) = check.run().unsettled.get(next) {
         next += 1;
@@ -383,6 +390,34 @@ impl Since {
         unknowns: 0,
         walks: 0,
     };
+}
+
+/// Fills an unknown of a token that is still open, where the search
+/// finds it (`tokens.rs`).
+fn settle_token(check: &mut Ck<'_>, index: usize) -> Elab<()> {
+    let entry = &check.run().unknowns[index];
+    let Role::Token { later, .. } = entry.role.clone() else {
+        return Ok(());
+    };
+    if entry.dead || check.run().writer.solution(entry.unknown).is_some() {
+        return Ok(());
+    }
+    let (unknown, type_, at, refined) = (
+        entry.unknown,
+        entry.type_.ok_or(luminus_kernel::Wrong::Malformed)?,
+        entry.place.at,
+        entry.refined,
+    );
+    let from = stand_under(check, refined);
+    let found = in_own_scope(check, unknown, |check, _| {
+        crate::tokens::found(check, unknown, type_)
+    });
+    stand_under(check, from);
+    if let Some(local) = found.map_err(|stop| blame(check, stop, at))? {
+        check.found_at(&later, local);
+        drain(check)?;
+    }
+    Ok(())
 }
 
 /// Fills one unknown that is still open, where a stage answers for it.
@@ -485,7 +520,7 @@ fn settle(check: &mut Ck<'_>, index: usize, at_last: bool) -> Elab<()> {
         }
     }
     let (owed, code) = match role {
-        Role::Token { name } => {
+        Role::Token { name, .. } => {
             return Err(check.run_mut().error(
                 Code::CompilerFault,
                 at,
@@ -1023,10 +1058,10 @@ pub(crate) fn finish(check: &mut Ck<'_>, first: usize) -> Elab<()> {
         Role::Binder {
             name: Some(name), ..
         }
-        | Role::Token { name: Some(name) } => {
-            Message::new("cannot infer `{name}`; write `{name} = ...`")
-                .with("name", Named::Text(name.clone()))
-        }
+        | Role::Token {
+            name: Some(name), ..
+        } => Message::new("cannot infer `{name}`; write `{name} = ...`")
+            .with("name", Named::Text(name.clone())),
         Role::Kind => Message::new(
             "nothing fixes whether this function runs: write the type its result is left to be",
         ),

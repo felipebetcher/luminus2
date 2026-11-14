@@ -26,6 +26,7 @@ mod resolve;
 mod rows;
 mod some;
 mod termination;
+mod tokens;
 mod unify;
 mod usage;
 mod walk;

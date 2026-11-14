@@ -1493,6 +1493,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
+    /// A token whoever searches found for a binder a call left out,
+    /// where `later` marked the binder: the token is used there, as a
+    /// part written there would use it. O(1).
+    pub fn found_at(&mut self, later: &Later<R::Unknown, R::Place>, local: Local<R::Unknown>) {
+        self.resume(later, (), |check, ()| {
+            check.mention_local(local);
+        });
+    }
+
     /// Walks a part where `later` marked it: the events of the walk are
     /// replayed there, and the walk stands as the part stood. The answer
     /// is that of the walk, and whether a call that is no term was typed

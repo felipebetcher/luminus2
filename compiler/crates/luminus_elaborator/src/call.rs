@@ -203,7 +203,10 @@ fn left_out(
         DefaultShape::Written | DefaultShape::Found => None,
     };
     let role = match held {
-        Ok(Held::Tracked) => Role::Token { name },
+        Ok(Held::Tracked) => Role::Token {
+            name,
+            later: check.later(),
+        },
         Ok(Held::Free | Held::Linear) if sign.asked == Asked::Written => {
             return Err(check.run_mut().error(
                 Code::WrongNumberOfArguments,
@@ -272,7 +275,10 @@ pub(crate) fn hole(
     };
     let role = match held {
         Ok(Held::Ghost) => Role::Hole { owed: None },
-        Ok(Held::Tracked) => Role::Token { name: None },
+        Ok(Held::Tracked) => Role::Token {
+            name: None,
+            later: check.later(),
+        },
         Ok(Held::Free | Held::Linear) => {
             return Err(check.run_mut().error(
                 Code::HoleInRuntimePosition,

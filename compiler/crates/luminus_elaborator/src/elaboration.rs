@@ -227,8 +227,12 @@ pub(crate) enum Role {
         owed: Option<(Option<Class>, Value<Unknown>)>,
     },
     /// A token a call leaves out, or a `_` given to one: no comparison
-    /// solves it, and the search fills it.
-    Token { name: Option<String> },
+    /// solves it, and the search fills it. `later` is where it stands,
+    /// where the token found is used.
+    Token {
+        name: Option<String>,
+        later: luminus_kernel::Later<Unknown, Option<Place>>,
+    },
     /// One the checker made on the way: the type of a `_`, an unknown of
     /// a shallower scope that another was solved to, a type that is
     /// written later.

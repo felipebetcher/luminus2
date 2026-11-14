@@ -37,15 +37,17 @@ open = function (T: free Type, at: Pointer(T), value: ghost T, held: Access(at, 
 };
 
 // `p.dereference` is a read, and `mutable p.dereference = e;` a write: each
-// leaves out the access, which the search for tokens finds.
+// leaves out the access, which the search for tokens finds in scope at its
+// address. What the call gives back comes into scope with no name: here
+// nothing gives it back (the search finds it at an exit in phase 24).
 deref = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> u64 {
-    at.dereference //~ ERROR LUS9003
+    at.dereference //~ ERROR LUS4001
 };
 address = function (at: Pointer(u64)) -> Pointer(u64) { at.dereference.pointer };
 erased = function (at: Pointer(u64)) -> ghost Type { Equal(at.dereference, 1) }; //~ ERROR LUS2011
 not_an_address = function (count: u64) -> u64 { count.dereference }; //~ ERROR LUS2011
 set = function (at: Pointer(u64), held: Access(at, .Uninitialized)) {
-    mutable at.dereference = 3; //~ ERROR LUS9003
+    mutable at.dereference = 3; //~ ERROR LUS4001
 };
 
 // `.pointer` names the address of a place: a value that is none has no
