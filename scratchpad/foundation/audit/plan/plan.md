@@ -286,7 +286,7 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 - **Needs.** Unit 3.
 - **Size.** M, about 2,000 lines.
 
-#### 6. Names and definitions
+#### 6. Names and definitions (done)
 
 - **Subject.** What a name refers to, and what a definition may be:
   - labels;
