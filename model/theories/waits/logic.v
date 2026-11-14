@@ -176,4 +176,73 @@ Section logic.
       iFrame "Hw". iModIntro. iSplitL; [|done].
       iApply ("IH" with "[] H"). iPureIntro. by eapply plain_step_plain.
   Qed.
+
+  (** * The ghost operations *)
+
+  Lemma proph_step_ghost g cs el 𝓥 ρ κ e' ρ' efs :
+    nopro_lang.proph_step (mkExpr (Ghost g cs el) 𝓥) ρ κ e' ρ' efs → False.
+  Proof.
+    inversion 1; subst.
+    match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
+      match goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end.
+  Qed.
+
+  Lemma thread_lookup c obs t th :
+    waits_interp c obs -∗ thread_is t th -∗ ⌜config_threads c !! t = Some th⌝.
+  Proof.
+    iIntros "(Hth & _) Ht". iDestruct (ghost_map_lookup with "Hth Ht") as %Hlk.
+    by rewrite lookup_map_seq_0 in Hlk.
+  Qed.
+
+  (** The interpretation after the frames of [t] are replaced. *)
+  Lemma thread_update c obs t th th' :
+    waits_interp c obs -∗ thread_is t th ==∗
+    waits_interp (replace c t th') obs ∗ thread_is t th'.
+  Proof.
+    iIntros "Hw Ht". iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iDestruct "Hw" as "(Hth & $ & Hs & $ & $)".
+    iMod (ghost_map_update th' with "Hth Ht") as "[Hth $]".
+    rewrite /replace /status_map /=. iFrame "Hs".
+    rewrite map_seq_insert; [|by eapply lookup_lt_Some]. done.
+  Qed.
+
+  Lemma waits_to_val t v 𝓥 :
+    @language.to_val waits_lang (WExpr t (mkExpr (of_val v) 𝓥)) = Some (WVal t (mkVal v 𝓥)).
+  Proof.
+    change (@language.to_val waits_lang) with wto_val.
+    rewrite /wto_val /nopro_lang.to_val /=. by rewrite to_of_val.
+  Qed.
+
+  (** The interpretation of the memory after a ghost step, which leaves the
+      memory as it is. *)
+  Lemma step_interp E ρ ns κs nt :
+    state_interp (Λ := nopro_lang) ρ ns ([] ++ κs) nt ={E}=∗
+    state_interp (Λ := nopro_lang) ρ (S ns) κs nt.
+  Proof.
+    iIntros "Hσ". iMod (fupd_mask_subseteq ∅) as "Hclose"; [set_solver|].
+    iMod (state_interp_mono (Λ := nopro_lang) with "Hσ") as "$". by iMod "Hclose".
+  Qed.
+
+  Lemma wp_return s E t 𝓥 f fs owed v Φ :
+    (fs = [] → owed = []) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    ▷ (thread_is t (Thread fs owed) -∗ Φ (WVal t (mkVal v 𝓥))) -∗
+    WP (WExpr t (mkExpr (Ghost GhostReturn [] [of_val v]) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hend) "Ht HΦ".
+    iApply wp_lift_atomic_base_step_no_fork; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iModIntro. iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply return_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    match goal with H : config_threads c !! t = Some _ |- _ =>
+      rewrite Hlk in H; injection H as <- <- <- end.
+    iMod (thread_update _ _ _ _ (Thread fs owed) with "Hw Ht") as "[Hw Ht]".
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro. iSplit; [done|]. iFrame "Hσ Hw".
+    repeat match goal with H : of_val _ = of_val _ |- _ => apply (inj of_val) in H; subst end.
+    rewrite waits_to_val. by iApply "HΦ".
+  Qed.
 End logic.

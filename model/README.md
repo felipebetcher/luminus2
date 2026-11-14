@@ -137,6 +137,13 @@ carries that system as its ghost state.
   read the signal unset when it was. So once a signal is set, waits on it
   stop, and the theorem assumes no visibility of stores.
 
+- `waits_end` of `waits/adequacy.v`: a program proved in the logic of
+  `waits/logic.v`, from one thread with its frame and ending with no frame,
+  has no fair run that is infinite. `waits_safe` gives what
+  `machine_no_fair_infinite_run` asks: the program is safe, and a thread
+  that has ended has no frame left. A proof in gpfsl of plain code, code
+  with no ghost operation, is a proof in that logic (`wp_plain`).
+
 The ghost operations are an expression of the machine, `Ghost` of `lang.v`,
 because the run of the system has to be read off a run of the machine with
 no choice left. A refinement carried by the weakest precondition, as Trillium
@@ -167,10 +174,11 @@ Ranks and levels are lists of naturals that the program computes.
 
 - Liveness of the machine of `lang.v`: that a loop of a program ends, that a
   wait comes back. A wait on another agent is no step of the machine. What
-  stands between it and `machine_no_fair_infinite_run` is not proved: that a
-  run of a program of `lang.v` is a run of `waits/machine.v` with its ghost
-  operations taken out, and that a program proved in a logic of the ghost
-  state is safe on `waits/machine.v` and ends each thread with no frame left.
+  stands between it and `waits_end` is not proved: that a run of a program
+  of `lang.v` is a run of `waits/machine.v` with its ghost operations taken
+  out. The logic of `waits/logic.v` is that of the machine's base steps, with
+  views written out; it has the rule of the ghost return, and not yet those
+  of the other ghost operations.
   An observation must read the flag of an unset signal only while it is
   unset, which a load at `.Sequential` gives; a load at `.Acquire` may read a
   stale value, and gives it only where stores become visible.
