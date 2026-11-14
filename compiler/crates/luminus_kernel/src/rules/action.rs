@@ -439,91 +439,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(false)
     }
 
-    /// Whether a value of a type may hold a code address: the type is a
-    /// function type that runs, or a tuple type or a `type` with a field
-    /// of such a type, after substitution. A type that is not known holds
-    /// none: the call that gives it a function is itself no term where
-    /// the function is not known. A `type` met again inside itself adds
-    /// nothing at arguments that convert, and counts as holding one at
-    /// others. O(the fields), once for each type value.
+    /// Whether a value of a type may hold a code address: the property of
+    /// the walk of a type (`walk.rs`, `HoldsCode`).
     pub(crate) fn holds_code(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
-        let type_ = self.weak_head(type_)?;
-        let floor = self.state.region.class_floor().1;
-        if self.state.shortcuts.kept
-            && let Some(known) = self.state.region.codes.get_since(type_, floor)
-        {
-            return Ok(known);
-        }
-        let depth = self.codes_inside.len();
-        let holds = self.nested(|check| check.holds_code_head(type_))?;
-        self.codes_inside.truncate(depth);
-        if depth == 0 {
-            self.state.region.codes.insert_since(type_, holds, floor);
-        }
-        Ok(holds)
-    }
-
-    fn holds_code_head(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
-        match type_ {
-            Value::FunctionType(closure) => {
-                let node = self.state.region.closures[closure.0];
-                Ok(self.kind_read(node)? == Kind::Runs)
-            }
-            Value::TupleType(closure) => {
-                let telescope = self.telescope_of(closure)?;
-                self.fields_hold_code(telescope)
-            }
-            Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
-                let Some(Declaration::Former { parameters, .. }) =
-                    self.state.declaration(&self.run, node.global(), Part::Kind)
-                else {
-                    return Ok(false);
-                };
-                for at in 0..self.codes_inside.len() {
-                    let crate::rules::class::Inside::Former(global, arguments) =
-                        self.codes_inside[at]
-                    else {
-                        continue;
-                    };
-                    if self.state.same_global(global, node.global()) {
-                        return Ok(!self.same_arguments(arguments, node.arguments, parameters)?);
-                    }
-                }
-                self.codes_inside.push(crate::rules::class::Inside::Former(
-                    node.global(),
-                    node.arguments,
-                ));
-                // The fields of each constructor at the parameters of the
-                // type; its indices are no binder of a constructor.
-                let constructors = self.state.constructor_mentions(&self.run, node.mention);
-                for constructor in constructors {
-                    if let (Some(telescope), _) = self.fields_of(node, constructor)?
-                        && self.fields_hold_code(telescope)?
-                    {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
-            _ => Ok(false),
-        }
-    }
-
-    fn fields_hold_code(
-        &mut self,
-        mut telescope: crate::rules::typing::Telescope,
-    ) -> Rule<'s, bool, R> {
-        while telescope.given() < telescope.count() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let field = self.parameter(&telescope)?;
-            if mark != Some(luminus_terms::Class::Ghost) && self.holds_code(field)? {
-                return Ok(true);
-            }
-            let variable = self.state.region.local(field);
-            self.give(&mut telescope, variable)?;
-        }
-        Ok(false)
+        self.walk(&mut crate::rules::walk::HoldsCode, type_)
     }
 
     /// The binders that the type of a function calls through: a later

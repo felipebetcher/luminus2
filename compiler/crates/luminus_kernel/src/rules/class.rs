@@ -84,11 +84,9 @@
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use crate::rules::check::Check;
-use crate::rules::evaluate::Arm;
 use crate::rules::run::{Conversion, Part, Refusal, Run, Wrong};
-use crate::rules::value::{
-    Arguments, ClosureNode, Elimination, Global, Head, Holding, Local, Origin, RigidNode, Value,
-};
+use crate::rules::value::{Arguments, Global, Head, Holding, Local, Origin, RigidNode, Value};
+use crate::rules::walk::{Asked, Kept, Part as WalkPart, Property, Shape};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -281,13 +279,6 @@ impl Held {
     }
 }
 
-/// A type whose class is being found.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Inside {
-    Former(Global, Option<Arguments>),
-    Match(ClosureNode),
-}
-
 type Rule<'s, T, R> = Result<T, Refusal<<R as Run<'s>>::Unknown>>;
 
 /// An answer that read a class, and whether it is final: one that read a
@@ -320,102 +311,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// kind that is the least so far. What is read around it is told
     /// nothing of it.
     pub fn answered<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> Answered<T> {
-        let before = std::mem::replace(&mut self.class_unwhole, false);
+        let before = std::mem::replace(&mut self.walking.unwhole, false);
         let value = walk(self);
-        if std::mem::replace(&mut self.class_unwhole, before) {
+        if std::mem::replace(&mut self.walking.unwhole, before) {
             Answered::NotFinal(value)
         } else {
             Answered::Final(value)
         }
     }
 
-    /// The class of a type.
+    /// The class of a type: the property of the walk of a type
+    /// (`walk.rs`, `ClassOf`).
     ///
     /// # Errors
     ///
     /// The unknown the type waits on, `NotAType` for what is no type, and
     /// the bound of the check.
     pub fn class_of(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
-        let type_ = self.weak_head(type_)?;
-        // A class found before a variable was defined may be less than
-        // the type has under the definition.
-        let floor = self.state.region.class_floor().0;
-        if self.state.shortcuts.kept
-            && let Some(known) = self.state.region.classes.get_since(type_, floor)
-        {
-            return Ok(known);
-        }
-        let depth = self.classes_inside.len();
-        let found = self.answered(|check| check.nested(|check| check.class_of_head(type_)));
-        // A class that is not final makes what read it not final.
-        let final_ = found.is_final();
-        self.class_unwhole |= !final_;
-        let class = found.value()?;
-        if final_ && self.class_met_again >= depth {
-            self.state.region.classes.insert_since(type_, class, floor);
-        }
-        Ok(class)
-    }
-
-    fn class_of_head(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
-        match type_ {
-            Value::Sort(..) => Ok(TypeClass::GHOST),
-            Value::FunctionType(closure) => {
-                let node = self.state.region.closures[closure.0];
-                let class = kind_class(self.kind_of_class(node)?);
-                // A function type to a proposition is a proposition.
-                let mut telescope = self.telescope_of(closure)?;
-                while telescope.given() < telescope.count() {
-                    self.bind(&mut telescope)?;
-                }
-                let result = self.result(&telescope)?;
-                let proposition = match self.known_proposition(result) {
-                    Ok(proposition) => proposition,
-                    Err(Refusal::Stuck(_)) => false,
-                    Err(wrong) => return Err(wrong),
-                };
-                Ok(TypeClass {
-                    proposition,
-                    ..class
-                })
-            }
-            // A row type is a function type to an equality.
-            Value::Over(_) => Ok(TypeClass {
-                proposition: true,
-                ..TypeClass::GHOST
-            }),
-            Value::TupleType(closure) => {
-                let telescope = self.telescope_of(closure)?;
-                let start = TypeClass {
-                    proposition: true,
-                    ..TypeClass::GHOST
-                };
-                self.fields_class(telescope, start)
-            }
-            Value::Rigid(rigid) => {
-                let node = self.state.region.rigids[rigid.0];
-                if let Some(class) = self.array_class(node)? {
-                    return Ok(class);
-                }
-                match self.stated_class(node)? {
-                    Some(class) => Ok(TypeClass {
-                        token: class == Class::Tracked && self.is_token_former(node.global())?,
-                        ..TypeClass::stated(class)
-                    }),
-                    None => self.class_by_fields(node),
-                }
-            }
-            Value::Neutral(neutral)
-                if matches!(
-                    self.state.region.neutrals[neutral.0].elimination,
-                    Some(Elimination::Match(_))
-                ) =>
-            {
-                self.match_class(type_)
-            }
-            Value::Local(_) | Value::Neutral(_) => self.selected_class(type_),
-            other => Err(self.refuse(other, Wrong::NotAType)),
-        }
+        self.walk(&mut ClassOf, type_)
     }
 
     /// The class of an `Array(T, n)`, which is that of `T`, and `free` at
@@ -531,215 +444,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
     }
 
-    /// The class the fields of a `type` give it, at its arguments.
+    /// The class the fields of a `type` give it, at its arguments,
+    /// whatever class it states.
     fn class_by_fields(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
-        let own = self.state.own(node.global());
-        let Some(Declaration::Former { parameters, .. }) =
-            self.state.declaration(&self.run, node.global(), Part::Kind)
-        else {
-            // A declared type that writes bare `Type` is refused where it
-            // is declared; until then nothing is known of it. A `type`
-            // declared ahead has its class with its constructors.
-            self.class_unwhole |= own;
-            return Ok(if own && self.class_least {
-                TypeClass::GHOST
-            } else {
-                TypeClass::selected(None)
-            });
-        };
-        // The constructors so far give a class that the later ones may
-        // raise.
-        self.class_unwhole |= own && !self.run.former_whole(node.global().member);
-        for at in 0..self.classes_inside.len() {
-            let Inside::Former(global, arguments) = self.classes_inside[at] else {
-                continue;
-            };
-            // The fields of a `type` see its parameters and no index.
-            if self.state.same_global(global, node.global())
-                && self.same_instance(arguments, node.arguments, parameters)?
-            {
-                self.class_met_again = self.class_met_again.min(at);
-                return Ok(TypeClass::GHOST);
-            }
-        }
-        let depth = self.classes_inside.len();
-        self.classes_inside
-            .push(Inside::Former(node.global(), node.arguments));
-        let class = self.constructors_class(node);
-        self.classes_inside.truncate(depth);
-        if self.class_met_again >= depth {
-            self.class_met_again = usize::MAX;
-        }
-        class
-    }
-
-    fn constructors_class(&mut self, node: RigidNode) -> Rule<'s, TypeClass, R> {
-        let constructors = self.state.constructor_mentions(&self.run, node.mention);
-        let mut class = TypeClass::GHOST;
-        for &constructor in &constructors {
-            if let (Some(telescope), _) = self.fields_of(node, constructor)? {
-                class = self.fields_class(telescope, class)?;
-            }
-        }
-        if self.needs_tag(node.global())? {
-            class.in_program = class.in_program.max(class.used_once);
-        }
-        Ok(class)
-    }
-
-    /// Joins to a class the fields a telescope has left, each under a new
-    /// variable for those before it.
-    fn fields_class(
-        &mut self,
-        mut telescope: crate::rules::typing::Telescope,
-        mut class: TypeClass,
-    ) -> Rule<'s, TypeClass, R> {
-        while telescope.given() < telescope.count() {
-            let mark = self.next_binder(&telescope)?.mark;
-            let field = self.parameter(&telescope)?;
-            // A field held `tracked` reads a `ghost type` by its fields,
-            // as a binder held so does (`held`).
-            let read = if mark == Some(Class::Tracked) {
-                self.class_under_tracked(field)?
-            } else {
-                self.class_of(field)?
-            };
-            class = class.join(read.marked(mark));
-            let variable = self.state.region.local(field);
-            self.give(&mut telescope, variable)?;
-        }
-        Ok(class)
-    }
-
-    /// Whether two runs of arguments of one `type` give its fields one
-    /// class: at each of the first `count`, the two convert, or are two
-    /// types of one class whose answers are all known and final (the
-    /// head of this module).
-    fn same_instance(
-        &mut self,
-        left: Option<Arguments>,
-        right: Option<Arguments>,
-        count: u32,
-    ) -> Rule<'s, bool, R> {
-        let (left, right) = (
-            left.unwrap_or(Arguments::NONE),
-            right.unwrap_or(Arguments::NONE),
-        );
-        if left.count.min(count) != right.count.min(count) {
-            return Ok(false);
-        }
-        // A mention whose arguments are each a part of those above it
-        // came from those arguments, not from the fields of the `type`:
-        // it is expanded, and it ends, since each is smaller.
-        let mut within = true;
-        for position in 0..left.count.min(count) {
-            let above = self.state.region.value(left.start + position);
-            let below = self.state.region.value(right.start + position);
-            let (above, below) = (
-                above.ok_or(Wrong::Malformed)?,
-                below.ok_or(Wrong::Malformed)?,
-            );
-            if !self.occurs_within(below, above)? {
-                within = false;
-                break;
-            }
-        }
-        if within {
-            let mut equal = true;
-            for position in 0..left.count.min(count) {
-                let above = self.state.region.value(left.start + position);
-                let below = self.state.region.value(right.start + position);
-                let (above, below) = (
-                    above.ok_or(Wrong::Malformed)?,
-                    below.ok_or(Wrong::Malformed)?,
-                );
-                if self.convert(above, below)? != Conversion::Equal {
-                    equal = false;
-                    break;
-                }
-            }
-            return Ok(equal);
-        }
-        for position in 0..left.count.min(count) {
-            let one = self.state.region.value(left.start + position);
-            let other = self.state.region.value(right.start + position);
-            let (one, other) = (one.ok_or(Wrong::Malformed)?, other.ok_or(Wrong::Malformed)?);
-            if self.convert(one, other)? == Conversion::Equal {
-                continue;
-            }
-            if self.class_of_argument {
-                return Ok(false);
-            }
-            let (Some(one), Some(other)) = (self.final_class(one)?, self.final_class(other)?)
-            else {
-                return Ok(false);
-            };
-            if one != other {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Whether `part` converts with `whole` or with a type inside it: an
-    /// argument of a former, or the type of a field of a tuple type, at
-    /// any depth. O(the nodes of `whole`, each a conversion), on a stack
-    /// of its own.
-    fn occurs_within(
-        &mut self,
-        part: Value<R::Unknown>,
-        whole: Value<R::Unknown>,
-    ) -> Rule<'s, bool, R> {
-        let mut work = vec![whole];
-        while let Some(at) = work.pop() {
-            self.state.step()?;
-            if self.convert(part, at)? == Conversion::Equal {
-                return Ok(true);
-            }
-            match self.weak_head(at)? {
-                Value::Rigid(rigid) => {
-                    let given = self.state.region.rigids[rigid.0]
-                        .arguments
-                        .unwrap_or(Arguments::NONE);
-                    for position in 0..given.count {
-                        let argument = self.state.region.value(given.start + position);
-                        work.push(argument.ok_or(Wrong::Malformed)?);
-                    }
-                }
-                Value::TupleType(closure) => {
-                    let mut telescope = self.telescope_of(closure)?;
-                    while telescope.given() < telescope.count() {
-                        work.push(self.parameter(&telescope)?);
-                        self.bind(&mut telescope)?;
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(false)
-    }
-
-    /// The class of an argument where it is a type whose class has every
-    /// answer known and rests on no type that is still being found; none
-    /// otherwise.
-    fn final_class(&mut self, argument: Value<R::Unknown>) -> Rule<'s, Option<TypeClass>, R> {
-        let met = std::mem::replace(&mut self.class_met_again, usize::MAX);
-        self.class_of_argument = true;
-        let found = self.class_of(argument);
-        self.class_of_argument = false;
-        let rests = self.class_met_again != usize::MAX;
-        self.class_met_again = met;
-        match found {
-            Ok(class)
-                if !rests
-                    && class.in_program != Answer::Maybe
-                    && class.used_once != Answer::Maybe =>
-            {
-                Ok(Some(class))
-            }
-            Ok(_) | Err(Refusal::Stuck(_) | Refusal::Wrong(Wrong::NotAType)) => Ok(None),
-            Err(wrong) => Err(wrong),
-        }
+        self.walk_former(&mut ClassOf, node)
     }
 
     /// Whether the first `count` arguments of two runs convert.
@@ -765,117 +473,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
         }
         Ok(true)
-    }
-
-    /// The class of a `match` that waits: each answer its branches share,
-    /// a branch that is the same `match` again not counting.
-    fn match_class(&mut self, type_: Value<R::Unknown>) -> Rule<'s, TypeClass, R> {
-        let Value::Neutral(neutral) = type_ else {
-            return Err(Wrong::Malformed.into());
-        };
-        let node = self.state.region.neutrals[neutral.0];
-        let Some(Elimination::Match(closure)) = node.elimination else {
-            return Err(Wrong::Malformed.into());
-        };
-        let closure = self.state.region.closures[closure.0];
-        let Some(scrutinee) = node.eliminated() else {
-            return self.selected_class(type_);
-        };
-        let Some(scrutinee_type) = self.type_of_waiting(scrutinee)? else {
-            return self.selected_class(type_);
-        };
-        let Value::Rigid(former) = self.weak_head(scrutinee_type)? else {
-            return self.selected_class(type_);
-        };
-        let former = self.state.region.rigids[former.0];
-        let again = |check: &Self, other: ClosureNode| {
-            check.classes_inside.iter().any(
-                |inside| matches!(inside, Inside::Match(met) if check.state.same_term(*met, other)),
-            )
-        };
-        if again(self, closure) {
-            return self.selected_class(type_);
-        }
-        let depth = self.classes_inside.len();
-        self.classes_inside.push(Inside::Match(closure));
-        let class = self.branches_class(scrutinee, former, closure);
-        self.classes_inside.truncate(depth);
-        match class {
-            Ok(class) => Ok(class.unwrap_or(TypeClass::GHOST)),
-            // A branch read outside the refinement it is checked under,
-            // where the scrutinee is no variable, may hold a value whose
-            // type only that refinement gives: the sort of the `match`
-            // bounds the class of every branch.
-            Err(Refusal::Wrong(Wrong::NotAType)) => self.selected_class(type_),
-            Err(refusal) => Err(refusal),
-        }
-    }
-
-    /// The class all branches share. Each is read as the rule checks it:
-    /// a scrutinee that is a variable is defined as the constructor of
-    /// the branch for its extent, so what has a type only there is read.
-    fn branches_class(
-        &mut self,
-        scrutinee: Value<R::Unknown>,
-        former: RigidNode,
-        closure: ClosureNode,
-    ) -> Rule<'s, Option<TypeClass>, R> {
-        let variable = match self.force(scrutinee)? {
-            Value::Local(local) if self.local_value(local).is_none() => Some(local),
-            _ => None,
-        };
-        let constructors = self.state.constructor_mentions(&self.run, former.mention);
-        let (written, default) = self.state.match_branches(&self.run, closure)?;
-        let mut shared: Option<TypeClass> = None;
-        // Each arm, the fields it binds, and the constructor it stands for.
-        type Branch<U> = (Arm, Vec<Value<U>>, Option<Value<U>>);
-        let mut arms: Vec<Branch<R::Unknown>> = Vec::new();
-        for (number, _) in written {
-            let constructor = *constructors.get(number as usize).ok_or(Wrong::Malformed)?;
-            let constructed = self.constructed(former, constructor, closure.environment)?;
-            let bound = constructed
-                .fields
-                .into_iter()
-                .map(|field| field.0)
-                .collect();
-            arms.push((Arm::Constructor(number), bound, Some(constructed.value)));
-        }
-        if default {
-            arms.push((Arm::Default, Vec::new(), None));
-        }
-        for (arm, bound, value) in arms {
-            let before = self.state.region.refined();
-            if let (Some(local), Some(value)) = (variable, value) {
-                self.state.region.refine(local, value);
-            }
-            let class = self.branch_class(closure, arm, &bound);
-            self.state.region.restore(before);
-            if let Some(class) = class? {
-                shared = Some(shared.map_or(class, |shared| shared.shared(class)));
-            }
-        }
-        Ok(shared)
-    }
-
-    /// The class of one branch, none where it is the `match` itself again.
-    fn branch_class(
-        &mut self,
-        closure: ClosureNode,
-        arm: Arm,
-        bound: &[Value<R::Unknown>],
-    ) -> Rule<'s, Option<TypeClass>, R> {
-        let branch = self.state.enter_branch(&self.run, closure, arm, bound)?;
-        let branch = self.weak_head(branch)?;
-        if let Value::Neutral(neutral) = branch
-            && let Some(Elimination::Match(inner)) =
-                self.state.region.neutrals[neutral.0].elimination
-        {
-            let inner = self.state.region.closures[inner.0];
-            if self.state.same_term(inner, closure) {
-                return Ok(None);
-            }
-        }
-        Ok(Some(self.class_of(branch)?))
     }
 
     /// Whether a field of a `type` is used once, at variables for its
@@ -1184,5 +781,162 @@ fn kind_class(kind: Kind) -> TypeClass {
     match kind {
         Kind::Runs => TypeClass::FREE,
         Kind::Erased | Kind::Tracked | Kind::Checked => TypeClass::GHOST,
+    }
+}
+
+/// The class of a type, read by the walk of a type (`walk.rs`): the
+/// least the parts allow, a field read as its mark holds it.
+pub(crate) struct ClassOf;
+
+impl<'s, R: Run<'s>> Property<'s, R> for ClassOf {
+    type Answer = TypeClass;
+
+    fn asked(&self) -> Asked {
+        Asked::Class
+    }
+
+    fn assumed(&self) -> TypeClass {
+        TypeClass::GHOST
+    }
+
+    // A tuple type of propositions is one.
+    fn start(&self, shape: Shape<R::Unknown>) -> TypeClass {
+        match shape {
+            Shape::Tuple(_) => TypeClass {
+                proposition: true,
+                ..TypeClass::GHOST
+            },
+            _ => TypeClass::GHOST,
+        }
+    }
+
+    fn leaf(
+        &mut self,
+        check: &mut Check<'s, R>,
+        type_: Value<R::Unknown>,
+        shape: Shape<R::Unknown>,
+    ) -> Rule<'s, Option<TypeClass>, R> {
+        match shape {
+            Shape::Unknown(unknown) => Err(Refusal::Stuck(unknown)),
+            Shape::Sort => Ok(Some(TypeClass::GHOST)),
+            Shape::Function(closure) => {
+                let node = check.state.region.closures[closure.0];
+                let class = kind_class(check.kind_of_class(node)?);
+                // A function type to a proposition is a proposition.
+                let mut telescope = check.telescope_of(closure)?;
+                while telescope.given() < telescope.count() {
+                    check.bind(&mut telescope)?;
+                }
+                let result = check.result(&telescope)?;
+                let proposition = match check.known_proposition(result) {
+                    Ok(proposition) => proposition,
+                    Err(Refusal::Stuck(_)) => false,
+                    Err(wrong) => return Err(wrong),
+                };
+                Ok(Some(TypeClass {
+                    proposition,
+                    ..class
+                }))
+            }
+            // A row type is a function type to an equality.
+            Shape::Row => Ok(Some(TypeClass {
+                proposition: true,
+                ..TypeClass::GHOST
+            })),
+            Shape::Tuple(_) => Ok(None),
+            Shape::Former(node) | Shape::Declared(node, _) | Shape::Ahead(node) => {
+                if let Some(class) = check.array_class(node)? {
+                    return Ok(Some(class));
+                }
+                if let Some(class) = check.stated_class(node)? {
+                    return Ok(Some(TypeClass {
+                        token: class == Class::Tracked && check.is_token_former(node.global())?,
+                        ..TypeClass::stated(class)
+                    }));
+                }
+                match shape {
+                    Shape::Former(_) => Ok(None),
+                    // A declared type that writes bare `Type` is refused
+                    // where it is declared; until then nothing is known of
+                    // it. A `type` declared ahead has its class with its
+                    // constructors.
+                    _ => {
+                        let own = check.state.own(node.global());
+                        check.walking.unwhole |= own;
+                        Ok(Some(if own && check.class_least {
+                            TypeClass::GHOST
+                        } else {
+                            TypeClass::selected(None)
+                        }))
+                    }
+                }
+            }
+            Shape::Branches(_) => Ok(None),
+            Shape::Waiting => Ok(Some(check.selected_class(type_)?)),
+        }
+    }
+
+    // The class reads the fields of a `type` and of a tuple type; a
+    // declared former has the class its declaration states.
+    fn enters(&self, part: &WalkPart<R::Unknown>) -> bool {
+        part.polarity == luminus_terms::Polarity::Strict && part.variable.is_some()
+    }
+
+    // A field held `tracked` reads a `ghost type` by its fields, as a
+    // binder held so does (`held`).
+    fn part(
+        &mut self,
+        check: &mut Check<'s, R>,
+        part: &WalkPart<R::Unknown>,
+    ) -> Rule<'s, TypeClass, R> {
+        let read = if part.mark == Some(Class::Tracked) {
+            check.class_under_tracked(part.type_)?
+        } else {
+            check.walk(self, part.type_)?
+        };
+        Ok(read.marked(part.mark))
+    }
+
+    fn join(&self, whole: TypeClass, part: TypeClass) -> TypeClass {
+        whole.join(part)
+    }
+
+    fn across(&self, one: TypeClass, other: TypeClass) -> TypeClass {
+        one.shared(other)
+    }
+
+    fn settled(&self, _: TypeClass) -> bool {
+        false
+    }
+
+    // A `type` that is used once and needs a tag is in the program.
+    fn of_former(
+        &mut self,
+        check: &mut Check<'s, R>,
+        node: RigidNode,
+        mut class: TypeClass,
+    ) -> Rule<'s, TypeClass, R> {
+        if check.needs_tag(node.global())? {
+            class.in_program = class.in_program.max(class.used_once);
+        }
+        Ok(class)
+    }
+
+    fn kept(&self, class: TypeClass) -> Option<Kept> {
+        Some(Kept::Class(class))
+    }
+
+    fn unkept(&self, kept: Kept) -> Option<TypeClass> {
+        match kept {
+            Kept::Class(class) => Some(class),
+            Kept::Holds(_) => None,
+        }
+    }
+
+    // A class with an answer not known is that of a type that waits on a
+    // variable, and two such types need not have one class at an
+    // instance.
+    fn by_answer(&self, class: TypeClass) -> bool {
+        class.in_program != Answer::Maybe && class.used_once != Answer::Maybe
     }
 }

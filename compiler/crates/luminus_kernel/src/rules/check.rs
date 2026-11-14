@@ -3,7 +3,6 @@
 use luminus_structures::deeper;
 use luminus_terms::Term;
 
-use crate::rules::class::Inside;
 use crate::rules::count::Count;
 use crate::rules::evaluate::State;
 use crate::rules::run::{Limits, Run, Wrong};
@@ -17,23 +16,11 @@ pub struct Check<'s, R: Run<'s>> {
     pub(crate) state: State<'s, R::Unknown>,
     /// The log of the count of uses of the member in work.
     pub(crate) count: Count<R::Unknown, R::Place>,
-    /// The types whose class is being found, outermost first.
-    pub(crate) classes_inside: Vec<Inside>,
-    /// The outermost of them that a type inside it met again.
-    pub(crate) class_met_again: usize,
-    /// Whether the classes of two arguments are being compared, to tell
-    /// whether a type is met again (`class.rs`, `same_instance`).
-    pub(crate) class_of_argument: bool,
-    /// Whether a class was found from a `type` of the block in work that
-    /// lacks constructors, since this was last lowered: such a class is
-    /// not final, and is not kept.
-    pub(crate) class_unwhole: bool,
     /// Whether a `type` that lacks constructors is read at the least
     /// class, for a kind found from below (`count.rs`, `kind_of`).
     pub(crate) class_least: bool,
-    /// The types inside which a type that may hold a code address is
-    /// looked for (`action.rs`).
-    pub(crate) codes_inside: Vec<Inside>,
+    /// What the walks of a type are reading (`walk.rs`).
+    pub(crate) walking: crate::rules::walk::Walking<R::Unknown>,
     /// Whether a fact about levels was refused since this was last
     /// lowered (`level.rs`).
     pub(crate) level_refused: bool,
@@ -65,12 +52,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             frame_taken: false,
             frame_binder: None,
             given_last: Vec::new(),
-            classes_inside: Vec::new(),
-            class_met_again: usize::MAX,
-            class_of_argument: false,
-            class_unwhole: false,
             class_least: false,
-            codes_inside: Vec::new(),
+            walking: crate::rules::walk::Walking::new(),
             level_refused: false,
             recursion: Recursion::new(),
             rule_waits: None,

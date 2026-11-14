@@ -2598,7 +2598,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         match self.state.kind(&self.run, closure)? {
             Kinding::Is(kind) => Ok(kind),
             Kinding::Least(kind, _) => {
-                self.class_unwhole = true;
+                self.walking.unwhole = true;
                 Ok(kind)
             }
             Kinding::Waits(unknown) => Err(Refusal::Stuck(unknown)),

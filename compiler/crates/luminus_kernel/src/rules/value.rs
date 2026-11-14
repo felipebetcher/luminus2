@@ -103,7 +103,6 @@ use luminus_terms::{Class, Member, Read as _, Site, Term};
 
 use crate::rules::action::Ran;
 
-use crate::rules::class::TypeClass;
 use crate::rules::collect::{Collecting, Written, Young};
 use crate::rules::level::{Found, Level, LevelNode};
 
@@ -807,8 +806,7 @@ struct InForce<U> {
     neutral_types: usize,
     through: usize,
     stuck: usize,
-    classes: usize,
-    codes: usize,
+    walked: usize,
 }
 
 /// A cell of the region that was written after a checkpoint.
@@ -898,10 +896,9 @@ pub struct Region<U> {
     /// value kept outside the region since an earlier count may name a
     /// node that is gone (`typed.rs`, `Typed`).
     pub(crate) dropped: u64,
-    /// The class found for a type (`class.rs`).
-    pub(crate) classes: Memo<Value<U>, TypeClass>,
-    /// Whether a value of a type may hold a code address (`action.rs`).
-    pub(crate) codes: Memo<Value<U>, bool>,
+    /// What the walk of a type found of a property, where the property
+    /// is kept (`walk.rs`).
+    pub(crate) walked: Memo<(crate::rules::walk::Asked, Value<U>), crate::rules::walk::Kept>,
     /// What the body of each function of the block in work ran, where it
     /// ran an action or leans on a member not decided yet (`action.rs`).
     pub(crate) ran: HashMap<Term, Ran, WordBuildHasher>,
@@ -957,7 +954,7 @@ pub struct Region<U> {
 /// The state of a region to come back to.
 #[derive(Debug)]
 pub struct Checkpoint {
-    lengths: [usize; 26],
+    lengths: [usize; 25],
     trail: usize,
     /// How much of the log of the count was written (`count.rs`).
     pub(crate) count: usize,
@@ -998,8 +995,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             mentions: Memo::new(),
             settled: 0,
             dropped: 0,
-            classes: Memo::new(),
-            codes: Memo::new(),
+            walked: Memo::new(),
             ran: HashMap::default(),
             by_type: HashMap::default(),
             tags: HashMap::default(),
@@ -1025,7 +1021,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn clear(&mut self) {
         self.dropped += 1;
         self.holdings.clear();
-        self.release(&[0; 26]);
+        self.release(&[0; 25]);
         self.settled = 0;
         self.maxes.clear();
         self.atoms.clear();
@@ -1048,7 +1044,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.in_force.clear();
     }
 
-    fn lengths(&self) -> [usize; 26] {
+    fn lengths(&self) -> [usize; 25] {
         [
             self.closures.len(),
             self.rigids.len(),
@@ -1063,8 +1059,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             self.flexibles.len(),
             self.tuples.len(),
             self.neutral_types.len(),
-            self.classes.len(),
-            self.codes.len(),
+            self.walked.len(),
             self.instance_keys.len(),
             self.levels.len(),
             self.level_keys.len(),
@@ -1079,7 +1074,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         ]
     }
 
-    fn release(&mut self, lengths: &[usize; 26]) {
+    fn release(&mut self, lengths: &[usize; 25]) {
         self.closures.truncate(lengths[0]);
         self.rigids.truncate(lengths[1]);
         self.locals.truncate(lengths[2]);
@@ -1093,19 +1088,18 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.flexibles.truncate(lengths[10]);
         self.tuples.truncate(lengths[11]);
         self.neutral_types.truncate(lengths[12]);
-        self.classes.truncate(lengths[13]);
-        self.codes.truncate(lengths[14]);
-        self.instance_keys.truncate(lengths[15]);
-        self.levels.truncate(lengths[16]);
-        self.level_keys.truncate(lengths[17]);
-        self.casts.truncate(lengths[18]);
-        self.aps.truncate(lengths[19]);
-        self.rows.truncate(lengths[20]);
-        self.through.truncate(lengths[21]);
-        self.stuck.truncate(lengths[22]);
-        self.mentions.truncate(lengths[23]);
-        self.literals.truncate(lengths[24]);
-        self.words.truncate(lengths[25]);
+        self.walked.truncate(lengths[13]);
+        self.instance_keys.truncate(lengths[14]);
+        self.levels.truncate(lengths[15]);
+        self.level_keys.truncate(lengths[16]);
+        self.casts.truncate(lengths[17]);
+        self.aps.truncate(lengths[18]);
+        self.rows.truncate(lengths[19]);
+        self.through.truncate(lengths[20]);
+        self.stuck.truncate(lengths[21]);
+        self.mentions.truncate(lengths[22]);
+        self.literals.truncate(lengths[23]);
+        self.words.truncate(lengths[24]);
     }
 
     /// O(1). From here to the matching `rollback` or `commit`, each cell
@@ -1276,12 +1270,11 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             .collect()
     }
 
-    /// How many classes were kept when the innermost refinement came into
-    /// force: those kept before it are not read under it.
-    pub(crate) fn class_floor(&self) -> (usize, usize) {
-        self.in_force
-            .last()
-            .map_or((0, 0), |in_force| (in_force.classes, in_force.codes))
+    /// How many answers of the walk of a type were kept when the innermost
+    /// refinement came into force: those kept before it are not read
+    /// under it.
+    pub(crate) fn walk_floor(&self) -> usize {
+        self.in_force.last().map_or(0, |in_force| in_force.walked)
     }
 
     /// Defines a variable for what is checked from here to the `restore`
@@ -1309,8 +1302,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
             neutral_types: self.neutral_types.len(),
             through: self.through.len(),
             stuck: self.stuck.len(),
-            classes: self.classes.len(),
-            codes: self.codes.len(),
+            walked: self.walked.len(),
         });
     }
 
@@ -1342,8 +1334,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.neutral_types.truncate(in_force.neutral_types);
         self.through.truncate(in_force.through);
         self.stuck.truncate(in_force.stuck);
-        self.classes.truncate(in_force.classes);
-        self.codes.truncate(in_force.codes);
+        self.walked.truncate(in_force.walked);
     }
 
     /// Makes the refinements in force those on the way to `to`: the ones
@@ -1389,8 +1380,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
         self.neutral_types.truncate(0);
         self.through.truncate(0);
         self.stuck.truncate(0);
-        self.classes.truncate(0);
-        self.codes.truncate(0);
+        self.walked.truncate(0);
         self.skipped.clear();
         self.skipped_positions.clear();
     }

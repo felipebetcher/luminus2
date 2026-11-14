@@ -365,7 +365,11 @@ answers of the parts combine.
   proposition is answered by the property itself. A declared former is
   answered by what its declaration states.
 - **Cycles.** A `type` met again at the same parameters counts once. At
-  other parameters it is read again, within the budgets of
+  other parameters it counts once where each argument that differs is a
+  type with the same answer of the property as the one in its place: no
+  rule takes a type apart, so a field reads a type it is given through the
+  same property alone. A mention made of the arguments above it, and a
+  reach of [Depth](proofs.md#depth), are read again, within the budgets of
   [Limits](errors.md#limits). A cycle reads as the least answer for the class
   and as the greatest for the judgments.
 

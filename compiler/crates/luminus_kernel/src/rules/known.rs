@@ -784,27 +784,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(marks == 1 && self.known_head(result)? == Some(Known::Unit))
     }
 
-    /// Whether a type holds the mark of a cell in the frame: a `Frame`,
-    /// or a tuple type with one in a field, at any depth of tuples.
+    /// Whether a type holds the mark of a cell in the frame: the property
+    /// of the walk of a type (`walk.rs`, `HoldsFrame`).
     pub(crate) fn holds_frame(&mut self, type_: Value<R::Unknown>) -> Rule<'s, bool, R> {
-        let mut work = vec![type_];
-        while let Some(type_) = work.pop() {
-            match self.weak_head(type_)? {
-                Value::TupleType(closure) => {
-                    let mut telescope = self.telescope_of(closure)?;
-                    while telescope.given() < telescope.count() {
-                        work.push(self.parameter(&telescope)?);
-                        self.bind(&mut telescope)?;
-                    }
-                }
-                other => {
-                    if matches!(self.known_head(other)?, Some(Known::Frame)) {
-                        return Ok(true);
-                    }
-                }
-            }
-        }
-        Ok(false)
+        self.walk(&mut crate::rules::walk::HoldsFrame, type_)
     }
 
     /// The known name at the weak head of a value, with its arguments;

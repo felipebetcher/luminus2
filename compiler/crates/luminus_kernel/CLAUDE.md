@@ -144,13 +144,26 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   waits on may be what the body gives. Two function types are compared
   part by part and their kinds after. The kernel's own run has no
   unknown: every term it reads states its kind.
+- `walk.rs` is the walk of a type: one decomposition of a type at its
+  weak head into its parts, each at the polarity it stands at (a field
+  `Strict`, a binder of a function type `Negative` and its result
+  `Positive`, an argument of a declared former what its declaration
+  states), and one driver that reads a property through them, with one
+  memo (`Region::walked`), one stack of what every walk is reading
+  (`Check::walking`), one rule for a `type` met again and provisional
+  answers that are not kept. A property (`Property`) says which parts
+  it enters, its answer at a leaf, and how parts join: the class
+  (`ClassOf`), whether a type holds a code address (`HoldsCode`) or the
+  mark of a cell (`HoldsFrame`), and the judgments with the reach of a
+  mask (`judgment.rs`). A new question about every part of a type is a
+  new property, not a new walk.
 - `class.rs` finds the class of a type, on its value and so after
   substitution: two answers, in the program and used once, each yes, no
   or not known. It says how a binder holds its value under its mark, the
   kind of a function type that states none, and whether a function type
   takes or gives a value used once. A `type` that mentions itself at
   other arguments adds nothing where the arguments that differ are
-  types of one known class. A class found from a `type` of the block in
+  types of one known class (`walk.rs`). A class found from a `type` of the block in
   work that lacks constructors (`Run::former_whole`) is not final: it is
   not kept, what a rule owes of it is asked when the block ends
   (`settle_owed`), and a kind that reads it stands at the least one
@@ -519,9 +532,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   `Capturable`, and the bounds of a mask a type reaches, which `depth` is
   the largest of (`reach`): one walk, which an elaborator runs to search and the
   rule of a decided term to check, asking whoever runs it at each part
-  whether a fact holds there (`JudgedFacts`). A `type` met again inside
-  its reading holds (coinduction), and so does one met at other type
-  arguments that have the property. A decided term of a judgment has no
+  whether a fact holds there (`JudgedFacts`), as a property of the walk
+  of a type (`walk.rs`). A `type` met again inside its reading holds
+  (coinduction), and so does one met at other type arguments that have
+  the property; a former of class `free` or `linear` holds as the
+  arguments the walk enters do. A decided term of a judgment has no
   certificate: its hypotheses are the instances of the facts used, and
   the kernel reads the type again with their types as the facts.
 - `certificate.rs` checks a certificate against a problem by adding and
@@ -618,7 +633,7 @@ reach the writer, and no file of `rules/` or `oracle/` names it
 - The cell of a local with an address is the call of `cell` and
   `end_cell` of `memory.lus`, and its mark is of type `Frame(at)`
   (`Known::Frame`, `Known::EndCell`): a part that holds a mark (a
-  `Frame`, or a tuple with one in a field, `Check::holds_frame`) is
+  `Frame`, or a type with one in a field, `Check::holds_frame`) is
   taken only where `end_cell` takes its mark or where a statement opens
   it (`Made::frame`, `Check::take_place`, LUS4031), so the mark never
   leaves the frame and the count ends each cell once. `held`
