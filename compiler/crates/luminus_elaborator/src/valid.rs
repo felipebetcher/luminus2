@@ -17,8 +17,13 @@
 //!   the layout of `T`: an integer from closed numbers, a `Byte` the byte,
 //!   an address `address_as(of, T = T)` of the eight pieces of `of` in
 //!   order, a record its constructor or its tuple, a type of several
-//!   constructors the one its tag names in closed numbers, and an array
-//!   its cells, whose proof is `read_cells_make_valid_array`.
+//!   constructors the one its tag names in closed numbers, or at the niche
+//!   shape the one its niche names, else the one held, and an array its
+//!   cells, whose proof is `read_cells_make_valid_array`;
+//! - bytes that are `contents(numbers(values))`, whose count a fact
+//!   gives, are read at an index: an integer as `from_numbers` of the
+//!   numbers there, by `numbers_at_read_as_integer`, a byte as
+//!   `number_at`, by `number_at_reads_as_byte`.
 //!
 //! `proved` is proof by computation (proof by reflection, as Rocq's
 //! `decide`): `Reads`, `whole`, `Bounded` and `Filled` are definitions of
@@ -30,9 +35,18 @@
 //!
 //! LUS3005 where the hole fails, naming what failed.
 //!
-//! Time: O(the bytes read and the nodes of the layout), each cell one weak
-//! head; each goal a comparison of its two sides, which computes the
-//! definitions it reads.
+//! Not read yet: `Kept`, `Plain`, a tag read from a `u8` of the scope,
+//! and bytes written out before a stretch of numbers (phase 24).
+//!
+//! Time: the cost follows the layout of `T` and the bytes as written, not
+//! the count of an array: `to_bytes(item)` at its own type is three
+//! lemmas; bytes written out, or computed, cost each cell one weak head,
+//! read in a loop, and the nodes of the layout; numbers read at an index
+//! cost a lemma for each scalar. Each goal is a comparison of its two
+//! sides, which computes the definitions it reads. The proof of `read` of
+//! an array of many cells over bytes written one by one is a tuple a cell
+//! deep, which the kernel types nesting once a cell: its stack bounds it,
+//! and refuses past that bound.
 
 use luminus_kernel::{LiteralShape, Shape, Value};
 use luminus_terms::{Declaration, Read, Target, Unknown};
@@ -51,6 +65,7 @@ mod shape {
     pub(super) const FIELD: u32 = 4;
     pub(super) const END: u32 = 6;
     pub(super) const TAGGED: u32 = 7;
+    pub(super) const NICHE: u32 = 11;
     pub(super) const CHOICE: u32 = 9;
     pub(super) const LAST: u32 = 10;
 }
@@ -730,6 +745,67 @@ fn value_here(
                 chain,
                 cells,
                 start + begin as usize,
+                Some(chosen as usize),
+            )
+        }
+        (shape::NICHE, [constructors, held_number, niche, width, low, ..]) => {
+            let (Some(held_number), Some(niche), Some(width), Some(low)) = (
+                closed_number(check, *held_number)?,
+                closed_number(check, *niche)?,
+                closed_number(check, *width)?,
+                closed_number(check, *low)?,
+            ) else {
+                return Ok(None);
+            };
+            // The number of the niche, where its bytes are closed numbers,
+            // names a constructor other than the one held; else the bytes
+            // are the record of the one held.
+            let named = match cells {
+                Cells::Written(written) => {
+                    let begin = start + niche as usize;
+                    match written.get(begin..begin + width as usize) {
+                        Some(bytes) => closed_bytes(check, bytes)?,
+                        None => return Ok(None),
+                    }
+                }
+                Cells::Numbers(_) => return Ok(None),
+            };
+            let chosen = match named {
+                Some(digits) => {
+                    let number = digits
+                        .iter()
+                        .rev()
+                        .fold(0u128, |number, digit| (number << 8) | u128::from(*digit));
+                    let Some(other) = number.checked_sub(u128::from(low)) else {
+                        return Ok(None);
+                    };
+                    let Ok(other) = u64::try_from(other) else {
+                        return Ok(None);
+                    };
+                    if other < held_number {
+                        other
+                    } else {
+                        other + 1
+                    }
+                }
+                None => held_number,
+            };
+            let Some(record_layout) = chosen_record(check, *constructors, chosen)? else {
+                return Ok(None);
+            };
+            let Some((shape::RECORD, record_fields)) = link(check, record_layout)? else {
+                return Ok(None);
+            };
+            let Some(chain) = record_fields.first().copied() else {
+                return Ok(None);
+            };
+            record(
+                check,
+                reading,
+                held,
+                chain,
+                cells,
+                start,
                 Some(chosen as usize),
             )
         }

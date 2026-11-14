@@ -194,7 +194,8 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   tuple of goals), as `contents` decides `Filled`, by decided
   arithmetic, or by a lemma of `bytes.lus` kept while the value was
   read; `to_bytes(item)` at its own type by its lemmas, and an array by
-  `read_cells_make_valid_array`; LUS3005 naming what failed.
+  `read_cells_make_valid_array`; LUS3005 naming what failed. `Kept` and
+  `Plain` are not decided yet (phase 24).
 - `measure`: the measure the checker finds where a loop, or a function
   written in a body, calls itself and no list of its binders goes down
   (`language/values.md`, How it ends). Its join point has a fuel binder

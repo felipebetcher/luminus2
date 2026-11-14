@@ -33,6 +33,20 @@ narrower = function (at: Pointer(u64)) -> u8 {
     0
 };
 
+// At the niche shape, the number of the niche names a constructor, and the
+// bytes of an address the one that holds one.
+nothing: Valid(Option(Pointer(u64)), [
+    .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0)),
+    .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0)), .Initialized(number(0)),
+]) = _;
+something = function (at: Pointer(u64)) -> u8 {
+    held: Valid(Option(Pointer(u64)), [
+        .Initialized(piece(at, 0)), .Initialized(piece(at, 1)), .Initialized(piece(at, 2)), .Initialized(piece(at, 3)),
+        .Initialized(piece(at, 4)), .Initialized(piece(at, 5)), .Initialized(piece(at, 6)), .Initialized(piece(at, 7)),
+    ]) = _;
+    0
+};
+
 // A byte nothing defined, too few bytes, a number no constructor has, an
 // erased field, a function and a type not known are no value.
 empty: Valid(u8, [.Uninitialized]) = _; //~ ERROR LUS3005

@@ -132,21 +132,32 @@ by the kernel and the elaborator, and how a test runs.
 
 23a. `Valid` and bytes. `proofs.md`: `Valid`.
 
-    Owes:
-
-    - The steps of `content_at` do not read through a local bound to a
-      call that gives the list: `z = update(x, i, 5);` then
-      `content_at(z, j)` fails, while the same read written with the
-      call in place passes.
-    - `rep` at an array is `rep_cells` of its cells, so
-      that `Filled` of a whole array computes to `FilledCells`: a whole
-      array a program has in hand (`held`) is then shown to have its
-      cells filled. Two lines of `waits.txt` (a local array read whole
-      into another).
-
 24. The search for tokens. `tokens.md`: The search for tokens.
 
     Owes:
+
+    - Moved from phase 23a, the rest of `Valid` (`luminus_elaborator`,
+      `valid.rs`), each a proof the checker writes under binders or along
+      a branch, as the search writes its moves: a hole of `Kept`
+      (`.Alone` where the part converts to `1`, `.Exact` with `same` by
+      computation or `read_and_padded_bytes_are_to_bytes`), which only
+      `as_value` asks; a hole of `Plain(T)`, the hole of `Valid` under its
+      two binders, at an array `array_of_plain_is_plain`; a tag read from
+      a `u8` of the scope (the `match` on `t == i` with `tag_after`,
+      `tag_past`, `tag_past_last`); bytes written out before a stretch of
+      `contents(numbers(values))`, read at their place. Today each is
+      LUS3005, or LUS2002 where no stage fills the hole.
+    - `tests/std/bytes.lus` leaves out the moves over cells (`bytes_of` to
+      `copy_bytes`, `freeze_bytes`), which the search makes, and
+      `Unaligned`: `rep` at `Unaligned(T)` is stuck (`rep.rs`), so
+      `packing_keeps_bytes` does not check.
+    - `array_of_plain_is_plain` of `bytes.lus` does not check: in
+      `transitivity(length_of_numbers_is_length(zeros),
+      length_of_replicate_is_count(0))` the literal `0` waits on its type
+      inside the comparison the end of the definition asks at last, which
+      is then given up (LUS2002 with the call written out alone), and in
+      the library the comparison runs to the bound of steps, 16 s
+      (LUS9002). `Plain` at an array waits on it.
 
     - Built by phase 23, and grown here: the base of the search
       (`luminus_elaborator`, `tokens.rs`): the innermost access in scope
