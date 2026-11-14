@@ -312,7 +312,7 @@ fn occurrence(block: &Block, seen: &Seen<'_>, found: &mut Vec<Mutant>, members: 
         roots(block, seen, member, found);
     }
     match seen.form {
-        Form::Mend { pieces, .. } if pieces.len() > 0 => {
+        Form::Mend { pieces, .. } if !pieces.is_empty() => {
             term(
                 found,
                 Operator::DropPiece,
