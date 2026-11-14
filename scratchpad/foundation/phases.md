@@ -122,42 +122,9 @@ by the kernel and the elaborator, and how a test runs.
 
 ### Block 5: memory and tokens
 
-22. Cells and paths, first part: addresses, accesses, reads and writes.
-    `memory.md`.
-
-    Owes:
-
-    - Taken from phase 18: `size` and `align` at a closed type, the
-      numbers its layout gives (`layout` is an `external` with no rule
-      yet), and atoms otherwise, as they are now; the steps of the
-      contents (`proofs.md`, Contents), `Full` and `Filled`, which a read
-      asks.
-
-    - A file that writes a step of Cells and paths reaches `std.memory`:
-      the scan (`blocks.rs`, `reaches`) is to report such a step, and
-      `sources.rs` adds the edge as it adds those of the bare modules.
-    - A `match` on an address is a scrutinee of another kind for
-      `rows.rs`, `kind`, and positivity refuses it where it stands under a
-      type of the block.
-    - An address is what a member with no body gives (`Head::Member`).
-    - The values of `memory.lus`: a string, a part, `.Uninitialized`, with
-      the rows of `Equal` at addresses (`equality.rs`, `Check::row`). The
-      floats too: a float literal is `from_bits` of `floats.lus` at its
-      bits, which has a key, and a literal at a key is not read; the rows
-      of `Equal` at floats, the operators on floats and on addresses, and
-      the rows of the table of instances at a `Part` and at the floats
-      (elaborator `CLAUDE.md`, "Not there yet").
-    - A declared value of a `free` type that is no address is LUS2031
-      (`usage.rs`, `DeclaredValueNothingGives`; `syntax.md`, Definitions).
-    - A write through a field, an index or an address is LUS9003.
-    - A function the checker runs, `-> constant U`, is LUS9003 (only
-      `memory.lus` writes one): it enters `Check::known` and
-      `callee_verdict` as a closed value, and gives its equations at
-      `Head::Member`, opening through `opened` and `Check::weak_head` or
-      counting in `Region::settled`, kept as one neutral as a definition
-      is (`Region::mentions`). It needs the checker's memory. LUS2035
-      (`ComputedValueCannotReachRuntime`) is in `code.rs` and raised
-      nowhere. Kernel `CLAUDE.md`: "Not there yet, of rule 6".
+22. Done. Cells and paths, first part: addresses, accesses, reads and
+    writes. `memory.md`. `phase-22.md` beside this file holds what was
+    built.
 
 23. Cells and paths, second part: locals with an address, fields, arrays,
     static memory.
