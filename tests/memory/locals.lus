@@ -1,7 +1,7 @@
 // A local with an address (`language/memory.md`): a local whose
-// `.pointer` or an index is taken in its scope, or whose type holds an
-// array, is a cell in the frame, read and written through its access and
-// ended at the `}` of its block.
+// `.pointer` or an index is taken in its scope is a cell in the frame,
+// read and written through its access and ended at the `}` of its block.
+// The other kinds of binder are in `binders.lus`.
 
 (Pointer, Access) = std.memory;
 
@@ -24,7 +24,8 @@ written = function () -> u64 {
     x
 };
 
-// An array in the frame, its elements read through its address.
+// An array indexed is in the frame, its elements read through its
+// address; one used only whole is a value.
 second = function () -> u64 {
     a: Array(u64, 3) = [1, 2, 3];
     a[1]

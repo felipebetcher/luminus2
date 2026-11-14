@@ -645,11 +645,20 @@ pub(crate) struct CastNode<U> {
     pub(crate) to: Value<U>,
     pub(crate) value: Value<U>,
     pub(crate) proof: Option<Value<U>>,
-    /// Of a list of cells seen as an array (`Form::Sized`), a cast from
-    /// the array type to itself whose proof is the length: the mention of
-    /// `array_length` that states it, so that it is written back as it
-    /// was written.
-    pub(crate) statement: Option<Value<U>>,
+    /// Of a list of cells seen as an array, a cast from the array type to
+    /// itself, and how it was written, so that it is written back so.
+    pub(crate) seen: Option<Seen<U>>,
+}
+
+/// How a list of cells seen as an array was written: its value is the
+/// list, and its type the array, which the list alone does not say.
+#[derive(Clone, Copy, Debug)]
+pub enum Seen<U> {
+    /// `Form::Sized`, whose proof is the length: the mention of
+    /// `array_length` that states it.
+    Sized(Value<U>),
+    /// `Form::Array`: the list of `.Initialized` of each item.
+    Array,
 }
 
 /// What a telescope that shows the row of an `Equal` adds to the
@@ -1460,7 +1469,7 @@ impl<U: Copy + Eq + std::hash::Hash> Region<U> {
     pub(crate) fn cast(&mut self, node: CastNode<U>) -> Value<U> {
         // A list seen as an array keeps its node, of another type than
         // its value, until a rule that compares opens it.
-        if node.from == node.to && node.statement.is_none() {
+        if node.from == node.to && node.seen.is_none() {
             return node.value;
         }
         let cast = Cast(self.casts.push(node));

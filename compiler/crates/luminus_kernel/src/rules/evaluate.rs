@@ -1327,7 +1327,20 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                 items,
                 repeated,
                 type_,
-            } => self.array(run, instance, environment, [type_, cells], items, repeated)?,
+            } => {
+                // The list, seen as the array as `Form::Sized` is, so that
+                // it is written back at its type.
+                let list =
+                    self.array(run, instance, environment, [type_, cells], items, repeated)?;
+                let type_ = self.argument(run, instance, type_, environment)?;
+                self.region.cast(crate::rules::value::CastNode {
+                    from: type_,
+                    to: type_,
+                    value: list,
+                    proof: None,
+                    seen: Some(crate::rules::value::Seen::Array),
+                })
+            }
             // A list of cells seen as an array is that list, where a rule
             // that compares opens it: a cast from the array type to
             // itself, which keeps how it was written.
@@ -1343,7 +1356,12 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     to: type_,
                     value: self.argument(run, instance, cells, environment)?,
                     proof: Some(self.argument(run, instance, length, environment)?),
-                    statement: Some(self.argument(run, instance, statement, environment)?),
+                    seen: Some(crate::rules::value::Seen::Sized(self.argument(
+                        run,
+                        instance,
+                        statement,
+                        environment,
+                    )?)),
                 };
                 self.region.cast(node)
             }
@@ -1358,7 +1376,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     to: self.argument(run, instance, to, environment)?,
                     value: self.argument(run, instance, value, environment)?,
                     proof: Some(self.argument(run, instance, proof, environment)?),
-                    statement: None,
+                    seen: None,
                 };
                 self.region.cast(node)
             }
@@ -1438,7 +1456,7 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
             return None;
         };
         let cast = self.region.casts[cast.0];
-        cast.statement.map(|_| cast.value)
+        cast.seen.map(|_| cast.value)
     }
 
     /// One step of forcing a value that what waits on top reads: the

@@ -28,7 +28,8 @@ it is for, the rule it runs, its cost and what it does not read yet.
   file writes from a root.
 - `call`: the entries of a call, a constructor, a tuple, a lambda and a
   pattern read against the binders of the callee.
-- `cells`: a local with an address, as a cell in the frame.
+- `cells`: a binder with an address, and a value in no place that is
+  indexed, as a cell in the frame.
 - `contents`: the hole `Full(content)` that a read asks, and the steps of
   the lengths of contents.
 - `context`: the parts in work around the walk (blocks, ends, loops,
@@ -71,8 +72,11 @@ it is for, the rule it runs, its cost and what it does not read yet.
 - `operators`: the one table from an operation to a name of the library,
   and the table of instances.
 - `paths`: the one point where a path leaves a block.
+- `places`: a path of the source as one place, a root and its steps,
+  read, written and addressed; and which binders have a cell.
 - `pieces`: the cut and the mend of an access to a record by field.
-- `records`: a write to one field of a local with no address.
+- `records`: a write to a field of a local with no address, at any
+  depth.
 - `resolve`: what a name and a path of the source stand for.
 - `root_module`: `main` of the root module of a build, its type and
   where it may be named.

@@ -219,7 +219,7 @@ pub(crate) fn end<'s>(
             (false, _) => crate::expression::block_value(check, node, None, Some(expected)),
         };
     }
-    let cells = crate::cells::bound_since(check, depth);
+    let cells = crate::cells::ending(check, depth, value);
     // The value is made first. It is a statement where a cell it reads
     // ends after it, or where a token is live: what the value asks of the
     // search is answered at the end of that statement, before what the

@@ -129,3 +129,16 @@ started = function (at: Pointer(Small), held: Access(at, .Uninitialized)) -> (he
     mutable at.count = 4;
     (held = _)
 };
+
+// A field used once is moved out of a record in a cell, leaving its cell
+// empty: the record is then no whole content, and an empty cell is.
+Handle = linear type { (fd: u64) };
+Socket = linear type { (handle: Handle, n: u64) };
+moved_whole = function (at: Pointer(Socket), v: ghost Socket, held: Access(at, v)) -> (held: Access(at, _), got: Handle) {
+    c = at.handle;
+    (held = _, got = c) //~ ERROR LUS4005
+};
+moved_empty = function (at: Pointer(Socket), v: ghost Socket, held: Access(at, v)) -> (held: Access(at, .Uninitialized), got: Handle) {
+    c = at.handle;
+    (held = _, got = c)
+};

@@ -250,7 +250,9 @@ impl<U> CastNode<U> {
         visitor.value(&mut self.to);
         visitor.value(&mut self.value);
         optional(&mut self.proof, visitor);
-        optional(&mut self.statement, visitor);
+        if let Some(crate::rules::value::Seen::Sized(statement)) = &mut self.seen {
+            visitor.value(statement);
+        }
     }
 }
 

@@ -62,7 +62,7 @@ use crate::rules::shape::{
     Body, BodyShape, DefaultShape, EliminationShape, HeadShape, LiteralShape, Mentioned,
     SequenceReader, Shape, StatementShape,
 };
-use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Value};
+use crate::rules::value::{Arguments, Closure, Environment, Instance, Local, Neutral, Seen, Value};
 use crate::writer::writes::Writes;
 
 /// Where the term of a quote stands.
@@ -796,6 +796,41 @@ impl Quote {
         Ok(terms)
     }
 
+    /// The values of an array where code runs, written back as the array
+    /// they were (`Form::Array`): its type, the type of its cells, and the
+    /// value each cell `.Initialized` holds, the one item where it is
+    /// repeated.
+    fn array<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        type_: Value<R::Unknown>,
+        list: Value<R::Unknown>,
+    ) -> Result<Term, Escape> {
+        let (Shape::Literal(literal), _) = check.shape(list)? else {
+            return Err(Wrong::Malformed.into());
+        };
+        let LiteralShape::List {
+            of,
+            items,
+            repeated,
+        } = check.literal(literal)
+        else {
+            return Err(Wrong::Malformed.into());
+        };
+        let mut terms = Vec::with_capacity(items.count());
+        for position in 0..items.count() {
+            let cell = check.argument_at(items, position)?;
+            let (Shape::Rigid(_, Some(fields)), _) = check.shape(cell)? else {
+                return Err(Wrong::Malformed.into());
+            };
+            let item = check.argument_at(fields, 1)?;
+            terms.push(check.nested(|check| self.value(check, item))?);
+        }
+        let type_ = check.nested(|check| self.value(check, type_))?;
+        let cells = check.nested(|check| self.value(check, of))?;
+        Ok(Self::builder(check).array(type_, cells, &terms, repeated.is_some()))
+    }
+
     fn application<'s, R: Writes<'s>>(
         &mut self,
         check: &mut Check<'s, R>,
@@ -1058,8 +1093,11 @@ impl Quote {
                     to,
                     value,
                     proof,
-                    statement,
+                    seen,
                 } => {
+                    if let Some(Seen::Array) = seen {
+                        return self.array(check, to, value);
+                    }
                     // A cast a rule made on the way holds no proof: no
                     // term says it.
                     let proof = proof.ok_or(Escape::OutOfScope)?;
@@ -1068,12 +1106,12 @@ impl Quote {
                     };
                     let (from, to) = (part(check, from)?, part(check, to)?);
                     let (proof, value) = (part(check, proof)?, part(check, value)?);
-                    match statement {
-                        Some(statement) => {
+                    match seen {
+                        Some(Seen::Sized(statement)) => {
                             let statement = part(check, statement)?;
                             Self::builder(check).sized(to, value, proof, statement)
                         }
-                        None => Self::builder(check).cast(from, to, proof, value),
+                        _ => Self::builder(check).cast(from, to, proof, value),
                     }
                 }
                 HeadShape::Ap {

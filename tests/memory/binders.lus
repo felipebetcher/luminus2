@@ -1,0 +1,70 @@
+// Every kind of binder has a cell where, in its scope, `.pointer` of it
+// or of a field of it is taken, or it is indexed (`language/memory.md`, A
+// local with an address): a parameter, a field a pattern binds, a field
+// of a branch and a parameter of a lambda, as a local of a statement.
+
+(Pointer) = std.memory;
+
+Pair = type { (left: u64, right: u64) };
+
+// A parameter whose address is taken, and one whose field's is.
+parameter = function (x: u64) -> u64 {
+    p = x.pointer;
+    x
+};
+whole = function (x: Pair) -> u64 {
+    p = x.pointer;
+    x.left
+};
+field = function (x: Pair) -> u64 {
+    p = x.left.pointer;
+    x.left
+};
+
+// A parameter array that is indexed.
+indexed = function (a: Array(u64, 3), i: u64, inside: i < 3) -> u64 { a[i] };
+
+// A local array an element's address is taken of.
+element = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    p = a[1].pointer;
+    a[0]
+};
+
+// A field a pattern binds.
+bound = function (pair: Pair) -> u64 {
+    .(left, right) = pair;
+    p = left.pointer;
+    left
+};
+
+// A field of a branch.
+branch = function (o: Option(u64)) -> u64 {
+    match o {
+        .Some(value) { p = value.pointer; value }
+        .None { 0 }
+    }
+};
+
+// A parameter of a lambda.
+lambda = function () -> u64 {
+    f: function (x: u64) -> u64 = function (x) { p = x.pointer; x };
+    f(x = 3)
+};
+
+// An address held in a binder is no address of the binder: a field
+// through it takes the field's, and the binder has no cell.
+through = function (at: Pointer(Pair)) -> Pointer(u64) { at.left.pointer };
+
+// A written variable of a loop whose address is taken in its body. Its
+// two reads in a turn are one value once reading is knowing in a loop
+// (`tests/meetings/waits.txt`).
+looped = function (n: u64, small: n < 100) -> u64 {
+    total: u64 = 0;
+    loop step { //~ ERROR LUS5005
+        .Yes = total < n else { .No { total } };
+        p = total.pointer;
+        mutable total = total + 1;
+        step()
+    }
+};

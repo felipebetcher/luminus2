@@ -131,21 +131,38 @@ pub(crate) fn address(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Type
 pub(crate) fn write(check: &mut Ck<'_>, item: Node, place: Place, value: Node) -> Elab<()> {
     if let Root::Local(local) = place.root
         && crate::cells::cell_of(check, local).is_none()
-        && let [(Step::Field(field), _)] = place.steps[..]
-        && check.pointed(check.local_type(local))?.is_none()
+        && let Some(fields) = fields_held(check, local, &place.steps)?
     {
-        return crate::records::field_written(check, item, local, field, value);
+        return crate::records::path_written(check, item, local, &fields, value);
     }
     match reach(check, item, place, Use::Write)? {
         At::Cell(at) => write_cell(check, item, at, value),
         At::Element(at, index) => element_written(check, item, at, index, value),
-        At::Value(_) => Err(crate::expression::not_built(
-            check,
-            item,
-            "a write of a field of a field of a local with no address",
-            "memory.md#records",
-        )),
+        At::Value(_) => Err(luminus_kernel::Wrong::Malformed.into()),
     }
+}
+
+/// The fields of a path from a local with no cell that go through no
+/// `Pointer`, so name fields of records the local holds in the program;
+/// none for any other path.
+fn fields_held(
+    check: &mut Ck<'_>,
+    local: Local<Unknown>,
+    steps: &[(Step, Subject)],
+) -> Elab<Option<Vec<Token>>> {
+    let mut fields = Vec::with_capacity(steps.len());
+    for (step, _) in steps {
+        match step {
+            Step::Field(name) => fields.push(*name),
+            Step::Index(_) | Step::Dereference => return Ok(None),
+        }
+    }
+    let path = crate::blocks::Addressing {
+        fields: fields.clone(),
+        indexed: false,
+    };
+    // Fields that cross no `Pointer` are the local's own.
+    Ok(own_address(check, local, &path)?.then_some(fields))
 }
 
 /// Walks the steps of a place.

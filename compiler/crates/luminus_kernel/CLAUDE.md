@@ -634,7 +634,9 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   reader that steps a value reads through (`Check::read_through`, which
   opens bindings too). An array
   where code runs is `Form::Array` (`typing.rs`, `array`): its items at
-  `T`, its value the list of `.Initialized` of each, the constructors
+  `T`, its value the list of `.Initialized` of each seen as the array
+  as `Sized` is, which quote writes back as the array
+  (`value.rs`, `Seen`), the constructors
   read off the type of its cells it states; one item repeated is one
   literal of the list, read a copy at a time (`LiteralNode::List`,
   `repeated`).

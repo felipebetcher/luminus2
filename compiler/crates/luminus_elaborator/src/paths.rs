@@ -136,11 +136,7 @@ pub(crate) fn leave<'s>(
             crate::loops::exit(check, node, ends, named, expected)
         }
         Way::Value(leaves) => {
-            // A value that indexes may index a value in no place, whose
-            // cell ends before the value is given.
-            if !crate::cells::bound_since(check, depth)
-                && !value.is_some_and(|value| crate::places::indexes(check, value))
-            {
+            if !crate::cells::ending(check, depth, value) {
                 return crate::expression::block_value(check, node, value, expected);
             }
             let named = name(check, value, expected.map(|expected| expected.type_()))?;

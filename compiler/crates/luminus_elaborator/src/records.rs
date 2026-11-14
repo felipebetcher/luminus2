@@ -1,5 +1,7 @@
 //! A record is its fields (`language/memory.md`, Records): `mutable
-//! v.field = e;` of a local with no address writes that field alone. The
+//! v.field = e;` of a local with no address writes that field alone, and
+//! `mutable v.field.inner = e;` writes `field` with the record it holds,
+//! its `inner` the value and each other field as it is, at any depth. The
 //! value written is bound with no name, and the local keeps beside it the
 //! fields written since: a path `v.field` reads the one written, or the
 //! field of the local as it was; a use of `v` whole is the constructor
@@ -149,6 +151,134 @@ pub(crate) fn field_written(
     });
     let _ = item;
     Ok(())
+}
+
+/// `mutable v.f.g... = e;` of a local with no address, through records
+/// held in its fields: the first field is written with the record of the
+/// second, built of its fields as they are and the one written, and so
+/// on down. O(the fields of the records the path crosses).
+pub(crate) fn path_written(
+    check: &mut Ck<'_>,
+    item: Node,
+    local: Local<Unknown>,
+    fields: &[Token],
+    value: Node,
+) -> Elab<()> {
+    let [first, ref rest @ ..] = fields[..] else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    if rest.is_empty() {
+        return field_written(check, item, local, first, value);
+    }
+    if crate::unify::private_constructor(check, check.local_type(local))? {
+        return Err(private(check, first));
+    }
+    let Some((number, type_)) = field_of(check, local, first)? else {
+        return Err(no_field(check, first));
+    };
+    // What the first field holds now: the value written to it, or the
+    // field of the local as it was.
+    let (base, path) = match field_read(check, local, number) {
+        Some(held) => (held, Vec::new()),
+        None => (local, vec![number]),
+    };
+    let rest = rest.to_vec();
+    let mut walk = |check: &mut Ck<'_>| rebuilt(check, item, (base, &path), type_, &rest, value);
+    let held = crate::expression::bind_walked_value(check, item, &mut walk)?;
+    let Value::Local(held) = held else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let at = check.run().scope.len() - 1;
+    check.run_mut().logs.written_fields.push(Written {
+        of: local,
+        field: number,
+        held,
+        at,
+    });
+    Ok(())
+}
+
+/// The record of type `type_` that `base` holds along `path`, with the
+/// field `fields` names written: the value, or, where more fields
+/// follow, the record it holds rebuilt the same way.
+fn rebuilt(
+    check: &mut Ck<'_>,
+    node: Node,
+    (base, path): (Local<Unknown>, &[u32]),
+    type_: Value<Unknown>,
+    fields: &[Token],
+    value: Node,
+) -> Elab<Typed<Unknown>> {
+    let [first, ref rest @ ..] = fields[..] else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    if crate::unify::private_constructor(check, type_)? {
+        return Err(private(check, first));
+    }
+    let Some((record, signs)) = crate::expression::field_signs(check, type_)? else {
+        return Err(no_field(check, first));
+    };
+    let written = check.run().statement.token_text(first);
+    let Some(position) = signs
+        .iter()
+        .position(|sign| sign.name.as_deref() == Some(written))
+    else {
+        return Err(no_field(check, first));
+    };
+    let Some(mut telescope) = record.telescope else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    // The record as it is, read along the path where a field is asked.
+    let along = |check: &mut Ck<'_>, field: u32| -> Elab<Typed<Unknown>> {
+        let mut at = check.variable(Fresh::NEW, base)?;
+        for &step in path.iter().chain(std::iter::once(&field)) {
+            at = crate::expression::field_written(check, at, step)?;
+        }
+        Ok(at)
+    };
+    let whole = path
+        .iter()
+        .try_fold(Value::Local(base), |at, &step| check.field_of(at, step))?;
+    let mut parts = Vec::with_capacity(record.count);
+    for field in 0..record.count as u32 {
+        let field_type = check.parameter(&telescope)?;
+        let part = if field as usize != position {
+            check.walked_apart(|check| along(check, field))?
+        } else if rest.is_empty() {
+            check.walked_apart(|check| {
+                let type_ = check.written_typed(field_type)?;
+                let expected = check.as_expected(&type_)?;
+                crate::expression::check_against(check, value, expected)
+            })?
+        } else {
+            let mut inner = path.to_vec();
+            inner.push(field);
+            // One level of the thread's stack for each field of the path.
+            check.walked_apart(|check| {
+                check.nested(|check| rebuilt(check, node, (base, &inner), field_type, rest, value))
+            })?
+        };
+        parts.push(Operand::Walked { node, part });
+        let given = check.field_of(whole, field)?;
+        check.give(&mut telescope, given)?;
+    }
+    crate::expression::record_of(check, node, type_, parts)
+}
+
+fn private(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
+    check.run_mut().error(
+        Code::TokensOpenedOutsideModule,
+        at_token(field),
+        Message::new("the module of this record does not export its constructor: a function of the module writes it"),
+    )
+}
+
+fn no_field(check: &mut Ck<'_>, field: Token) -> crate::elaboration::Stop {
+    check.run_mut().error(
+        Code::NoSuchField,
+        at_token(field),
+        Message::new("no field of this name is written: the local holds no record that has it"),
+    )
 }
 
 /// A use whole of a local whose fields were written: the constructor

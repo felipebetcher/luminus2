@@ -57,12 +57,13 @@
 //! `match` on the last name, so a path is refined as it stands
 //! (`refined_path`; `language/syntax.md`, Refinement).
 //!
-//! `p.dereference` is read as `read(at = p)` or `move_out(at = p)` by the
-//! class of what `p` points to, bound in front and opened, its equation
-//! `same` taken apart so that the value read is the content
-//! (`dereferenced`, `front::taken_apart`), and `p.dereference.pointer` is
-//! `p`. `loops.rs` reads `mutable p.dereference = e;` as the statement
-//! `write(at = p, value = e)`. Each leaves the access out for the search.
+//! The fields, indices and `.dereference` after a primary are a path,
+//! read as one place (`places.rs`): `.pointer`, a call and the end of the
+//! operand each take the place as it stands. A read of a cell is
+//! `read(at = p)` or `move_out(at = p)` by the class of what `p` points
+//! to, bound in front and opened, its equation `same` taken apart so that
+//! the value read is the content (`read_at`, `front::taken_apart`). Each
+//! leaves the access out for the search.
 //!
 //! A `T` where a `Content(T)` is expected is its `.Initialized`: a
 //! constructor or a literal is walked at `T` and a name or a call whose

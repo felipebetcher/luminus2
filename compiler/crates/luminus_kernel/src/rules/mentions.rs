@@ -365,7 +365,12 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                                 Some(cast.to),
                                 Some(cast.value),
                                 cast.proof,
-                                cast.statement,
+                                match cast.seen {
+                                    Some(crate::rules::value::Seen::Sized(statement)) => {
+                                        Some(statement)
+                                    }
+                                    _ => None,
+                                },
                             ]
                             .into_iter()
                             .flatten()

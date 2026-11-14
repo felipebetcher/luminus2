@@ -911,6 +911,9 @@ fn mended_at(
     let mut named = named.into_iter();
     let mut changed = Vec::new();
     let mut same_content = true;
+    // Whether a cell that held a value of the shell's content is empty
+    // now: no record of the fields as they are is then whole.
+    let mut emptied_since = false;
     for piece in &old {
         match *piece {
             luminus_kernel::Piece::Cell { field, value, cell } => {
@@ -939,6 +942,10 @@ fn mended_at(
                             _ => now,
                         };
                         changed.push((field, now));
+                    }
+                    (Some(None), Some(_)) => {
+                        same_content = false;
+                        emptied_since = true;
                     }
                     _ => same_content = false,
                 }
@@ -970,7 +977,11 @@ fn mended_at(
         None if same_content => held_content,
         _ => {
             let before = check.content_value(held_content)?.flatten();
-            let Some(record) = crate::pieces::record_of(check, node, of, before, &changed)? else {
+            let record = match emptied_since {
+                true => None,
+                false => crate::pieces::record_of(check, node, of, before, &changed)?,
+            };
+            let Some(record) = record else {
                 return Err(check.run_mut().error(
                     Code::ReadOfCellNotFull,
                     at_node(node),

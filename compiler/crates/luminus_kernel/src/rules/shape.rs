@@ -111,9 +111,9 @@ pub enum HeadShape<'s, U> {
         to: Value<U>,
         value: Value<U>,
         proof: Option<Value<U>>,
-        /// Where the cast is a list of cells seen as an array: the
-        /// mention of `array_length`.
-        statement: Option<Value<U>>,
+        /// Where the cast is a list of cells seen as an array: how it
+        /// was written.
+        seen: Option<crate::rules::value::Seen<U>>,
     },
     /// What a member with no body gives at its arguments.
     Member(Value<U>),
@@ -468,7 +468,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         to: cast.to,
                         value: cast.value,
                         proof: cast.proof,
-                        statement: cast.statement,
+                        seen: cast.seen,
                     }
                 }
                 Head::Member(rigid) => HeadShape::Member(Value::Rigid(rigid)),

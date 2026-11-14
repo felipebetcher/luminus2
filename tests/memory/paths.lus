@@ -1,0 +1,76 @@
+// A path is a root and steps, each step through any number of `Pointer`s
+// (`language/memory.md`, Paths): every path that types is read, written
+// by `mutable path = e;` and gives `.pointer`.
+
+(Pointer, Access, at_cell) = std.memory;
+
+Pair = type { (left: u64, right: u64) };
+Holder = type { (count: u64, buffer: Pointer(Array(u64, 4))) };
+
+// An index after a field, through a `Pointer` held in memory: `buffer`
+// is read, then its element.
+through = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _),
+                    buffer_held: Access(v.buffer, [1, 2, 3, 4], part = _))
+    -> (got: u64, held = _, buffer_held = _) {
+    (got = h.buffer[2])
+};
+
+// `p.dereference.x` is `p.x`, and an address `.pointer` gives is a root.
+deref_field = function (p: Pointer(Pair), v: ghost Pair, held: Access(p, v, part = _)) -> (got: u64, held = _) {
+    (got = p.dereference.left)
+};
+both = function (at: Pointer(Pair), x: ghost u64, y: ghost u64,
+                 l: Access(at.left.pointer, x), r: Access(at.right.pointer, y))
+    -> (a: u64, b: u64, l: Access(at.left.pointer, x), r: Access(at.right.pointer, y)) {
+    (a = at.left.pointer.dereference, b = at.right.pointer.dereference, l = _, r = _)
+};
+
+// A write through an index of an address, and through a field then an
+// index, each into a cell that holds nothing.
+write_index = function (at: Pointer(Array(u64, 3)), cells: ghost Array(u64, 3),
+                        empty: content_at(cells, 1) == .Uninitialized, held: Access(at, cells))
+    -> (held: Access(at, update(cells, 1, 9))) {
+    mutable at[1] = 9;
+    (held = _)
+};
+deep_write = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _),
+                       cells: ghost Array(u64, 4), empty: content_at(cells, 1) == .Uninitialized,
+                       buffer_held: Access(v.buffer, cells))
+    -> (held = _, buffer_held: Access(v.buffer, update(cells, 1, 3))) {
+    mutable h.buffer[1] = 3;
+    (held = _, buffer_held = _)
+};
+
+// A whole write of a local whose address is taken writes its cell.
+rewritten = function () -> u64 {
+    a: Array(u64, 2) = [1, 2];
+    p = a.pointer;
+    mutable a = [3, 4];
+    a[0]
+};
+
+// A field of a field of a local with no address is written alone.
+Wrapper = type { (pair: Pair, tag: u64) };
+nested = function (w: Wrapper) -> Wrapper {
+    mutable w.pair.left = 5;
+    mutable w.pair.right = 6;
+    mutable w.tag = 1;
+    w
+};
+
+// An index of a value in no place binds it to a cell for its statement;
+// `.pointer` of it has none.
+make = function () -> Array(u64, 2) { [1, 2] };
+direct = function () -> u64 { make()[0] };
+statement = function () -> u64 {
+    x = make()[1];
+    x
+};
+nowhere = function () -> Pointer(Array(u64, 2)) { make().pointer }; //~ ERROR LUS2038
+
+// Where nothing runs an address path is a term: `x[i].pointer` is
+// `at_cell(x, natural(i))`.
+erased_cell = function (at: Pointer(Array(u64, 3)), i: u64, inside: i < 3)
+    -> Equal(at[i].pointer, at_cell(at, natural(x = i))) {
+    .Reflexivity
+};

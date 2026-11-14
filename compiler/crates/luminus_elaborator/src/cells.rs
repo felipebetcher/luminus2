@@ -82,7 +82,9 @@ pub(crate) fn bind_for_statement(
     Ok(check.variable(Fresh::NEW, at)?)
 }
 
-/// A cell made and written with `initial`, its address named `name`.
+/// A cell made and written with `initial`, its address named `name`: as
+/// statements of the block in work after the binding of a binder, and
+/// in front of the statement in work for a value in no place.
 fn made<'s>(
     check: &mut Ck<'s>,
     node: Node,
@@ -92,27 +94,18 @@ fn made<'s>(
 ) -> Elab<Local<Unknown>> {
     let home = home(check, node)?;
     let cell = library_in(check, node, Name::FrameCell, home)?;
-    let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
-    let made = opened_call(
-        check,
-        node,
-        cell,
-        vec![(Some("T"), Operand::Walked { node, part: typed })],
-        &[name, None, None],
-    )?;
-    let [at, _access, mark] = made[..] else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    check.run_mut().logs.cells.insert(
-        at,
-        Cell {
-            mark,
-            held,
-            of_statement,
-        },
-    );
     let write = library_in(check, node, Name::Write, home)?;
-    written_statement(check, node, move |check| {
+    let cell_call = move |check: &mut Ck<'s>| {
+        let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
+        let cell = cell.clone_walked(check)?;
+        call_written(
+            check,
+            node,
+            cell,
+            vec![(Some("T"), Operand::Walked { node, part: typed })],
+        )
+    };
+    let write_call = move |check: &mut Ck<'s>, at: Local<Unknown>| {
         let write = write.clone_walked(check)?;
         let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
         let given = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
@@ -131,8 +124,63 @@ fn made<'s>(
                 (Some("value"), Operand::Walked { node, part: given }),
             ],
         )
-    })?;
+    };
+    let made = match of_statement {
+        true => {
+            let began = check.began();
+            let call = cell_call(check)?;
+            in_front(check, node, &began, call, 3)?
+        }
+        false => {
+            let mut walk = cell_call;
+            let whole = crate::expression::bind_walked_value(check, node, &mut walk)?;
+            let Value::Local(whole) = whole else {
+                return Err(luminus_kernel::Wrong::Malformed.into());
+            };
+            crate::expression::opened_statement(check, whole, &[name, None, None])?
+        }
+    };
+    let [at, _access, mark] = made[..] else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    check.run_mut().logs.cells.insert(
+        at,
+        Cell {
+            mark,
+            held,
+            of_statement,
+        },
+    );
+    match of_statement {
+        true => {
+            let began = check.began();
+            let call = write_call(check, at)?;
+            in_front(check, node, &began, call, 1)?;
+        }
+        false => written_statement(check, node, move |check| write_call(check, at))?,
+    }
     Ok(at)
+}
+
+/// A call bound in front of the statement in work and opened there into
+/// `count` names with none written.
+fn in_front(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    call: luminus_kernel::Typed<Unknown>,
+    count: usize,
+) -> Elab<Vec<Local<Unknown>>> {
+    match crate::front::opened(check, node, began, call, count)? {
+        Some(names) => Ok(names),
+        None => Err(check.run_mut().error(
+            Code::OperatorCannotBeUsed,
+            at_node(node),
+            Message::new(
+                "an index of a value in no place binds it to a cell, and no statement stands here to bind it in front: write it in the body of a function",
+            ),
+        )),
+    }
 }
 
 /// Whether a cell was bound since the scope stood at `depth`.
@@ -140,6 +188,13 @@ pub(crate) fn bound_since(check: &Ck<'_>, depth: usize) -> bool {
     check.run().scope[depth.min(check.run().scope.len())..]
         .iter()
         .any(|entry| matches!(entry.local, Value::Local(local) if cell_of(check, local).is_some()))
+}
+
+/// Whether a cell ends where a path leaves to `depth` with `value`: one
+/// was bound since, or the value indexes, and may index a value in no
+/// place, whose cell ends before the value is given.
+pub(crate) fn ending(check: &Ck<'_>, depth: usize, value: Option<Node>) -> bool {
+    bound_since(check, depth) || value.is_some_and(|value| crate::places::indexes(check, value))
 }
 
 /// The cell a local is the address of; none for any other.
@@ -286,27 +341,6 @@ pub(crate) fn written_statement<'s>(
     };
     crate::expression::opened_statement(check, whole, &[None])?;
     Ok(())
-}
-
-/// A call of a member of the library, as a statement whose value is
-/// opened into `count` names with none written: the locals.
-fn opened_call<'s>(
-    check: &mut Ck<'s>,
-    node: Node,
-    function: Library<'s>,
-    operands: Vec<(Option<&'static str>, Operand)>,
-    names: &[Option<&'s str>],
-) -> Elab<Vec<Local<Unknown>>> {
-    let mut operands = Some(operands);
-    let mut walk = move |check: &mut Ck<'s>| {
-        let function = function.clone_walked(check)?;
-        call_written(check, node, function, operands.take().unwrap_or_default())
-    };
-    let whole = crate::expression::bind_walked_value(check, node, &mut walk)?;
-    let Value::Local(whole) = whole else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    crate::expression::opened_statement(check, whole, names)
 }
 
 /// A member of the library found once and walked at each call.
