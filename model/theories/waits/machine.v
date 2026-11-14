@@ -143,20 +143,25 @@ End after.
     into until a call runs it, which checks its body.
     Then each step but a ghost one makes [weight] go down
     ([bridge.v]). *)
-Fixpoint program (e : expr) : bool :=
+Fixpoint program_in (ghost : bool) (e : expr) : bool :=
   match e with
   | Var _ | Lit _ | Rec _ _ _ | NdInt | FenceAcq | FenceRel | FenceSC | NewProph => true
   | App h el =>
-      match h with Rec _ _ body => program body | _ => false end && forallb program el
-  | UnOp _ e | Read _ e | Alloc _ e => program e
+      match h with Rec _ _ body => program_in ghost body | _ => false end && forallb (program_in ghost) el
+  | UnOp _ e | Read _ e | Alloc _ e => program_in ghost e
   | Fork _ => false
   | BinOp _ e1 e2 | Write _ e1 e2 | Free e1 e2 | RmwAt _ _ e1 e2 _ _ =>
-      program e1 && program e2
-  | Case e el => program e && forallb program el
+      program_in ghost e1 && program_in ghost e2
+  | Case e el => program_in ghost e && forallb (program_in ghost) el
   | CAS e0 e1 e2 _ _ _ | Wide _ _ e0 e1 e2 | Resolve e0 e1 e2 =>
-      program e0 && program e1 && program e2
-  | Ghost _ _ el => forallb program el
+      program_in ghost e0 && program_in ghost e1 && program_in ghost e2
+  | Ghost _ _ el => ghost && forallb (program_in ghost) el
   end.
+
+(** A program of this machine, and plain code: a program with no ghost
+    operation outside a closure, which runs as it would on [lang.v]. *)
+Notation program := (program_in true).
+Notation plain := (program_in false).
 
 (** The steps a program can still take before a ghost step, at most: each
     node counts one, a value none, and the function an [App] writes counts

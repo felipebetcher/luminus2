@@ -114,4 +114,5 @@ theories/waits/termination.v
 theories/waits/counterexample.v
 theories/waits/machine.v
 theories/waits/bridge.v
+theories/waits/logic.v
 theories/waits/assumptions.v

@@ -28,7 +28,7 @@ Unset Default Proof Using.
 
 Definition is_rec (e : expr) : bool := match e with Rec _ _ _ => true | _ => false end.
 
-Lemma value_shape e v : to_val e = Some v → program e ∧ weight e = 0.
+Lemma value_shape (b : bool) e v : to_val e = Some v → program_in b e ∧ weight e = 0.
 Proof. intros <-%of_to_val. by destruct v. Qed.
 
 Lemma sum_list_le_elem (l : list nat) x : x ∈ l → x ≤ sum_list l.
@@ -45,9 +45,9 @@ Lemma sum_list_app (l k : list nat) : sum_list (l ++ k) = sum_list l + sum_list 
 Proof. induction l as [|x l IH]; simpl; [done|]. rewrite IH. lia. Qed.
 
 (** Substituting a value keeps a program and its weight. *)
-Lemma subst_program x es e :
-  program es → weight es = 0 →
-  program e → program (subst x es e) ∧ weight (subst x es e) = weight e.
+Lemma subst_program (b : bool) x es e :
+  program_in b es → weight es = 0 →
+  program_in b e → program_in b (subst x es e) ∧ weight (subst x es e) = weight e.
 Proof.
   intros Hp Hw. revert e. fix FIX 1.
   intros [y|f xl e|h el|l|op e|op e1 e2| |e el|e|o e|o e1 e2|e0 e1 e2 orf or ow
@@ -57,10 +57,10 @@ Proof.
   - (* App: the function is written where it is. *)
     destruct h as [ |f xl body| | | | | | | | | | | | | | | | | | | | ]; try (destruct Hprog as [[] _]). simpl in *.
     destruct Hprog as [Hb Hel].
-    assert (program (if bool_decide (BNamed x ≠ f ∧ BNamed x ∉ xl) then subst x es body
+    assert (program_in b (if bool_decide (BNamed x ≠ f ∧ BNamed x ∉ xl) then subst x es body
       else body) ∧ weight (if bool_decide (BNamed x ≠ f ∧ BNamed x ∉ xl) then subst x es body
       else body) = weight body) as [Hb' ->] by (case_bool_decide; [by apply FIX|done]).
-    assert (forallb program (map (subst x es) el) ∧
+    assert (forallb (program_in b) (map (subst x es) el) ∧
       sum_list (weight <$> map (subst x es) el) = sum_list (weight <$> el)) as [Hel' ->].
     { clear -FIX Hel. induction el as [|e' el IH]; [done|]. simpl in *.
       apply andb_True in Hel as [He' Hel]. destruct (FIX e' He') as [Hp' Hw'].
@@ -71,7 +71,7 @@ Proof.
   - destruct Hprog as [He1 He2]. destruct (FIX e1 He1) as [? ->], (FIX e2 He2) as [? ->].
     done.
   - destruct Hprog as [He Hel]. destruct (FIX e He) as [? ->].
-    assert (forallb program (map (subst x es) el) ∧
+    assert (forallb (program_in b) (map (subst x es) el) ∧
       sum_list (weight <$> map (subst x es) el) = sum_list (weight <$> el)) as [? ->].
     { clear -FIX Hel. induction el as [|e' el IH]; [done|]. simpl in *.
       apply andb_True in Hel as [He' Hel]. destruct (FIX e' He') as [Hp' Hw'].
@@ -92,7 +92,8 @@ Proof.
       (FIX e1 He1) as [? ->], (FIX e2 He2) as [? ->]. done.
   - destruct Hprog as [[He0 He1] He2]. destruct (FIX e0 He0) as [? ->],
       (FIX e1 He1) as [? ->], (FIX e2 He2) as [? ->]. done.
-  - assert (forallb program (map (subst x es) el) ∧
+  - destruct Hprog as [Hb Hprog].
+    assert (forallb (program_in b) (map (subst x es) el) ∧
       sum_list (weight <$> map (subst x es) el) = sum_list (weight <$> el)) as [? ->].
     { clear -FIX Hprog. induction el as [|e' el IH]; [done|]. simpl in *.
       apply andb_True in Hprog as [He' Hprog]. destruct (FIX e' He') as [Hp' Hw'].
@@ -101,9 +102,9 @@ Proof.
     done.
 Qed.
 
-Lemma subst_l_program xl esl e e' :
-  Forall (λ es, program es ∧ weight es = 0) esl →
-  subst_l xl esl e = Some e' → program e → program e' ∧ weight e' = weight e.
+Lemma subst_l_program (b : bool) xl esl e e' :
+  Forall (λ es, program_in b es ∧ weight es = 0) esl →
+  subst_l xl esl e = Some e' → program_in b e → program_in b e' ∧ weight e' = weight e.
 Proof.
   revert esl e'. induction xl as [|x xl IH]; intros [|es esl] e' Hes Hsub He;
     simpl in Hsub; try done.
@@ -112,7 +113,7 @@ Proof.
     apply Forall_cons in Hes as [[Hp Hw] Hes].
     destruct (IH esl e0 Hes H0 He) as [Hp0 Hw0].
     destruct x as [|x]; simpl; [done|].
-    destruct (subst_program x es e0 Hp Hw Hp0) as [? ->]. done.
+    destruct (subst_program _ x es e0 Hp Hw Hp0) as [? ->]. done.
 Qed.
 
 Lemma fill_item_not_rec Ki x : is_rec (fill_item Ki x) = false.
@@ -124,9 +125,9 @@ Proof.
   unfold fill. rewrite foldl_app. simpl. apply fill_item_not_rec.
 Qed.
 
-Lemma fill_item_program Ki x :
-  program (fill_item Ki x) → is_rec x = false →
-  program x ∧ (∀ x', program x' → program (fill_item Ki x')) ∧
+Lemma fill_item_program (b : bool) Ki x :
+  program_in b (fill_item Ki x) → is_rec x = false →
+  program_in b x ∧ (∀ x', program_in b x' → program_in b (fill_item Ki x')) ∧
   ∃ w, ∀ x', weight (fill_item Ki x') = w + weight x'.
 Proof.
   intros Hp Hx. destruct Ki as [op|op e2|op v1|el|v vl el|o|o e2|o v1|orf or ow e1 e2
@@ -171,16 +172,16 @@ Proof.
     exists (S (weight (of_val v1))). intros x'. simpl. lia.
 Qed.
 
-Lemma fill_program K x :
-  program (fill K x) → is_rec x = false →
-  program x ∧ (∀ x', program x' → program (fill K x')) ∧
+Lemma fill_program (b : bool) K x :
+  program_in b (fill K x) → is_rec x = false →
+  program_in b x ∧ (∀ x', program_in b x' → program_in b (fill K x')) ∧
   ∃ w, ∀ x', weight (fill K x') = w + weight x'.
 Proof.
   revert x. induction K as [|Ki K IH]; intros x Hp Hx.
   - split; [done|]. split; [done|]. exists 0. done.
   - change (fill (Ki :: K) x) with (fill K (fill_item Ki x)) in Hp.
     destruct (IH (fill_item Ki x) Hp (fill_item_not_rec Ki x)) as (Hpi & HK & [w1 Hw1]).
-    destruct (fill_item_program Ki x Hpi Hx) as (Hpx & HKi & [w2 Hw2]).
+    destruct (fill_item_program _ Ki x Hpi Hx) as (Hpx & HKi & [w2 Hw2]).
     split; [done|]. split.
     + intros x' Hx'. change (fill (Ki :: K) x') with (fill K (fill_item Ki x')).
       by apply HK, HKi.
@@ -190,43 +191,43 @@ Qed.
 
 (** A step of the machine of [lang.v] keeps a program and makes its weight go
     down. *)
-Lemma base_step_program M 𝓥 e1 evt e2 :
-  base.base_step M 𝓥 e1 evt e2 [] → program e1 →
-  program e2 ∧ weight e2 < weight e1.
+Lemma base_step_program (b : bool) M 𝓥 e1 evt e2 :
+  base.base_step M 𝓥 e1 evt e2 [] → program_in b e1 →
+  program_in b e2 ∧ weight e2 < weight e1.
 Proof.
   intros Hstep Hp. inversion Hstep as [f xl e e' el Hel Hc Hsub| | | |i el e Hi Hlookup|
     | | | | | | | | | | |]; subst; simpl in Hp; try (split; [done|simpl; lia]).
   - rewrite andb_True in Hp. destruct Hp as [He Hel'].
-    assert (Forall (λ es, program es ∧ weight es = 0) (Rec f xl e :: el)) as Hall.
+    assert (Forall (λ es, program_in b es ∧ weight es = 0) (Rec f xl e :: el)) as Hall.
     { constructor; [done|]. eapply Forall_impl; [exact Hel|].
-      intros a [v Hv]. by apply (value_shape a v). }
-    destruct (subst_l_program _ _ _ _ Hall Hsub He) as [? ->]. split; [done|simpl; lia].
+      intros a [v Hv]. by apply (value_shape _ a v). }
+    destruct (subst_l_program _ _ _ _ _ Hall Hsub He) as [? ->]. split; [done|simpl; lia].
   - rename Hp into Hel.
     pose proof (list_elem_of_lookup_2 _ _ _ Hlookup) as Hin.
     split.
     + rewrite forallb_True Forall_forall in Hel. by apply Hel.
     + assert (weight e2 ≤ sum_list (weight <$> el)); [|simpl; rewrite ?list_fmap_fmap; lia].
       apply sum_list_le_elem. by apply list_elem_of_fmap_2.
-  - destruct (value_shape (of_val vr) vr (to_of_val vr)) as [? ->]. split; [done|simpl; lia].
+  - destruct (value_shape b (of_val vr) vr (to_of_val vr)) as [? ->]. split; [done|simpl; lia].
 Qed.
 
 Lemma base_step_not_rec M 𝓥 x evt y efs : base.base_step M 𝓥 x evt y efs → is_rec x = false.
 Proof. by inversion 1. Qed.
 
-Lemma proph_step_program x 𝓥 ρ κ y 𝓥' ρ' :
-  nopro_lang.proph_step (mkExpr x 𝓥) ρ κ (mkExpr y 𝓥') ρ' [] → program x →
-  program y ∧ weight y < weight x ∧ is_rec x = false.
+Lemma proph_step_program (b : bool) x 𝓥 ρ κ y 𝓥' ρ' :
+  nopro_lang.proph_step (mkExpr x 𝓥) ρ κ (mkExpr y 𝓥') ρ' [] → program_in b x →
+  program_in b y ∧ weight y < weight x ∧ is_rec x = false.
 Proof.
   intros Hstep Hp. inversion Hstep as [e0 σ κ0 e0' σ' efs ps xs MemStep| | | |]; subst.
   - inversion MemStep; subst.
     all: try lazymatch goal with
       | H : base.base_step _ _ _ _ _ _ |- _ =>
           pose proof (base_step_not_rec _ _ _ _ _ _ H);
-          destruct (base_step_program _ _ _ _ _ H Hp); by split_and!
+          destruct (base_step_program _ _ _ _ _ _ H Hp); by split_and!
       end.
     + split; [done|]. simpl. split; [lia|done].
   - split; [done|]. simpl. split; [lia|done].
-  - destruct (value_shape (of_val v) v (to_of_val v)) as [? ->].
+  - destruct (value_shape b (of_val v) v (to_of_val v)) as [? ->].
     split; [done|]. simpl. split; [lia|done].
   - split; [done|]. simpl. split; [lia|done].
   - split; [done|]. simpl. split; [lia|done].
@@ -240,6 +241,10 @@ Proof.
     with (ectxi_language.fill (Λ := nopro_ectxi_lang) K (nopro_lang.fill_item Ki (mkExpr x 𝓥))).
   by rewrite /nopro_lang.fill_item /= IH.
 Qed.
+
+Lemma nopro_ectx_fill K x 𝓥 :
+  @ectx_language.fill nopro_ectx_lang K (mkExpr x 𝓥) = mkExpr (fill K x) 𝓥.
+Proof. exact (nopro_fill K x 𝓥). Qed.
 
 Lemma waits_fill K t x 𝓥 :
   @ectx_language.fill waits_ectx_lang K (WExpr t (mkExpr x 𝓥)) = WExpr t (mkExpr (fill K x) 𝓥).
@@ -302,8 +307,8 @@ Proof.
   intros Hb Hargs Hsub.
   assert (Forall (λ es, program es ∧ weight es = 0) (Rec fb xl body :: args)) as Hall.
   { constructor; [done|]. eapply Forall_impl; [done|]. intros a [v Hv].
-    by apply (value_shape a v). }
-  by destruct (subst_l_program _ _ _ _ Hall Hsub Hb).
+    by apply (value_shape true a v). }
+  by destruct (subst_l_program true _ _ _ _ Hall Hsub Hb).
 Qed.
 
 (** The literals of a ghost operation are values, and programs of no
@@ -344,7 +349,7 @@ Proof.
   rewrite waits_fill. subst x.
   assert (∀ y, program y → program (fill K y)) as Hfill_p.
   { intros y Hy. destruct (decide (is_rec x1 = false)) as [Hr|Hr].
-    - destruct (fill_program K x1 Hx Hr) as (_ & Hf & _). by apply Hf.
+    - destruct (fill_program true K x1 Hx Hr) as (_ & Hf & _). by apply Hf.
     - destruct x1; try done. exfalso. inversion Hbase; subst.
       match goal with H : nopro_lang.proph_step _ _ _ _ _ _ |- _ => inversion H; subst end.
       match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
@@ -357,11 +362,11 @@ Proof.
     { destruct x1; try done. inversion Hp; subst.
       match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
         match goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H end. }
-    destruct (proph_step_program _ _ _ _ _ _ _ Hp) as (Hy & Hlt & Hr).
-    { by destruct (fill_program K x1 Hx Hr0). }
+    destruct (proph_step_program true _ _ _ _ _ _ _ Hp) as (Hy & Hlt & Hr).
+    { by destruct (fill_program true K x1 Hx Hr0). }
     exists (fill K x2), 𝓥2. split; [done|]. split.
-    + destruct (fill_program K x1 Hx Hr) as (Hx1 & Hf & _). by apply Hf.
-    + destruct (fill_program K x1 Hx Hr) as (_ & _ & [w Hw]). rewrite !Hw. lia.
+    + destruct (fill_program true K x1 Hx Hr) as (Hx1 & Hf & _). by apply Hf.
+    + destruct (fill_program true K x1 Hx Hr) as (_ & _ & [w Hw]). rewrite !Hw. lia.
   - split; [intros; simpl; lia|]. right. eexists. split; [done|].
     split; [by eapply after_call_step|]. split; [eexists _, _; split; [done|];
       apply Hfill_p; by eapply call_body_program|]. left. split; [done|discriminate].
@@ -376,7 +381,7 @@ Proof.
       apply Hfill_p; by eapply call_body_program|]. left. split; [done|discriminate].
   - split; [intros; simpl; lia|]. right. eexists. split; [done|].
     split; [by eapply after_return_step|]. split; [eexists _, _; split; [done|];
-      apply Hfill_p; by destruct (value_shape (of_val v) v (to_of_val v))|].
+      apply Hfill_p; by destruct (value_shape true (of_val v) v (to_of_val v))|].
     left. split; [done|discriminate].
   - split; [intros; simpl; lia|]. right. eexists. split; [done|].
     split; [by eapply after_spawn_step|]. split; [eexists _, _; split; [done|];
@@ -386,7 +391,7 @@ Proof.
       by apply Hfill_p|]. left. split; [done|discriminate].
   - split; [intros; simpl; lia|]. right. eexists. split; [done|].
     split; [by eapply after_set_step|]. split; [eexists _, _; split; [done|];
-      apply Hfill_p; by destruct (value_shape (of_val v) v (to_of_val v))|].
+      apply Hfill_p; by destruct (value_shape true (of_val v) v (to_of_val v))|].
     left. split; [done|discriminate].
   - (* An observation: no ghost step. *)
     split.
@@ -396,8 +401,8 @@ Proof.
       simpl. intros ->. done. }
     left. split; [done|]. split; [done|]. split; [done|].
     eexists (fill K (of_val v)), _. split; [done|].
-    destruct (fill_program K _ Hx eq_refl) as (_ & Hf & [w Hw]).
-    destruct (value_shape (of_val v) v (to_of_val v)) as [Hpv Hwv].
+    destruct (fill_program true K _ Hx eq_refl) as (_ & Hf & [w Hw]).
+    destruct (value_shape true (of_val v) v (to_of_val v)) as [Hpv Hwv].
     split; [by apply Hf|]. rewrite !Hw Hwv. simpl. lia.
 Qed.
 
