@@ -58,6 +58,16 @@
 //! with the constructor, to the rules that take two constructors apart.
 //! Nothing else reads a literal as a constructor.
 //!
+//! **A repeated list.** `[e; n]` at an array where code runs, with `n`
+//! closed, is one node of `e` and `n` (`repeated`), never `n` items: it
+//! is read as `.Prepend` of `e` and of the same list one fewer time, so
+//! a `match` unfolds one copy at a time, and two repeats of one count are
+//! equal where their items are (`convert.rs`). Where nothing runs it is
+//! the call `replicate(n, e)` of the library, kept as a call, whose
+//! `length` the elaborator brings one step to a number
+//! (`luminus_elaborator`, `contents.rs`). So `[0; 100000]` costs the
+//! checker what `[0; 4]` does.
+//!
 //! Time: each step costs the words of its numbers, O(n), but a product,
 //! a quotient and a remainder, O(n·m) (`luminus_structures::natural`).
 //! Reading a literal as a constructor is O(n) for the number before it

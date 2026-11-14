@@ -8,6 +8,14 @@
 //! holds at a part converting with `X`. The term is a proof of its goal;
 //! its parts stand where nothing runs.
 //!
+//! The evidence is a certificate, a reading of a type, or a term typed
+//! against the goal, as the proof of an equality is
+//! (`writer/proof.rs`). The rule checks it once, over the binders of its
+//! goal: the type of each hypothesis, then the evidence against them.
+//! The term is closed over the locals it reads, so it proves its goal
+//! wherever it is applied, to the locals of its site or to what a
+//! substitution made of them.
+//!
 //! As a value it is a new variable of its goal, a proof nothing opens:
 //! two proofs of one proposition convert, so two holes with one goal are
 //! one value and nothing compares their evidence.

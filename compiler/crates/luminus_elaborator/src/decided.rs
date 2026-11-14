@@ -16,6 +16,32 @@
 //! where the
 //! search spends its budget, LUS9002.
 //!
+//! **What the checker adds to the scope.** The hypotheses of the hole
+//! are those of its scope, then what the checker makes of them, each a
+//! call of a lemma of the library, in this order: of two values of a
+//! fixed integer type, that their numbers differ or are equal
+//! (`of_fixed_values`); of each atom read, the built-in facts of its
+//! range (`built_in`) and the bounds of a `depth`
+//! (`judgment.rs`, `depth_bounds`); the step of each `length` of a
+//! content that the problem reads as an atom, in the order found
+//! (`contents.rs`, `length_steps`). The problem is read again with them
+//! until a reading brings no new one. Where that does not refute it, the
+//! closure of the equations in scope is asked of the atoms, since it
+//! only adds facts: an atom it proves equal to one met before, or to a
+//! closed value, and a call it proves equal to a call on closed values
+//! or with a closed operand, give an equation (`equality.rs`,
+//! `of_atoms`), and the problem is read once more. An `Equal` between
+//! terms that are no numbers states no fact to the arithmetic.
+//!
+//! **What the term holds.** The hypotheses a hole names are those a step
+//! of its certificate reads (`used`), in the order of the list above.
+//! The hole is closed over the locals that the goal, a hypothesis it
+//! names or the type of one of these mentions, each after the locals its
+//! type reads, through the values of the locals that have one
+//! (`read_locals`). A proof is read by its type alone and is a binder
+//! whatever its value; any other local with a value is written where it
+//! is mentioned (`compiler/architecture.md`, Decided holes).
+//!
 //! **A hole that waits.** What holds an unknown not solved yet is no
 //! answer yet, and the hole keeps the hypotheses of its scope and where it
 //! stood, and waits on the unknown as a comparison does (`Kept`,

@@ -35,6 +35,14 @@
 //! `Check::stated`, which writes it back in one run and compares it with
 //! what the node states in the other.
 //!
+//! **The mark of a cell in the frame.** A local that holds the mark of a
+//! cell of the frame, a `Frame` or a tuple with one in a field
+//! (`known.rs`, `holds_frame`), is a `Typed` made with `Made::frame`. A
+//! rule takes one only where its cell ends (`end_cell`) or where the
+//! statement that opens what `cell` gave stands, and any other place is
+//! LUS4031 (`Check::take`). So a mark never leaves the frame, and each
+//! path ends the cell once. One flag is read for each part taken, O(1).
+//!
 //! Time and space: a typed term is a term, a value and its place, some
 //! forty bytes, held on the stack of the walk; taking a part is O(1), and
 //! raising it O(1).

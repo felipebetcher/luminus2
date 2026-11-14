@@ -115,6 +115,41 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   local with an address hands on the value of the cell as an erased
   binder with no name, before the access, which holds
   `.Initialized(v)` of it (`with_cells`).
+- `tokens`, the facts of the tokens: not written yet. The five facts
+  (`bounded`, `apart`, `held_ranges_do_not_overlap`, `agree`,
+  `below_frozen`, and `placed`) of the tokens in scope are hypotheses of
+  a hole only where the hole speaks of what the fact speaks of: `placed`
+  where the goal or a hypothesis not stated of a token mentions
+  `address`, `size`, `align` or `Aligned`; `bounded` and the part of
+  `below_frozen` where it mentions a `Part` or its operations; the others
+  everywhere. A goal that holds an unknown speaks of everything. A fact
+  of two tokens is stated only where a problem of decided arithmetic or
+  of decided equality names what it speaks of in each token: the
+  addresses for `apart`, the starts and counts for
+  `held_ranges_do_not_overlap`, the contents for `agree`; it is not read
+  of two accesses inside two fields of one record, which are apart by
+  their paths. A request at an address that nothing ties to a second
+  token reads no pair. This bounds the cost: a hole reads the facts of
+  the tokens it mentions, so a scope of N tokens adds no fact, and no
+  pair, to a goal that mentions none.
+- `tokens`, the mend that waits: not written yet. A mend whose content
+  asked holds an unknown (`.Initialized(v)` with one in `v`) and whose
+  fields are all in the program waits, where the first mend fails, for
+  the statement that asks it, which fixes the erased fields the mend
+  leaves open from what the statement asks of the record. A mend at the
+  end of a scope does not wait.
+- `effects`: the logs of `language/syntax.md`, Where paths meet, not
+  written yet. Where a result, an invariant of a loop or an exit asks a
+  log with its entries left out, the entries are found by taking the
+  index where the paths began off the other end of the index in scope,
+  one step of the declared operation at a time: an application of the
+  operation whose own entries are stuck, what a callee did, is one
+  layer, and a `match` stuck on its scrutinee is a `match` among the
+  entries. The proof that the index is the operation of the entries and
+  the start is made of the unit and associativity lemmas `#[log]` names,
+  `symmetry` and `transitivity`, and the token is cast along it. The
+  search never reduces the operation over an index the program holds
+  (rule 6 of `language/theory.md`, Rules).
 - `expression`, `refined_path`: a `match` whose scrutinee is fields of
   records from a variable with no value opens each record on the way in
   front of its statement and is the `match` on the last name, so a path
@@ -230,7 +265,13 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   value over by a new variable, with its equation and the hypotheses
   that read it over the variable (`generalized`,
   `Check::over_variable`), then splits the variable; LUS3002 where the
-  goal is not proved.
+  goal is not proved. A `congruence` written for a move of the search, a
+  hole or a request, must name nothing of the scope that a lambda does
+  not capture (not written yet): the values it would name are passed
+  first in a tuple, `function (held: H, x: A(held)) { .. }`, by
+  `congruence_with` of the prelude; a value is a variable with its
+  fields taken, and the tuple also takes each value whose type names one
+  it takes. It is erased.
 - `contents`: a hole of `Full(content)`, which a read asks, decided at
   the end of its statement from the hypotheses of its scope: of
   `.Initialized(v)` with `v` filled, or of `content_at(cells, i)` with

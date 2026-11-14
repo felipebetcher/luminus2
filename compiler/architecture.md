@@ -132,6 +132,14 @@ value, opened in front of its statement, so a sequence stays flat. A
 statement bound in front of another is counted where that one began,
 as the kernel walks it among the statements of its sequence.
 
+Where a statement ends, each index of a token it made that is built over
+the index before, as `.Prepend(e, done)` of a trace or
+`with_last(items, item)` of an `ArrayList`, is bound to an erased local
+with no name, which every later term writes in its place, and every
+reader reads the local as the index it stands for. So a chain of N
+steps is N names and N nodes. Written out in the type of each later
+token it would be N nodes copied into each of up to N types, N² in all.
+
 ## Depth
 
 No walk is refused for the depth of the stack of a thread. Evaluation is
@@ -702,6 +710,20 @@ The elaborator reads a member of another block as it was proposed, and
 every such read goes through one function of the rules, which tells
 `Run::read` the part read: the kind of the member, its type, its body or
 its constructors.
+
+## Limits
+
+A limit only refuses: where one is passed, the answer is that the
+compiler stopped (LUS9002, or LUS9005 for a `constant`), and no answer
+changes with the number. The kernel's are the fields of `Limits`
+(`luminus_kernel`, `run.rs`): the steps of evaluation and of
+conversion, the bytes of stack its walks may grow to, the bytes of
+values it holds, and the definitions a quote may open one inside
+another. A search has its own, a constant of the module that spends it
+and counted for that search alone: the pivots of one simplex search
+(`luminus_elaborator`, `decided.rs`) and the merges of one closure
+(`equality.rs`), so what one goal spends is no part of what another may.
+The attribute `budget(n)` that raises them is read by no stage yet.
 
 ## The source
 

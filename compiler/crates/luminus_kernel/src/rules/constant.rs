@@ -38,6 +38,13 @@
 //! dropped (`language/values.md`, Value forms). A function, a sort, a
 //! function type and a tuple type are value forms as they stand.
 //!
+//! **The budget.** The computation counts steps (`step`, `evaluate.rs`):
+//! one for each term the machine enters, each head it opens, each
+//! operation on numbers it computes and each statement of a sequence it
+//! reaches. A part that passes `Limits::steps` is cut short, LUS9005
+//! naming the budget, and no answer depends on it. The checker and the
+//! kernel run the same machine, so they count the same steps.
+//!
 //! Time: the steps of the computation, bounded by `Limits::steps`, and
 //! O(the nodes of the normal form) beside them. Space: the stack, at
 //! most the nodes of the normal form.

@@ -11,6 +11,13 @@
 //! is written from it here, through the rules, and the kernel's rule
 //! derives it again and compares.
 //!
+//! What a cut gives is bound by its statement before the one in work
+//! takes any of it apart. The content a mend gives is the one the
+//! statement asks; where none is asked, the shell's where no piece
+//! changed, else the record of what the pieces hold (`record_of`): a
+//! field no piece gave, and an erased one whose type is as it was, is
+//! the shell's, and any other erased field is decided at the new fields.
+//!
 //! Time: O(the fields of the record) a cut or a mend, each piece one
 //! value written back.
 

@@ -19,7 +19,10 @@
 //!   order, a record its constructor or its tuple, a type of several
 //!   constructors the one its tag names in closed numbers, or at the niche
 //!   shape the one its niche names, else the one held, and an array its
-//!   cells, whose proof is `read_cells_make_valid_array`;
+//!   cells, whose proof is `read_cells_make_valid_array`; the proofs of
+//!   `whole` and `read` are by computation with `numbers_read_as_integer`
+//!   for an integer and `pieces_of_retyped_address_are_same` for an
+//!   address;
 //! - bytes that are `contents(numbers(values))`, whose count a fact
 //!   gives, are read at an index: an integer as `from_numbers` of the
 //!   numbers there, by `numbers_at_read_as_integer`, a byte as

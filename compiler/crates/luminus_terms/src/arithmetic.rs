@@ -5,7 +5,14 @@
 //! numbered from zero; facts `t >= 0`; differences `t != 0`; and guarded
 //! facts, where every guard at least zero makes every term at least
 //! zero. A term is a `Form`: a constant and a coefficient for each
-//! unknown. The kernel reads a goal and its hypotheses into one
+//! unknown. A second sort holds the unknowns of a fraction type: an
+//! unknown of the rational sort stands for a rational of either sign and
+//! carries no fact of its own, where one of the integer sort carries
+//! `x >= 0`. A fact names unknowns of one sort and is strict only over
+//! the rationals, a difference may be of either, and a guarded fact names
+//! the integer sort alone. A hypothesis that is a function from facts to
+//! facts, or to `Empty`, is read as a guarded fact, or as a negation.
+//! The kernel reads a goal and its hypotheses into one
 //! (`luminus_kernel`, `reading.rs`), the search refutes it
 //! (`luminus_decide`), and the kernel checks the refutation
 //! (`luminus_kernel`, `certificate.rs`).

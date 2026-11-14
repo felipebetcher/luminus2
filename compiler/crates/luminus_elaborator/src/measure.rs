@@ -28,6 +28,12 @@
 //! of its measure; Lean writes the fuel in after elaboration, where here
 //! the binder is there from the start and only its measure waits.
 //!
+//! **Inside the body.** A call of a join point from inside its own body,
+//! or from the body of an inner loop, is kept with the calls of the join
+//! point it names (`at_call`): under the refinement where it stands, it passes the
+//! `below` of that join point's fuel, so an inner loop that calls an
+//! outer one goes down by the outer measure.
+//!
 //! **The candidates** are read in the scope of the join point's type, in
 //! the order of `values.md`: for each test `a < b` that a `match` or a
 //! binding with `else` takes apart, with a side that does not call it,

@@ -14,7 +14,11 @@
 //! of instructions (Kennedy, "Compiling with continuations, continued",
 //! ICFP 2007, binds such continuations by a flat `letcont`; recalled,
 //! not read). Its type gives the type of the sequence, its body is
-//! closed at the end of the sequence, and it never calls itself.
+//! closed at the end of the sequence, and it never calls itself. The code
+//! after each `match`, block or loop on the path to a call of a loop is
+//! one, called at the ends of that part, so every call of a loop in code
+//! that runs is a saturated call in tail position, as Maurer et al.
+//! ask of a join point, and a jump of the backend.
 //!
 //! **Typing.** The statement writes a function type, and its function is
 //! checked against it under the names before the statement and one more,
