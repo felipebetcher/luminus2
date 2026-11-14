@@ -251,3 +251,26 @@ alone should bring `memory.lus` and `prelude.lus` to the tokens and
   the same read written out is. `Full` of a cell stepped to
   `.Initialized(v)` is not shown yet (it needs the content cast along
   the steps). `Filled` of a whole array needs `rep` (phase 23a).
+- **D built** (`tokens.rs`): the innermost local that is an `Access` at
+  the address asked, searched before the stages that read what it
+  fixes, its use logged where the binder stood (`Check::found_at`). In
+  `memory.lus` the proofs that waited on a token now stop at what only
+  the whole search gives (a tracked result found at an exit): the
+  count of errors there grew, none is new in kind.
+- **E, decided.** The cell of a local is the call of `cell` and
+  `end_cell` of `memory.lus`, with the type `Frame(at)` of its mark, all
+  three not public: the rule of a call types them, and the one new rule
+  is where a mark may be taken (`Made::frame`, `Check::take_place`,
+  LUS4031): by `end_cell` at its `Frame` binder, or by the statement
+  that opens what `cell` gave. A part that holds a mark (a `Frame`, or a
+  tuple with one in a field) is taken nowhere else, so the mark never
+  leaves the frame, and since it is used once every path ends the cell.
+  This replaces the built-in forms `memory.md` named. Elaborator, to
+  build: a local whose `.pointer` or index is taken in its scope, or
+  whose type holds an array, is bound as `(at, access, mark) =
+  cell(T)` then `write(at, value)`; the scope maps its name to the cell;
+  a read by name is `read`/`move_out` at `at`, in an erased position the
+  content of the access found at `at`; `mutable x = e` is `forget` where
+  free, then `write`; `x[i]` is `read_at`/`write_at`; the block's end
+  ends each cell (`forget` where free, `end_cell`), before its value is
+  given and before each jump out.
