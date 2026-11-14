@@ -508,4 +508,50 @@ Section logic.
       rewrite map_seq_insert; [|done]. by iFrame.
     - iApply ("HΦ" $! (config_next_frame c) with "Ht").
   Qed.
+
+  Lemma wp_spawn s E t 𝓥 f fs owed body (given rest r : list nat) Φ :
+    Closed [] body → program body → given ⊆ owed →
+    shortlex rest (frame_rank f) → shortlex r (frame_rank f) →
+    thread_is t (Thread (f :: fs) owed) -∗
+    (∀ t' a id, thread_is t' (Thread [Frame id (frame_id f :: frame_ancestors f) a r] given) -∗
+      WP (WExpr t' (mkExpr body (nopro_lang.forkView 𝓥))) @ s; ⊤
+        {{ w, ∃ owed', thread_is (wval_thread w) (Thread [] owed') }}) -∗
+    ▷ (thread_is t (Thread (with_rank f rest :: fs) (filter (λ o, o ∉ given) owed)) -∗
+       Φ (WVal t (mkVal (LitV LitPoison) 𝓥))) -∗
+    WP (WExpr t (mkExpr (Ghost GhostSpawn [length rest; length r; length given]
+      (Rec BAnon [] body :: literals rest ++ literals r ++ literals given)) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hc Hb Hgiven Hrest Hr) "Ht Hchild HΦ".
+    iApply wp_lift_atomic_base_step; [done|].
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk. simpl in Hlk.
+    iModIntro. iSplit.
+    { iPureIntro. eexists _, _, _, _. by eapply spawn_step. }
+    iNext. iIntros (e2 σ2 efs Hstep) "_".
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    rewrite Hlk in H. injection H as <- <- <-.
+    match goal with H : literals _ ++ _ = literals rest ++ _ |- _ =>
+      apply app_inj_1 in H as [Hrs H]; [|by rewrite /literals !length_fmap];
+      apply app_inj_1 in H as [Hrr Hg]; [|by rewrite /literals !length_fmap] end.
+    apply literals_inj in Hrs, Hrr, Hg. subst.
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    iMod (ghost_map_update (Thread (with_rank f rest :: fs) (filter (λ o, o ∉ given) owed))
+      with "Hth Ht") as "[Hth Ht]".
+    set (child_thread := Thread [child c f (length (config_activations c)) r] given : wthread).
+    iMod (ghost_map_insert (length (config_threads c)) child_thread with "Hth") as "[Hth Hct]".
+    { rewrite lookup_insert_ne; [|intros ->; apply lookup_lt_Some in Hlk; lia].
+      rewrite lookup_map_seq_0. by apply lookup_ge_None_2. }
+    iMod (ghost_map_insert_persist (length (config_activations c))
+      (Activation [] (frame_rank f)) with "Hac") as "[Hac _]".
+    { rewrite lookup_map_seq_0. by apply lookup_ge_None_2. }
+    iMod (step_interp with "Hσ") as "Hσ". iModIntro.
+    iSplitR "HΦ Ht Hct Hchild"; [|iSplitL "HΦ Ht"].
+    - iFrame "Hσ". rewrite /waits_interp /after_spawn /status_map /=.
+      assert (t < length (config_threads c)) by (by eapply lookup_lt_Some).
+      rewrite map_seq_snoc length_insert map_seq_insert; [|done]. rewrite map_seq_snoc.
+      by iFrame.
+    - simpl. iApply ("HΦ" with "Ht").
+    - simpl. iSplitL; [|done]. iApply ("Hchild" with "Hct").
+  Qed.
 End logic.
