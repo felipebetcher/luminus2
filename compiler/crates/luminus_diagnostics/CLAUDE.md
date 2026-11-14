@@ -19,4 +19,6 @@ template, never here. Whatever a message names is a value of its
 
 A test is in `tests/diagnostics.rs`. One holds every section a code names,
 and every `"file.md#anchor"` a source of the compiler writes (the section a
-LUS9004 names), against the headings of `language/`.
+LUS9004 names), against the headings of `language/`. Another holds each
+code the prose of `language/` writes to one meaning: it is a row, and a
+section its row names stands around it.

@@ -109,6 +109,92 @@ fn every_rule_of_a_code_is_a_section_of_the_language() {
     assert!("lus0001".parse::<Code>().is_err());
 }
 
+/// Each code the prose of `language/` writes, `LUS2001`, with where it
+/// stands: the file and line, and the file with each heading above it,
+/// as `file.md#anchor`. A code in a code span or a fenced block is an
+/// example of what is written, and is not read. A span ends with its
+/// paragraph.
+fn codes_written() -> Vec<(String, String, HashSet<String>)> {
+    let language = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../language");
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(language).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let mut headings: Vec<(usize, String)> = Vec::new();
+        let (mut fenced, mut in_span) = (false, false);
+        for (index, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+            if line.starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if line.trim().is_empty() {
+                in_span = false;
+            }
+            if fenced {
+                continue;
+            }
+            if let Some(heading) = line.strip_prefix('#') {
+                let level = 1 + heading.len() - heading.trim_start_matches('#').len();
+                headings.retain(|(above, _)| *above < level);
+                headings.push((level, anchor(heading.trim_start_matches('#'))));
+                continue;
+            }
+            for (piece_index, piece) in line.split('`').enumerate() {
+                if piece_index > 0 {
+                    in_span = !in_span;
+                }
+                if in_span {
+                    continue;
+                }
+                for (at, _) in piece.match_indices("LUS") {
+                    let digits = piece[at + 3..]
+                        .bytes()
+                        .take_while(u8::is_ascii_digit)
+                        .count();
+                    if digits == 4 {
+                        let mut stands_in: HashSet<String> = headings
+                            .iter()
+                            .map(|(_, heading)| format!("{file}#{heading}"))
+                            .collect();
+                        stands_in.insert(file.clone());
+                        found.push((
+                            piece[at..at + 7].to_owned(),
+                            format!("{file}:{}", index + 1),
+                            stands_in,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+/// A code has one meaning: wherever the text writes it, a section its row
+/// names stands around it, so a second error given the same number shows
+/// in the row that has to take its section.
+#[test]
+fn every_code_the_text_writes_is_a_row_whose_rule_stands_there() {
+    let written = codes_written();
+    assert!(written.iter().any(|(code, _, _)| code == "LUS2001"));
+    let mut wrong = Vec::new();
+    for (text, place, stands_in) in written {
+        match text.parse::<Code>() {
+            Err(_) => wrong.push(format!("{place}: {text} is no row of code.rs")),
+            Ok(code) => {
+                if !code.rules().iter().any(|rule| stands_in.contains(*rule)) {
+                    wrong.push(format!(
+                        "{place}: {text} ({}) stands in none of its sections {:?}",
+                        code.title(),
+                        code.rules()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn a_message_fills_its_holes_and_keeps_its_braces() {
     let message = Message::new("found {found}, expected {expected}: write `{ e }` or `{}`")
