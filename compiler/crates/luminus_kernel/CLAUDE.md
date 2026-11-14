@@ -114,14 +114,17 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   as a `Parameter`, with its default as a value under the arguments
   before it, so a driver that reads a source which leaves a binder out
   has what to write; the kernel's reads none of it. A driver may answer
-  a binder whose type is a token of one value `Argument::Last`: the
-  rule gives the binders after it a variable of that type, which is any
-  token of the type by conversion, and asks the part again once the
-  others are walked, in a position of its binder (`typing.rs`, `fill`).
-  So what a later argument bound in front of the statement stands
-  before it, as the kernel's walk of the finished term has it. A default is checked
-  against its binder by the rules of a function type and of a tuple
-  type.
+  a binder `Argument::Last`: the rule gives the binders after it a
+  variable that stands for it (`Check::stands_for_last`), walks the
+  others, asks the driver once where they ended (`Parameter::before`),
+  then asks each binder given last again, in a position of its binder,
+  at its type under what is given then, in a telescope of its own, and
+  asks each binder given in its turn at its type again (`typing.rs`,
+  `fill`). `Check::given_last` says which a driver gives last: the tokens
+  of one value left out and the binders left out their types read, but
+  none a binder given in its turn reads. So what a later argument bound
+  in front of the statement stands before them, as the kernel's walk of
+  the finished term has it.
 - A function type holds its kind, and the rules read it as stated: the
   kind belongs to the function type where it is written, whatever its
   result becomes at an instance (a field `identity: function (at:

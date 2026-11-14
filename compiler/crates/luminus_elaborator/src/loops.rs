@@ -1761,8 +1761,8 @@ pub(crate) fn write<'s>(
         ));
     };
     // A local with an address is written through its cell.
-    if let Some(cell) = crate::cells::cell_of(check, local) {
-        return crate::cells::written(check, item, local, cell, value);
+    if crate::cells::cell_of(check, local).is_some() {
+        return crate::cells::written(check, item, local, value);
     }
     if matches!(check.standing(), Standing::Erased) && check.bound_where_counted(local) {
         return Err(check.run_mut().error(

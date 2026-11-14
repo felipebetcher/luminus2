@@ -1,15 +1,17 @@
 //! The search for tokens (`language/tokens.md`, The search for tokens).
 //!
-//! **Where it runs.** A binder whose type is a token of one value that a
-//! call leaves out is given last (`luminus_kernel`, `Argument::Last`): the
-//! rule of the call asks it again once the other arguments are walked,
-//! where the binder stood. So what a call bound in front of the statement
-//! gave back is in scope, and so is each move the search writes in front:
-//! the token found is a variable of the scope, written where its binder
-//! stood, and no unknown stands for it. A request whose address is not
-//! known there waits as an unknown for the end of its statement
-//! (`unify.rs`, `settle_token`), where only a token as it stands answers
-//! it.
+//! **Where it runs.** A call whose binders it leaves out are a token of
+//! one value, and the binders its type reads, gives them last
+//! (`luminus_kernel`, `Argument::Last`, `Check::given_last`): the rule
+//! walks the other arguments first, then asks the driver once where they
+//! ended, where the search runs and writes its moves in front, and then
+//! asks each binder given last again. So what a call bound in front gave
+//! back is in scope, the token found is a variable written where its
+//! binder stood, and the binders its request leaves open are made after
+//! the moves, so a move that gives a new value, as `thaw` its part, is in
+//! their scope. A request whose address is not known there waits as an
+//! unknown for the end of its statement (`unify.rs`, `settle_token`),
+//! where only a token as it stands answers it.
 //!
 //! **A request** is the type of the binder: a former and its arguments.
 //! The search reads three of them by their type in the former's
@@ -31,13 +33,17 @@
 //! is, one neither the same nor apart is LUS4008, and none at all LUS4018.
 //! Pieces at one address are joined first, so one token at most answers
 //! for an address, and the part asked is then split off it. A former with
-//! no address is answered by the one candidate whose type fits the
-//! request, and several are LUS4020. A content `.Uninitialized` asked of
-//! one of class `free` is forgotten first.
+//! no address is answered by the one candidate whose arguments the
+//! request fixes are the same, and several are LUS4020. A content
+//! `.Uninitialized` asked of one of class `free` is forgotten first, and
+//! of one used once is LUS4006. Where no access answers a request that
+//! leaves its part open, a `Frozen` at the address does: `thaw` gives an
+//! access of some part, and after the statement `freeze` takes back what
+//! the call gave back (`refrozen`).
 //!
 //! **Moves.** Each thing the search does to a token is a call of a
 //! `tracked function` of `memory.lus` it writes, bound in front of the
-//! statement (`split_part`, `join_part`, `forget`), given each token it
+//! statement (`split_part`, `join_part`, `forget`, `thaw`), given each token it
 //! moves by its name, so the kernel counts and types it as any call.
 //!
 //! The search never goes back: it reads what is in scope, writes each move
@@ -90,37 +96,122 @@ struct Held {
 /// A token a use on the path spent, with where.
 type Spent = (Held, Option<crate::names::Place>);
 
+/// A call whose arguments are walked: which of its binders are given
+/// last, the tokens asked among them with their types where they were
+/// first asked, and what the search found for them, once it ran, before
+/// any binder given last is asked again.
+pub(crate) struct CallInWork {
+    last: Vec<bool>,
+    asked: Vec<(usize, Value<Unknown>)>,
+    found: Option<Vec<(usize, Option<Held>)>>,
+}
+
+/// Walks a call, knowing which binders it leaves out: the tokens of one
+/// value among them, and the binders their types read, are given last
+/// (`luminus_kernel`, `Check::given_last`).
+pub(crate) fn calling<T>(
+    check: &mut Ck<'_>,
+    telescope: &luminus_kernel::Telescope,
+    left_out: &[bool],
+    walk: impl FnOnce(&mut Ck<'_>) -> Elab<T>,
+) -> Elab<T> {
+    let last = if left_out.contains(&true) {
+        check.given_last(telescope, left_out)?.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    check.run_mut().calls.push(CallInWork {
+        last,
+        asked: Vec::new(),
+        found: None,
+    });
+    let walked = walk(check);
+    check.run_mut().calls.pop();
+    walked
+}
+
+/// Whether the call in work gives a binder last.
+pub(crate) fn goes_last(check: &Ck<'_>, position: usize) -> bool {
+    check
+        .run()
+        .calls
+        .last()
+        .and_then(|call| call.last.get(position))
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Notes a token the call in work gives last, with its type where it is
+/// first asked.
+pub(crate) fn asked_last(check: &mut Ck<'_>, position: usize, type_: Value<Unknown>) {
+    if let Some(call) = check.run_mut().calls.last_mut() {
+        call.asked.push((position, type_));
+    }
+}
+
+/// The tokens of the call in work given last, searched for where its
+/// other arguments ended, before any binder given last is asked again:
+/// the moves stand there, after what those arguments bound in front, and
+/// before the binders given last are made.
+pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
+    let Some(call) = check.run().calls.last() else {
+        return Ok(());
+    };
+    let asked = call.asked.clone();
+    let mut found = Vec::with_capacity(asked.len());
+    for (position, type_) in asked {
+        let held = match find(check, node, type_, true)? {
+            Found::Token(held) => Some(held),
+            Found::Waits => None,
+        };
+        found.push((position, held));
+    }
+    if let Some(call) = check.run_mut().calls.last_mut() {
+        call.found = Some(found);
+    }
+    Ok(())
+}
+
+/// The token for a binder of the call in work given last, asked again:
+/// the token the search found, or an unknown where it waits. None where
+/// the binder is no token the call asked, which its driver then answers.
+pub(crate) fn answered_last(
+    check: &mut Ck<'_>,
+    node: Node,
+    parameter: Parameter<Unknown>,
+    name: Option<String>,
+) -> Elab<Option<Typed<Unknown>>> {
+    let answer = check.run().calls.last().and_then(|call| {
+        call.found
+            .as_ref()?
+            .iter()
+            .find(|(position, _)| *position == parameter.position)
+            .cloned()
+    });
+    match answer {
+        None => Ok(None),
+        Some((_, Some(held))) => written(check, &held).map(Some),
+        Some((_, None)) => {
+            let later = check.later();
+            Ok(Some(
+                crate::expression::unknown_at(
+                    check,
+                    parameter.expected,
+                    at_node(node),
+                    Role::Token { name, later },
+                )?
+                .1,
+            ))
+        }
+    }
+}
+
 /// What the search gives a request.
 enum Found {
     /// The token, after the moves written in front.
     Token(Held),
     /// What the request reads is not known yet: it waits.
     Waits,
-}
-
-/// The token for a binder a call leaves out, asked last: the token found,
-/// walked where the binder stood, or an unknown the end of the statement
-/// answers where the request waits.
-pub(crate) fn answer(
-    check: &mut Ck<'_>,
-    node: Node,
-    parameter: Parameter<Unknown>,
-    name: Option<String>,
-) -> Elab<Typed<Unknown>> {
-    let type_ = parameter.expected.type_();
-    match find(check, node, type_, true)? {
-        Found::Token(held) => written(check, &held),
-        Found::Waits => {
-            let later = check.later();
-            Ok(crate::expression::unknown_at(
-                check,
-                parameter.expected,
-                at_node(node),
-                Role::Token { name, later },
-            )?
-            .1)
-        }
-    }
 }
 
 /// Answers a request that waited, at the end of its statement, where it
@@ -145,7 +236,7 @@ fn find(check: &mut Ck<'_>, node: Node, type_: Value<Unknown>, moves: bool) -> E
     let (live, spent) = candidates(check, asked.head)?;
     match asked.roles.address {
         Some(at) => by_address(check, node, (&asked, type_), at, (live, spent), moves),
-        None => by_arguments(check, node, type_, live, &spent),
+        None => by_arguments(check, node, (&asked, type_), live, &spent),
     }
 }
 
@@ -199,6 +290,13 @@ fn read(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Option<Asked>> {
         roles,
         address_type,
     }))
+}
+
+/// Whether an argument of a request is open: an unknown, or a binder of
+/// its call given last, which the token found fixes.
+fn is_open(check: &mut Ck<'_>, value: Value<Unknown>) -> Elab<bool> {
+    let forced = check.force(value)?;
+    Ok(check.stands_for_last(forced) || check.holds_unknown(value)?)
 }
 
 /// Whether a type is an application of the former of the library `name`.
@@ -270,7 +368,7 @@ fn by_address(
     moves: bool,
 ) -> Elab<Found> {
     let address = asked.arguments[at];
-    if check.holds_unknown(address)? {
+    if is_open(check, address)? {
         return Ok(Found::Waits);
     }
     let mut same = Vec::new();
@@ -304,6 +402,15 @@ fn by_address(
                 at_node(node),
                 message,
             ));
+        }
+        // A request that takes a part it leaves open reads only: a
+        // `Frozen` at the address answers it, thawed.
+        if moves
+            && let Some(part) = asked.roles.part
+            && is_open(check, asked.arguments[part])?
+            && let Some(thawed) = thawed(check, node, asked, at, address)?
+        {
+            return Ok(Found::Token(thawed));
         }
         let went = spent.into_iter().find_map(|(held, place)| {
             let theirs = argument_of(check, held.type_, at).ok()?;
@@ -343,26 +450,32 @@ fn by_address(
     Ok(Found::Token(held))
 }
 
-/// The answer of a former with no address: the one candidate whose type
-/// fits the request.
+/// The answer of a former with no address: the one candidate each
+/// argument of whose type the request fixes is the same, by conversion;
+/// the open ones the token fixes.
 fn by_arguments(
     check: &mut Ck<'_>,
     node: Node,
-    type_: Value<Unknown>,
+    (asked, type_): (&Asked, Value<Unknown>),
     live: Vec<Held>,
     spent: &[Spent],
 ) -> Elab<Found> {
+    let mut fixed = Vec::with_capacity(asked.arguments.len());
+    for &argument in &asked.arguments {
+        fixed.push(!is_open(check, argument)?);
+    }
     let mut fitting = Vec::new();
-    for held in live {
-        let trial = crate::elaboration::attempt(check);
-        let fits = check.fits(held.type_, type_);
-        crate::elaboration::give_up(check, trial);
-        match fits {
-            Ok(()) => fitting.push(held),
-            // What the request asks is not known yet.
-            Err(luminus_kernel::Refusal::Stuck(_)) => return Ok(Found::Waits),
-            Err(luminus_kernel::Refusal::Wrong(_)) => {}
+    'candidates: for held in live {
+        for (position, &argument) in asked.arguments.iter().enumerate() {
+            if !fixed[position] {
+                continue;
+            }
+            let theirs = argument_of(check, held.type_, position)?;
+            if !check.converts_as_it_stands(theirs, argument)? {
+                continue 'candidates;
+            }
         }
+        fitting.push(held);
     }
     match fitting.len() {
         0 => {
@@ -509,6 +622,82 @@ fn cast_to(
     })
 }
 
+/// The access a `Frozen` in scope at the address gives by `thaw`, of a
+/// part it leaves open, the address kept to be frozen again after the
+/// statement (`refrozen`); none where no `Frozen` is at the address.
+fn thawed(
+    check: &mut Ck<'_>,
+    node: Node,
+    asked: &Asked,
+    at: usize,
+    address: Value<Unknown>,
+) -> Elab<Option<Held>> {
+    let now = check.run().statement_index;
+    let Some((block, member)) = check.run_mut().library_member_of(
+        crate::names::LibraryModule::Memory,
+        Name::Frozen,
+        Some(now),
+    ) else {
+        return Ok(None);
+    };
+    let head = (
+        crate::expression::address(Some(block)).unwrap_or(0),
+        member.index() as u32,
+    );
+    for (fact, type_) in crate::unify::facts_here(check, head)? {
+        let Some(frozen) = read(check, type_)? else {
+            continue;
+        };
+        let (Some(position), Some(content)) = (frozen.roles.address, frozen.roles.content) else {
+            continue;
+        };
+        let theirs = frozen.arguments[position];
+        let same = match same_address(check, node, asked, theirs, address)? {
+            Same::Converts => true,
+            Same::Stopped => return Err(budget(check, node)),
+            _ => false,
+        };
+        if !same {
+            continue;
+        }
+        let Some(of) = pointed(check, asked)? else {
+            return Ok(None);
+        };
+        let content = frozen.arguments[content];
+        let operands = vec![
+            ("T", value_operand(check, node, of)?),
+            ("at", value_operand(check, node, address)?),
+            ("content", value_operand(check, node, content)?),
+            ("frozen", value_operand(check, node, fact)?),
+        ];
+        let made = moved(check, node, Name::Thaw, operands, 2)?;
+        let _ = at;
+        check.run_mut().thawed.push((address, node));
+        return Ok(Some(held_local(check, made[1])?));
+    }
+    Ok(None)
+}
+
+/// Freezes again, after the statement that thawed them, the accesses a
+/// `Frozen` gave since `since`: each `freeze` at its address, a statement
+/// whose access the search finds, given back by the call that read it.
+pub(crate) fn refrozen<'s>(check: &mut Ck<'s>, since: usize) -> Elab<()> {
+    let thawed = check.run_mut().thawed.split_off(since);
+    for (address, node) in thawed {
+        let home = crate::cells::home(check, node)?;
+        let freeze = crate::cells::library_in(check, node, Name::Freeze, home)?;
+        let mut walk = move |check: &mut Ck<'s>| {
+            let freeze = freeze.clone_walked(check)?;
+            let at = value_operand(check, node, address)?;
+            crate::expression::call_written(check, node, freeze, vec![(Some("at"), at)])
+        };
+        let since = crate::unify::Since::begin(check);
+        crate::expression::bind_walked(check, node, &mut walk)?;
+        crate::unify::settle_statement(check, since)?;
+    }
+    Ok(())
+}
+
 /// Two pieces at one address joined into one by `join_part`.
 fn joined(
     check: &mut Ck<'_>,
@@ -544,7 +733,7 @@ fn part_taken(
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if check.holds_unknown(wanted)? || check.converts_as_it_stands(wanted, has)? {
+    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
         return Ok(held);
     }
     let Some(rest) = rest_of(check, node, wanted, has)? else {
@@ -581,8 +770,8 @@ fn rest_of(
     wanted: Value<Unknown>,
     has: Value<Unknown>,
 ) -> Elab<Option<Value<Unknown>>> {
-    if let Some(sum) = crate::contents::library_call(check, has, &[Name::PartSum])?
-        && let [one, other] = sum.arguments[..]
+    if let Some(sum) = memory_call(check, has, Name::PartSum)?
+        && let [one, other] = sum[..]
     {
         if check.converts_as_it_stands(one, wanted)? {
             return Ok(Some(other));
@@ -591,8 +780,8 @@ fn rest_of(
             return Ok(Some(one));
         }
     }
-    if let Some(half) = crate::contents::library_call(check, wanted, &[Name::PartHalf])?
-        && let [of] = half.arguments[..]
+    if let Some(half) = memory_call(check, wanted, Name::PartHalf)?
+        && let [of] = half[..]
         && check.converts_as_it_stands(of, has)?
     {
         return Ok(Some(wanted));
@@ -614,14 +803,63 @@ fn rest_of(
     else {
         return Ok(None);
     };
-    crate::contents::library_value(check, Name::PartFraction, &[top, bottom])
+    memory_value(check, Name::PartFraction, &[top, bottom])
+}
+
+/// A member of the module of memory at its arguments, as a value.
+fn memory_value(
+    check: &mut Ck<'_>,
+    name: Name,
+    arguments: &[Value<Unknown>],
+) -> Elab<Option<Value<Unknown>>> {
+    let now = check.run().statement_index;
+    let Some((block, member)) =
+        check
+            .run_mut()
+            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now))
+    else {
+        return Ok(None);
+    };
+    let target = check.run_mut().import(block, member);
+    Ok(Some(check.member_at(target, arguments)?))
+}
+
+/// The arguments of a value that is a call of a member of the module of
+/// memory, read as written; none for any other value.
+fn memory_call(
+    check: &mut Ck<'_>,
+    value: Value<Unknown>,
+    name: Name,
+) -> Elab<Option<Vec<Value<Unknown>>>> {
+    let now = check.run().statement_index;
+    let Some((home, named)) =
+        check
+            .run_mut()
+            .library_member_of(crate::names::LibraryModule::Memory, name, Some(now))
+    else {
+        return Ok(None);
+    };
+    let Value::Neutral(neutral) = check.read_through(value)? else {
+        return Ok(None);
+    };
+    let Some((Some(block), member, arguments)) = crate::equality::called(check, neutral) else {
+        return Ok(None);
+    };
+    if member != named || !std::sync::Arc::ptr_eq(home, block) {
+        return Ok(None);
+    }
+    let mut values = Vec::with_capacity(arguments.count());
+    for position in 0..arguments.count() {
+        values.push(check.argument_at(arguments, position)?);
+    }
+    Ok(Some(values))
 }
 
 /// The top and the bottom of a closed part, in lowest terms.
 fn closed_part(check: &mut Ck<'_>, part: Value<Unknown>) -> Elab<Option<(Vec<u32>, Vec<u32>)>> {
     let (Some(top), Some(bottom)) = (
-        crate::contents::library_value(check, Name::PartTop, &[part])?,
-        crate::contents::library_value(check, Name::PartBottom, &[part])?,
+        memory_value(check, Name::PartTop, &[part])?,
+        memory_value(check, Name::PartBottom, &[part])?,
     ) else {
         return Ok(None);
     };
@@ -659,7 +897,7 @@ fn content_taken(
 ) -> Elab<Held> {
     let wanted = asked.arguments[position];
     let has = argument_of(check, held.type_, position)?;
-    if check.holds_unknown(wanted)? || check.converts_as_it_stands(wanted, has)? {
+    if is_open(check, wanted)? || check.converts_as_it_stands(wanted, has)? {
         return Ok(held);
     }
     if !is_empty(check, wanted)? || is_empty(check, has)? {
@@ -668,11 +906,18 @@ fn content_taken(
     let Some(of) = pointed(check, asked)? else {
         return Ok(held);
     };
+    // A content used once is not forgotten: it is moved out first.
     let class = check.class_of(of)?;
     if class.in_program != luminus_kernel::Answer::Yes
         || class.used_once != luminus_kernel::Answer::No
     {
-        return Ok(held);
+        return Err(check.run_mut().error(
+            Code::CellCannotDie,
+            at_node(node),
+            Message::new(
+                "an empty cell is asked, and the cell holds a value used once: move it out first",
+            ),
+        ));
     }
     if !moves {
         return Err(no_room(check, node));

@@ -424,11 +424,6 @@ const DECIDERS: &[Decider] = &[
                  unknowns the fit solves, some through the unknowns quote made of them",
             ),
             (
-                "luminus_elaborator/src/tokens.rs free by_arguments",
-                "a fit tried and given up: whether a token of a former with no address is the one \
-                 asked, its arguments the unknowns the fit solves",
-            ),
-            (
                 "luminus_elaborator/src/unify.rs free settle_token",
                 "the fit of the token found for a request that waited, which solves its open \
                  arguments before the token stands for it",

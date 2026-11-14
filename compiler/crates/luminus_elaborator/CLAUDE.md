@@ -76,15 +76,19 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   walked at its own and cast. A list of cells where an array is expected
   (`expression.rs`, `fit_or_cast`, `checked`) is `Sized`, its length a
   hole decided at the end of the statement.
-- `tokens`: the search for tokens (`language/tokens.md`). A token of
-  one value a call leaves out is given last (`luminus_kernel`,
-  `Argument::Last`) and found once the call's other arguments are
-  walked, so what a call bound in front gave back is in scope: among the
-  tokens of its former in scope, a local or a field of one, that no use
-  on the path spent (`Check::spent`), the address, the first argument
-  of type `Pointer`, choosing by conversion and then decided equality.
-  Pieces at one address are joined, the part asked split off, and a
-  free content forgotten where `.Uninitialized` is asked, each a move
+- `tokens`: the search for tokens (`language/tokens.md`). A call that
+  leaves out a token of one value gives it last, with the binders its
+  type reads (`luminus_kernel`, `Argument::Last`, `Check::given_last`;
+  `tokens::calling` at each call, constructor and tuple): the search runs
+  where the other arguments ended, so what a call bound in front gave
+  back is in scope, and the binders its request leaves open are made
+  after its moves. Among the tokens of its former in scope, a local or a
+  field of one, that no use on the path spent (`Check::spent`), the
+  address, the first argument of type `Pointer`, chooses by conversion
+  and then decided equality. Pieces at one address are joined, the part
+  asked split off, a free content forgotten where `.Uninitialized` is
+  asked, and a `Frozen` thawed where no access answers a request that
+  leaves its part open and frozen again after the statement, each a move
   bound in front; the token is then written where its binder stood. A
   request that waits on an unknown is answered at the end of its
   statement, where only a token as it stands answers it. A loop and a

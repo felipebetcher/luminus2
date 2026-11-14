@@ -1707,15 +1707,31 @@ pub(crate) fn call<'s>(
     stand_at(check, at_node(node));
     let count = signs.len();
     let called = check.value(&function)?;
-    check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
-        let position = parameter.position;
-        if filled[position].is_none()
-            && let Some(fuel) = crate::measure::at_call(check, called, &parameter, at_node(node))
-        {
-            return fuel.map(Argument::from);
-        }
-        argument(check, node, filled[position], parameter, &signs[position])
+    let left_out = left_out_of(check, &filled);
+    crate::tokens::calling(check, &telescope, &left_out, |check| {
+        check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
+            let position = parameter.position;
+            if filled[position].is_none()
+                && let Some(fuel) =
+                    crate::measure::at_call(check, called, &parameter, at_node(node))
+            {
+                return fuel.map(Argument::from);
+            }
+            argument(check, node, filled[position], parameter, &signs[position])
+        })
     })
+}
+
+/// Which binders the entries of a call leave out: those with no entry
+/// and those given `_`.
+fn left_out_of(check: &Ck<'_>, filled: &[Option<Node>]) -> Vec<bool> {
+    let statement = check.run().statement;
+    filled
+        .iter()
+        .map(|entry| {
+            entry.is_none_or(|entry| matches!(statement.expression(entry), Expression::Hole))
+        })
+        .collect()
 }
 
 /// An operand of a call the checker writes for a form of the language,
@@ -1838,23 +1854,28 @@ fn fill_and_call(
 ) -> Elab<Typed<Unknown>> {
     let count = signs.len();
     let callee = check.value(&function)?;
-    check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
-        let position = parameter.position;
-        if filled[position].is_none()
-            && let Some(fuel) = crate::measure::at_call(check, callee, &parameter, at_node(node))
-        {
-            return fuel.map(Argument::from);
-        }
-        match filled[position].take() {
-            Some(Operand::Node(entry)) => {
-                argument(check, node, Some(entry), parameter, &signs[position])
+    let telescope = check.telescope(function.type_())?;
+    let left_out: Vec<bool> = filled.iter().map(Option::is_none).collect();
+    crate::tokens::calling(check, &telescope, &left_out, |check| {
+        check.call(Fresh::NEW, function, &subject, count, |check, parameter| {
+            let position = parameter.position;
+            if filled[position].is_none()
+                && let Some(fuel) =
+                    crate::measure::at_call(check, callee, &parameter, at_node(node))
+            {
+                return fuel.map(Argument::from);
             }
-            Some(Operand::Walked { node: at, part }) => {
-                stand_at(check, at_node(at));
-                checked(check, at, part.part(), parameter.expected).map(Argument::from)
+            match filled[position].take() {
+                Some(Operand::Node(entry)) => {
+                    argument(check, node, Some(entry), parameter, &signs[position])
+                }
+                Some(Operand::Walked { node: at, part }) => {
+                    stand_at(check, at_node(at));
+                    checked(check, at, part.part(), parameter.expected).map(Argument::from)
+                }
+                None => argument(check, node, None, parameter, &signs[position]),
             }
-            None => argument(check, node, None, parameter, &signs[position]),
-        }
+        })
     })
 }
 
@@ -1941,23 +1962,27 @@ fn construct<'s>(
     )?;
     let subject = check.subject();
     let count_all = signs.len();
-    let built = check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
-        let position = parameter.position;
-        match parameters.filter(|_| position < count) {
-            Some(parameters) => {
-                let value = check.argument_at(parameters, position)?;
-                Ok(Argument::Given(
-                    check.written_back(value, parameter.expected)?,
-                ))
+    let mut left_out = vec![parameters.is_none(); count.min(count_all)];
+    left_out.extend(left_out_of(check, &fields));
+    let built = crate::tokens::calling(check, &telescope, &left_out, |check| {
+        check.call(Fresh::NEW, head, &subject, count_all, |check, parameter| {
+            let position = parameter.position;
+            match parameters.filter(|_| position < count) {
+                Some(parameters) => {
+                    let value = check.argument_at(parameters, position)?;
+                    Ok(Argument::Given(
+                        check.written_back(value, parameter.expected)?,
+                    ))
+                }
+                None => argument(
+                    check,
+                    node,
+                    fields[position - count],
+                    parameter,
+                    &signs[position],
+                ),
             }
-            None => argument(
-                check,
-                node,
-                fields[position - count],
-                parameter,
-                &signs[position],
-            ),
-        }
+        })
     })?;
     checked(check, node, built, expected)
 }
@@ -2478,9 +2503,11 @@ fn tuple<'s>(
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
     let weak = check.weak_head(expected.type_())?;
+    let mut opened = None;
     let signs = match check.shape(weak)? {
         (Shape::TupleType, weak) => {
             let telescope = check.open(weak)?;
+            opened = Some(telescope);
             check.signature(&telescope)?
         }
         (Shape::Unknown { .. }, _) => {
@@ -2507,10 +2534,19 @@ fn tuple<'s>(
     let callee = builds(check, expected.type_())?;
     let fields = read_entries(check, node, entries, &signs, callee, Entries::Values, true)?;
     let count = signs.len();
-    check.tuple(Fresh::NEW, expected, count, |check, parameter| {
-        let position = parameter.position;
-        argument(check, node, fields[position], parameter, &signs[position])
-    })
+    let fill = |check: &mut Ck<'_>| {
+        check.tuple(Fresh::NEW, expected, count, |check, parameter| {
+            let position = parameter.position;
+            argument(check, node, fields[position], parameter, &signs[position])
+        })
+    };
+    match opened {
+        Some(telescope) => {
+            let left_out = left_out_of(check, &fields);
+            crate::tokens::calling(check, &telescope, &left_out, fill)
+        }
+        None => fill(check),
+    }
 }
 
 /// A tuple with no type to take: it makes its own from its fields, each
@@ -3083,8 +3119,10 @@ fn block_in<'s>(
             writing.statement = begun;
         }
         let since = Since::begin(check);
+        let thawed = check.run().thawed.len();
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
+            .and_then(|()| crate::tokens::refrozen(check, thawed))
             .map_err(|stop| blame(check, stop, at_node(item)));
         if walked.is_err() {
             break;

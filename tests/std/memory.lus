@@ -725,6 +725,60 @@ public external forget: tracked function (
     access: Access(at, content) = _,
 ) -> (access: Access(at, .Uninitialized));
 
+// Frozen(at, content) is a fact: the cell at `at` holds `content`, and a part of
+// its access is gone for good, so nobody writes the cell, moves out of it or
+// ends it. It is copied as any fact is, and it answers a request that only
+// reads (lang.md 4.6). `freeze` and `thaw` below make one and read through one.
+public external Frozen: function (T: Type = _, at: Pointer(T), content: Content(T)) -> ghost Type;
+
+// By part: an access is split into two at the same address, with the same
+// content, whose parts sum to its part, and two are joined into one. A content
+// is split with its access, so every token it holds has to have a part:
+// `splits`, which the checker decides by looking at T (Splits in prelude.lus).
+// An access below part 1 never holds a token that cannot be shared.
+public external split_part: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    p: Part,
+    q: Part,
+    splits: Splits(T) = _,
+    access: Access(at, content, part = p + q) = _,
+) -> (left: Access(at, content, part = p), right: Access(at, content, part = q));
+
+public external join_part: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    p: Part = _,
+    q: Part = _,
+    left: Access(at, content, part = p),
+    right: Access(at, content, part = q),
+) -> (access: Access(at, content, part = p + q));
+
+// freeze takes any part of an access and gives the fact. That part never comes
+// back. thaw reads through the fact: it gives an access of some part with the
+// content of the Frozen, which `below_frozen` says is below 1. Each thaw gives
+// the content again, so it asks `splits` as `split_part` does. A program calls
+// freeze by name, `pinned = memory.freeze(at = table);`, and what it binds is
+// the fact; the checker calls both around a request that only reads and that a
+// Frozen answers (lang.md 4.6).
+public external freeze: tracked function (
+    T: Type = _,
+    at: Pointer(T),
+    content: Content(T) = _,
+    part: Part = _,
+    access: Access(at, content, part = part) = _,
+) -> Frozen(at, content);
+
+public external thaw: tracked function (
+    T: Type,
+    at: Pointer(T),
+    content: Content(T),
+    splits: Splits(T),
+    frozen: Frozen(at, content),
+) -> (part: Part, access: Access(at, content, part = part));
+
 // The heap of malloc, an allocation and its end, and the heap of the
 // checker's memory (lang.md 2.10, 2.15).
 public Region = ghost type {

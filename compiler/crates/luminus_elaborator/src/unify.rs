@@ -873,6 +873,34 @@ pub(crate) fn tokens_here(check: &mut Ck<'_>, head: (usize, u32)) -> Elab<Vec<To
     Ok(found)
 }
 
+/// The facts in scope where the walk stands whose type has the head
+/// `head`, innermost first: each value and type. O(the facts of that
+/// head).
+pub(crate) fn facts_here(
+    check: &mut Ck<'_>,
+    head: (usize, u32),
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    enter_scope(check)?;
+    let run = check.run();
+    let indexed = &run.hypotheses.indexed;
+    let mut found: Vec<&Hypothesis> = run
+        .hypotheses
+        .by_head
+        .get(&Some(head))
+        .map(|facts| {
+            facts
+                .iter()
+                .filter(|fact| indexed.get(fact.position as usize) == Some(&fact.binder))
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|fact| std::cmp::Reverse(fact.position));
+    Ok(found
+        .into_iter()
+        .map(|fact| (fact.value, fact.type_))
+        .collect())
+}
+
 /// The locals of the scope where the walk stands that hold a token no use
 /// on the path to here spent, each once with its place in the scope,
 /// innermost last: what a join point, a label or a loop is handed, since

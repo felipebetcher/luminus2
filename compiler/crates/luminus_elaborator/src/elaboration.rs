@@ -370,6 +370,14 @@ pub(crate) struct Elaboration<'s> {
     /// The cells of the locals with an address in scope, by their
     /// address, which their name stands for (`cells.rs`).
     pub(crate) cells: HashMap<Local<Unknown>, crate::cells::Cell>,
+    /// The addresses an access was thawed at for a call that gives it
+    /// back, to be frozen again after the statement, with where
+    /// (`tokens.rs`, `refrozen`).
+    pub(crate) thawed: Vec<(Value<Unknown>, luminus_syntax::Node)>,
+    /// The calls whose arguments are walked, innermost last: which of
+    /// their binders are given last and what the search found for them
+    /// (`tokens.rs`).
+    pub(crate) calls: Vec<crate::tokens::CallInWork>,
     /// The statements of the blocks in work whose local has its address
     /// taken after it in its block (`cells.rs`, `address_taken`).
     pub(crate) address_taken: std::collections::HashSet<luminus_syntax::Node>,
@@ -570,6 +578,8 @@ impl<'s> Elaboration<'s> {
             fields: HashMap::new(),
             scope: Vec::new(),
             cells: HashMap::new(),
+            thawed: Vec::new(),
+            calls: Vec::new(),
             address_taken: std::collections::HashSet::new(),
             innermost: HashMap::new(),
             innermost_of: HashMap::default(),

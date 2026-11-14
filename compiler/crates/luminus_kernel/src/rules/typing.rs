@@ -381,16 +381,24 @@ pub struct Parameter<U> {
     /// Whether the rule asks it again, once every other argument is
     /// walked, where the driver answered `Argument::Last` the first time.
     pub last: bool,
+    /// Whether the rule asks, before the binders given last are asked
+    /// again, where the other arguments ended and in no position of a
+    /// binder: a driver writes there what must stand before them, and
+    /// answers `Argument::Last`. Asked once, of the first given last.
+    pub before: bool,
 }
 
 /// What a driver answers for a binder of a call, a constructor or a
-/// tuple: its part, or that it gives it last. A binder whose type is a
-/// token of one value may be given last: the rule gives the binders
-/// after it a variable of that type, which is that token by conversion,
-/// and asks the part again, where the binder stood, once the others are
-/// walked. So what a later argument gives back, bound in front of the
-/// statement, is in scope of the part (`language/tokens.md`, Where the
-/// search runs).
+/// tuple: its part, or that it gives it last. The rule gives the binders
+/// after one given last a variable that stands for it
+/// (`Check::stands_for_last`), and asks the part again once the others
+/// are walked, in a position of its binder, at its type under the values
+/// given then; each later binder's type is asked again under them, and
+/// what was given there must have it. So what a later argument gives
+/// back, bound in front of the statement, is in scope of a token left
+/// out and of the binders its request leaves open (`language/tokens.md`,
+/// Where the search runs). A driver gives last no binder a later one
+/// that it gives reads (`Check::binders_read`).
 pub enum Argument<U> {
     Given(Typed<U>),
     Last,
@@ -1375,6 +1383,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let mut parts: Vec<Option<Typed<R::Unknown>>> = Vec::with_capacity(count);
         let mut held = Vec::new();
         let mut last = Vec::new();
+        // What each binder was given, and the telescope as it began, to
+        // ask the types again under what is given last.
+        let mut given_values = Vec::with_capacity(count);
+        let began = *telescope;
+        let placeholders = self.given_last.len();
         let frame_binder = self.frame_binder.take();
         for position in 0..count {
             let erased = erased || first + position < parameters;
@@ -1386,14 +1399,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             let mut part = match argument(self, parameter)?.into() {
                 Argument::Given(part) => part,
                 Argument::Last => {
-                    // A token of one value: a variable of its type stands
-                    // for it until it is given.
-                    if computed.is_some()
-                        || !self.class_of(expected.type_()).map_err(E::from)?.token
-                    {
+                    // A variable stands for it until it is given.
+                    if computed.is_some() {
                         return Err(refusal(Wrong::Malformed));
                     }
                     let value = self.new_variable(expected.type_());
+                    if let Value::Local(local) = value {
+                        self.given_last.push(local);
+                    }
+                    given_values.push(value);
                     self.argument_ends(raised).map_err(refusal)?;
                     given(self, position, mark, expected.type_(), value)?;
                     if let Some(Builds::Constructor { .. }) = builds {
@@ -1429,32 +1443,62 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 })
                 .map_err(refusal)?;
             }
+            given_values.push(value);
             self.give(telescope, value).map_err(refusal)?;
             parts.push(Some(part));
         }
         // What is given last is walked after the others, in a position of
-        // its binder: what they bound in front stands before it.
-        for (position, asked, erased) in last {
-            let expected = asked.expected;
-            let raised = self.raised();
-            if erased {
-                self.enter_erased();
-            } else {
-                self.enter_held(expected.type_(), asked.mark, to)
-                    .map_err(refusal)?;
-            }
-            self.given_starts(matches!(to, Given::Built | Given::Field));
+        // its binder: what they bound in front stands before it. The types
+        // are asked again under what is given, in a telescope of its own.
+        if let Some(&(_, first, _)) = last.first() {
             let parameter = Parameter {
                 last: true,
-                ..asked
+                before: true,
+                ..first
             };
-            let Argument::Given(part) = argument(self, parameter)?.into() else {
+            if let Argument::Given(_) = argument(self, parameter)?.into() {
                 return Err(refusal(Wrong::Malformed));
-            };
-            self.part_at::<E>(&part, expected)?;
-            self.argument_ends(raised).map_err(refusal)?;
-            parts[position] = Some(part);
+            }
+            let mut real = self.telescope_anew(&began).map_err(refusal)?;
+            let mut last = last.into_iter().peekable();
+            for (position, &stood) in given_values.iter().enumerate() {
+                let binder = self.parameter(&real).map_err(refusal)?;
+                let Some(&(_, asked, erased)) = last.peek().filter(|(at, _, _)| *at == position)
+                else {
+                    // A binder given in its turn has the type it was given at.
+                    if let Some(part) = &parts[position]
+                        && part.type_() != binder
+                    {
+                        self.has_type(part.type_(), binder, |_| Ok::<_, E>(stood))?;
+                    }
+                    self.give(&mut real, stood).map_err(refusal)?;
+                    continue;
+                };
+                last.next();
+                let expected = self.expected(binder);
+                let raised = self.raised();
+                if erased {
+                    self.enter_erased();
+                } else {
+                    self.enter_held(binder, asked.mark, to).map_err(refusal)?;
+                }
+                self.given_starts(matches!(to, Given::Built | Given::Field));
+                let parameter = Parameter {
+                    expected,
+                    last: true,
+                    ..asked
+                };
+                let Argument::Given(part) = argument(self, parameter)?.into() else {
+                    return Err(refusal(Wrong::Malformed));
+                };
+                let value = self.value_at::<E>(&part, expected)?;
+                self.argument_ends(raised).map_err(refusal)?;
+                self.give(&mut real, value).map_err(refusal)?;
+                parts[position] = Some(part);
+            }
+            *telescope = real;
         }
+        self.given_last.truncate(placeholders);
         let parts = parts
             .into_iter()
             .map(|part| part.ok_or(Wrong::Malformed))
@@ -1560,6 +1604,96 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         self.value(part).map_err(refusal)
     }
 
+    /// A telescope over the binders of another, with a frame of its own,
+    /// given what the other was given when it began.
+    fn telescope_anew(&mut self, began: &Telescope) -> Result<Telescope, Wrong> {
+        let mut again = *began;
+        again.frame = self.state.region.frame(began.outside, began.count as usize);
+        again.given = 0;
+        let from = self.state.region.frames[began.frame.0].start;
+        for at in 0..began.given {
+            let value = self.state.region.value(from + at).ok_or(Wrong::Malformed)?;
+            self.give(&mut again, value)?;
+        }
+        Ok(again)
+    }
+
+    /// Whether a value is a variable that stands for an argument given
+    /// last, while the other arguments of its call are walked: what a
+    /// driver searches for leaves it open.
+    #[must_use]
+    pub fn stands_for_last(&self, value: Value<R::Unknown>) -> bool {
+        matches!(value, Value::Local(local) if self.given_last.contains(&local))
+    }
+
+    /// Which binders of a telescope, from where it is, a driver gives
+    /// last, given which it leaves out: each token of one value left out,
+    /// and each binder left out that the type of one given last reads,
+    /// but none that a binder given in its turn reads. None where no
+    /// token of one value is left out, which costs a walk of the types;
+    /// otherwise O(the binders squared), each a walk of a type.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn given_last(
+        &mut self,
+        telescope: &Telescope,
+        left_out: &[bool],
+    ) -> Result<Option<Vec<bool>>, Wrong> {
+        let mut walk = self.telescope_anew(telescope)?;
+        let mut locals = Vec::new();
+        let mut types = Vec::new();
+        let mut last = Vec::new();
+        while walk.given < walk.count {
+            let position = locals.len();
+            let binder = self.next_binder(&walk)?;
+            let type_ = self.parameter(&walk)?;
+            let token = left_out.get(position) == Some(&true)
+                && !binder.constant
+                && matches!(self.class_of(type_), Ok(class) if class.token);
+            last.push(token);
+            types.push(type_);
+            let Value::Local(local) = self.bind(&mut walk)? else {
+                return Err(Wrong::Malformed);
+            };
+            locals.push(local);
+        }
+        if !last.contains(&true) {
+            return Ok(None);
+        }
+        let mut reads = Vec::with_capacity(types.len());
+        for (position, &type_) in types.iter().enumerate() {
+            let mut read = Vec::new();
+            for (before, &local) in locals[..position].iter().enumerate() {
+                if self.names_local(type_, local)? {
+                    read.push(before);
+                }
+            }
+            reads.push(read);
+        }
+        // What a binder given last reads and is left out goes last too,
+        // the last first, so the reads of each are known.
+        for position in (0..types.len()).rev() {
+            if last[position] {
+                for &read in &reads[position] {
+                    if left_out.get(read) == Some(&true) {
+                        last[read] = true;
+                    }
+                }
+            }
+        }
+        // None that a binder given in its turn reads.
+        for position in 0..types.len() {
+            if !last[position] {
+                for &read in &reads[position] {
+                    last[read] = false;
+                }
+            }
+        }
+        Ok(Some(last))
+    }
+
     /// The next binder of a telescope as a parameter, and where its
     /// argument stands.
     fn argument_begins(
@@ -1606,6 +1740,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             erased,
             default,
             last: false,
+            before: false,
         };
         Ok((parameter, self.raised(), computed))
     }

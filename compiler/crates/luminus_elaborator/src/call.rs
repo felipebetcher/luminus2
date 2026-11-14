@@ -172,10 +172,11 @@ pub(crate) fn argument(
     sign: &Sign,
 ) -> Elab<Argument<Unknown>> {
     match entry {
-        // A `_` given to a token is the token left out.
+        // A `_` given to a token, or to a binder given last, is left out.
         Some(entry)
             if matches!(check.run().statement.expression(entry), Expression::Hole)
-                && one_token(check, &parameter)? =>
+                && (crate::tokens::goes_last(check, parameter.position)
+                    || one_token(check, &parameter)?) =>
         {
             left_out(check, entry, parameter, sign)
         }
@@ -227,16 +228,25 @@ fn left_out(
         DefaultShape::Given(default) => Some(default),
         DefaultShape::Written | DefaultShape::Found => None,
     };
-    let role = match held {
-        // A token of one value is given last, and searched for then.
-        Ok(Held::Tracked) if one_token(check, &parameter)? => {
-            if !parameter.last {
-                return Ok(Argument::Last);
-            }
-            return Ok(Argument::Given(crate::tokens::answer(
-                check, call, parameter, name,
-            )?));
+    // What the call gives last: a token of one value, searched for once
+    // the other arguments are walked, and the binders its type reads,
+    // made then, so that they stand after its moves.
+    if crate::tokens::goes_last(check, parameter.position) {
+        if parameter.before {
+            crate::tokens::search_call(check, call)?;
+            return Ok(Argument::Last);
         }
+        if !parameter.last {
+            if matches!(held, Ok(Held::Tracked)) && one_token(check, &parameter)? {
+                crate::tokens::asked_last(check, parameter.position, parameter.expected.type_());
+            }
+            return Ok(Argument::Last);
+        }
+        if let Some(found) = crate::tokens::answered_last(check, call, parameter, name.clone())? {
+            return Ok(Argument::Given(found));
+        }
+    }
+    let role = match held {
         Ok(Held::Tracked) => Role::Token {
             name,
             later: check.later(),

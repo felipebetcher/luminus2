@@ -9,12 +9,11 @@
 //! the elaborator keeps the cell beside it (`Elaboration::cells`): a read
 //! by name is `read` or `move_out` at the address where code runs, and the
 //! value the access in scope at the address holds where nothing runs;
-//! `mutable x = e;` is `forget` where the content is of class `free`,
-//! then `write`; `x.pointer` is the address. Each access is found by the
-//! search (`tokens.rs`). At the end of the block, before its value is
-//! given, each cell it bound ends, the last first: `forget` where its
-//! content is of class `free`, then `end_cell` with its mark, which only
-//! `end_cell` takes (LUS4031).
+//! `mutable x = e;` is `write`; `x.pointer` is the address. Each access
+//! is found by the search (`tokens.rs`), which forgets a content of class
+//! `free` where an empty cell is asked. At the end of the block, before
+//! its value is given, each cell it bound ends, the last first, by
+//! `end_cell` with its mark, which only `end_cell` takes (LUS4031).
 //!
 //! Not here: a field of a cell, which the cut of phase 24 reaches, and a
 //! jump out of a block that bound a cell, which ends the cell first.
@@ -298,16 +297,13 @@ fn pointed(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Value<Unknown>> {
     Ok(check.argument_at(arguments, 0)?)
 }
 
-/// `mutable x = e;` of a local with an address: `forget` where the cell
-/// holds a content of class `free`, then the write of the value.
+/// `mutable x = e;` of a local with an address: the write of the value.
 pub(crate) fn written<'s>(
     check: &mut Ck<'s>,
     item: Node,
     at: Local<Unknown>,
-    cell: Cell,
     value: Node,
 ) -> Elab<()> {
-    forgotten(check, item, at, cell)?;
     write(check, item, at, |check| {
         crate::expression::infer(check, value)
     })
@@ -326,7 +322,6 @@ pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()
         })
         .collect();
     for (at, cell) in ending {
-        forgotten(check, node, at, cell)?;
         let home = home(check, node)?;
         let end = library_in(check, node, Name::EndCell, home)?;
         let mut walk = move |check: &mut Ck<'s>| {
@@ -357,50 +352,6 @@ pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()
         check.run_mut().cells.remove(&at);
     }
     Ok(())
-}
-
-/// `forget` at the cell, where the access in scope at its address holds
-/// a value of class `free`: the content is then empty.
-fn forgotten<'s>(check: &mut Ck<'s>, node: Node, at: Local<Unknown>, cell: Cell) -> Elab<()> {
-    let Some(held) = crate::tokens::held_at(check, Value::Local(at))? else {
-        return Ok(());
-    };
-    if initialized(check, held)?.is_none() {
-        return Ok(());
-    }
-    let class = check.class_of(cell.held)?;
-    let free = class.in_program == luminus_kernel::Answer::Yes
-        && class.used_once == luminus_kernel::Answer::No;
-    if !free {
-        return Err(check.run_mut().error(
-            Code::CellCannotDie,
-            at_node(node),
-            Message::new(
-                "the cell holds a value used once: move it out before the cell is written or ends",
-            ),
-        ));
-    }
-    let home = home(check, node)?;
-    let forget = library_in(check, node, Name::Forget, home)?;
-    let mut walk = move |check: &mut Ck<'s>| {
-        let forget = forget.clone_walked(check)?;
-        let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-        call_written(
-            check,
-            node,
-            forget,
-            vec![(
-                Some("at"),
-                Operand::Walked {
-                    node,
-                    part: address,
-                },
-            )],
-        )
-    };
-    let since = crate::unify::Since::begin(check);
-    crate::expression::bind_walked(check, node, &mut walk)?;
-    crate::unify::settle_statement(check, since)
 }
 
 /// The statement `write(at, value)`, its access found by the search.

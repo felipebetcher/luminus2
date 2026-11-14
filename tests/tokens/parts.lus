@@ -1,0 +1,43 @@
+// An access is taken by part (`language/tokens.md`, What a request
+// takes): a fixed part is split off what is held, pieces of one address
+// are joined where more is asked, and a part that is less than a write
+// asks is refused.
+
+(Pointer, Access, Frozen, read) = std.memory;
+
+external keep_half: function (at: Pointer(u64), value: ghost u64 = _, half: Access(at, value, part = 1/2) = _);
+
+// The half asked is split off the whole; the half left reads.
+halves = function (at: Pointer(u64), value: ghost u64, held: Access(at, value))
+    -> (got: u64, left: Access(at, value, part = 1/2)) {
+    keep_half(at = at);
+    got = at.dereference;
+    (got = got, left = _)
+};
+
+// Two halves are joined where the whole is asked.
+joined = function (at: Pointer(u64), value: ghost u64,
+                   one: Access(at, value, part = 1/2), other: Access(at, value, part = 1/2))
+    -> (whole: Access(at, value)) {
+    (whole = _)
+};
+
+// A write asks part 1, and half is held.
+written = function (at: Pointer(u64), value: ghost u64, held: Access(at, value, part = 1/2))
+    -> (held: Access(at, 3, part = 1/2)) {
+    mutable at.dereference = 3; //~ ERROR LUS4019
+    (held = _)
+};
+
+// A cell frozen is read through its `Frozen`, and frozen again after.
+frozen = function (at: Pointer(u64), value: ghost u64, pinned: Frozen(at, value)) -> u64 {
+    got = at.dereference;
+    got
+};
+
+// A value used once is not forgotten where an empty cell is asked.
+Coin = linear type { Heads, Tails };
+overwritten = function (at: Pointer(Coin), held: Access(at, Coin.Heads)) -> (held: Access(at, Coin.Tails)) {
+    mutable at.dereference = .Tails; //~ ERROR LUS4006
+    (held = _)
+};

@@ -50,6 +50,9 @@ pub struct Check<'s, R: Run<'s>> {
     /// The binder of a `Frame` of the call whose arguments are filled
     /// next, where it is a call of `end_cell`.
     pub(crate) frame_binder: Option<usize>,
+    /// The variables that stand for arguments given last while the
+    /// other arguments of their call are walked (`typing.rs`, `fill`).
+    pub(crate) given_last: Vec<crate::rules::value::Local<R::Unknown>>,
 }
 
 impl<'s, R: Run<'s>> Check<'s, R> {
@@ -61,6 +64,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             count: Count::new(),
             frame_taken: false,
             frame_binder: None,
+            given_last: Vec::new(),
             classes_inside: Vec::new(),
             class_met_again: usize::MAX,
             class_of_argument: false,
