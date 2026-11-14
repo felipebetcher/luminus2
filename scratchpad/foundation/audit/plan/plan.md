@@ -153,6 +153,10 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a6.19.
   - a6.34, a6.36 and a6.38: each a program refused by its code, with
     its `data` marked.
+- **From unit 7.** A plain `type { First, Second }` is of class `ghost` and has no
+  bytes, and no message says so. Unit 7's session lost time to it. A
+  message that refuses such a value where bytes are asked names its class
+  and why.
 - **Library and model.** None.
 - **Needs.** Nothing.
 - **Why it comes third.** Every later unit pays for it. In #965's first
@@ -302,6 +306,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
 
 #### 7. The C boundary in the checker (done)
 
+- **Done**, on `main`. What it left is placed in units 10, 22, 49, 54
+  and 60.
 - **Subject.** What a declaration of C must be before any code exists:
   - its symbol;
   - `...`, and LUS6013 for a binder that C promotes;
@@ -468,6 +474,11 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a4.37: `a4/m2/arrays.lus` (lines 4, 8).
 - **From the library (#965).** `library/programs/key_stuck_at_own_key.lus` (bytes 1851, 1855, and so
   `device.lus` and every importer of bytes), a second program of a3.48.
+- **From unit 7.** An `external` with a binder whose layout is stuck, such as a value
+  of an unconstrained type variable, gives no prototype, so LUS6010,
+  LUS6013 and LUS6006 never run on it. A rule like LUS6002 refuses such a
+  binder first. That is a sentence of `language/` before it is a row
+  (section 3). Once it is written, this unit builds it with a program.
 - **Library and model.** None.
 - **Needs.** Unit 9.
 - **Size.** L, about 3,000 lines. No precedent: it is a new pass.
@@ -1512,6 +1523,8 @@ owed list of that phase in `scratchpad/foundation/audit/owed.md`.
   - a3.8, a3.39, a4.44: `a4/m2/vectors.lus`.
   - a7.20: the layout of a `Vector`.
   - a7.30, its LUS6015 half: a vector of another size given to C.
+- **From unit 7.** LUS6015 is one more case of `Prototype::refusals` in
+  `luminus_kernel/src/rules/crossing.rs`, which unit 7 built.
 - **Library and model.** `simd.lus` readable, and copied into `tests/std`
   with `Aligned`.
 - **Needs.** Units 25 and 39.
@@ -1596,6 +1609,9 @@ each unit researches before it builds.
   - blocks written to disk as their words;
   - early cutoff;
   - a record taken in place of `elaborate`.
+- **From unit 7.** The C symbol of an `external` is kept beside the frozen block
+  (`Elaborated::symbols`), not in it. A record holds the block, and the
+  backend reads the block, so the symbol moves into the block here.
 - **Rows.** A warm run of an unchanged program reads records and
   elaborates nothing. A change of one line redoes its block and its
   readers.
@@ -1688,6 +1704,9 @@ each unit researches before it builds.
   - One copy per instance of a trait's function, with direct calls.
     `minimum` is one `min`.
   - What `inline`, `noinline` and `cold` do.
+- **From unit 7.** Declarations under `std` are left out of the table of LUS6006 by
+  the root they are under. The backend's table of instructions decides
+  instead, by its own entry for the declaration.
 - **Rows.** a5.25, a1.13, each seen in the code `luminus build` makes.
 - **Needs.** Unit 59.
 - **Size.** M, about 2,500 lines.
@@ -1796,6 +1815,9 @@ lambda that waits on its statement's tokens (40), `rep(pack(x))` (48),
 LUS2053 (18), and `give().made` (15). A term read twice is no rule but a
 cost of `reading.rs` (23). `library.md`, `main`, lists no `Blocking`,
 which the library expects: unit 44 replaces `Blocking`.
+
+From unit 7: whether an `external` with a binder whose layout is stuck is
+refused, by a rule like LUS6002, before its crossing is checked (unit 10).
 
 ---
 
