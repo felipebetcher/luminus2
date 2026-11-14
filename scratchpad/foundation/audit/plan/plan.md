@@ -1659,11 +1659,10 @@ but none of these builds the compiler.
     Access) = std.memory;` (a3, defects).
   - None of these needs a program; each is a sentence and its argument.
 - **The library.**
-  - Count, before unit 8, the calls of `library/` and `tests/std` at a
-    counted callee with an unnamed entry or entries out of order, which
-    unit 8 refuses (LUS2059, LUS2058). Naming them ahead is safe: a name
-    at its place is read the same today. This removes unit 8's weakest
-    estimate.
+  - Put `examples/` in the order of the declaration, with its entries
+    named where the callee runs, before unit 8, as `7e0868d` did for
+    `library/`. A name at its place is read the same today, so this is
+    safe ahead.
   - Find what keeps `logical.lus`, `memory.lus`, `atomic.lus`,
     `threads.lus` and `device.lus` from checking with the library root,
     and fix what is a defect of the library (a5.38). What is a defect of
@@ -1791,9 +1790,8 @@ estimate).**
 - **The model.** The rule of a turn that waits is proved over an
   abstract system. Tying it to the machine is running, before piece 44.
   Also prove the lemmas of the `external`s the pieces add.
-- **The library.** Name the entries of the calls of functions that run,
-  which piece 8 will require, and find why five library files do not
-  check.
+- **The library.** It is already in the order piece 8 requires; the
+  examples follow. Then find why five library files do not check.
 - **The text.** Settle four small points it leaves open, each before
   the piece that needs it.
 
