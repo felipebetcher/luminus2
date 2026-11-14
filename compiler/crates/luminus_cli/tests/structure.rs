@@ -327,6 +327,11 @@ const DECIDERS: &[Decider] = &[
         "luminus_elaborator/",
         &[
             (
+                "luminus_elaborator/src/expression.rs free refined_path",
+                "a record on the path a `match` reads, opened in front so that the path is \
+                 refined as it stands",
+            ),
+            (
                 "luminus_elaborator/src/cells.rs free opened_in_front",
                 "a read of a local with an address or of an element, bound in front and opened, \
                  its tokens given back into scope",

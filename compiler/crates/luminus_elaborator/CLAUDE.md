@@ -79,6 +79,10 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   that is an access at the address asked, searched at the end of a
   statement before the stages that read what it fixes, and used where
   the binder stood (`Check::found_at`).
+- `expression`, `refined_path`: a `match` whose scrutinee is fields of
+  records from a variable with no value opens each record on the way in
+  front of its statement and is the `match` on the last name, so a path
+  is refined as it stands (`syntax.md`, Refinement).
 - `cells`: a local with an address, whose `.pointer` or index is taken
   in its scope or whose type holds an array: `cell` of `memory.lus`
   where it is bound, opened into its address (its name), its access and
@@ -449,10 +453,8 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: a token a call leaves out, which waits for the search; the value unification
 would give, in the message of LUS2021; a write through a field or an
-index, a field or an index step through an address, and `.pointer` of a
-local (phase 23); a path
-refined as it stands, which is refined in the type expected alone, as
-any scrutinee that is no name; a part whose walk waited on an unknown and that then gives a
+field of a local with an address, a jump out of a block that holds a
+cell and the loop that carries one (phase 24); a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; a

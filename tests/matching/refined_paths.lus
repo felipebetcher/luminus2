@@ -1,0 +1,56 @@
+// A path is refined as it stands (`language/syntax.md`, Refinement): a
+// `match` on fields of records from a variable is the nested pattern on
+// the variable, so what a branch learns of the field it learns of the
+// path, and a type that reads the path computes in the branch.
+
+Letter = type { A, B };
+Pair = type { (first: Letter, second: Letter) };
+Nested = type { (pair: Pair, count: u8) };
+Is = function (l: Letter) -> Type {
+    match l {
+        .A { Unit }
+        .B { Empty }
+    }
+};
+
+matched = function (pair: Pair) -> Unit {
+    match pair.first {
+        .A {
+            known: Is(pair.first) = .();
+            .()
+        }
+        .B { .() }
+    }
+};
+
+opened = function (pair: Pair) -> Unit {
+    .(first, second) = pair;
+    match first {
+        .A {
+            known: Is(pair.first) = .();
+            .()
+        }
+        .B { .() }
+    }
+};
+
+deeper = function (nested: Nested) -> Unit {
+    match nested.pair.second {
+        .A {
+            known: Is(nested.pair.second) = .();
+            .()
+        }
+        .B { .() }
+    }
+};
+
+// The other branch learned the other constructor.
+other = function (pair: Pair) -> Unit {
+    match pair.first {
+        .A { .() }
+        .B {
+            known: Is(pair.first) = .(); //~ ERROR LUS2024
+            .()
+        }
+    }
+};

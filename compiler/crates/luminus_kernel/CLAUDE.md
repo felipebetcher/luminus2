@@ -415,6 +415,11 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   replay defines the variable again where the branch stands. A driver
   that leaves work for later keeps `Check::refinement` and stands under
   it again with `refine_to`.
+- `open_statement` of a variable with no value gives names that are
+  variables, each a piece of it (`Origin::Field`), and defines the
+  variable as the constructor of them, or their tuple, to the end of
+  the sequence (`Opened::Refined`): a path of it then reads what a
+  branch learns of its names.
 - `take_statement` is a `match` whose branch for one constructor is the
   rest of its sequence: the fields are names of the sequence and what
   was learned holds to its end (`take_ends`), so a block of such

@@ -4535,8 +4535,15 @@ fn match_<'s>(
     branches: Children<'s>,
     expected: Expected<Unknown>,
 ) -> Elab<Typed<Unknown>> {
+    // A scrutinee that is fields of records from a variable is the
+    // nested pattern on the variable: each record on the way is opened in
+    // front, and the `match` is on the name of the field.
+    let path = refined_path(check, scrutinee)?;
     let subject = check.subject();
-    let typed = infer(check, scrutinee)?;
+    let typed = match path {
+        Some(field) => check.variable(Fresh::NEW, field)?,
+        None => infer(check, scrutinee)?,
+    };
     // A scrutinee that gives a new value is bound first.
     let began = subject.began();
     let typed = named(check, scrutinee, &began, typed)?;
@@ -4551,6 +4558,84 @@ fn match_<'s>(
         subject,
         expected,
     )
+}
+
+/// A scrutinee written as fields of records from a local with no value,
+/// opened in front of the statement in work a record at a time (`syntax.md`,
+/// Refinement): the opening defines each record as its constructor over
+/// the names of its fields (`Check::open_statement`), so what the `match`
+/// learns of the last is learned of the path. The local of the last
+/// field; none for any other scrutinee, or where no statement stands
+/// in front.
+fn refined_path<'s>(
+    check: &mut Ck<'s>,
+    scrutinee: Node,
+) -> Elab<Option<luminus_kernel::Local<Unknown>>> {
+    let statement = check.run().statement;
+    let Expression::Operand { primary, postfixes } = statement.expression(scrutinee) else {
+        return Ok(None);
+    };
+    let Expression::Name(head) = statement.expression(primary) else {
+        return Ok(None);
+    };
+    let mut steps = Vec::new();
+    for postfix in postfixes.map(|postfix| statement.postfix(postfix)) {
+        match postfix {
+            Postfix::Field(name) => steps.push(statement.token_text(name)),
+            _ => return Ok(None),
+        }
+    }
+    if steps.is_empty() || check.run().fronts.is_empty() {
+        return Ok(None);
+    }
+    let Some((Value::Local(mut at), _)) = crate::loops::local_of(check, statement.token_text(head))
+    else {
+        return Ok(None);
+    };
+    if check.local_value(at).is_some() || crate::cells::cell_of(check, at).is_some() {
+        return Ok(None);
+    }
+    for step in steps {
+        let type_ = check.local_type(at);
+        let Ok(Some((fields, signs))) = field_signs(check, type_) else {
+            return Ok(None);
+        };
+        let Some(index) = signs
+            .iter()
+            .position(|sign| sign.name.as_deref() == Some(step))
+        else {
+            return Ok(None);
+        };
+        let Some(mut writing) = front::take(check) else {
+            return Ok(None);
+        };
+        writing.reserve(check, fields.count);
+        let mut bindings = Vec::with_capacity(fields.count);
+        let opened = check.in_front(writing.statement, (), |check, ()| {
+            let subject = check.subject();
+            let whole = check.variable(Fresh::NEW, at)?;
+            Ok::<_, Stop>(check.open_statement(
+                &mut writing.sequence,
+                whole,
+                &subject,
+                fields.count,
+                |_, _, binding| {
+                    bindings.push(binding);
+                    None
+                },
+            )?)
+        });
+        for binding in &bindings {
+            writing.entered(check, None, *binding);
+        }
+        front::put(check, writing);
+        opened?;
+        let Some(Value::Local(field)) = bindings.get(index).copied() else {
+            return Ok(None);
+        };
+        at = field;
+    }
+    Ok(Some(at))
 }
 
 /// The rule of a `match` once its scrutinee is walked: its term, its type

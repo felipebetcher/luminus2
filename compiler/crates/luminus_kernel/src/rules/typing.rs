@@ -219,6 +219,9 @@ pub struct Sequence<U> {
 pub(crate) enum Opened<U> {
     Taking(Taking<U>),
     Label(crate::rules::join::LabelFrame),
+    /// A variable a statement opened, defined as the constructor of its
+    /// names to the end of the sequence: the refinement before it.
+    Refined(Option<crate::rules::value::Refinement<U>>),
 }
 
 impl<U: Copy> Sequence<U> {
@@ -2561,6 +2564,19 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 count: count as u32,
             });
         }
+        // A variable with no value is opened into variables, and is
+        // defined as their constructor to the end of the sequence: a
+        // path of it then reads what a branch learns of its names
+        // (`language/syntax.md`, Refinement).
+        let variable = match self.state.force(&self.run, whole)? {
+            Value::Local(local)
+                if self.state.region.locals[local.0].value.is_none()
+                    && record.telescope.is_some() =>
+            {
+                Some(local)
+            }
+            _ => None,
+        };
         for field in 0..count {
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
@@ -2573,15 +2589,41 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 }
                 sequence.owes = true;
             }
-            let projected = self.state.project(&self.run, whole, field as u32)?;
-            let binding = self.give_name(&mut sequence.names, type_, projected)?;
+            let binding = match variable {
+                Some(_) => {
+                    let named = self.state.region.local(type_);
+                    self.give_value(&mut sequence.names, named)?;
+                    named
+                }
+                None => {
+                    let projected = self.state.project(&self.run, whole, field as u32)?;
+                    self.give_name(&mut sequence.names, type_, projected)?
+                }
+            };
             let Some(telescope) = &mut record.telescope else {
                 return Err(Wrong::Malformed.into());
             };
             self.give(telescope, binding)?;
             let name = bound(self, field, binding);
             self.named_in(sequence, name);
-            self.bound(binding, mark, taken, field as u32);
+            match variable {
+                // A name opened out of a variable is a piece of it.
+                Some(_) => self.bound_out_of(binding, mark, (taken, field as u32), whole),
+                None => self.bound(binding, mark, taken, field as u32),
+            }
+        }
+        if let (Some(local), Some(telescope)) = (variable, &record.telescope) {
+            let given = self.given(telescope);
+            let built = match record.constructor {
+                Some(constructor) => self.state.region.rigid(crate::rules::value::RigidNode {
+                    mention: constructor.mention,
+                    arguments: Some(given),
+                }),
+                None => self.state.region.tuple(given),
+            };
+            let before = self.state.region.refined();
+            self.state.region.refine(local, built);
+            sequence.opened.push(Opened::Refined(before));
         }
         Ok(())
     }
@@ -2618,6 +2660,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         for opened in sequence.opened.drain(..).rev() {
             match opened {
                 Opened::Taking(taking) => self.take_ends(taking),
+                Opened::Refined(before) => self.state.region.restore(before),
                 Opened::Label(frame) => {
                     let ended = self.label_frame_ends(frame);
                     closed = closed.and(ended);
@@ -4310,6 +4353,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 for opened in sequence.opened.drain(..).rev() {
                     match opened {
                         Opened::Taking(taking) => self.take_ends(taking),
+                        Opened::Refined(before) => self.state.region.restore(before),
                         // The member is refused whole: the label's body
                         // ends as it is.
                         Opened::Label(frame) => {

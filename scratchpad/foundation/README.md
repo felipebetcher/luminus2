@@ -244,20 +244,6 @@ built yet, and what is open.
   `rows.rs`); an or-pattern in a binding with `else` is a label whose
   body is the rest of the block. The hypothesis that a row's path is none of the
   earlier rows made only of constructors is phase 19's.
-- A path is not refined as it stands (`language/syntax.md`,
-  Refinement): `match pair.first` learns of `pair.first` in the type
-  expected and through the casts of equal types, and a type that
-  computes on it, `F(pair.first)`, stays stuck in the branch. The same
-  holds of the pattern nested on the name, `.(first = .Zero)`: a
-  statement that opens a record gives each name the field of the value
-  for its value (`luminus_kernel`, `typing.rs`, `open_statement`), so the
-  name is no variable a branch can define. What it asks, for phase 23
-  with the paths of a record: where the value opened is a variable with
-  no value, the names are variables and the variable is defined as its
-  constructor over them to the end of the sequence, as a statement that
-  takes a value apart defines what its unification solved; a scrutinee
-  that is fields of records from a name is then the nested pattern on
-  the name.
 - What is read after a part that writes is found off the syntax, on
   the way out of the part (`luminus_elaborator`, `loops.rs`,
   `read_after`): a name written later on that way, or handed on by a
