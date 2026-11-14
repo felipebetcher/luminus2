@@ -127,48 +127,19 @@ by the kernel and the elaborator, and how a test runs.
 22. Done. Cells and paths, first part: addresses, accesses, reads and
     writes. `memory.md`.
 
-23. Cells and paths, second part: locals with an address, fields, arrays,
-    static memory.
-
-    Owes:
-
-    - The steps of the contents (`proofs.md`,
-      Contents) and `Filled` at an array, which read a list of cells that
-      only an array gives; a fact `Solid(T)` or `Filled(v)` in scope
-      answering a hole of `Full` where the layout of `T` waits
-      (`contents.rs`); `mutable v.f = e;` of a local with no address,
-      which `memory.md` reads with the cut of a record (a record is its
-      fields, a whole use the constructor of them as they are then); a
-      `match` on an address (`syntax.md`, A `match` on an address), whose
-      branches cast the access along their hypothesis and which reads the
-      tag through a shell where no access is in scope: a scrutinee of
-      another kind for `rows.rs`, `kind`, refused by positivity under a
-      type of the block.
-
-    - A local with an address makes its definition an action: one call of
-      `Check::reason` where the local is bound (`action.rs`; `theory.md`,
-      Rules, rule 6). The loop that carries its cell is phase 24's
-      (`phase-23.md`).
-    - An array and a vector are values of `memory.lus`: an array is one
-      more case of `Check::list`, whose node holds its type already, with
-      the rows of `Equal` at arrays. Today `prelude.lus` 2311
-      (`array_length`) is LUS2001. A list written in the left side of a
-      rule of computation is no pattern yet (`rules.rs`; kernel
-      `CLAUDE.md`).
-    - The levels of the program are phase 31's, `memory.static` phase
-      25's, `.pointer` of a constant, the model of a record as its
-      fields and a `match` on an address phase 24's (`phase-23.md`).
-    - A path is not refined as it stands (`syntax.md`, Refinement): `match
-      pair.first` learns of `pair.first` only in the type expected, and
-      `F(pair.first)` stays stuck in the branch. Owed: where the value a
-      statement opens is a variable with no value, its names are variables
-      and the variable is defined as its constructor over them to the end
-      of the sequence (`typing.rs`, `open_statement`); a scrutinee that is
-      fields of records from a name is then the nested pattern on the
-      name. README Open says the whole.
-    - Two branches that use one record, one whole and one field by field,
-      are refused as disagreeing (`count.rs`, top, Records;
-      `BranchesDisagree`): they are to be read as one use.
+23. Cells and paths, second part: locals with an address, arrays, the
+    steps of the contents. Built: an array is the list of its cells
+    (`Form::Sized`, `Form::Array`, the fit of an array in its list); the
+    steps of the lengths and of `content_at`, `Filled` and `Full` of a
+    cell; the base of the search for tokens; a local with an address
+    (`cell`, `end_cell`, LUS4031); `held`; a path refined as it stands.
+    Moved, each with its reason in the owes of where it went: to phase
+    24 the model of a record as its fields (one use whole or by fields,
+    `mutable v.f = e;`, a field of a cell), a `match` on an address, the
+    loop that carries a cell and a jump out of a block with cells; to
+    phase 25 `memory.static`; to phase 31 the levels of the program; to
+    23a `rep` at an array; to block 8 a list in the left side of a rule
+    and a vector literal.
 
 23a. `Valid` and bytes. `proofs.md`: `Valid`.
 
@@ -441,8 +412,16 @@ Owes:
 
 - `library/prelude.lus` 1766: `lexicographic_accessible`, the label of the
   function it is in, called inside a lambda of its body, is LUS1004.
-- `library/prelude.lus` 3245: `same: Equal(a, b, T = List(Content(T)))` is
-  LUS2001.
+- A vector literal (`memory.md`, Vectors): where a `Vector` is expected,
+  a list of exactly `count(lanes)` items is `splat` of the first then
+  `insert` of each next, a value form where all are literals. Not read:
+  no program of `tests/` writes one; `examples/lanes.lus` does. Moved
+  from phase 23.
+- A list written in the left side of a rule of computation is no
+  pattern (`rules_in_force.rs`, `Rule::read`; kernel `CLAUDE.md`): it
+  asks a key of the tree for a list, read a cell at a time as a closed
+  number is, in the match and in the path order. No rule of `library/`
+  or `examples/` writes one; moved from phase 23.
 - The loops of `library/` and `examples/` take the form of `loop` (README,
   to do 1).
 - A value made after a checkpoint of the region is not used after its

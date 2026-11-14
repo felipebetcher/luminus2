@@ -145,7 +145,10 @@ in a `ghost` or `tracked` field, is a cell in the frame:
 
 - Where it is bound, the cell is made and written, and its whole access and
   its **frame mark**, a token `Frame(at)`, come into scope with no name.
-  Only the end of the cell takes the mark.
+  Only the end of the cell takes the mark: a value that holds one (a
+  `Frame`, or a tuple with one in a field) stands only where its cell ends
+  or where what made the cell is opened (LUS4031), so the mark never
+  leaves the frame and each path ends the cell once.
 - A read by name reads through the access, and `mutable x = e;` writes
   through it, by the rules of a cell.
 - `x.pointer` is a `Pointer` of its type with the positional value parameters
@@ -930,13 +933,14 @@ public external Byte: free Type;
 What is trusted is the table of layouts, the byte order of the target, what
 LLVM says of `load`, `store`, `memcpy` and `freeze`, and IEEE-754.
 
-**What is built in.** Three forms of memory are built into the checker
-([Principle](README.md#principle)): the cell of a local with its address, whole
-access and frame mark; the address of a field; and the cut of an access by
-field, with its shell and mend. `Pointer` and `Array` name them, and a new
-record adds no `external`; `Access`, `Shell` and `Frame` are `tracked` by their
-type ([Where marks are written](theory.md#where-marks-are-written)). Everything
-else of this section is an `external` of the library.
+**What is built in.** Two forms of memory are built into the checker
+([Principle](README.md#principle)): the address of a field, and the cut of an
+access by field, with its shell and mend. `Pointer` and `Array` name them, and
+a new record adds no `external`. The cell of a local with an address is the
+checker's call of `cell` and `end_cell` of `memory.lus`, which are not public,
+with the rule of its mark above. `Access`, `Shell` and `Frame` are `tracked` by
+their type ([Where marks are written](theory.md#where-marks-are-written)).
+Everything else of this section is an `external` of the library.
 
 ## References
 
