@@ -583,7 +583,10 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   that list (`convert.rs`, `array_as_cells`, with `Known::Content`). The
   other way is `Form::Sized`, a list seen as an array with the proof of
   its length, of the type `array_length` states of it (`typing.rs`,
-  `sized`; `Known::ArrayLength`), whose value is the list's. An array
+  `sized`; `Known::ArrayLength`), whose value is the list's: a cast of
+  the array type to itself, which a rule that compares opens and a
+  reader that steps a value reads through (`Check::read_through`, which
+  opens bindings too). An array
   where code runs is `Form::Array` (`typing.rs`, `array`): its items at
   `T`, its value the list of `.Initialized` of each, the constructors
   read off the type of its cells it states; one item repeated is one

@@ -347,22 +347,32 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((shape, value))
     }
 
-    /// A value forced, and where it is a list of cells seen as an array
-    /// (`Form::Sized`), that list, forced. O(the arrays seen inside one
-    /// another).
+    /// A value as a reader that steps what is written reads it: forced, a
+    /// binding opened to what it is bound to, and a list of cells seen as
+    /// an array (`Form::Sized`) as that list. Each reader that steps a
+    /// value written in a type, a list among them, reads through this, so
+    /// none reads a binding or a cast of its own as an atom. O(the
+    /// bindings and the arrays on the way).
     ///
     /// # Errors
     ///
     /// At the bound of the check.
-    pub fn through_sized(
+    pub fn read_through(
         &mut self,
         value: Value<R::Unknown>,
     ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
         let mut value = self.force(value)?;
-        while let Some(cells) = self.state.sized_cells(value) {
-            value = self.force(cells)?;
+        loop {
+            if let Some(cells) = self.state.sized_cells(value) {
+                value = self.force(cells)?;
+            } else if let Value::Local(local) = value
+                && let Some(bound) = self.state.opened_local(local)
+            {
+                value = self.force(bound)?;
+            } else {
+                return Ok(value);
+            }
         }
-        Ok(value)
     }
 
     /// A value at its weak head, a literal as the constructor it stands

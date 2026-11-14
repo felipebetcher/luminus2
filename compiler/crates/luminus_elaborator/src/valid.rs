@@ -226,13 +226,7 @@ fn to_bytes_item(
     else {
         return Ok(None);
     };
-    let mut value = check.force(bytes)?;
-    while let Value::Local(local) = value
-        && let Some(bound) = check.local_value(local)
-    {
-        value = check.force(bound)?;
-    }
-    let Value::Neutral(neutral) = value else {
+    let Value::Neutral(neutral) = check.read_through(bytes)? else {
         return Ok(None);
     };
     let Some((Some(called), member, arguments)) = crate::equality::called(check, neutral) else {

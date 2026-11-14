@@ -517,14 +517,7 @@ pub(crate) fn library_call(
     value: Value<Unknown>,
     names: &[Name],
 ) -> Elab<Option<LibraryCall>> {
-    // A binding as its value, and a list of cells seen as an array as
-    // that list.
-    let mut value = check.through_sized(value)?;
-    while let Value::Local(local) = value
-        && let Some(bound) = check.local_value(local)
-    {
-        value = check.through_sized(bound)?;
-    }
+    let value = check.read_through(value)?;
     let Value::Neutral(neutral) = value else {
         return Ok(None);
     };
