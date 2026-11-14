@@ -34,12 +34,16 @@ main = function (effects: Effects(.Nil)) -> (effects: Effects(_) = _) {
     };
 
     // The access to the bytes is captured: each read gives it back.
-    folded: u8 = loop (i: u64 = 0, sum: u8 = 0) {
+    i: u64 = 0;
+    sum: u8 = 0;
+    folded: u8 = loop fold {
         .Yes = i < 8 else {
             .No { sum }
         };
         byte = bytes.value(b = raw[i]);
-        self(i = i + 1, sum = xor(a = sum, b = byte).result)
+        mutable i = i + 1;
+        mutable sum = xor(a = sum, b = byte).result;
+        fold()
     };
     match folded == 8 {
         .Yes { puts(text = "the eight bytes fold to 8"); }

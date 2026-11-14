@@ -133,14 +133,14 @@ wait = function (
     (saw = start_view) = atomic.in_none();
     // The Stake, the Seen and the Mask are captured: each turn takes them and
     // gives them back as they were.
-    loop () unbounded {
+    loop spin unbounded {
         invariant.open(handle = shared);
         // The one atomic instruction.
         (got, saw = here) = atomic.load(at, order = .Acquire);
         invariant.close(handle = shared);
         atomic.at_elimination();
         match got == 0 {
-            .Yes { self() }
+            .Yes { spin() }
             .No { }
         }
     }

@@ -4,9 +4,9 @@
 // It follows the Rust file line by line: a half-open range [lower, upper), the
 // same midpoint, the same three-way test. The C file uses a closed range with
 // signed indices, which a u64 cannot do: `j = k - 1` underflows when k is 0.
-// The loop is a `loop` (lang.md 2.14): going around is a call to `self` with
-// the new state, so in shape it is the C file's bsearch_r, and it compiles to
-// the jump of the C file's bsearch.
+// The loop is a `loop` (lang.md 2.14): going around writes the new ends and
+// calls the loop by its name, so in shape it is the C file's bsearch_r, and it
+// compiles to the jump of the C file's bsearch.
 //
 // The search is generic: any T with an order that runs, a `DecidableOrder`,
 // which it takes as a key, so it is compiled once per order and its
@@ -68,13 +68,14 @@ public Sorted = proposition type (T: Type = _, less: function (a: T, b: T) -> pr
 // which says that its cells hold `items`. Any part reads, and the access comes
 // back as it was taken. `count` is the length as a number that runs.
 //
-// The state is the two ends of the range and one fact: upper <= length. Nothing
-// is needed about `lower`: lower < upper comes from the test at the top of each
-// turn. `values`, `items` and `key` do not change, so the body reads them from
-// outside. `read` is captured too: a read takes it and gives it back, so it is
-// at every `self` and at every exit what it was at the entry, and no state
-// carries it (lang.md 2.14). So the loop gives what was found and nothing
-// else. `lower` has its type written because `ghost` alone could be a Natural.
+// The written variables are the two ends of the range, and the one invariant
+// is a fact: upper <= length. Nothing is needed about `lower`: lower < upper
+// comes from the test at the top of each turn. `values`, `items` and `key` do
+// not change, so the body reads them from outside. `read` is captured too: a
+// read takes it and gives it back, so it is at every call of `search` and at
+// every exit what it was at the entry, and no invariant states it (lang.md
+// 2.14). So the loop gives what was found and nothing else. `lower` has its
+// type written because `ghost` alone could be a Natural.
 //
 // There are no lemmas. The three operators in the midpoint leave their equations
 // in scope, and the holes use them with the fact of the test and `upper_ok`:
@@ -88,9 +89,10 @@ public Sorted = proposition type (T: Type = _, less: function (a: T, b: T) -> pr
 // item, and the proof that the `.Equal` of `decide` gives is the one `Holds`
 // asks.
 //
-// The loop recurses on no parameter, so the checker finds the measure itself,
-// the width of the range, from the test that leaves (lang.md 2.14). Each
-// turn owes "the new width is below this one", and the checker decides it:
+// No written variable is a piece of what it held, so the checker finds the
+// measure itself, the width of the range, from the test that leaves (lang.md
+// 2.14). Each turn owes "the new width is below this one", and the checker
+// decides it:
 //   left    mid - lower is half the width, and the width is not zero
 //   right   mid + 1 is above lower and not above upper
 
@@ -106,11 +108,9 @@ public binary_search = function (
     sorted: Sorted(decidable_order.order.Less, items),
     solid: Solid(T) = _,
 ) -> (found: Found(items, key), read = _) {
-    place: Found(items, key) = loop (
-        lower: u64 = 0,
-        upper = count,
-        upper_ok: upper <= length(items),
-    ) {
+    lower: u64 = 0;
+    upper = count;
+    place: Found(items, key) = loop search (upper_ok: upper <= length(items)) {
         .Yes = lower < upper else {
             .No { .None }
         };
@@ -120,8 +120,14 @@ public binary_search = function (
             .Equal(proof = same) {
                 .Some(value = (index = mid, holds = .(_, same)))
             }
-            .Greater { self(lower, upper = mid) }
-            .Less { self(lower = mid + 1, upper) }
+            .Greater {
+                mutable upper = mid;
+                search()
+            }
+            .Less {
+                mutable lower = mid + 1;
+                search()
+            }
         }
     };
     // `read` is in scope as it was taken, and the result finds it here.

@@ -41,14 +41,18 @@ sum_of = function (
     done: List(Event) = _,
     effects: Effects(done) = _,
 ) -> Result((total: u64, read: Access(values, items), effects: Effects(done)), Exited) {
-    loop (i: u64 = 0, total: u64 = 0) {
+    i: u64 = 0;
+    total: u64 = 0;
+    loop cells {
         .Yes = i < count else {
             .No { .Ok(value = (total)) }
         };
         .Ok(value = (sum = next)) = checked_sum(a = total, b = values[i]) else {
             .Error { .Error(reason = exit(status = 1)) }
         };
-        self(i = i + 1, total = next)
+        mutable i = i + 1;
+        mutable total = next;
+        cells()
     }
 };
 
