@@ -1,39 +1,36 @@
 //! A local with an address (`language/memory.md`, A local with an
-//! address): a local whose `.pointer` or an index of it is taken in its
-//! scope, or whose type holds an array, is a cell in the frame.
+//! address): a binder that has a cell in the frame (`places.rs`,
+//! `has_cell`), and a value in no place an index is taken of, which has
+//! one for its statement.
 //!
 //! Where it is bound the checker writes the value, with no name, then
 //! `cell(T)` of `memory.lus`, opened into the address, the whole access,
 //! empty, and the frame mark, each with no name, then the write of the
 //! value into the cell. The name of the local stands for the address, and
-//! the elaborator keeps the cell beside it (`Elaboration::cells`): a read
-//! by name is `read` or `move_out` at the address where code runs, and the
-//! value the access in scope at the address holds where nothing runs;
+//! the elaborator keeps the cell beside it (`Logs::cells`): a read by name
+//! is a read of the cell (`places.rs`, `read_cell`) where code runs, and
+//! the value the access in scope at the address holds where nothing runs;
 //! `mutable x = e;` is `write`; `x.pointer` is the address. Each access
 //! is found by the search (`tokens.rs`), which forgets a content of class
 //! `free` where an empty cell is asked. At the end of the block, before
 //! its value is given, each cell it bound ends, the last first, by
-//! `end_cell` with its mark, which only `end_cell` takes (LUS4031).
+//! `end_cell` with its mark, which only `end_cell` takes (LUS4031); a cell
+//! of a statement ends after its statement.
 //!
 //! Every way a path leaves a block that bound a cell ends the cell on that
 //! path, after the value of the path is named (`paths.rs`). A write opens
 //! what it gives back, so the access is a local of its own, which a loop
 //! carries as it is.
 //!
-//! A field of an address that `.pointer` ends, maybe after more fields, is
-//! the address of the field (`field_address`), read off the record of the
-//! frame of the cell. `.pointer` of a field of a local is not read yet
-//! (`expression.rs`).
+//! The address of a field of the record in a cell is `field_address`,
+//! read off the record of the frame of the cell.
 //!
-//! Not here: a field of a cell, which the cut by field reaches.
-//!
-//! Time: O(the statements after the binding) to tell a local has an
-//! address, each read of its syntax once; O(1) calls for each binding,
-//! read, write and end beside their walks.
+//! Time: O(1) calls for each binding, read, write and end beside their
+//! walks.
 
 use luminus_diagnostics::{Code, Message};
 use luminus_kernel::{Fresh, Local, Shape, Value};
-use luminus_syntax::{Expression, Node, NodeKind, Postfix, StatementForm, Token};
+use luminus_syntax::{Node, Token};
 use luminus_terms::Unknown;
 
 use crate::elaboration::{Ck, Elab, Stop, node as at_node};
@@ -47,65 +44,9 @@ pub(crate) struct Cell {
     pub(crate) mark: Local<Unknown>,
     /// The type it holds.
     pub(crate) held: Value<Unknown>,
-}
-
-/// Whether the statements after a binding take the address of the local
-/// `name`, or an index of it: a place whose head is the name and whose
-/// steps, fields alone before, end in `.pointer` or hold an index. A
-/// statement of the block that binds the name again ends its scope.
-pub(crate) fn address_taken(check: &Ck<'_>, name: &str, rest: &[Node]) -> bool {
-    let statement = check.run().statement;
-    for &item in rest {
-        let mut work = vec![item];
-        while let Some(at) = work.pop() {
-            match statement.kind(at) {
-                // A function written in the block reads the local around
-                // it: its address is taken where it is.
-                NodeKind::Operand => {
-                    if let Expression::Operand { primary, postfixes } = statement.expression(at)
-                        && let Expression::Name(head) = statement.expression(primary)
-                        && statement.token_text(head) == name
-                    {
-                        for postfix in postfixes.map(|postfix| statement.postfix(postfix)) {
-                            match postfix {
-                                Postfix::Field(_) => {}
-                                Postfix::Pointer | Postfix::Index(_) => return true,
-                                _ => break,
-                            }
-                        }
-                    }
-                }
-                NodeKind::Write => {
-                    if let StatementForm::Write {
-                        name: written,
-                        steps,
-                        ..
-                    } = statement.statement(at)
-                        && statement.token_text(written) == name
-                        && steps
-                            .map(|step| statement.postfix(step))
-                            .any(|step| matches!(step, Postfix::Index(_)))
-                    {
-                        return true;
-                    }
-                }
-                _ => {}
-            }
-            work.extend(statement.children(at));
-        }
-        if let StatementForm::Definition { name: bound, .. } = statement.statement(item)
-            && statement.token_text(bound) == name
-        {
-            return false;
-        }
-    }
-    false
-}
-
-/// Whether a type holds an array that is no field held erased and is not
-/// behind an address: its value is a cell in the frame.
-pub(crate) fn holds_array(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
-    Ok(crate::arrays::array_type(check, type_)?.is_some())
+    /// Whether it is the cell of a value in no place, which ends after
+    /// its statement.
+    pub(crate) of_statement: bool,
 }
 
 /// Binds the local `name` to a cell in the frame that holds `initial`, a
@@ -116,33 +57,82 @@ pub(crate) fn bind<'s>(
     name: Token,
     initial: Local<Unknown>,
 ) -> Elab<()> {
-    let held = check.local_type(initial);
-    let home = home(check, item)?;
-    let cell = library_in(check, item, Name::FrameCell, home)?;
-    let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
-    // The address is the name of the local from here on.
     let written = check.run().statement.token_text(name);
-    let made = opened_call(
+    let held = check.local_type(initial);
+    made(
         check,
         item,
+        Some(written),
+        (Value::Local(initial), held),
+        false,
+    )
+    .map(|_| ())
+}
+
+/// A value in no place that an index is taken of, in a cell of its own
+/// for its statement (`language/memory.md`, Paths): the address.
+pub(crate) fn bind_for_statement(
+    check: &mut Ck<'_>,
+    node: Node,
+    value: luminus_kernel::Typed<Unknown>,
+) -> Elab<luminus_kernel::Typed<Unknown>> {
+    let held = value.type_();
+    let value = check.value(&value)?;
+    let at = made(check, node, None, (value, held), true)?;
+    Ok(check.variable(Fresh::NEW, at)?)
+}
+
+/// A cell made and written with `initial`, its address named `name`.
+fn made<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    name: Option<&'s str>,
+    (initial, held): (Value<Unknown>, Value<Unknown>),
+    of_statement: bool,
+) -> Elab<Local<Unknown>> {
+    let home = home(check, node)?;
+    let cell = library_in(check, node, Name::FrameCell, home)?;
+    let typed = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(held)?))?;
+    let made = opened_call(
+        check,
+        node,
         cell,
-        vec![(
-            Some("T"),
-            Operand::Walked {
-                node: item,
-                part: typed,
-            },
-        )],
-        &[Some(written), None, None],
+        vec![(Some("T"), Operand::Walked { node, part: typed })],
+        &[name, None, None],
     )?;
     let [at, _access, mark] = made[..] else {
         return Err(luminus_kernel::Wrong::Malformed.into());
     };
-    check.run_mut().logs.cells.insert(at, Cell { mark, held });
-    write(check, item, at, move |check| {
-        Ok(check.variable(Fresh::NEW, initial)?)
+    check.run_mut().logs.cells.insert(
+        at,
+        Cell {
+            mark,
+            held,
+            of_statement,
+        },
+    );
+    let write = library_in(check, node, Name::Write, home)?;
+    written_statement(check, node, move |check| {
+        let write = write.clone_walked(check)?;
+        let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
+        let given = check.walked_apart(|check| Ok::<_, Stop>(check.written_typed(initial)?))?;
+        call_written(
+            check,
+            node,
+            write,
+            vec![
+                (
+                    Some("at"),
+                    Operand::Walked {
+                        node,
+                        part: address,
+                    },
+                ),
+                (Some("value"), Operand::Walked { node, part: given }),
+            ],
+        )
     })?;
-    Ok(())
+    Ok(at)
 }
 
 /// Whether a cell was bound since the scope stood at `depth`.
@@ -183,127 +173,9 @@ pub(crate) fn read(
         };
         return Ok(check.written_typed(value)?);
     }
-    let class = check.class_of(cell.held)?;
-    let free = class.in_program == luminus_kernel::Answer::Yes
-        && class.used_once == luminus_kernel::Answer::No;
-    let name = if free { Name::Read } else { Name::MoveOut };
-    let home = home(check, node)?;
-    let function = library_in(check, node, name, home)?.clone_walked(check)?;
-    let began = check.began();
-    let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-    let read = call_written(
-        check,
-        node,
-        function,
-        vec![(
-            Some("at"),
-            Operand::Walked {
-                node,
-                part: address,
-            },
-        )],
-    )?;
-    opened_in_front(check, node, &began, read, 3)
-}
-
-/// `x[i]` where `x` is an address of an array, the address of a local
-/// with an address included: `read_at` or `move_out_at` at it by the
-/// class of the element, bound in front, which gives the element; with
-/// `pointer`, `index`, which gives the element's address. Where nothing
-/// runs an index reads nothing (LUS2011).
-pub(crate) fn element(
-    check: &mut Ck<'_>,
-    node: Node,
-    head: Local<Unknown>,
-    index: Node,
-    pointer: bool,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
-    let array = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, head)?))?;
-    if matches!(check.standing(), luminus_kernel::Standing::Erased) && !pointer {
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_node(node),
-            Message::new(
-                "where nothing runs an index reads nothing: name the cell through its access, `content_at(cells, i)`",
-            ),
-        ));
-    }
-    let Some(home) = crate::operators::pointer_home(check, array.type_())? else {
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_node(node),
-            Message::new(
-                "an index reaches an element through the address of an array, and this is none",
-            ),
-        ));
-    };
-    let target = pointed(check, array.type_())?;
-    let element = crate::arrays::array_type(check, target)?;
-    let Some(element) = element else {
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_node(node),
-            Message::new(
-                "an index reaches an element of an array, and this is the address of none",
-            ),
-        ));
-    };
-    let name = if pointer {
-        Name::IndexOf
-    } else {
-        let class = check.class_of(element.held)?;
-        let free = class.in_program == luminus_kernel::Answer::Yes
-            && class.used_once == luminus_kernel::Answer::No;
-        if free { Name::ReadAt } else { Name::MoveOutAt }
-    };
-    let function = library_in(check, node, name, home)?.clone_walked(check)?;
-    let began = check.began();
-    let at = array;
-    let call = call_written(
-        check,
-        node,
-        function,
-        vec![
-            (Some("at"), Operand::Walked { node, part: at }),
-            (Some("i"), Operand::Node(index)),
-        ],
-    )?;
-    opened_in_front(check, node, &began, call, if pointer { 2 } else { 3 })
-}
-
-/// A call that gives a tuple whose first field is its value, bound in
-/// front of the statement in work and opened there into names with none
-/// written: the tokens it gives back come into scope, where the search
-/// finds them. The value is the first name.
-fn opened_in_front(
-    check: &mut Ck<'_>,
-    node: Node,
-    began: &luminus_kernel::Began,
-    call: luminus_kernel::Typed<Unknown>,
-    count: usize,
-) -> Elab<luminus_kernel::Typed<Unknown>> {
-    let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
-        return Err(check.run_mut().error(
-            Code::OperatorCannotBeUsed,
-            at_node(node),
-            Message::new(
-                "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
-            ),
-        ));
-    };
-    let Some(&value) = bindings.first() else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    Ok(check.variable(Fresh::NEW, value)?)
-}
-
-/// What an address points to: `T` of a `Pointer(T)`.
-fn pointed(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<Value<Unknown>> {
-    let weak = check.weak_head(type_)?;
-    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
-        return Err(luminus_kernel::Wrong::Malformed.into());
-    };
-    Ok(check.argument_at(arguments, 0)?)
+    let _ = cell;
+    let address = check.variable(Fresh::NEW, at)?;
+    crate::places::read_cell(check, node, address)
 }
 
 /// `mutable x = e;` of a local with an address: the write of the value.
@@ -313,18 +185,35 @@ pub(crate) fn written<'s>(
     at: Local<Unknown>,
     value: Node,
 ) -> Elab<()> {
-    write(check, item, at, |check| {
-        crate::expression::infer(check, value)
-    })
-    .map(|_| ())
+    let address = check.variable(Fresh::NEW, at)?;
+    let subject = check.subject();
+    crate::places::write(
+        check,
+        item,
+        crate::places::Place {
+            root: crate::places::Root::Value(address),
+            steps: vec![(crate::places::Step::Dereference, subject)],
+        },
+        value,
+    )
 }
 
 /// The ends of the cells bound since the scope stood at `depth`, the
 /// last first, each a statement of the block in work; they are no cells
 /// after it.
 pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()> {
-    let ending = ended_at(check, node, depth)?;
+    let ending = ended_at(check, node, depth, false)?;
     for at in ending {
+        check.run_mut().logs.cells.remove(&at);
+    }
+    Ok(())
+}
+
+/// The ends of the cells of values in no place bound since the scope
+/// stood at `depth`, where their statement ends; they are no cells after
+/// it.
+pub(crate) fn ended_with_statement<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()> {
+    for at in ended_at(check, node, depth, true)? {
         check.run_mut().logs.cells.remove(&at);
     }
     Ok(())
@@ -338,6 +227,7 @@ pub(crate) fn ended_at<'s>(
     check: &mut Ck<'s>,
     node: Node,
     depth: usize,
+    of_statement: bool,
 ) -> Elab<Vec<Local<Unknown>>> {
     let ending: Vec<(Local<Unknown>, Cell)> = check.run().scope[depth..]
         .iter()
@@ -346,6 +236,7 @@ pub(crate) fn ended_at<'s>(
             Value::Local(local) => cell_of(check, local).map(|cell| (local, cell)),
             _ => None,
         })
+        .filter(|(_, cell)| cell.of_statement || !of_statement)
         .collect();
     let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
@@ -381,37 +272,14 @@ pub(crate) fn ended_at<'s>(
     Ok(ended)
 }
 
-/// The statement `write(at, value)`, its access found by the search, and
-/// the statement that opens what it gives back: the access is a local of
-/// its own, which a loop carries as it is.
-fn write<'s>(
+/// A write of a cell as a statement, `walk` its call, and the statement
+/// that opens what it gives back: the access is a local of its own, which
+/// a loop carries as it is.
+pub(crate) fn written_statement<'s>(
     check: &mut Ck<'s>,
     node: Node,
-    at: Local<Unknown>,
-    value: impl Fn(&mut Ck<'s>) -> Elab<luminus_kernel::Typed<Unknown>> + Send + Sync,
+    mut walk: impl FnMut(&mut Ck<'s>) -> Elab<luminus_kernel::Typed<Unknown>>,
 ) -> Elab<()> {
-    let home = home(check, node)?;
-    let write = library_in(check, node, Name::Write, home)?;
-    let mut walk = move |check: &mut Ck<'s>| {
-        let write = write.clone_walked(check)?;
-        let address = check.walked_apart(|check| Ok::<_, Stop>(check.variable(Fresh::NEW, at)?))?;
-        let given = check.walked_apart(|check| value(check))?;
-        call_written(
-            check,
-            node,
-            write,
-            vec![
-                (
-                    Some("at"),
-                    Operand::Walked {
-                        node,
-                        part: address,
-                    },
-                ),
-                (Some("value"), Operand::Walked { node, part: given }),
-            ],
-        )
-    };
     let whole = crate::expression::bind_walked_value(check, node, &mut walk)?;
     let Value::Local(whole) = whole else {
         return Err(luminus_kernel::Wrong::Malformed.into());
@@ -561,25 +429,6 @@ pub(crate) fn field_address(
     check.field_address(Fresh::NEW, at, position as u32, |check| {
         Ok::<_, Stop>(check.written_typed(pointer)?)
     })
-}
-
-/// Whether the cell an address of type `type_` points to is a record with
-/// a field `name`.
-pub(crate) fn has_field(check: &mut Ck<'_>, type_: Value<Unknown>, name: Token) -> Elab<bool> {
-    let Some(of) = check.pointed(type_)? else {
-        return Ok(false);
-    };
-    let Some(record) = check.cell_record(of)? else {
-        return Ok(false);
-    };
-    let written = check.run().statement.token_text(name);
-    Ok(
-        crate::expression::field_signs(check, record)?.is_some_and(|(_, signs)| {
-            signs
-                .iter()
-                .any(|field| field.name.as_deref() == Some(written))
-        }),
-    )
 }
 
 /// The cell type of a field of the record of the frame of the cell type

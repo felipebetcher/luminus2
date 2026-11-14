@@ -37,9 +37,12 @@
 //! the statement turns out to be.
 //!
 //! A file that writes a step of Cells and paths, a `.dereference`, a
-//! `.pointer`, an index step or a string, or a local of a body whose written
-//! type names `Array` and is not held erased, reaches `std.memory`
+//! `.pointer`, an index step or a string, reaches `std.memory`
 //! (`writes_cells`), read from the syntax alone as `reaches` is.
+//!
+//! The walk of a statement that follows its writes also reads, for each
+//! binder, the paths from it that take an address (`Uses`): the scopes are
+//! the walk's, so a binder is found as the elaborator finds it.
 //!
 //! Time: O(the nodes of the file + the mentions), each statement walked
 //! once with a stack of its own and none of the thread, and O(blocks log
@@ -112,16 +115,20 @@ struct Hidden<'a, 's> {
     /// Where writes are followed: the place in `bound` of each local of
     /// each name, innermost last.
     places: Option<HashMap<&'s str, Vec<u32>>>,
+    /// Where writes are followed: the token of the binder of each local
+    /// of `bound`, none for `self`.
+    binders: Vec<Option<Token>>,
 }
 
 impl<'s> Hidden<'_, 's> {
-    fn bind(&mut self, name: &'s str) {
+    fn bind(&mut self, name: &'s str, binder: Option<Token>) {
         if (self.followed)(name) {
             if let Some(places) = &mut self.places {
                 places
                     .entry(name)
                     .or_default()
                     .push(self.bound.len() as u32);
+                self.binders.push(binder);
             }
             self.bound.push(name);
             *self.times.entry(name).or_insert(0) += 1;
@@ -129,6 +136,7 @@ impl<'s> Hidden<'_, 's> {
     }
 
     fn leave(&mut self, depth: usize) {
+        self.binders.truncate(depth);
         for name in self.bound.drain(depth..) {
             if let Some(times) = self.times.get_mut(name) {
                 *times -= 1;
@@ -147,6 +155,15 @@ impl<'s> Hidden<'_, 's> {
         self.places.as_ref()?.get(name)?.last().copied()
     }
 
+    /// The token of the binder of the innermost local of a name, where
+    /// writes are followed; none where the statement binds none.
+    fn binder(&self, name: &str) -> Option<Token> {
+        self.binders
+            .get(self.place(name)? as usize)
+            .copied()
+            .flatten()
+    }
+
     fn mentions(&self, name: &str) -> bool {
         (self.followed)(name) && self.times.get(name).is_none_or(|times| *times == 0)
     }
@@ -159,7 +176,49 @@ struct Writes<'s> {
     /// The parts open where the walk stands, each with how many locals
     /// were bound when it opened, innermost last.
     open: Vec<(Node, usize)>,
-    written: HashMap<Node, Vec<Written<'s>>>,
+    uses: Uses<'s>,
+}
+
+/// What a statement does with its locals, read off its syntax once.
+#[derive(Default)]
+pub(crate) struct Uses<'s> {
+    /// The names each block, `match`, `loop`, lambda and function of the
+    /// statement writes and does not bind, in the order of their first
+    /// write.
+    pub(crate) written: HashMap<Node, Vec<Written<'s>>>,
+    /// For each binder, by the token of its name, the paths from it that
+    /// take an address (`language/memory.md`, A local with an address):
+    /// fields, then `.pointer` or an index. Whether one goes through a
+    /// `Pointer`, and so takes no address of the binder, is told by the
+    /// types where the binder is bound (`places.rs`, `has_cell`).
+    pub(crate) addressed: HashMap<Token, Vec<Addressing>>,
+}
+
+/// A path from a binder that takes an address: its fields, then
+/// `.pointer` or an index.
+#[derive(Clone)]
+pub(crate) struct Addressing {
+    pub(crate) fields: Vec<Token>,
+    pub(crate) indexed: bool,
+}
+
+/// The path from a name that takes an address, where the steps after
+/// it are fields and then `.pointer` or an index; none for any other.
+fn addressing(statement: Statement<'_>, steps: impl Iterator<Item = Node>) -> Option<Addressing> {
+    let mut fields = Vec::new();
+    for step in steps {
+        match statement.postfix(step) {
+            Postfix::Field(name) => fields.push(name),
+            Postfix::Pointer | Postfix::Index(_) => {
+                return Some(Addressing {
+                    fields,
+                    indexed: matches!(statement.postfix(step), Postfix::Index(_)),
+                });
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// A name a part writes, and whether some write of it there is of the
@@ -177,7 +236,7 @@ impl<'s> Writes<'s> {
     fn write(&mut self, name: &'s str, whole: bool, place: Option<u32>) {
         for &(node, bound) in self.open.iter().rev() {
             if place.is_some_and(|place| (place as usize) < bound) || place.is_none() {
-                let names = self.written.entry(node).or_default();
+                let names = self.uses.written.entry(node).or_default();
                 match names.iter_mut().find(|written| written.name == name) {
                     Some(written) => written.whole |= whole,
                     None => names.push(Written { name, whole }),
@@ -212,14 +271,12 @@ pub(crate) fn walk_from<'s>(
     walk_with(statement, Some(part), followed, found, None)
 }
 
-/// The names each block, `match`, `loop`, lambda and function of a
-/// statement writes and does not bind, in the order of their first
-/// write. O(the nodes of the statement, and for each write the parts it
-/// is written by).
-pub(crate) fn writes(statement: Statement<'_>) -> HashMap<Node, Vec<Written<'_>>> {
+/// What a statement does with its locals (`Uses`). O(the nodes of the
+/// statement, and for each write the parts it is written by).
+pub(crate) fn uses(statement: Statement<'_>) -> Uses<'_> {
     let mut writes = Writes {
         open: Vec::new(),
-        written: HashMap::new(),
+        uses: Uses::default(),
     };
     walk_with(
         statement,
@@ -228,7 +285,7 @@ pub(crate) fn writes(statement: Statement<'_>) -> HashMap<Node, Vec<Written<'_>>
         &mut |_, _| false,
         Some(&mut writes),
     );
-    writes.written
+    writes.uses
 }
 
 /// The walk of a statement, or of `part` of it, following its writes
@@ -245,6 +302,7 @@ fn walk_with<'s>(
         bound: Vec::new(),
         times: HashMap::new(),
         places: writes.is_some().then(HashMap::new),
+        binders: Vec::new(),
     };
     let mut work = Vec::new();
     match part.map_or_else(
@@ -274,15 +332,15 @@ fn walk_with<'s>(
     while let Some(next) = work.pop() {
         match next {
             Work::Leave(depth) => hidden.leave(depth),
-            Work::BindSelf => hidden.bind("self"),
+            Work::BindSelf => hidden.bind("self", None),
             Work::Close => {
                 if let Some(writes) = &mut writes {
                     writes.open.pop();
                 }
             }
-            Work::Bind(name) => hidden.bind(statement.token_text(name)),
+            Work::Bind(name) => hidden.bind(statement.token_text(name), Some(name)),
             Work::Pattern(pattern) => match statement.pattern(pattern) {
-                Pattern::Name(name) => hidden.bind(statement.token_text(name)),
+                Pattern::Name(name) => hidden.bind(statement.token_text(name), Some(name)),
                 Pattern::Constructor {
                     fields: Some(fields),
                     ..
@@ -355,6 +413,12 @@ fn walk_with<'s>(
                     if let Some(writes) = &mut writes {
                         let whole = steps.clone().next().is_none();
                         writes.write(written, whole, hidden.place(written));
+                        if let Some(binder) = hidden.binder(written)
+                            && let Some(path) = addressing(statement, steps)
+                            && path.indexed
+                        {
+                            writes.uses.addressed.entry(binder).or_default().push(path);
+                        }
                     }
                     if hidden.mentions(written) && found(name, None) {
                         return true;
@@ -415,6 +479,13 @@ fn walk_with<'s>(
                             && found(name, Some(postfixes))
                         {
                             return true;
+                        }
+                        if let Some(writes) = &mut writes
+                            && let Expression::Name(name) = statement.expression(primary)
+                            && let Some(binder) = hidden.binder(statement.token_text(name))
+                            && let Some(path) = addressing(statement, postfixes)
+                        {
+                            writes.uses.addressed.entry(binder).or_default().push(path);
                         }
                         for postfix in postfixes {
                             match statement.postfix(postfix) {
@@ -680,60 +751,25 @@ pub fn reaches(statements: &[Statement<'_>], roots: &HashSet<&str>) -> Vec<PathW
 
 /// The first step of Cells and paths a file writes (`language/memory.md`,
 /// Paths), as its statement and the node: `.dereference`, `.pointer`, an
-/// index step or a string, each a call of `std.memory`, or a local of a body
-/// whose written type names `Array` and is not held erased, a cell in the
-/// frame: the file therefore reaches `std.memory`. None where it writes
-/// none. O(the nodes of the file).
+/// index step or a string, each a call of `std.memory`: the file therefore
+/// reaches `std.memory`. None where it writes none. O(the nodes of the
+/// file).
 #[must_use]
 pub fn writes_cells(statements: &[Statement<'_>]) -> Option<(u32, Node)> {
     for (index, statement) in statements.iter().enumerate() {
         for node in (0..statement.node_count()).map(Node::from_index) {
-            match statement.kind(node) {
+            if matches!(
+                statement.kind(node),
                 luminus_syntax::NodeKind::Dereference
-                | luminus_syntax::NodeKind::Pointer
-                | luminus_syntax::NodeKind::Index
-                | luminus_syntax::NodeKind::String => return Some((index as u32, node)),
-                luminus_syntax::NodeKind::Block => {
-                    for item in statement.children(node) {
-                        if let StatementForm::Definition {
-                            declared_type: Some(declared),
-                            ..
-                        } = statement.statement(item)
-                            && names_an_array(*statement, declared)
-                        {
-                            return Some((index as u32, item));
-                        }
-                    }
-                }
-                _ => {}
+                    | luminus_syntax::NodeKind::Pointer
+                    | luminus_syntax::NodeKind::Index
+                    | luminus_syntax::NodeKind::String
+            ) {
+                return Some((index as u32, node));
             }
         }
     }
     None
-}
-
-/// Whether a written type names `Array`, with no mark that erases it at
-/// its head.
-fn names_an_array(statement: Statement<'_>, declared: Node) -> bool {
-    if matches!(
-        crate::marks::marking(statement, declared),
-        crate::marks::Marking::Holding {
-            class: luminus_terms::Class::Ghost | luminus_terms::Class::Tracked,
-            ..
-        }
-    ) {
-        return false;
-    }
-    let mut work = vec![declared];
-    while let Some(at) = work.pop() {
-        if let luminus_syntax::Expression::Name(name) = statement.expression(at)
-            && statement.token_text(name) == "Array"
-        {
-            return true;
-        }
-        work.extend(statement.children(at));
-    }
-    false
 }
 
 /// The names a statement of the top level makes `public`: its name where

@@ -176,6 +176,7 @@ names! {
     MoveOutAt = "move_out_at",
     WriteAt = "write_at",
     IndexOf = "index",
+    AtCell = "at_cell",
     Full = "Full",
     Filled = "Filled",
     DecideNot = "decide_not",

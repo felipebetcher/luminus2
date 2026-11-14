@@ -202,7 +202,7 @@ pub(crate) fn end<'s>(
         .map(|decided| decided.tuple)
     {
         let named = Some(named_value(check, node, value, asked)?);
-        crate::cells::ended_at(check, node, depth)?;
+        crate::cells::ended_at(check, node, depth, false)?;
         return match (tuple, named) {
             (true, named) => {
                 let named = match named {
@@ -231,7 +231,7 @@ pub(crate) fn end<'s>(
         true => Some(named_value(check, node, value, asked)?),
         false => None,
     };
-    crate::cells::ended_at(check, node, depth)?;
+    crate::cells::ended_at(check, node, depth, false)?;
     let value = match named {
         Some(Value::Local(local)) => EndValue::Named(local),
         Some(_) => return Err(luminus_kernel::Wrong::Malformed.into()),

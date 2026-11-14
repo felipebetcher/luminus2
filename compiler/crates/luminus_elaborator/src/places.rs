@@ -1,0 +1,742 @@
+//! A path of the source as one place (`language/memory.md`, Paths): a root
+//! and its steps, read once, with a read, a write and an address each
+//! consuming it.
+//!
+//! **The place.** A root is a local of the scope, or a value walked in no
+//! place (a call, an address `.pointer` gave). The steps are fields,
+//! indices and `.dereference`, in the order written, untyped: the walk
+//! (`reach`) types each as it takes it, and stands at one of three:
+//!
+//! - `Value`: a value held in the program, in no cell; a field is a
+//!   projection;
+//! - `Cell`: the cell at an address; a field is the address of the cell of
+//!   the field (`cells::field_address`), a term;
+//! - `Element`: an element of the array at an address, not reached yet.
+//!
+//! Each step decides by its kind and the type it stands at, never by what
+//! follows it. A field or an index at a `Pointer` goes through it: at a
+//! value the address is the value, at a cell the address held there is
+//! read first, bound in front. So `vector.buffer[i]` reads the field
+//! `buffer` and stands at its element `i`, and `p.dereference.x` is
+//! `p.x`. An index of an array in no place binds it to a cell for its
+//! statement (`cells::bind_for_statement`). A step after an element
+//! reads the whole element where the use is a read and the element is
+//! copied, and otherwise reaches its cell by `index`. Where nothing runs
+//! no step reads memory: a step that would is LUS2011, and an address path
+//! stands as a term, `x[i].pointer` as `at_cell(x, natural(i))`.
+//!
+//! **The consumers** match on where the walk stands: a read is `read` or
+//! `move_out` at a cell, `read_at` or `move_out_at` at an element, by the
+//! class of what is read; a write is `write` or `write_at`, or a field of
+//! a local with no cell (`records.rs`); an address is the cell's, or
+//! `index` of the element.
+//!
+//! This is rustc's MIR place, `Place { local, projection: [Deref, Field,
+//! Index] }`, and C's lvalue: a new kind of step is one case of the walk
+//! and one of each consumer, not a case for each way steps combine.
+//!
+//! **A binder with a cell** (`language/memory.md`, A local with an
+//! address): a binder of any kind has a cell where a path from it takes an
+//! address that is its own, `.pointer` of it or of a field of it, or an
+//! index of it. The paths from each binder are read off the statement's
+//! syntax once (`blocks.rs`, `Uses`); whether one goes through a `Pointer`
+//! before it ends, and so takes an address the binder only holds, is told
+//! here by the binder's type (`has_cell`). A local of a statement gets its
+//! cell after its statement, a field a pattern of a statement binds after
+//! that statement, and a parameter of a function or a lambda and a field
+//! of a branch at the head of the block that is its body (`body_cells`).
+//!
+//! Time: O(the steps) calls of the rules for a path, each step once;
+//! O(the fields of each addressing path) for a binder.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::{Fresh, Local, Standing, Subject, Typed, Value};
+use luminus_syntax::{Node, NodeKind, Pattern, Postfix, Token};
+use luminus_terms::Unknown;
+
+use crate::elaboration::{Ck, Elab, Stop, node as at_node};
+use crate::expression::Operand;
+use crate::library::Name;
+
+/// A step of a path, as written.
+#[derive(Clone, Copy)]
+pub(crate) enum Step {
+    Field(Token),
+    Index(Node),
+    Dereference,
+}
+
+impl Step {
+    /// The step a postfix is; none for a postfix that ends a place.
+    pub(crate) fn of(postfix: Postfix<'_>) -> Option<Self> {
+        match postfix {
+            Postfix::Field(name) => Some(Self::Field(name)),
+            Postfix::Index(index) => Some(Self::Index(index)),
+            Postfix::Dereference => Some(Self::Dereference),
+            _ => None,
+        }
+    }
+}
+
+/// Where a place starts.
+pub(crate) enum Root {
+    /// A local of the scope, with a cell or with none.
+    Local(Local<Unknown>),
+    /// A value in no place.
+    Value(Typed<Unknown>),
+}
+
+/// A path read off the source: its root and its steps, each with the
+/// subject of its rule.
+pub(crate) struct Place {
+    pub(crate) root: Root,
+    pub(crate) steps: Vec<(Step, Subject)>,
+}
+
+/// What a place is walked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Use {
+    Read,
+    Write,
+    Address,
+}
+
+/// Where the walk of a place stands.
+enum At {
+    Value(Typed<Unknown>),
+    Cell(Typed<Unknown>),
+    Element(Typed<Unknown>, Node),
+}
+
+/// The value a place holds, where a value is expected.
+pub(crate) fn read(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<Unknown>> {
+    match reach(check, node, place, Use::Read)? {
+        At::Value(value) => Ok(value),
+        At::Cell(at) => read_cell(check, node, at),
+        At::Element(at, index) => element_read(check, node, at, index),
+    }
+}
+
+/// The address of a place, `.pointer` (LUS2038 where it is no place).
+pub(crate) fn address(check: &mut Ck<'_>, node: Node, place: Place) -> Elab<Typed<Unknown>> {
+    match reach(check, node, place, Use::Address)? {
+        At::Cell(at) => Ok(at),
+        At::Element(at, index) => element_address(check, node, at, index),
+        At::Value(_) => Err(no_place(check, node)),
+    }
+}
+
+/// `mutable place = value;` of a place with steps: the cell or the
+/// element written, or a field of a local with no cell (`records.rs`).
+pub(crate) fn write(check: &mut Ck<'_>, item: Node, place: Place, value: Node) -> Elab<()> {
+    if let Root::Local(local) = place.root
+        && crate::cells::cell_of(check, local).is_none()
+        && let [(Step::Field(field), _)] = place.steps[..]
+        && check.pointed(check.local_type(local))?.is_none()
+    {
+        return crate::records::field_written(check, item, local, field, value);
+    }
+    match reach(check, item, place, Use::Write)? {
+        At::Cell(at) => write_cell(check, item, at, value),
+        At::Element(at, index) => element_written(check, item, at, index, value),
+        At::Value(_) => Err(crate::expression::not_built(
+            check,
+            item,
+            "a write of a field of a field of a local with no address",
+            "memory.md#records",
+        )),
+    }
+}
+
+/// Walks the steps of a place.
+fn reach(check: &mut Ck<'_>, node: Node, place: Place, used: Use) -> Elab<At> {
+    let erased = matches!(check.standing(), Standing::Erased);
+    let mut steps = place.steps.into_iter().peekable();
+    let mut at = match place.root {
+        Root::Value(value) => At::Value(value),
+        Root::Local(local) => match crate::cells::cell_of(check, local) {
+            // Where nothing runs the local is what its access holds.
+            Some(cell) if erased && used != Use::Address => {
+                At::Value(crate::cells::read(check, node, local, cell)?)
+            }
+            Some(_) => At::Cell(check.variable(Fresh::NEW, local)?),
+            None => {
+                // A field written of a local with no cell is the value
+                // written (`records.rs`).
+                if let Some((Step::Field(name), _)) = steps.peek()
+                    && crate::records::any_written(check, local)
+                    && let Some(number) = crate::records::field_number(check, local, *name)?
+                {
+                    steps.next();
+                    At::Value(match crate::records::field_read(check, local, number) {
+                        Some(held) => check.variable(Fresh::NEW, held)?,
+                        None => {
+                            let whole = check.variable(Fresh::NEW, local)?;
+                            let subject = check.subject();
+                            check.projection(Fresh::NEW, whole, &subject, number)?
+                        }
+                    })
+                } else {
+                    At::Value(check.variable(Fresh::NEW, local)?)
+                }
+            }
+        },
+    };
+    for (step, subject) in steps {
+        at = taken(check, node, at, step, subject, used, erased)?;
+    }
+    Ok(at)
+}
+
+/// One step of the walk.
+fn taken(
+    check: &mut Ck<'_>,
+    node: Node,
+    mut at: At,
+    step: Step,
+    subject: Subject,
+    used: Use,
+    erased: bool,
+) -> Elab<At> {
+    loop {
+        at = match at {
+            At::Element(array, index) => element(check, node, array, index, used)?,
+            At::Value(value) => {
+                let value = crate::front::named(check, node, &subject.began(), value)?;
+                if check.pointed(value.type_())?.is_some() {
+                    // A step at an address goes through it.
+                    if erased && used != Use::Address {
+                        return Err(through_address(check, node));
+                    }
+                    match step {
+                        Step::Dereference => return Ok(At::Cell(value)),
+                        Step::Field(_) | Step::Index(_) => {
+                            at = At::Cell(value);
+                            continue;
+                        }
+                    }
+                }
+                return match step {
+                    Step::Field(name) => Ok(At::Value(crate::expression::project(
+                        check, value, subject, name,
+                    )?)),
+                    Step::Index(index) => {
+                        if crate::arrays::array_type(check, value.type_())?.is_none() {
+                            return Err(no_array(check, node));
+                        }
+                        if erased {
+                            return Err(index_erased(check, node));
+                        }
+                        let cell = crate::cells::bind_for_statement(check, node, value)?;
+                        Ok(At::Element(cell, index))
+                    }
+                    Step::Dereference => Err(no_pointer(check, node)),
+                };
+            }
+            At::Cell(address) => {
+                let Some(held) = check.pointed(address.type_())? else {
+                    return Err(luminus_kernel::Wrong::Malformed.into());
+                };
+                if check.pointed(held)?.is_some() {
+                    // The cell holds an address: it is read, and the
+                    // step goes through what it holds.
+                    if erased {
+                        return Err(through_address(check, node));
+                    }
+                    let value = read_cell(check, node, address)?;
+                    match step {
+                        Step::Dereference => return Ok(At::Cell(value)),
+                        Step::Field(_) | Step::Index(_) => {
+                            at = At::Value(value);
+                            continue;
+                        }
+                    }
+                }
+                return match step {
+                    Step::Field(name) => Ok(At::Cell(crate::cells::field_address(
+                        check, node, address, name,
+                    )?)),
+                    Step::Index(index) => {
+                        if crate::arrays::array_type(check, held)?.is_none() {
+                            return Err(no_array(check, node));
+                        }
+                        if erased && used != Use::Address {
+                            return Err(index_erased(check, node));
+                        }
+                        Ok(At::Element(address, index))
+                    }
+                    Step::Dereference => Err(no_pointer(check, node)),
+                };
+            }
+        };
+    }
+}
+
+/// An element a further step goes into: the element read whole where the
+/// use is a read and the element is copied, and its cell otherwise.
+fn element(
+    check: &mut Ck<'_>,
+    node: Node,
+    array: Typed<Unknown>,
+    index: Node,
+    used: Use,
+) -> Elab<At> {
+    let erased = matches!(check.standing(), Standing::Erased);
+    if used == Use::Read && !erased {
+        let held = element_type(check, node, &array)?;
+        if copied(check, held)? {
+            return Ok(At::Value(element_read(check, node, array, index)?));
+        }
+    }
+    Ok(At::Cell(element_address(check, node, array, index)?))
+}
+
+/// The type an element of the array at an address holds.
+fn element_type(check: &mut Ck<'_>, node: Node, array: &Typed<Unknown>) -> Elab<Value<Unknown>> {
+    let Some(held) = check.pointed(array.type_())? else {
+        return Err(no_array(check, node));
+    };
+    match crate::arrays::array_type(check, held)? {
+        Some(element) => Ok(element.held),
+        None => Err(no_array(check, node)),
+    }
+}
+
+/// Whether a value of a type is copied: of class `free`.
+fn copied(check: &mut Ck<'_>, type_: Value<Unknown>) -> Elab<bool> {
+    let class = check.class_of(type_)?;
+    Ok(class.in_program == luminus_kernel::Answer::Yes
+        && class.used_once == luminus_kernel::Answer::No)
+}
+
+/// A read of the cell at an address: `read` or `move_out` by the class of
+/// what it holds, bound in front, its equation taken apart, so that the
+/// value read is the content (`expression.rs`, `read_at`). A cell of a
+/// some-type is read packed, and the path goes through to its value.
+pub(crate) fn read_cell(
+    check: &mut Ck<'_>,
+    node: Node,
+    at: Typed<Unknown>,
+) -> Elab<Typed<Unknown>> {
+    let some = match check.pointed(at.type_())? {
+        Some(held) => crate::some::fields(check, held)?,
+        None => None,
+    };
+    let began = check.began();
+    let value = check.value(&at)?;
+    let at = crate::tokens::value_operand(check, node, value)?;
+    let mut typed = crate::expression::read_at(check, node, &began, at)?;
+    if let Some(count) = some {
+        let through = check.subject();
+        typed = check.projection(Fresh::NEW, typed, &through, count as u32 - 1)?;
+    }
+    Ok(typed)
+}
+
+/// `read_at` or `move_out_at` of an element by the class of what it
+/// holds, bound in front, which gives the element.
+fn element_read(
+    check: &mut Ck<'_>,
+    node: Node,
+    array: Typed<Unknown>,
+    index: Node,
+) -> Elab<Typed<Unknown>> {
+    let held = element_type(check, node, &array)?;
+    let name = if copied(check, held)? {
+        Name::ReadAt
+    } else {
+        Name::MoveOutAt
+    };
+    let began = check.began();
+    let call = element_call(check, node, name, array, index)?;
+    in_front(check, node, &began, call, 3)
+}
+
+/// The address of an element: `index`, bound in front, where code runs;
+/// `at_cell(at, natural(i))` where nothing does.
+fn element_address(
+    check: &mut Ck<'_>,
+    node: Node,
+    array: Typed<Unknown>,
+    index: Node,
+) -> Elab<Typed<Unknown>> {
+    if matches!(check.standing(), Standing::Erased) {
+        let home = home_of(check, node, &array)?;
+        let at_cell = crate::cells::library_in(check, node, Name::AtCell, home)?;
+        let natural = crate::cells::library_in(check, node, Name::NaturalOf, home)?;
+        let at_cell = at_cell.clone_walked(check)?;
+        let number = check.walked_apart(|check| {
+            let natural = natural.clone_walked(check)?;
+            crate::expression::call_written(
+                check,
+                node,
+                natural,
+                vec![(Some("x"), Operand::Node(index))],
+            )
+        })?;
+        let array = operand(check, node, &array)?;
+        return crate::expression::call_written(
+            check,
+            node,
+            at_cell,
+            vec![
+                (Some("at"), array),
+                (Some("i"), Operand::Walked { node, part: number }),
+            ],
+        );
+    }
+    let began = check.began();
+    let call = element_call(check, node, Name::IndexOf, array, index)?;
+    in_front(check, node, &began, call, 2)
+}
+
+/// `write_at` of an element, its access found by the search, as a
+/// statement whose access comes back into scope.
+fn element_written(
+    check: &mut Ck<'_>,
+    item: Node,
+    array: Typed<Unknown>,
+    index: Node,
+    value: Node,
+) -> Elab<()> {
+    let home = home_of(check, item, &array)?;
+    let write = crate::cells::library_in(check, item, Name::WriteAt, home)?;
+    let held = element_type(check, item, &array)?;
+    let array = check.value(&array)?;
+    crate::cells::written_statement(check, item, move |check| {
+        let write = write.clone_walked(check)?;
+        let at = crate::tokens::value_operand(check, item, array)?;
+        let value = held_at(check, value, held)?;
+        crate::expression::call_written(
+            check,
+            item,
+            write,
+            vec![
+                (Some("at"), at),
+                (Some("i"), Operand::Node(index)),
+                (Some("value"), value),
+            ],
+        )
+    })
+}
+
+/// `write` of the cell at an address, its access found by the search, as
+/// a statement whose access comes back into scope.
+fn write_cell(check: &mut Ck<'_>, item: Node, at: Typed<Unknown>, value: Node) -> Elab<()> {
+    let home = home_of(check, item, &at)?;
+    let write = crate::cells::library_in(check, item, Name::Write, home)?;
+    let Some(held) = check.pointed(at.type_())? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let at = check.value(&at)?;
+    crate::cells::written_statement(check, item, move |check| {
+        let write = write.clone_walked(check)?;
+        let at = crate::tokens::value_operand(check, item, at)?;
+        let value = held_at(check, value, held)?;
+        crate::expression::call_written(
+            check,
+            item,
+            write,
+            vec![(Some("at"), at), (Some("value"), value)],
+        )
+    })
+}
+
+/// The value written to a cell, walked at the type the cell holds.
+fn held_at(check: &mut Ck<'_>, value: Node, held: Value<Unknown>) -> Elab<Operand> {
+    let part = check.walked_apart(|check| {
+        let type_ = check.written_typed(held)?;
+        let expected = check.as_expected(&type_)?;
+        crate::expression::check_against(check, value, expected)
+    })?;
+    Ok(Operand::Walked { node: value, part })
+}
+
+/// A call of a function of memory over the address of an array and an
+/// index.
+fn element_call(
+    check: &mut Ck<'_>,
+    node: Node,
+    name: Name,
+    array: Typed<Unknown>,
+    index: Node,
+) -> Elab<Typed<Unknown>> {
+    let home = home_of(check, node, &array)?;
+    let function = crate::cells::library_in(check, node, name, home)?.clone_walked(check)?;
+    let array = operand(check, node, &array)?;
+    crate::expression::call_written(
+        check,
+        node,
+        function,
+        vec![(Some("at"), array), (Some("i"), Operand::Node(index))],
+    )
+}
+
+/// An address as an operand of a call the checker writes.
+fn operand(check: &mut Ck<'_>, node: Node, at: &Typed<Unknown>) -> Elab<Operand> {
+    let value = check.value(at)?;
+    crate::tokens::value_operand(check, node, value)
+}
+
+/// The module of `Pointer` an address is of.
+fn home_of(check: &mut Ck<'_>, node: Node, at: &Typed<Unknown>) -> Elab<usize> {
+    match crate::operators::pointer_home(check, at.type_())? {
+        Some(home) => Ok(home),
+        None => Err(no_array(check, node)),
+    }
+}
+
+/// A call that gives a tuple whose first field is its value, bound in
+/// front of the statement in work and opened there into names with none
+/// written: the tokens it gives back come into scope, where the search
+/// finds them. The value is the first name.
+fn in_front(
+    check: &mut Ck<'_>,
+    node: Node,
+    began: &luminus_kernel::Began,
+    call: Typed<Unknown>,
+    count: usize,
+) -> Elab<Typed<Unknown>> {
+    let Some(bindings) = crate::front::opened(check, node, began, call, count)? else {
+        return Err(check.run_mut().error(
+            Code::OperatorCannotBeUsed,
+            at_node(node),
+            Message::new(
+                "this takes an access, and no statement stands here to bind it in front: write it in the body of a function",
+            ),
+        ));
+    };
+    let Some(&value) = bindings.first() else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    Ok(check.variable(Fresh::NEW, value)?)
+}
+
+fn no_place(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NotAPlace,
+        at_node(node),
+        Message::new(
+            "`.pointer` names the address of a place, and this value has none: keep the value in a variable first",
+        ),
+    )
+}
+
+fn no_pointer(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NoSuchField,
+        at_node(node),
+        Message::new(
+            "`.dereference` names the cell an address points to, and this is no `Pointer`",
+        ),
+    )
+}
+
+fn no_array(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NoSuchField,
+        at_node(node),
+        Message::new("an index reaches an element of an array, and this is none"),
+    )
+}
+
+fn index_erased(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NoSuchField,
+        at_node(node),
+        Message::new(
+            "where nothing runs an index reads nothing: name the cell through its access, `content_at(cells, i)`",
+        ),
+    )
+}
+
+fn through_address(check: &mut Ck<'_>, node: Node) -> Stop {
+    check.run_mut().error(
+        Code::NoSuchField,
+        at_node(node),
+        Message::new(
+            "where nothing runs no path goes through an address: name what the cell holds through its access",
+        ),
+    )
+}
+
+/// Whether a part holds an index step outside the blocks in it: one that
+/// may bind a value in no place to a cell of the statement around it.
+/// O(the nodes of the part outside its blocks).
+pub(crate) fn indexes(check: &Ck<'_>, part: Node) -> bool {
+    let statement = check.run().statement;
+    let mut work = vec![part];
+    while let Some(at) = work.pop() {
+        match statement.kind(at) {
+            NodeKind::Index => return true,
+            NodeKind::Block => {}
+            _ => work.extend(statement.children(at)),
+        }
+    }
+    false
+}
+
+/// Whether a binder, by the token of its name, has a cell: whether a
+/// path from it in its scope takes an address that is its own. The local
+/// is the binder as it stands where it is bound.
+pub(crate) fn has_cell(check: &mut Ck<'_>, name: Token, local: Local<Unknown>) -> Elab<bool> {
+    let paths = {
+        let run = check.run_mut();
+        let statement = run.statement;
+        let uses = run
+            .of_statement
+            .uses
+            .get_or_insert_with(|| crate::blocks::uses(statement));
+        match uses.addressed.get(&name) {
+            Some(paths) => paths.clone(),
+            None => return Ok(false),
+        }
+    };
+    // A binder where nothing runs, or a constant, has no cell.
+    if !check.bound_where_counted(local) || check.is_constant(local) {
+        return Ok(false);
+    }
+    let type_ = check.local_type(local);
+    if check.class_of(type_)?.in_program != luminus_kernel::Answer::Yes {
+        return Ok(false);
+    }
+    for path in paths {
+        if own_address(check, local, &path)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a path from a local takes an address of the local: its fields
+/// go through no `Pointer`, and an index is of an array, not of an
+/// address of one. O(the fields of the path and of the records it
+/// crosses).
+fn own_address(
+    check: &mut Ck<'_>,
+    local: Local<Unknown>,
+    path: &crate::blocks::Addressing,
+) -> Elab<bool> {
+    let mut type_ = check.local_type(local);
+    let mut whole = Value::Local(local);
+    for &field in &path.fields {
+        if check.pointed(type_)?.is_some() {
+            return Ok(false);
+        }
+        let written = check.run().statement.token_text(field);
+        let Some((fields, signs)) = crate::expression::field_signs(check, type_)? else {
+            return Ok(false);
+        };
+        let Some(position) = signs
+            .iter()
+            .position(|sign| sign.name.as_deref() == Some(written))
+        else {
+            return Ok(false);
+        };
+        let Some(mut telescope) = fields.telescope else {
+            return Ok(false);
+        };
+        for before in 0..position as u32 {
+            let value = check.field_of(whole, before)?;
+            check.give(&mut telescope, value)?;
+        }
+        type_ = check.parameter(&telescope)?;
+        whole = check.field_of(whole, position as u32)?;
+    }
+    Ok(!(path.indexed && check.pointed(type_)?.is_some()))
+}
+
+/// The cells of the binders a statement's pattern binds, after the
+/// statement: each field it names whose path takes its address.
+pub(crate) fn pattern_cells(check: &mut Ck<'_>, item: Node, pattern: Node) -> Elab<()> {
+    let names = pattern_names(check, pattern);
+    binder_cells(check, item, &names)
+}
+
+/// The cells of the binders of the function, lambda or branch whose body
+/// is the block `block`, at its head. None where the block is no such
+/// body.
+pub(crate) fn body_binders(check: &mut Ck<'_>, block: Node) -> Vec<Token> {
+    let statement = check.run().statement;
+    let Some(parent) = crate::loops::parent_of(check, block) else {
+        return Vec::new();
+    };
+    let names = match statement.kind(parent) {
+        NodeKind::Function => match statement.expression(parent) {
+            luminus_syntax::Expression::Function { binders, .. } => binders
+                .filter_map(|binder| match statement.binder(binder) {
+                    luminus_syntax::BinderForm::Binder { name, .. } => Some(name),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        NodeKind::Lambda => match statement.expression(parent) {
+            luminus_syntax::Expression::Lambda { parameters, .. } => {
+                let mut names = Vec::new();
+                for entry in parameters {
+                    names.extend(pattern_names(check, statement.entry(entry).value));
+                }
+                names
+            }
+            _ => Vec::new(),
+        },
+        NodeKind::Branch => match statement.branch(parent) {
+            Some(branch) => pattern_names(check, branch.pattern),
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    let run = check.run_mut();
+    let uses = run
+        .of_statement
+        .uses
+        .get_or_insert_with(|| crate::blocks::uses(statement));
+    names
+        .into_iter()
+        .filter(|name| uses.addressed.contains_key(name))
+        .collect()
+}
+
+/// Gives a cell to each binder of `names` that has one, as it stands now
+/// in scope, each a statement of the block in work.
+pub(crate) fn binder_cells(check: &mut Ck<'_>, item: Node, names: &[Token]) -> Elab<()> {
+    for &name in names {
+        let written = check.run().statement.token_text(name);
+        let Some((Value::Local(local), _)) = crate::loops::local_of(check, written) else {
+            continue;
+        };
+        if crate::cells::cell_of(check, local).is_some() || !has_cell(check, name, local)? {
+            continue;
+        }
+        crate::cells::bind(check, item, name, local)?;
+    }
+    Ok(())
+}
+
+/// The names a pattern binds, in order.
+fn pattern_names(check: &Ck<'_>, pattern: Node) -> Vec<Token> {
+    let statement = check.run().statement;
+    let mut names = Vec::new();
+    let mut patterns = vec![pattern];
+    while let Some(pattern) = patterns.pop() {
+        match statement.pattern(pattern) {
+            Pattern::Name(name) => names.push(name),
+            Pattern::Constructor {
+                fields: Some(fields),
+                ..
+            }
+            | Pattern::UnnamedConstructor { fields }
+            | Pattern::Tuple { fields } => {
+                patterns.extend(fields.map(|field| statement.entry(field).value));
+            }
+            Pattern::Alternatives(alternatives) => patterns.extend(alternatives),
+            Pattern::As { pattern, name } => {
+                names.push(name);
+                patterns.push(pattern);
+            }
+            Pattern::Constructor { fields: None, .. } | Pattern::Hole | Pattern::Error => {}
+        }
+    }
+    names
+}

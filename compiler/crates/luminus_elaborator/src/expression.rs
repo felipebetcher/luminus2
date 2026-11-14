@@ -91,9 +91,8 @@
 //! **Not built yet.** `not_built` is the one error of a form the compiler
 //! does not build: LUS9004, with the section of its rule. The
 //! forms it is raised for here are `constant` in a part whose type was
-//! found late, a step after the address of a constant, a field of a cell,
-//! the address of a field of a local, an index after a field or a call,
-//! and the forms after these that no rule takes. A part whose walk waited
+//! found late, a step after the address of a constant, and the forms
+//! after these that no rule takes. A part whose walk waited
 //! on an unknown and then gives a new value has no statement to be bound
 //! in front of (LUS2002). A name of a binder standing unapplied is checked
 //! as it stands. A term in a message is not written: a mismatch says no
@@ -124,6 +123,7 @@ use crate::marks::{Marking, marking};
 use crate::names::At;
 use crate::names::{Constructor, Stands};
 use crate::paths::{Leaves, leave};
+use crate::places::{Place, Root, Step as PlaceStep};
 use crate::resolve::{Resolved, bare, close_in_scope, resolve, untyped};
 use crate::unify::{Since, fits, settle_statement};
 use crate::unknowns::Role;
@@ -855,28 +855,6 @@ pub(crate) fn checked(
     }
 }
 
-/// `p.dereference` where a value is expected (`language/memory.md`,
-/// Paths): a read of the cell at `p`, `read(at = p)` at a type of class
-/// `free` and `move_out(at = p)` at any other, bound in front of its
-/// statement, which gives the value read. Its access is a token the call
-/// leaves out, which the search finds. In an erased position no path
-/// goes through an address (LUS2011): a content is named through its
-/// access. On what is not a `Pointer` it is LUS2011.
-fn dereferenced(check: &mut Ck<'_>, node: Node, primary: Node) -> Elab<Typed<Unknown>> {
-    if matches!(check.standing(), Standing::Erased) {
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_node(node),
-            Message::new(
-                "where nothing runs no path goes through an address: name what the cell holds through its access",
-            ),
-        ));
-    }
-    let began = check.began();
-    let at = walked(check, primary)?;
-    read_at(check, node, &began, at)
-}
-
 /// A read of the cell at the address `at`, walked: `read` or `move_out`
 /// by the class of what the cell holds, bound in front from `began` and
 /// opened, its equation taken apart so that the value read is the
@@ -1365,47 +1343,6 @@ fn operand<'s>(
         return Err(crate::loops::not_a_jump(check, node));
     }
     let mut postfixes: Vec<Postfix<'s>> = postfixes.map(|node| statement.postfix(node)).collect();
-    // `p.dereference` names the cell `p` points to: read where a value
-    // is expected, and `p` again where `.pointer` follows.
-    if let Some(Postfix::Dereference) = postfixes.first() {
-        postfixes.remove(0);
-        let addressed = matches!(postfixes.first(), Some(Postfix::Pointer));
-        if addressed {
-            postfixes.remove(0);
-        }
-        let mut subjects: Vec<Subject> = postfixes.iter().map(|_| check.subject()).collect();
-        let mut typed = if addressed {
-            infer(check, primary)?
-        } else {
-            dereferenced(check, node, primary)?
-        };
-        for postfix in postfixes {
-            let subject = subjects.pop().expect("one subject for each postfix");
-            typed = named(check, node, &subject.began(), typed)?;
-            typed = match postfix {
-                Postfix::Call(entries) => call(check, node, typed, subject, entries)?,
-                // `p.dereference.x` is `p.x`, a field of a cell.
-                Postfix::Field(_) if !addressed => {
-                    return Err(not_built(
-                        check,
-                        node,
-                        "a field of a cell",
-                        "memory.md#a-record-in-a-cell",
-                    ));
-                }
-                Postfix::Field(name) => project(check, typed, subject, name)?,
-                _ => {
-                    return Err(not_built(
-                        check,
-                        node,
-                        "this after a cell",
-                        "memory.md#paths",
-                    ));
-                }
-            };
-        }
-        return Ok(typed);
-    }
     // A name that is a root or a module is the head of a path: the
     // fields after it are steps of the path, down to a member.
     let mut reached = None;
@@ -1497,79 +1434,10 @@ fn operand<'s>(
         }
         _ => None,
     };
-    // A local with an address that `.pointer` or an index follows is not
-    // read: the step is through its address.
-    let erased = matches!(check.standing(), Standing::Erased);
-    let addressed_local = match statement.expression(primary) {
-        Expression::Name(name)
-            if matches!(postfixes.peek(), Some(Postfix::Pointer | Postfix::Index(_)))
-                || ends_in_pointer(&postfixes)
-                || (!erased && matches!(postfixes.peek(), Some(Postfix::Field(_)))) =>
-        {
-            let written = statement.token_text(name);
-            match crate::loops::local_of(check, written) {
-                Some((Value::Local(local), _)) if crate::cells::cell_of(check, local).is_some() => {
-                    Some(local)
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    };
-    // An index right after a name reaches an element through the address
-    // the name holds, or is: the address is walked where the call that
-    // reads the element takes it.
-    let mut indexed = match statement.expression(primary) {
-        Expression::Name(name) if matches!(postfixes.peek(), Some(Postfix::Index(_))) => {
-            let written = statement.token_text(name);
-            match crate::loops::local_of(check, written) {
-                Some((Value::Local(local), _)) => Some(local),
-                _ => None,
-            }
-        }
-        _ => None,
-    };
-    // A field of a local whose fields were written reads the one written,
-    // or the field of the local as it was (`records.rs`).
-    if let Expression::Name(name) = statement.expression(primary)
-        && let Some(Postfix::Field(field)) = postfixes.peek().copied()
-        && let Some((Value::Local(local), _)) =
-            crate::loops::local_of(check, statement.token_text(name))
-        && crate::records::any_written(check, local)
-        && let Some((number, _)) = field_number(check, local, field)?
-    {
-        postfixes.next();
-        let subject = subjects.pop().expect("one subject for each postfix");
-        let mut typed = match crate::records::field_read(check, local, number) {
-            Some(held) => check.variable(Fresh::NEW, held)?,
-            None => {
-                let whole = check.variable(Fresh::NEW, local)?;
-                check.projection(Fresh::NEW, whole, &subject, number)?
-            }
-        };
-        for postfix in postfixes.by_ref() {
-            let subject = subjects.pop().expect("one subject for each postfix");
-            typed = named(check, node, &subject.began(), typed)?;
-            match postfix {
-                Postfix::Field(name) => typed = project(check, typed, subject, name)?,
-                Postfix::Call(entries) => typed = call(check, node, typed, subject, entries)?,
-                _ => {
-                    return Err(not_built(
-                        check,
-                        node,
-                        "this after a field written",
-                        "memory.md#paths",
-                    ));
-                }
-            }
-        }
-        return Ok(typed);
-    }
     // `.pointer` of a constant is the address of its value in read-only
     // static data (`language/values.md`, The address of a constant).
     if let Expression::Name(name) = statement.expression(primary)
         && matches!(postfixes.peek(), Some(Postfix::Pointer))
-        && addressed_local.is_none()
         && reached.is_none()
         && operation.is_none()
     {
@@ -1594,16 +1462,41 @@ fn operand<'s>(
             return Ok(typed);
         }
     }
-    let mut typed = match (operation, reached, local) {
-        (_, _, _) if let Some(at) = addressed_local => check.variable(Fresh::NEW, at)?,
-        (_, _, _) if let Some(head) = indexed => check.variable(Fresh::NEW, head)?,
-        (Some(typed), _, _) => {
+    // A local of the scope that a step or `.pointer` follows is the root
+    // of a place (`places.rs`).
+    let head = match statement.expression(primary) {
+        Expression::Name(name)
+            if local.is_none()
+                && reached.is_none()
+                && operation.is_none()
+                && matches!(
+                    postfixes.peek(),
+                    Some(
+                        Postfix::Field(_)
+                            | Postfix::Index(_)
+                            | Postfix::Dereference
+                            | Postfix::Pointer
+                    )
+                ) =>
+        {
+            match crate::loops::local_of(check, statement.token_text(name)) {
+                Some((Value::Local(local), _)) => Some(local),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let root = match (head, operation, reached, local) {
+        (Some(head), _, _, _) => Root::Local(head),
+        (None, Some(typed), _, _) => {
             postfixes.next();
             subjects.pop();
-            typed
+            Root::Value(typed)
         }
-        (None, Some((block, member)), _) => crate::resolve::member(check, block, member)?,
-        (None, None, Some((name, written))) => match postfixes.peek() {
+        (None, None, Some((block, member)), _) => {
+            Root::Value(crate::resolve::member(check, block, member)?)
+        }
+        (None, None, None, Some((name, written))) => Root::Value(match postfixes.peek() {
             Some(Postfix::Call(entries)) => {
                 let entries = *entries;
                 postfixes.next();
@@ -1617,136 +1510,59 @@ fn operand<'s>(
                 crate::local::called(check, node, written, None, subject)?
             }
             _ => return Err(crate::local::not_called(check, name)),
-        },
-        (None, None, None) => infer(check, primary)?,
+        }),
+        (None, None, None, None) => Root::Value(infer(check, primary)?),
     };
-    // A name and the fields after it are a place, which has an address.
-    let mut place = matches!(statement.expression(primary), Expression::Name(_));
-    // `x.pointer` of a local with an address is the address of its cell,
-    // which its name stands for.
-    if let Some(at) = addressed_local
-        && matches!(postfixes.peek(), Some(Postfix::Pointer))
-    {
-        postfixes.next();
-        subjects.pop();
-        typed = check.variable(Fresh::NEW, at)?;
-        place = false;
-    }
-    // Whether the walk is at the address of a field, which `.pointer`
-    // ends (`cells.rs`, `field_address`).
-    let mut addressing = false;
+    let mut root = root;
+    let mut steps = Vec::new();
     while let Some(postfix) = postfixes.next() {
         let subject = subjects.pop().expect("one subject for each postfix");
-        // What stands before a postfix has a name where it gives a new
-        // value.
-        typed = named(check, node, &subject.began(), typed)?;
-        // A field of an address that `.pointer` ends, maybe after more
-        // fields, is the address of the field.
-        if let Postfix::Field(name) = postfix
-            && ends_in_pointer(&postfixes)
-            && check.pointed(typed.type_())?.is_some()
-        {
-            typed = crate::cells::field_address(check, node, typed, name)?;
-            addressing = true;
-            place = false;
-            continue;
-        }
-        if addressing && matches!(postfix, Postfix::Pointer) {
-            addressing = false;
-            continue;
-        }
-        // A field of an address reads the cell of the field, through the
-        // fields after it of records in that cell (`language/memory.md`,
-        // A record in a cell).
-        if let Postfix::Field(name) = postfix
-            && check.pointed(typed.type_())?.is_some()
-            && !matches!(check.standing(), Standing::Erased)
-        {
-            let mut address = crate::cells::field_address(check, node, typed, name)?;
-            while let Some(Postfix::Field(next)) = postfixes.peek().copied()
-                && crate::cells::has_field(check, address.type_(), next)?
+        if let Some(step) = PlaceStep::of(postfix) {
+            // A field of what stands for a type names a constructor of it.
+            if let (PlaceStep::Field(name), true) = (step, steps.is_empty())
+                && let Root::Value(typed) = root
             {
-                postfixes.next();
-                subjects.pop();
-                address = crate::cells::field_address(check, node, address, next)?;
+                let typed = named(check, node, &subject.began(), typed)?;
+                if stands_for_a_type(check, &typed)? {
+                    let entries = postfixes.next_if(|next| matches!(next, Postfix::Call(_)));
+                    if entries.is_some() {
+                        subjects.pop();
+                    }
+                    let entries = entries.and_then(|entries| match entries {
+                        Postfix::Call(entries) => Some(entries),
+                        _ => None,
+                    });
+                    let type_ = former_applied(check, primary, typed)?;
+                    root = Root::Value(construct(
+                        check,
+                        node,
+                        type_,
+                        Which::Name(Some(name)),
+                        entries,
+                    )?);
+                    continue;
+                }
+                root = Root::Value(typed);
             }
-            // The address is a value of the program, read again where the
-            // call that reads the cell takes it.
-            let value = check.value(&address)?;
-            let some = match check.pointed(address.type_())? {
-                Some(cell) => crate::some::fields(check, cell)?,
-                None => None,
-            };
-            let at = crate::tokens::value_operand(check, node, value)?;
-            typed = read_at(check, node, &subject.began(), at)?;
-            // A field whose cell is a some-type is read packed, and the
-            // path goes through to its value.
-            if let Some(count) = some {
-                let through = check.subject();
-                typed = check.projection(Fresh::NEW, typed, &through, count as u32 - 1)?;
-            }
-            place = false;
+            steps.push((step, subject));
             continue;
         }
-        let was_place = place;
-        place = place && matches!(postfix, Postfix::Field(_));
-        let (name, entries) = match postfix {
+        let place = Place {
+            root,
+            steps: std::mem::take(&mut steps),
+        };
+        let typed = match postfix {
+            Postfix::Pointer => crate::places::address(check, node, place)?,
             Postfix::Call(entries) => {
-                typed = call(check, node, typed, subject, entries)?;
-                continue;
+                let typed = crate::places::read(check, node, place)?;
+                let typed = named(check, node, &subject.began(), typed)?;
+                call(check, node, typed, subject, entries)?
             }
-            Postfix::Field(name) if !stands_for_a_type(check, &typed)? => {
-                typed = project(check, typed, subject, name)?;
-                continue;
-            }
-            Postfix::Field(name) => {
-                let entries = postfixes.next_if(|next| matches!(next, Postfix::Call(_)));
-                if entries.is_some() {
-                    subjects.pop();
-                }
-                let entries = entries.and_then(|entries| match entries {
-                    Postfix::Call(entries) => Some(entries),
-                    _ => None,
-                });
-                (Some(name), entries)
-            }
-            Postfix::UnnamedConstructor(entries) => (None, Some(entries)),
-            // The address of a place: a local with an address, which is
-            // its cell's; a field of one is the cut's (phase 24).
-            Postfix::Pointer if was_place => {
-                return Err(not_built(
-                    check,
-                    node,
-                    "the address of a field of a local",
-                    "memory.md#a-local-with-an-address",
-                ));
-            }
-            Postfix::Pointer => {
-                return Err(check.run_mut().error(
-                    Code::NotAPlace,
-                    at_node(node),
-                    Message::new("`.pointer` names the address of a place, and this value has none: keep the value in a variable first"),
-                ));
-            }
-            // An element of an array, through the address of the array:
-            // that of a local with an address, or an address of one.
-            Postfix::Index(index) if let Some(head) = indexed.take() => {
-                let pointer = matches!(postfixes.peek(), Some(Postfix::Pointer));
-                if pointer {
-                    postfixes.next();
-                    subjects.pop();
-                }
-                typed = crate::cells::element(check, node, head, index, pointer)?;
-                place = false;
-                continue;
-            }
-            Postfix::Index(_) => {
-                return Err(not_built(
-                    check,
-                    node,
-                    "an index after a field or a call",
-                    "memory.md#an-index",
-                ));
+            Postfix::UnnamedConstructor(entries) => {
+                let typed = crate::places::read(check, node, place)?;
+                let typed = named(check, node, &subject.began(), typed)?;
+                let type_ = former_applied(check, primary, typed)?;
+                construct(check, node, type_, Which::Name(None), Some(entries))?
             }
             // `break` is the one field of the name of a loop, which a
             // jump reads (`loops.rs`, `jump`); no other value has it.
@@ -1768,23 +1584,9 @@ fn operand<'s>(
                 ));
             }
         };
-        // What stands before the dot is the type of the constructor.
-        let type_ = former_applied(check, primary, typed)?;
-        typed = construct(check, node, type_, Which::Name(name), entries)?;
+        root = Root::Value(typed);
     }
-    Ok(typed)
-}
-
-/// Whether what follows is fields and then `.pointer`.
-fn ends_in_pointer<'s>(postfixes: &std::iter::Peekable<std::vec::IntoIter<Postfix<'s>>>) -> bool {
-    let mut ahead = postfixes.clone();
-    loop {
-        match ahead.next() {
-            Some(Postfix::Field(_)) => {}
-            Some(Postfix::Pointer) => return true,
-            _ => return false,
-        }
-    }
+    crate::places::read(check, node, Place { root, steps })
 }
 
 /// A term whose type the kernel finds. A part the kernel only checks
@@ -2365,23 +2167,6 @@ struct Constructing {
     count: usize,
     /// The arguments of the type expected, which give those parameters.
     parameters: Option<luminus_kernel::Arguments>,
-}
-
-/// The number of a field of the record a local holds, by its name.
-fn field_number(
-    check: &mut Ck<'_>,
-    local: luminus_kernel::Local<Unknown>,
-    name: Token,
-) -> Elab<Option<(u32, ())>> {
-    let type_ = check.local_type(local);
-    let Some((_, signs)) = field_signs(check, type_)? else {
-        return Ok(None);
-    };
-    let written = check.run().statement.token_text(name);
-    Ok(signs
-        .iter()
-        .position(|sign| sign.name.as_deref() == Some(written))
-        .map(|number| (number as u32, ())))
 }
 
 /// A record of a type from its fields, each a part walked apart: the
@@ -3491,7 +3276,10 @@ fn block_in<'s>(
     value: Option<Node>,
     expected: Option<Expected<Unknown>>,
 ) -> Elab<Typed<Unknown>> {
-    if items.is_empty() {
+    // The binders of the function, lambda or branch whose body the block
+    // is that have a cell get it at its head (`places.rs`).
+    let owed = crate::places::body_binders(check, node);
+    if items.is_empty() && owed.is_empty() {
         // What the value leaves out is answered by a hypothesis while the
         // scope of the block stands; the rest waits for the statement
         // around the block.
@@ -3511,26 +3299,23 @@ fn block_in<'s>(
     let writing = Writing::new(check, items.len(), expected);
     check.run_mut().context.push(Front::Writing(writing));
     let mut walked = Ok(());
-    // The statements and the value, which a later statement may take the
-    // address of a local in.
-    let mut statements = items.clone();
-    statements.extend(value);
-    for (place, item) in items.into_iter().enumerate() {
-        // A local the statement binds whose address is taken after it.
-        let source = check.run().statement;
-        let bound = match source.statement(item) {
-            StatementForm::Definition { name, .. } => Some(name),
-            StatementForm::Binding { pattern, .. } => match source.pattern(pattern) {
-                Pattern::Name(name) => Some(name),
-                _ => None,
-            },
-            _ => None,
-        };
-        if bound.is_some_and(|name| {
-            crate::cells::address_taken(check, source.token_text(name), &statements[place + 1..])
-        }) {
-            check.run_mut().address_taken.insert(item);
+    if !owed.is_empty() {
+        let begun = check.statement_depth();
+        if let Some(Front::Writing(writing)) =
+            check.run_mut().context.last_mut::<crate::front::Front>()
+        {
+            writing.statement = begun;
         }
+        let since = Since::begin(check);
+        walked = crate::places::binder_cells(check, node, &owed)
+            .and_then(|()| settle_statement(check, since))
+            .map_err(|stop| blame(check, stop, at_node(node)));
+    }
+    for item in items {
+        if walked.is_err() {
+            break;
+        }
+        let first = check.run().scope.len();
         let begun = check.statement_depth();
         if let Some(Front::Writing(writing)) =
             check.run_mut().context.last_mut::<crate::front::Front>()
@@ -3542,6 +3327,8 @@ fn block_in<'s>(
         walked = statement(check, item)
             .and_then(|()| settle_statement(check, since))
             .and_then(|()| crate::tokens::refrozen(check, thawed))
+            // A cell of a value in no place ends with its statement.
+            .and_then(|()| crate::cells::ended_with_statement(check, item, first))
             .map_err(|stop| blame(check, stop, at_node(item)));
         if walked.is_err() {
             break;
@@ -3694,25 +3481,13 @@ fn member_in_block(check: &mut Ck<'_>, name: Token, value: Node) -> Elab<()> {
     }
 }
 
-/// A local just bound that has an address (`cells.rs`): its `.pointer`
-/// or an index of it is taken after it in its block, or its type holds an
-/// array, where it holds a value in the program. It is then a cell in the
-/// frame, which its name stands for from here on.
+/// A local just bound that has a cell (`places.rs`, `has_cell`), which
+/// its name stands for from here on.
 fn addressed<'s>(check: &mut Ck<'s>, item: Node, name: Token, binding: Value<Unknown>) -> Elab<()> {
-    let taken = check.run_mut().address_taken.remove(&item);
     let Value::Local(local) = binding else {
         return Ok(());
     };
-    // A local bound where nothing runs, or a constant, has no cell.
-    if !check.bound_where_counted(local) || check.is_constant(local) {
-        return Ok(());
-    }
-    let type_ = check.local_type(local);
-    if !taken && !crate::cells::holds_array(check, type_)? {
-        return Ok(());
-    }
-    let class = check.class_of(type_)?;
-    if class.in_program != luminus_kernel::Answer::Yes {
+    if !crate::places::has_cell(check, name, local)? {
         return Ok(());
     }
     crate::cells::bind(check, item, name, local)
@@ -3822,7 +3597,9 @@ fn statement<'s>(check: &mut Ck<'s>, item: Node) -> Elab<()> {
                         subject,
                     );
                     front::put(check, writing);
-                    bound
+                    bound?;
+                    // A field the pattern binds that has a cell gets it.
+                    crate::places::pattern_cells(check, item, pattern)
                 }
             }
         }

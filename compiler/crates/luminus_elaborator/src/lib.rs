@@ -30,6 +30,7 @@ mod names;
 mod operators;
 mod paths;
 mod pieces;
+mod places;
 mod records;
 mod resolve;
 mod root_module;

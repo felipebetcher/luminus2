@@ -102,7 +102,7 @@ pub(crate) fn leave<'s>(
                 }
                 false => None,
             };
-            crate::cells::ended_at(check, node, depth)?;
+            crate::cells::ended_at(check, node, depth, false)?;
             let Some(expected) = expected else {
                 return Err(luminus_kernel::Wrong::Malformed.into());
             };
@@ -132,18 +132,22 @@ pub(crate) fn leave<'s>(
             }
             let asked = check.run().context.get::<crate::loops::Ends>(ends).value();
             let named = name(check, value, Some(asked))?;
-            crate::cells::ended_at(check, node, depth)?;
+            crate::cells::ended_at(check, node, depth, false)?;
             crate::loops::exit(check, node, ends, named, expected)
         }
         Way::Value(leaves) => {
-            if !crate::cells::bound_since(check, depth) {
+            // A value that indexes may index a value in no place, whose
+            // cell ends before the value is given.
+            if !crate::cells::bound_since(check, depth)
+                && !value.is_some_and(|value| crate::places::indexes(check, value))
+            {
                 return crate::expression::block_value(check, node, value, expected);
             }
             let named = name(check, value, expected.map(|expected| expected.type_()))?;
             match leaves {
                 Leaves::Block(_) => crate::cells::ended(check, node, depth)?,
                 Leaves::Around(_) => {
-                    crate::cells::ended_at(check, node, depth)?;
+                    crate::cells::ended_at(check, node, depth, false)?;
                 }
             }
             match named {

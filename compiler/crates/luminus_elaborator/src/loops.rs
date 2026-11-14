@@ -14,12 +14,10 @@
 //! A write binds a constant where the local it hides is one. A part that
 //! writes a constant binds it again as a constant after it, and a loop
 //! that writes one gives its join point a constant binder, which the
-//! kernel refuses (LUS2034). A write through an address, `mutable
-//! p.dereference = e;`, is the statement `write(at = p, value = e)`: it
-//! writes the cell and not the local `p` (`written_locals`), and leaves
-//! the access out for the search (`expression.rs`, `dereferenced`, reads
-//! `p.dereference`). A field of an address, or of a local with an address,
-//! is written in its cell (`written_through`).
+//! kernel refuses (LUS2034). A write through a path, `mutable
+//! p.dereference = e;` or `mutable a[i] = e;`, writes the place the path
+//! names (`places.rs`): the cell and not the local `p`
+//! (`written_locals`), its access left out for the search.
 //!
 //! **A loop** is a join point (`luminus_kernel`, `join.rs`) bound in front
 //! of its statement and called where it is written. Its binders are its
@@ -96,7 +94,6 @@ use crate::expression::{
     Item, Operand, SourceBinders, call_with, check_against, stand_at, unknown_type,
 };
 use crate::front;
-use crate::library::Name;
 
 /// A part in work whose ends give what it writes.
 pub(crate) struct Ends<'s> {
@@ -316,6 +313,18 @@ pub(crate) fn current_standing<'s>(
     Ok(check.walked_apart(|check| check.variable(Fresh::NEW, local))?)
 }
 
+/// The node a node of the statement in work stands in; none for its
+/// root. O(1), beside the parents of the statement, read once.
+pub(crate) fn parent_of(check: &mut Ck<'_>, node: Node) -> Option<Node> {
+    let run = check.run_mut();
+    let statement = run.statement;
+    let (_, parents) = run
+        .of_statement
+        .name_places
+        .get_or_insert_with(|| places_of(statement));
+    parents[node.index()]
+}
+
 /// Where each name is written in a statement, by the place of its token,
 /// and the parent of each node. O(the tokens and the nodes).
 fn places_of<'s>(statement: luminus_syntax::Statement<'s>) -> NamePlaces<'s> {
@@ -352,8 +361,9 @@ fn written_by<'s>(check: &mut Ck<'s>, node: Node) -> Vec<crate::blocks::Written<
     let run = check.run_mut();
     let statement = run.statement;
     run.of_statement
-        .writes
-        .get_or_insert_with(|| crate::blocks::writes(statement))
+        .uses
+        .get_or_insert_with(|| crate::blocks::uses(statement))
+        .written
         .get(&node)
         .cloned()
         .unwrap_or_default()
@@ -2146,34 +2156,20 @@ pub(crate) fn write<'s>(
     let statement = check.run().statement;
     let text = statement.token_text(name);
     let steps: Vec<Postfix<'s>> = steps.map(|step| statement.postfix(step)).collect();
-    match steps[..] {
-        [] => {}
-        // `mutable p.dereference = e;` is `write(at = p, value = e)`, and
-        // `p.dereference.f` is `p.f`.
-        [Postfix::Dereference, ref rest @ ..] if fields_only(rest) => {
-            return written_through(check, item, name, &field_names(rest), value);
+    // A write through a path writes the place it names (`places.rs`).
+    if !steps.is_empty() {
+        let Some((Value::Local(local), _)) = local_of(check, text) else {
+            return Err(no_local(check, name));
+        };
+        let mut place = crate::places::Place {
+            root: crate::places::Root::Local(local),
+            steps: Vec::with_capacity(steps.len()),
+        };
+        for step in steps {
+            let step = crate::places::Step::of(step).ok_or(luminus_kernel::Wrong::Malformed)?;
+            place.steps.push((step, check.subject()));
         }
-        // A field of a local with no address (`records.rs`).
-        [Postfix::Field(field)]
-            if let Some((Value::Local(local), _)) = local_of(check, text)
-                && crate::cells::cell_of(check, local).is_none()
-                && !crate::addresses::is_address_type(check, check.local_type(local))? =>
-        {
-            return crate::records::field_written(check, item, local, field, value);
-        }
-        // A field of an address, or of a local with an address, written
-        // in its cell (`language/memory.md`, A record in a cell).
-        ref fields if fields_only(fields) => {
-            return written_through(check, item, name, &field_names(fields), value);
-        }
-        _ => {
-            return Err(crate::expression::not_built(
-                check,
-                item,
-                "a write through a field or an index",
-                "memory.md#paths",
-            ));
-        }
+        return crate::places::write(check, item, place, value);
     }
     let Some((Value::Local(local), _)) = local_of(check, text) else {
         return Err(no_local(check, name));
@@ -2198,87 +2194,6 @@ pub(crate) fn write<'s>(
     let constant = check.is_constant(local);
     crate::expression::bind_written(check, name, (type_, constant), value)?;
     Ok(())
-}
-
-/// `mutable p.dereference = e;` (`language/memory.md`, Paths): the
-/// statement `write(at = p, value = e)` of the module of `Pointer`, whose
-/// access comes back into scope with no name. The access is a token the
-/// call leaves out, which the search finds, and which forgets a content
-/// of class `free` first.
-fn written_through<'s>(
-    check: &mut Ck<'s>,
-    item: Node,
-    name: Token,
-    fields: &[Token],
-    value: Node,
-) -> Elab<()> {
-    let statement = check.run().statement;
-    let text = statement.token_text(name);
-    let Some((Value::Local(local), _)) = local_of(check, text) else {
-        return Err(no_local(check, name));
-    };
-    let type_ = check.local_type(local);
-    let Some(home) = crate::operators::pointer_home(check, type_)? else {
-        return Err(check.run_mut().error(
-            Code::NoSuchField,
-            at_token(name),
-            Message::new(
-                "`.dereference` names the cell an address points to, and this is no `Pointer`",
-            ),
-        ));
-    };
-    let Some((block, member)) = check.run_mut().library_member_in(Name::Write, home) else {
-        return Err(crate::literals::missing(
-            check,
-            item,
-            Name::Write,
-            "a write of a cell",
-        ));
-    };
-    let fields = fields.to_vec();
-    let mut walk = move |check: &mut Ck<'s>| {
-        let function = crate::resolve::member(check, block, member)?;
-        let fields = fields.clone();
-        let at = check.walked_apart(|check| {
-            let mut at = check.variable(Fresh::NEW, local)?;
-            for &field in &fields {
-                at = crate::cells::field_address(check, item, at, field)?;
-            }
-            Ok::<_, Stop>(at)
-        })?;
-        crate::expression::call_written(
-            check,
-            item,
-            function,
-            vec![
-                (
-                    Some("at"),
-                    crate::expression::Operand::Walked {
-                        node: item,
-                        part: at,
-                    },
-                ),
-                (Some("value"), crate::expression::Operand::Node(value)),
-            ],
-        )
-    };
-    crate::expression::bind_walked(check, item, &mut walk)
-}
-
-/// Whether the steps of a write are fields only.
-fn fields_only(steps: &[Postfix<'_>]) -> bool {
-    steps.iter().all(|step| matches!(step, Postfix::Field(_)))
-}
-
-/// The names of the fields of steps that are fields only.
-fn field_names(steps: &[Postfix<'_>]) -> Vec<Token> {
-    steps
-        .iter()
-        .filter_map(|step| match step {
-            Postfix::Field(name) => Some(*name),
-            _ => None,
-        })
-        .collect()
 }
 
 /// A function written in a body that calls itself, in work: the join

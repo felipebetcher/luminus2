@@ -732,6 +732,41 @@ public external write_at: function (
     value: T,
 ) -> (access: Access(at, update(cells, i, value)));
 
+// The same address at another type: one word, whatever it points to. It takes
+// no token, so it is a function of its argument, and it gives the word it was
+// given (lang.md 2.10, section 5). It owes that a cell of U is no larger than a
+// cell of T, so the cell at the address still ends below 2^64, as a Pointer says.
+public external retype: function (T: Type = _, U: Type, at: Pointer(T), fits: size(U) <= size(T) = _) -> Pointer(U);
+
+// ---- Addresses inside an array ---------------------------------------------
+// There is no `+` on a Pointer. at_cell and at_offset name the address of one cell
+// and of a range of an array, in types. index makes the first: it is one
+// addition, takes no token, and so is a function of its arguments. `x[i].pointer`
+// is `index(at = x.pointer, i).cell`. `inside` keeps the cell that `index` gives
+// inside the array.
+//
+// at_cell and at_offset ask nothing of `i` and `from`. They are erased, so
+// what they name is no word of the program: a Pointer that runs is made by `index`,
+// which owes the bound.
+
+public external at_offset: ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), from: Natural, count: Natural = _)
+    -> Pointer(Array(T, count));
+
+// A cell is a range of one, at the type of its element, which is no larger
+// than the range (lang.md 3.1). The proof is a lemma of its own and no hole in
+// the body: a hole is read at its site, and a call of at_cell is unfolded at
+// many.
+element_fits_in_array_of_one = function (T: linear Type) -> size(T) <= size(Array(T, 1)) {
+    _
+};
+
+public at_cell = ghost function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: Natural) -> Pointer(T) {
+    retype(U = T, at = at_offset(at, i), fits = element_fits_in_array_of_one(T))
+};
+
+public external index: function (T: linear Type = _, n: Natural = _, at: Pointer(Array(T, n)), i: u64, inside: i < n = _)
+    -> (cell: Pointer(T), same: Equal(cell, at_cell(at, i)));
+
 // The cell of a local with an address (lang.md 2.10, A local with an
 // address): where the local is bound the checker writes a call of `cell`,
 // which gives the address of a new cell in the frame, its whole access, empty,

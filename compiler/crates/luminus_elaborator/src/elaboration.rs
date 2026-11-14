@@ -293,9 +293,6 @@ pub(crate) struct Elaboration<'s> {
     pub(crate) fields: HashMap<Member, Written>,
 
     pub(crate) scope: Vec<ScopeEntry<'s>>,
-    /// The statements of the blocks in work whose local has its address
-    /// taken after it in its block (`cells.rs`, `address_taken`).
-    pub(crate) address_taken: std::collections::HashSet<luminus_syntax::Node>,
     innermost: HashMap<&'s str, usize>,
     /// The innermost entry of each origin in scope.
     innermost_of: HashMap<Local<Unknown>, usize, WordBuildHasher>,
@@ -390,9 +387,9 @@ pub(crate) struct OfStatement<'s> {
     pub(crate) self_closed: Option<Vec<crate::expression::Item>>,
     /// The name with no type that the definition in work mentions.
     pub(crate) mentions_untyped: Option<&'s str>,
-    /// The names each part of the statement in work writes and does not
-    /// bind (`blocks.rs`, `writes`), read when first asked.
-    pub(crate) writes: Option<std::collections::HashMap<Node, Vec<crate::blocks::Written<'s>>>>,
+    /// What the statement in work does with its locals (`blocks.rs`,
+    /// `uses`), read when first asked.
+    pub(crate) uses: Option<crate::blocks::Uses<'s>>,
     /// The body of the function in work, while it is walked.
     pub(crate) body: Option<Node>,
     /// Where each name is written in the statement in work, by the place
@@ -433,7 +430,6 @@ impl<'s> Elaboration<'s> {
             refined: None,
             fields: HashMap::new(),
             scope: Vec::new(),
-            address_taken: std::collections::HashSet::new(),
             innermost: HashMap::new(),
             innermost_of: HashMap::default(),
             binders: Vec::new(),

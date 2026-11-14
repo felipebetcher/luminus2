@@ -1280,6 +1280,7 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::MoveOutAt
         | Name::WriteAt
         | Name::IndexOf
+        | Name::AtCell
         | Name::FilledCells
         | Name::Solid
         | Name::ContentOfFilledCellsIsFull

@@ -60,6 +60,24 @@ pub(crate) fn field_read(
         .map(|(_, held)| held)
 }
 
+/// The number of a field of a local's record by its name; none where its
+/// type has no such field.
+pub(crate) fn field_number(
+    check: &mut Ck<'_>,
+    local: Local<Unknown>,
+    name: Token,
+) -> Elab<Option<u32>> {
+    let type_ = check.local_type(local);
+    let Some((_, signs)) = crate::expression::field_signs(check, type_)? else {
+        return Ok(None);
+    };
+    let written = check.run().statement.token_text(name);
+    Ok(signs
+        .iter()
+        .position(|sign| sign.name.as_deref() == Some(written))
+        .map(|number| number as u32))
+}
+
 /// Whether fields of a local were written since it was bound.
 pub(crate) fn any_written(check: &Ck<'_>, local: Local<Unknown>) -> bool {
     !written_of(check, local).is_empty()
