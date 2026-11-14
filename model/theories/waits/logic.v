@@ -15,7 +15,13 @@
 
     Plain code, a program with no ghost operation, runs here as on the machine
     of [lang.v]: a proof of it in gpfsl is a proof of it here
-    ([wp_plain]). *)
+    ([wp_plain]).
+
+    Each ghost operation has its rule: [wp_call], [wp_self_call], [wp_wait],
+    [wp_return], [wp_spawn], [wp_make], [wp_set] and [wp_observe]. A set and
+    an observation each carry one atomic instruction of memory, the write that
+    sets the signal and the read that sees it unset, so that what the memory
+    holds and the ghost status change in one step. *)
 
 From iris.algebra Require Import auth gmultiset.
 From iris.base_logic.lib Require Import ghost_map.
@@ -553,5 +559,198 @@ Section logic.
       by iFrame.
     - simpl. iApply ("HΦ" with "Ht").
     - simpl. iSplitL; [|done]. iApply ("Hchild" with "Hct").
+  Qed.
+
+  (** * The ghost operations that take a step of memory *)
+
+  Lemma atomic_instr_not_val e : atomic_instr e → to_val e = None.
+  Proof. by destruct e. Qed.
+
+  (** An instruction that is no fork takes one step of memory to a value,
+      and makes no thread. *)
+  Lemma instr_step e1 𝓥 ρ κ e2 ρ2 efs :
+    atomic_instr e1 → (∀ e, e1 ≠ Fork e) →
+    @language.prim_step nopro_lang (mkExpr e1 𝓥) ρ κ e2 ρ2 efs →
+    ∃ σ σ' ps xs v 𝓥', ρ = mkPState σ ps xs ∧ ρ2 = mkPState σ' ps xs ∧ κ = [] ∧
+      e2 = mkExpr (of_val v) 𝓥' ∧ efs = [] ∧
+      nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [].
+  Proof.
+    intros Hat Hnf Hstep.
+    apply (base_reducible_prim_step (Λ := nopro_ectx_lang)) in Hstep; last first.
+    { apply (prim_base_reducible (Λ := nopro_ectx_lang)); [by eexists _, _, _, _|].
+      by apply atomic_instr_sub_redexes. }
+    destruct (atomic_instr_proph_step _ _ _ _ _ _ _ Hat Hstep)
+      as (σ & σ' & ps & xs & v & 𝓥' & κ0 & -> & -> & -> & -> & Hb).
+    assert (efs = []) as ->.
+    { inversion Hb; subst; try done.
+      match goal with H : base.base_step _ _ _ _ _ _ |- _ => inversion H; subst end;
+        try by destruct efs. exfalso. by eapply Hnf. }
+    destruct κ0 as [|[]]. by eexists _, _, _, _, _, _.
+  Qed.
+
+  Lemma instr_prim_step e1 𝓥 σ σ' ps xs v 𝓥' :
+    nopro_lang.base_step (mkExpr e1 𝓥) σ [] (mkExpr (of_val v) 𝓥') σ' [] →
+    @language.prim_step nopro_lang (mkExpr e1 𝓥) (mkPState σ ps xs) []
+      (mkExpr (of_val v) 𝓥') (mkPState σ' ps xs) [].
+  Proof.
+    intros Hb. apply (base_prim_step (Λ := nopro_ectx_lang)). by econstructor.
+  Qed.
+
+  Lemma waits_step_ghost t g cs el 𝓥 σ κ e2 σ2 efs :
+    @language.prim_step waits_lang (WExpr t (mkExpr (Ghost g cs el) 𝓥)) σ κ e2 σ2 efs →
+    base_step (WExpr t (mkExpr (Ghost g cs el) 𝓥)) σ κ e2 σ2 efs.
+  Proof.
+    intros Hstep.
+    inversion Hstep as [K [t1 [x1 𝓥1]] [t2 [x2 𝓥2]] Hfill Hfill' Hbase]; subst.
+    rewrite waits_fill in Hfill. injection Hfill as -> Hfill <-.
+    destruct K as [|Ki K] using rev_ind.
+    { simpl in Hfill. subst. by rewrite waits_fill. }
+    exfalso. unfold fill in Hfill. rewrite foldl_app in Hfill. by destruct Ki.
+  Qed.
+
+  Lemma nopro_to_val v 𝓥 :
+    @language.to_val nopro_lang (mkExpr (of_val v) 𝓥) = Some (mkVal v 𝓥).
+  Proof.
+    change (@language.to_val nopro_lang) with nopro_lang.to_val.
+    rewrite /nopro_lang.to_val /=. by rewrite to_of_val.
+  Qed.
+
+  Lemma status_unset c s : status_map c !! s = Some false → s ∉ config_set c.
+  Proof.
+    rewrite /status_map lookup_map_seq_0 list_lookup_fmap.
+    destruct (seq 0 _ !! s) as [s'|] eqn:Hs; [|done]. simpl. intros [= Hb].
+    apply lookup_seq in Hs as [Hx _]. simpl in Hx. subst.
+    by apply bool_decide_eq_false in Hb.
+  Qed.
+
+  Lemma observed_alloc obs t sg :
+    own waits_observed_name (● (list_to_set_disj obs)) ==∗
+    own waits_observed_name (● (list_to_set_disj ((t, sg) :: obs))) ∗ observation t sg.
+  Proof.
+    iIntros "Hob". rewrite -own_op. iApply (own_update with "Hob").
+    apply auth_update_alloc. rewrite list_to_set_disj_cons.
+    apply gmultiset_local_update. multiset_solver.
+  Qed.
+
+  (** An observation: an instruction whose value, where it is [u], comes with
+      [sg] unset, gives a wait on [sg]. *)
+  Lemma wp_observe s E t 𝓥 e1 sg u Φ :
+    atomic_instr e1 → (∀ e, e1 ≠ Fork e) →
+    WP (mkExpr e1 𝓥) @ s; E {{ w,
+      if decide (nopro_lang.val_val w = LitV u) then
+        ∃ dq, sg ↪[waits_status_name]{dq} false ∗
+          (sg ↪[waits_status_name]{dq} false -∗ observation t sg -∗ Φ (WVal t w))
+      else Φ (WVal t w) }} -∗
+    WP (WExpr t (mkExpr (Ghost GhostObserve [] [e1; literal sg; Lit u]) 𝓥)) @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hat Hnf). rewrite !wp_unfold /wp_pre /=.
+    rewrite /nopro_lang.to_val /= atomic_instr_not_val //=. iIntros "H".
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iMod ("H" $! ρ ns κ κs nt with "Hσ") as "[%Hred H]". iModIntro. iSplit.
+    { iPureIntro. destruct s; [|done]. destruct Hred as (κ' & e2 & ρ2 & efs & Hst).
+      destruct (instr_step _ _ _ _ _ _ _ Hat Hnf Hst)
+        as (σ & σ' & ps & xs & v & 𝓥' & -> & -> & -> & -> & -> & Hb).
+      eexists [], _, _, []. apply (base_prim_step (Λ := waits_ectx_lang)).
+      by eapply observe_step. }
+    iIntros (e2 σ2 efs Hstep) "Hcred".
+    apply waits_step_ghost in Hstep.
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => rename H into Hb end.
+    iMod ("H" $! _ _ _ (instr_prim_step _ _ _ _ _ _ _ _ Hb) with "Hcred") as "H".
+    iIntros "!> !>". iMod "H". iModIntro.
+    iApply (step_fupdN_wand with "H"). iIntros ">(Hσ & H & _)".
+    iEval (rewrite wp_unfold /wp_pre nopro_to_val /=) in "H". iMod "H".
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    rewrite wp_unfold /wp_pre waits_to_val /=.
+    destruct (decide (v = LitV u)) as [Hv|Hv].
+    - iDestruct "H" as (dq) "[Hu H]".
+      iDestruct (ghost_map_lookup with "Hst Hu") as %Hlk.
+      apply status_unset in Hlk.
+      apply Nat2Z.inj in H2. subst. rewrite decide_True; [|by split].
+      iMod (observed_alloc with "Hob") as "[Hob Ho]".
+      iModIntro. iFrame. iSplit; [done|]. iSplit; [|done].
+      iModIntro. iApply ("H" with "Hu Ho").
+    - rewrite decide_False; [|by intros [? _]].
+      iModIntro. iFrame. by iSplit.
+  Qed.
+
+  Lemma status_lt c s b : status_map c !! s = Some b → s < length (config_levels c).
+  Proof.
+    rewrite /status_map lookup_map_seq_0 list_lookup_fmap.
+    destruct (seq 0 _ !! s) eqn:Hs; [|done]. intros _.
+    apply lookup_seq in Hs as [_ ?]. lia.
+  Qed.
+
+  Lemma status_map_set c c' s :
+    config_levels c' = config_levels c → config_set c' = s :: config_set c →
+    s < length (config_levels c) →
+    status_map c' = <[s := true]> (status_map c).
+  Proof.
+    intros Hl Hs Hlt. rewrite /status_map Hl Hs.
+    rewrite -(map_seq_insert 0); [|by rewrite length_fmap length_seq]. f_equal.
+    apply list_eq. intros i.
+    rewrite list_lookup_insert !list_lookup_fmap length_fmap length_seq.
+    case_decide as Hi.
+    - destruct Hi as [<- _]. rewrite lookup_seq_lt; [|done]. simpl. f_equal.
+      apply bool_decide_eq_true. rewrite elem_of_cons. by left.
+    - destruct (seq 0 _ !! i) as [i'|] eqn:Hi'; [|done]. simpl.
+      apply lookup_seq in Hi' as [Hx _]. simpl in Hx. subst. f_equal.
+      apply bool_decide_ext. rewrite elem_of_cons. naive_solver.
+  Qed.
+
+  (** A set: an instruction, and with it [sg], which the thread owes, is
+      set, and the rank of the turn goes down to [rest]. *)
+  Lemma wp_set s E t 𝓥 f fs owed sg (rest : list nat) e1 Φ :
+    atomic_instr e1 → (∀ e, e1 ≠ Fork e) →
+    sg ∈ owed → shortlex rest (frame_rank f) →
+    thread_is t (Thread (f :: fs) owed) -∗ unset sg -∗
+    WP (mkExpr e1 𝓥) @ s; E {{ w,
+      thread_is t (Thread (with_rank f rest :: fs) (filter (λ o, o ≠ sg) owed)) -∗
+      is_set sg -∗ Φ (WVal t w) }} -∗
+    WP (WExpr t (mkExpr (Ghost GhostSet [length rest] (e1 :: literal sg :: literals rest)) 𝓥))
+      @ s; E {{ Φ }}.
+  Proof.
+    iIntros (Hat Hnf Howed Hrest) "Ht Hu". rewrite !wp_unfold /wp_pre /=.
+    rewrite /nopro_lang.to_val /= atomic_instr_not_val //=. iIntros "H".
+    iIntros ([ρ c obs lab] ns κ κs nt) "[Hσ Hw]".
+    iDestruct (thread_lookup with "Hw Ht") as %Hlk.
+    iMod ("H" $! ρ ns κ κs nt with "Hσ") as "[%Hred H]". iModIntro. iSplit.
+    { iPureIntro. destruct s; [|done]. destruct Hred as (κ' & e2 & ρ2 & efs & Hst).
+      destruct (instr_step _ _ _ _ _ _ _ Hat Hnf Hst)
+        as (σ & σ' & ps & xs & v & 𝓥' & -> & -> & -> & -> & -> & Hb).
+      eexists [], _, _, []. apply (base_prim_step (Λ := waits_ectx_lang)).
+      by eapply set_step. }
+    iIntros (e2 σ2 efs Hstep) "Hcred".
+    apply waits_step_ghost in Hstep.
+    inversion Hstep as [????????? Hp| | | | | | | | ]; subst;
+      [by destruct (proph_step_ghost _ _ _ _ _ _ _ _ _ Hp)|].
+    match goal with H : config_threads c !! t = Some _ |- _ =>
+      rewrite Hlk in H; injection H as <- <- <- end.
+    repeat match goal with
+      | H : literals _ = literals _ |- _ => apply literals_inj in H
+      | H : Z.of_nat _ = Z.of_nat _ |- _ => apply Nat2Z.inj in H
+      end.
+    subst.
+    match goal with H : nopro_lang.base_step _ _ _ _ _ _ |- _ => rename H into Hb end.
+    iMod ("H" $! _ _ _ (instr_prim_step _ _ _ _ _ _ _ _ Hb) with "Hcred") as "H".
+    iIntros "!> !>". iMod "H". iModIntro.
+    iApply (step_fupdN_wand with "H"). iIntros ">(Hσ & H & _)".
+    iEval (rewrite wp_unfold /wp_pre nopro_to_val /=) in "H". iMod "H".
+    iDestruct "Hw" as "(Hth & Hlv & Hst & Hac & Hob & %Hset)".
+    iDestruct (ghost_map_lookup with "Hst Hu") as %Hsg.
+    iMod (ghost_map_update (Thread (with_rank f rest :: fs) (filter (λ o, o ≠ sg) owed))
+      with "Hth Ht") as "[Hth Ht]".
+    iMod (ghost_map_update true with "Hst Hu") as "[Hst Hu]".
+    iMod (ghost_map_elem_persist with "Hu") as "#Hu".
+    rewrite wp_unfold /wp_pre waits_to_val /=.
+    iModIntro. iSplitR "H Ht Hu".
+    { iFrame "Hσ". rewrite /waits_interp /after_set /=.
+      rewrite (status_map_set c (after_set c t f fs owed sg rest) sg);
+        [|reflexivity|reflexivity|by eapply status_lt].
+      assert (t < length (config_threads c)) by (simpl in Hlk; by eapply lookup_lt_Some).
+      rewrite map_seq_insert; [|done]. iFrame. iPureIntro.
+      constructor; [by eapply status_lt|done]. }
+    iSplit; [|done]. iModIntro. iApply ("H" with "Ht Hu").
   Qed.
 End logic.
