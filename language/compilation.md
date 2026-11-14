@@ -3,11 +3,11 @@
 What runs is what is of class `free` or `linear` at the instance. Every binder
 held at `ghost` or `tracked` is erased, and so is every erased definition,
 every tracked function and every token: none is code, and none is in a frame, a
-prototype or a symbol. A call of a total definition whose result has no size
+prototype or a symbol. A call of a total definition whose result has no byte
 and whose body reaches no `external` is no code, and neither is building or
-taking apart a value of no size ([No size](proofs.md#no-size)). A function
-whose result is `constant` runs in the checker, and what runs receives its
-value ([Constants and keys](values.md#constants-and-keys)).
+taking apart a value of no byte ([No size](proofs.md#no-size)). What a
+`constant` computes is computed by the checker
+([Constants and keys](values.md#constants-and-keys)).
 
 **Layout.** `size(T)` and `layout(T)` are the layout these rules give `T`
 ([Cells and paths](memory.md)).
@@ -16,10 +16,11 @@ value ([Constants and keys](values.md#constants-and-keys)).
   laid out as a C struct of the target: each field at the next offset its
   alignment divides, and the size rounded up to the largest alignment. A
   tuple is the same. With no field in the program, the size is 0 and the
-  alignment 1. A field of no size takes no byte and keeps its alignment.
+  alignment 1. A field of size 0 takes no byte and keeps its alignment.
 - A field held at `ghost` or `tracked` has no byte, and so has a field whose
   type is of class `ghost` or `tracked` under the parameters of its type as
-  they are declared. A type of no constructor has no byte.
+  they are declared. A type with no constructor that can be built (rule 5 of
+  [Rules](theory.md#rules)) has no byte.
 - The types of the backend's table:
   - `FixedInteger(sign, width)` is its width in bits, aligned to its size.
   - `Float(precision)` is the unsigned integer of its width, its bits lowest
@@ -32,14 +33,13 @@ value ([Constants and keys](values.md#constants-and-keys)).
     the word, whatever their types name.
   - `Array(T, n)` is `n` times `T`, aligned as `T`.
   - `Unaligned(T)` is `T` at alignment 1.
-  - `Text` has no size of its own, and neither has any other declared type
-    of class `free` or `linear` ([Definitions](syntax.md#definitions)).
+  - `Text` has no layout of its own, and neither has any other declared type
+    of class `free` or `linear` that the table does not hold
+    ([Definitions](syntax.md#definitions)).
 - A type of one constructor is its record, with no tag.
-- A type of several constructors in which every constructor but one has a
-  field of a type of no constructor is laid out as that one alone. The others
-  are never built, and a branch that takes one is unreachable code. Only the
-  declared constructors of the head of the field's type are read, never its
-  indices.
+- A type of several constructors of which exactly one can be built (rule 5
+  of [Rules](theory.md#rules)) is laid out as that one alone. A branch that
+  takes another is unreachable code.
 - A type of several constructors whose indices leave one constructor at each
   instance ([No size](proofs.md#no-size)) has no tag: the record of each
   constructor is at offset 0, and the size is the largest of theirs, rounded up
@@ -56,16 +56,17 @@ value ([Constants and keys](values.md#constants-and-keys)).
 - The niche of a scalar is the range `lo ..= hi`, which may wrap, of the
   values it can hold: of a `Pointer` or a `Thread`, `1 ..= 2^64 - 1`; of a
   tag, `0 ..= n - 1` for `n` constructors; of a field `f` of unsigned integer
-  type in a constructor of a named `type`, the values left by every field of
-  that constructor held at `ghost` whose declared type is
-  `NaturalLess(natural(f), c)`, `NaturalLessOrEqual(natural(f), c)`,
-  `NaturalLess(c, natural(f))` or `NaturalLessOrEqual(c, natural(f))`, `c` a
-  numeral; of any other scalar, every value. A tuple takes no niche from its
-  proofs. The niche of a layout is the niche of one scalar in it, at its
-  offset: of a record, that of the field that leaves out the most values, the
-  first of equals; of `Unaligned(T)`, that of `T`; of the tag shape, its tag;
-  of the niche shape, its scalar with the values it takes. An array and a type
-  with no tag have none.
+  type in a record, a constructor or a tuple, the values its fields held at
+  `ghost` leave, each read by
+  [Decided arithmetic](proofs.md#decided-arithmetic) as a comparison of the
+  number of `f` with a closed number (`f != 0`, `natural(f) < 200`, `f == c`,
+  or a definition the arithmetic reads to one), and where they leave values
+  in more than one run, the least range that may wrap and holds them all; of
+  any other scalar, every value. The niche of a layout is the niche of one
+  scalar in it, at its offset: of a record, that of the field that leaves out
+  the most values, the first of equals; of `Unaligned(T)`, that of `T`; of the
+  tag shape, its tag; of the niche shape, its scalar with the values it takes.
+  An array and a type with no tag have none.
 - The niche shape applies where every constructor but one, `held`, takes no
   byte, and the niche of `held` leaves out at least as many values as there
   are other constructors. It is the record of `held`, aligned to the largest
@@ -76,19 +77,20 @@ value ([Constants and keys](values.md#constants-and-keys)).
   and where the tag of `Error` holds `0 ..= 20`, `type { Failed(error:
   Error), Cancelled, TimedOut }` puts `.Cancelled` at 254 and `.TimedOut` at
   255.
-- A some-type is laid out as the tuple of its fields, the parameters left out
-  erased ([Tuple types](syntax.md#tuple-types)).
+- A some-type is laid out as a tuple of the parameters left out, erased, and
+  the value ([Some value of a type](syntax.md#application)).
 
 The type of every binder of class `linear` or `free` has a layout once the
 `Type` arguments and the keys are known, and it is LUS6002 where it has none:
 a type stuck on an erased value; a field whose type mentions a `Type` the
 same constructor or tuple binds; an `Array(T, n)` held by value whose `n` is
-not closed; a type that holds itself, or a type of its cycle of forward
-declarations, at the same or a larger type, in a field not behind a
-`Pointer`; `Text` and any other declared type with no size; and a type of
-`2^64` bytes or more. Such a type is refused wherever the build lays it out,
-behind a `Pointer` too, and so is a call that needs its size, as `index`,
-`slice`, `allocate_array`, `move_array` or `size_word` of `memory.lus` at it.
+neither closed nor computed from keys; a type that holds itself, or a type of
+its cycle of forward declarations, at the same or a larger type, in a field
+not behind a `Pointer`; `Text` and any other declared type with no layout; and
+a type of `2^64` bytes or more. `Pointer(T)` is one word whatever `T` is:
+only a read, a write or a call that needs `size(T)` lays `T` out, and such a
+call at a type with no layout is LUS6002, as `index`, `slice`,
+`allocate_array`, `move_array` or `size_word` of `memory.lus` at it.
 
 **Instances.** Every `Type` binder, every key
 ([Constants and keys](values.md#constants-and-keys)) and every binder whose
@@ -98,11 +100,13 @@ class `ghost` or `tracked` at the instance is erased there. Two instances that
 differ only in a variable of the program are one. A call whose type arguments
 erase a binder that the body of the callee reads, by handing it to an
 `external` at a binder in the program or by matching on it with more than one
-branch, is LUS6008. Every instance is reached from `main` in finitely many
-steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
+branch, is LUS6008. How many instances a cycle may make is in
+[Constants and keys](values.md#constants-and-keys).
 
 `main` is the C `main` of the program: it receives nothing and returns 0. A
-`main` that gives an `Exited` never returns, since `exit` ended the process.
+`main` that gives a value of a type with no constructor that can be built, as
+`Exited`, never returns: the path that gives it has ended (rule 5 of
+[Rules](theory.md#rules)).
 
 **Control.**
 
@@ -114,8 +118,8 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
   is one block ([`match`](syntax.md#match)).
 - A call in tail position to the enclosing definition, or to one of its
   cycle of forward declarations, is a jump, so such calls run in constant
-  stack. A recursive call anywhere else uses the stack in a `function` and is
-  LUS5002 in a `loop`.
+  stack. A recursive call anywhere else uses the stack; where a call of a
+  loop may stand is in [`loop`](values.md#loop).
 - A `loop` is compiled in place: its written variables are in registers, a
   call of its name jumps to the top, and a call of its `break` past its end.
   The code after a `match`, block or loop that a call of a loop jumps out of
@@ -130,27 +134,18 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
   addition. A write of a variant stores its tag and the leaves of its
   constructor, and no other byte.
 - A local is a register, or, when it has an address, a slot of the frame from
-  its binding to its `}` ([Cells and paths](memory.md)). `alloca` is a
-  variable-length array, whose cell ends at the `}` of its block, and in a loop
-  at the end of each turn
-  ([The stack](library.md#the-stack)).
+  its binding to its `}` ([Cells and paths](memory.md)). The cell of
+  `alloca` is in [The stack](library.md#the-stack).
 - A parameter in the program that the result names, a bare name after `->`,
   is given back in place: nothing is copied. `f(x)` copies a `free` value of
   any size, and `f(at = x.pointer)` passes one word. A call through a
-  function value, and a call from C, pass such a binder as its leaves and get
-  it back as its leaves.
-- An array, a record or a variant of more than 4096 leaves, a variant with
-  no tag, and a variant one of whose constructors holds such an array are
-  held in memory and passed by their address. A function gives one back into
-  a slot its caller passes, as C's `sret`. One block is copied into another
-  only where one of the two is written while the other is still read.
+  function value gets such a binder back in its result.
 - `[e; n]` is `n` stores of `e`, and `[.Uninitialized; n]` is nothing.
-- A function value is a code address. A lambda is a closed top-level function,
-  with no captures and nothing allocated ([Functions](syntax.md#functions)). A
-  call through a function value is indirect, but a call of a field of an
-  instance given as a key is a direct call
-  ([Constants and keys](values.md#constants-and-keys) and
-  [Traits and instances](tokens.md#traits-and-instances)).
+- A function value is a code address, and a lambda a top-level function
+  ([Functions](syntax.md#functions)). Every function used as a value follows
+  the C convention of the target (Declared functions, below). A call
+  through a function value is indirect; what a call through a key is, is in
+  [Constants and keys](values.md#constants-and-keys).
 - A mention of a top-level definition that is not a function is its value form,
   never a call ([Constants and keys](values.md#constants-and-keys)). A constant
   and a string literal are in read-only static data, once. A cell of static
@@ -162,7 +157,7 @@ steps ([Constants and keys](values.md#constants-and-keys), LUS6004).
 build` or `luminus run`, the one that holds `main`. Each `public` definition of
 it that runs is a symbol whose C prototype is read as that of a declared
 function is (below), but one with a `Type` binder or a key, or that takes or
-gives an array by value or a code address, is no symbol. A `public` constant
+gives an array by value, is no symbol. A `public` constant
 is no symbol. A `public` definition whose value names a function of the
 program is an alias of its symbol, and one whose value names a declared
 function is the C symbol itself.
@@ -173,9 +168,7 @@ target, at its order of C11: `.Relaxed`, `.Acquire`, `.Release`,
 ([Atomics](concurrency.md#atomics)). An instruction over a sequential cell is
 at `seq_cst`. An atomic cell has the layout of the cell it was made from, and a
 `SequentialCell` has no bytes. A read whose order does not acquire never passes
-a later store: on Arm, POWER and RISC-V a branch on the value read follows it.
-On arm64 an instruction that writes a sequential cell is followed by `dmb ish`,
-and one that reads it is preceded by `dmb ishld`.
+a later store.
 
 **Declared functions.** A declared function that runs is an instruction
 where the backend's table has it, and a C symbol otherwise.
@@ -210,14 +203,22 @@ a `Byte` `unsigned char`, an `f32` `float` and an `f64` `double`, a
 be, and a `Pointer(Text)` `char *`; an `Unaligned(T)` is `T`,
 and a record with such a field the packed C struct; a tuple or a variant is
 the C struct of its layout, and a value held in memory inside it crosses as
-its bytes. A vector of 8 or 16 bytes crosses, alone or in a struct, as the C
-of the target passes one of that size: `uint32x2_t` and `uint32x4_t` on
-`arm64-apple`, `__m64` and `__m128i` on `x86_64-linux`. An array (LUS6010), a
-code address (LUS6011) and a vector of any other size (LUS6015) do not cross
-by value. The symbol is the name written after `=` in
-the declaration, or else the name of the `external`, and it has one C type
-(LUS6006). A declared function is called, and never used as a function
-value (LUS6014).
+its bytes. A function value is the C function pointer of its binders in the
+program and its result. A vector of 8 or 16 bytes crosses, alone or in a
+struct, as the C of the target passes one of that size: `uint32x2_t` and
+`uint32x4_t` on `arm64-apple`, `__m64` and `__m128i` on `x86_64-linux`. An
+array (LUS6010) and a vector of any other size (LUS6015) do not cross by
+value. The symbol is the name written after `=` in the declaration, or else
+the name of the `external`; several declarations may name one symbol where
+they agree, and a symbol has one C type (LUS6006). A declared function is
+called, and never used as a function value (LUS6014).
+
+A type whose bytes the program handles is defined, not declared: a C struct
+that crosses by value is a `type` with the same fields in the same order. An
+opaque C type is a `ghost Type` behind a `Pointer`, and a function declared
+to return one by value is a false prototype. `Text`, a declared `free Type`,
+is the bytes of a string ending in a zero byte, with no layout of its own, so
+it is held behind a `Pointer`.
 
 A declaration written with `...` is a C function that takes more arguments
 than it names. Its C type is what stands before `...`, followed by `...`,
@@ -232,11 +233,6 @@ an `external`. The linker finds a symbol in the C library of the target, or
 in what `luminus build` and `luminus run` are given: a library by `-l NAME` in the
 directories `-L DIR` adds, and C files, objects and static libraries by their
 paths, in that order.
-
-The compiler tells LLVM what the checker proved of the accesses of a `Pointer`
-parameter, as `noalias`, `readonly`, `dereferenceable` and `nonnull`. None
-changes what a program means, and `luminus build --no-attributes` drops them; the
-attributes of [Definitions](syntax.md#definitions) stay.
 
 ## References
 
