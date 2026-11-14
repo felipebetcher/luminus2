@@ -2726,7 +2726,7 @@ public array_of_plain_is_plain = function (T: free Type, n: Natural, sized: 0 < 
         room: 0 + size(Array(T, n)) <= length(values) = _;
         all = numbers_read_as_cells(each, values, 0, room, k = n);
         zeros: List(u8) = replicate(size(T), 0);
-        any = each(zeros, transitivity(length_of_numbers_is_length(zeros), length_of_replicate_is_count(0)));
+        any = each(zeros, transitivity(length_of_numbers_is_length(zeros), length_of_replicate_is_count(T = u8, 0)));
         keeps = array_of_whole_is_whole(layout(T), n, any.whole, sized);
         bytes_long = transitivity(contents_keep_length(numbers(values)), long);
         read_cells_make_valid_array(all.cells, all.long, keeps, bytes_long, all.filled, all.bounded, all.read)
