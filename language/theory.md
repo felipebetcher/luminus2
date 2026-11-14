@@ -351,9 +351,9 @@ properties are:
   [`Objective`](proofs.md#objective), `Capturable`
   ([`Objective`](proofs.md#objective)), [No size](proofs.md#no-size),
   `Plain` ([`Valid`](proofs.md#valid)) and `NoMask`
-  ([Masks](concurrency.md#masks));
+  ([Masks](concurrency.md#invariants));
 - whether it is of its thread, never stored
-  ([Masks](concurrency.md#masks)).
+  ([Masks](concurrency.md#invariants)).
 
 Each property is read by one walk, and gives only its leaves and how the
 answers of the parts combine.
