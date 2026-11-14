@@ -1988,6 +1988,9 @@ pub(crate) fn writing_part<'s>(
     }
     let written = written_locals(check, node)?;
     let written = read_after(check, node, &written);
+    // Where nothing runs nothing is counted, and no token is spent on a
+    // path: the ends meet only where code runs or is tracked.
+    let meets = meets && !matches!(check.standing(), Standing::Erased);
     if written.is_empty() && !meets {
         return Ok(None);
     }
