@@ -475,6 +475,8 @@ fn length_step(
 struct LibraryCall {
     name: Name,
     arguments: Vec<Value<Unknown>>,
+    /// The call, once bindings and lists seen as arrays are opened.
+    value: Value<Unknown>,
 }
 
 /// The member of the library among `names` a value is a call of, with
@@ -484,7 +486,15 @@ fn library_call(
     value: Value<Unknown>,
     names: &[Name],
 ) -> Elab<Option<LibraryCall>> {
-    let Value::Neutral(neutral) = check.force(value)? else {
+    // A binding as its value, and a list of cells seen as an array as
+    // that list.
+    let mut value = check.through_sized(value)?;
+    while let Value::Local(local) = value
+        && let Some(bound) = check.local_value(local)
+    {
+        value = check.through_sized(bound)?;
+    }
+    let Value::Neutral(neutral) = value else {
         return Ok(None);
     };
     let Some((block, member, arguments)) = crate::equality::called(check, neutral) else {
@@ -508,6 +518,7 @@ fn library_call(
         return Ok(Some(LibraryCall {
             name,
             arguments: values,
+            value,
         }));
     }
     Ok(None)
@@ -527,4 +538,262 @@ fn lemma(
     };
     let target = check.run_mut().import(block, member);
     Ok(check.member_applied(target, arguments).ok())
+}
+
+/// The equations that step each `content_at` among `values` to the
+/// content it reads (`language/proofs.md`, Contents), in turn while a
+/// step gives another: each a lemma of the prelude at the arguments of
+/// the list, its condition decided by the arithmetic, and where a step
+/// asks two indices equal, the proof that they are, for the closure to
+/// read. A step whose condition is not decided either way is not taken.
+pub(crate) fn content_steps(
+    check: &mut Ck<'_>,
+    values: &[Value<Unknown>],
+    at: At,
+) -> Elab<Vec<(Value<Unknown>, Value<Unknown>)>> {
+    let mut made = Vec::new();
+    let mut work: Vec<Value<Unknown>> = values.to_vec();
+    // Each step reads a part of the list before it, so the work ends.
+    while let Some(value) = work.pop() {
+        let Some(read) = library_call(check, value, &[Name::ContentAt])? else {
+            continue;
+        };
+        let [held, list, index] = read.arguments[..] else {
+            continue;
+        };
+        let heads = [
+            Name::Update,
+            Name::Append,
+            Name::Replicate,
+            Name::Take,
+            Name::Drop,
+            Name::Contents,
+        ];
+        let Some(inner) = library_call(check, list, &heads)? else {
+            continue;
+        };
+        // The list as the goal reads it, a binding or an array, is the
+        // call the lemma names: an equation by conversion, for the
+        // closure.
+        if check.force(list)? != inner.value
+            && let Some(content) = library_value(check, Name::Content, &[held])?
+            && let Some(cells) = library_value(check, Name::List, &[content])?
+            && let Some(same) = reflexive(check, cells, list, inner.value)?
+        {
+            made.push(same);
+        }
+        let given = inner.arguments.clone();
+        let step = match (inner.name, &given[..]) {
+            (Name::Update, [_, cells, written, item]) => {
+                if let Some(same) = indices_equal(check, *written, index, at)? {
+                    let length = length_of(check, held, *cells)?;
+                    let Some(in_range) = below(check, *written, length, at)? else {
+                        continue;
+                    };
+                    made.push(same);
+                    lemma(
+                        check,
+                        Name::UpdateWritesItsIndex,
+                        &[held, *cells, *written, *item, in_range],
+                    )?
+                } else if let Some(other) = indices_differ(check, *written, index, at)? {
+                    let step = lemma(
+                        check,
+                        Name::UpdateKeepsOtherIndices,
+                        &[held, *cells, *written, index, *item, other],
+                    )?;
+                    if let Some(next) =
+                        library_value(check, Name::ContentAt, &[held, *cells, index])?
+                    {
+                        work.push(next);
+                    }
+                    step
+                } else {
+                    continue;
+                }
+            }
+            (Name::Append, [_, left, right]) => {
+                let length = length_of(check, held, *left)?;
+                if let Some(in_left) = below(check, index, length, at)? {
+                    if let Some(next) =
+                        library_value(check, Name::ContentAt, &[held, *left, index])?
+                    {
+                        work.push(next);
+                    }
+                    lemma(
+                        check,
+                        Name::AppendKeepsLeftContents,
+                        &[held, *left, *right, index, in_left],
+                    )?
+                } else {
+                    let Some(goal) =
+                        library_value(check, Name::NaturalLessOrEqual, &[length, index])?
+                    else {
+                        continue;
+                    };
+                    let Some(past) = proved(check, goal, at)? else {
+                        continue;
+                    };
+                    lemma(
+                        check,
+                        Name::AppendShiftsRightContents,
+                        &[held, *left, *right, index, past],
+                    )?
+                }
+            }
+            (Name::Replicate, [_, count, item]) => {
+                let Some(in_range) = below(check, index, *count, at)? else {
+                    continue;
+                };
+                lemma(
+                    check,
+                    Name::EveryContentOfReplicateIsValue,
+                    &[held, *count, *item, index, in_range],
+                )?
+            }
+            (Name::Take, [_, count, cells]) => {
+                let Some(in_range) = below(check, index, *count, at)? else {
+                    continue;
+                };
+                if let Some(next) = library_value(check, Name::ContentAt, &[held, *cells, index])? {
+                    work.push(next);
+                }
+                lemma(
+                    check,
+                    Name::TakeKeepsContentsBelowCount,
+                    &[held, *cells, *count, index, in_range],
+                )?
+            }
+            (Name::Drop, [_, count, cells]) => lemma(
+                check,
+                Name::DropShiftsContentsByCount,
+                &[held, *cells, *count, index],
+            )?,
+            (Name::Contents, [_, items]) => {
+                let Some(content) = library_value(check, Name::Content, &[held])? else {
+                    continue;
+                };
+                let _ = content;
+                let Some(length) = library_value(check, Name::Length, &[held, *items])? else {
+                    continue;
+                };
+                let Some(in_bounds) = below(check, index, length, at)? else {
+                    continue;
+                };
+                lemma(
+                    check,
+                    Name::ContentsHoldInitializedElements,
+                    &[held, *items, index, in_bounds],
+                )?
+            }
+            _ => continue,
+        };
+        made.extend(step);
+    }
+    Ok(made)
+}
+
+/// `length(cells)` of cells of `held`.
+fn length_of(
+    check: &mut Ck<'_>,
+    held: Value<Unknown>,
+    cells: Value<Unknown>,
+) -> Elab<Value<Unknown>> {
+    let content =
+        library_value(check, Name::Content, &[held])?.ok_or(luminus_kernel::Wrong::Malformed)?;
+    Ok(library_value(check, Name::Length, &[content, cells])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?)
+}
+
+/// A proof of `NaturalLess(index, bound)`, decided; none where it is not.
+fn below(
+    check: &mut Ck<'_>,
+    index: Value<Unknown>,
+    bound: Value<Unknown>,
+    at: At,
+) -> Elab<Option<Value<Unknown>>> {
+    let Some(goal) = library_value(check, Name::NaturalLess, &[index, bound])? else {
+        return Ok(None);
+    };
+    proved(check, goal, at)
+}
+
+/// The proof that two indices are equal, decided, as a hypothesis; none
+/// where it is not.
+fn indices_equal(
+    check: &mut Ck<'_>,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+    at: At,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    let Some(goal) = natural_equal(check, one, other)? else {
+        return Ok(None);
+    };
+    Ok(proved(check, goal, at)?.map(|proof| (proof, goal)))
+}
+
+/// A proof that two indices differ, decided; none where it is not.
+fn indices_differ(
+    check: &mut Ck<'_>,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+    at: At,
+) -> Elab<Option<Value<Unknown>>> {
+    let Some(equal) = natural_equal(check, one, other)? else {
+        return Ok(None);
+    };
+    let Some(goal) = library_value(check, Name::Not, &[equal])? else {
+        return Ok(None);
+    };
+    proved(check, goal, at)
+}
+
+/// `Equal(one, other)` at the `Natural`.
+fn natural_equal(
+    check: &mut Ck<'_>,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Elab<Option<Value<Unknown>>> {
+    let Some(natural) = library_value(check, Name::Natural, &[])? else {
+        return Ok(None);
+    };
+    let Some(equal) = crate::expression::known_name(check, Name::Equal)? else {
+        return Ok(None);
+    };
+    let equal = check.value(&equal)?;
+    Ok(check.equal(equal, [natural, one, other])?)
+}
+
+/// `.Reflexivity` as a proof of `Equal(of, one, other)`, two values that
+/// convert, as a hypothesis.
+fn reflexive(
+    check: &mut Ck<'_>,
+    of: Value<Unknown>,
+    one: Value<Unknown>,
+    other: Value<Unknown>,
+) -> Elab<Option<(Value<Unknown>, Value<Unknown>)>> {
+    let Some(equal) = crate::expression::known_name(check, Name::Equal)? else {
+        return Ok(None);
+    };
+    let former = check.value(&equal)?;
+    let Some(type_) = check.equal(former, [of, one, other])? else {
+        return Ok(None);
+    };
+    let (Shape::Rigid(mentioned, _), _) = check.shape(former)? else {
+        return Ok(None);
+    };
+    let Some(constructor) = check
+        .run()
+        .constructors(mentioned.block, mentioned.member)
+        .and_then(|constructors| constructors.first())
+        .map(|constructor| constructor.member)
+    else {
+        return Ok(None);
+    };
+    let target = match mentioned.block {
+        None => luminus_terms::Target::Own(constructor),
+        Some(block) => check.run_mut().import(block, constructor),
+    };
+    let proof = check.member_at(target, &[of, one])?;
+    Ok(Some((proof, type_)))
 }

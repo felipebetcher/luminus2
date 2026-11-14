@@ -180,6 +180,15 @@ names! {
     TakeKeepsCellsFilled = "take_keeps_cells_filled",
     DropKeepsCellsFilled = "drop_keeps_cells_filled",
     UpdateWithFilledKeepsCellsFilled = "update_with_filled_keeps_cells_filled",
+    // The steps of a content (`language/proofs.md`, Contents).
+    UpdateWritesItsIndex = "update_writes_its_index",
+    UpdateKeepsOtherIndices = "update_keeps_other_indices",
+    AppendKeepsLeftContents = "append_keeps_left_contents",
+    AppendShiftsRightContents = "append_shifts_right_contents",
+    EveryContentOfReplicateIsValue = "every_content_of_replicate_is_value",
+    TakeKeepsContentsBelowCount = "take_keeps_contents_below_count",
+    DropShiftsContentsByCount = "drop_shifts_contents_by_count",
+    ContentsHoldInitializedElements = "contents_hold_initialized_elements",
     Lexicographic = "Lexicographic",
     Replicate = "replicate",
     // The operations at each number (`operators.rs`).

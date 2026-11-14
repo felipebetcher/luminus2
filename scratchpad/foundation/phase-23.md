@@ -227,3 +227,27 @@ LUS2029, "stuck at `static`". The access comes into scope in `main`
 A, then B, then C, then D, E, F, G, each committed with its tests. A
 alone should bring `memory.lus` and `prelude.lus` to the tokens and
 `malloc`.
+
+## While building
+
+- **A built.** One value; the fit `Array(T, n)` in `List(Content(T))`;
+  `Form::Sized` and `Form::Array`; `Known::Content` and `ArrayLength`.
+  `Sized` is a cast from the array type to itself that keeps the
+  mention of `array_length`: the rules that compare open it, evaluation
+  takes it apart as its list, and quote writes it back as `Sized`.
+- **A defect of `one_value`, fixed.** It built the tuple of a row of
+  `Equal` with the frames its telescope was given before the fields,
+  which the rule of a tuple skips: the elaborator wrote a proof the
+  kernel refused (LUS7001). Two places read the fields of a record's
+  telescope, and only one skipped what was given before them.
+- **The class of an array.** `Array` declares `linear Type`; its class
+  is that of what it holds, and `free` at length zero. The oracle read
+  the declared sort, and its `MarkFree` argument was wrong at arrays.
+- **B built, but one case.** The steps of the lengths; `Full` of a cell
+  of filled cells; `Filled` by facts, `Solid`, layout and the lemmas;
+  the steps of `content_at`, as hypotheses of decided equality. Open: a
+  `content_at` read through a local bound to an array whose list is a
+  call (`z = update(x, i, 5)`, then `content_at(z, j)`) is not proved;
+  the same read written out is. `Full` of a cell stepped to
+  `.Initialized(v)` is not shown yet (it needs the content cast along
+  the steps). `Filled` of a whole array needs `rep` (phase 23a).

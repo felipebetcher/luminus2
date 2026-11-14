@@ -1096,6 +1096,14 @@ fn state_known(check: &mut Ck<'_>, name: &str, member: Option<Member>) {
         | Name::TakeKeepsCellsFilled
         | Name::DropKeepsCellsFilled
         | Name::UpdateWithFilledKeepsCellsFilled
+        | Name::UpdateWritesItsIndex
+        | Name::UpdateKeepsOtherIndices
+        | Name::AppendKeepsLeftContents
+        | Name::AppendShiftsRightContents
+        | Name::EveryContentOfReplicateIsValue
+        | Name::TakeKeepsContentsBelowCount
+        | Name::DropShiftsContentsByCount
+        | Name::ContentsHoldInitializedElements
         | Name::Replicate
         | Name::NaturalDifference
         | Name::NaturalQuotient

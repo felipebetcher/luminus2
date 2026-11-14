@@ -347,6 +347,24 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok((shape, value))
     }
 
+    /// A value forced, and where it is a list of cells seen as an array
+    /// (`Form::Sized`), that list, forced. O(the arrays seen inside one
+    /// another).
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check.
+    pub fn through_sized(
+        &mut self,
+        value: Value<R::Unknown>,
+    ) -> Result<Value<R::Unknown>, crate::rules::run::Wrong> {
+        let mut value = self.force(value)?;
+        while let Some(cells) = self.state.sized_cells(value) {
+            value = self.force(cells)?;
+        }
+        Ok(value)
+    }
+
     /// A value at its weak head, a literal as the constructor it stands
     /// for: a number of the `Natural` and a list one constructor at a
     /// time. O(1) beside the weak head, the words of a number aside.

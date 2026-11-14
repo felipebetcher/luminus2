@@ -34,3 +34,13 @@ unknown = function (n: Natural, at: Pointer(Array(u64, n)), cells: ghost Array(u
     (got, same, access) = read_at(at = at, i = i, access = held); //~ ERROR LUS4005
     (got = got, held = access)
 };
+
+// A content read after writes is stepped to what was written, each step
+// a lemma of the prelude with its condition decided.
+other = function (at: Pointer(Array(u64, 3)), held: Access(at, [.Uninitialized; 3])) -> (held: Access(at, update(update([.Uninitialized; 3], 0, 5), 1, 6))) {
+    (access) = write_at(at = at, i = 0, access = held, value = 5);
+    (again) = write_at(at = at, i = 1, access = access, value = 6);
+    (held = again)
+};
+stepped = function (i: Natural, j: Natural, apart: i != j, within: j < 3)
+    -> Equal(content_at(update([.Uninitialized; 3], i, 5), j), .Uninitialized) { _ };

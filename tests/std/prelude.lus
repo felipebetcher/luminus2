@@ -1622,3 +1622,131 @@ public update_with_filled_keeps_cells_filled = function (
         }
     }
 };
+
+// The steps of a content.
+public update_writes_its_index = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    value: Content(T) = _,
+    in_range: i < length(c),
+) -> content_at(update(c, i, value), i) == value {
+    match c {
+        .Nil { match in_range { } }
+        .Prepend(_, tail) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) { self(tail, i1, in_range) }
+            }
+        }
+    }
+};
+
+public update_keeps_other_indices = function (
+    T: Type = _,
+    c: List(Content(T)),
+    i: Natural,
+    j: Natural,
+    value: Content(T),
+    other: i != j,
+) -> content_at(update(c, i, value), j) == content_at(c, j) {
+    match c {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) {
+            match i {
+                .Zero {
+                    match j {
+                        .Zero { match other(.Reflexivity) { } }
+                        .Successor(j1) { .Reflexivity }
+                    }
+                }
+                .Successor(i1) {
+                    match j {
+                        .Zero { .Reflexivity }
+                        .Successor(j1) { self(tail, i1, j1, value, _) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public append_keeps_left_contents = function (
+    T: Type = _,
+    left: List(Content(T)),
+    right: List(Content(T)),
+    i: Natural,
+    in_left: i < length(left),
+) -> content_at(append(left, right), i) == content_at(left, i) {
+    match left {
+        .Nil { match in_left { } }
+        .Prepend(_, tail) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) { self(tail, right, i1, in_left) }
+            }
+        }
+    }
+};
+
+public append_shifts_right_contents = function (
+    T: Type = _,
+    left: List(Content(T)),
+    right: List(Content(T)),
+    i: Natural,
+    past: length(left) <= i,
+) -> content_at(append(left, right), i) == content_at(right, truncated_difference(i, length(left))) {
+    match left {
+        .Nil { .Reflexivity }
+        .Prepend(_, tail) {
+            match i {
+                .Zero { match past { } }
+                .Successor(i1) { self(tail, right, i1, past) }
+            }
+        }
+    }
+};
+
+public every_content_of_replicate_is_value = function (T: Type = _, n: Natural, value: Content(T) = _, i: Natural, in_range: i < n)
+    -> content_at(replicate(n, value), i) == value {
+    match n {
+        .Zero { match in_range { } }
+        .Successor(n1) {
+            match i {
+                .Zero { .Reflexivity }
+                .Successor(i1) { self(n1, i1, in_range) }
+            }
+        }
+    }
+};
+
+public take_keeps_contents_below_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural, in_range: i < n)
+    -> content_at(take(n, c), i) == content_at(c, i) {
+    match n {
+        .Zero { match in_range { } }
+        .Successor(n1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) {
+                    match i {
+                        .Zero { .Reflexivity }
+                        .Successor(i1) { self(tail, n1, i1, in_range) }
+                    }
+                }
+            }
+        }
+    }
+};
+
+public drop_shifts_contents_by_count = function (T: Type = _, c: List(Content(T)), n: Natural, i: Natural)
+    -> content_at(drop(n, c), i) == content_at(c, n + i) {
+    match n {
+        .Zero { .Reflexivity }
+        .Successor(n1) {
+            match c {
+                .Nil { .Reflexivity }
+                .Prepend(_, tail) { self(tail, n1, i) }
+            }
+        }
+    }
+};

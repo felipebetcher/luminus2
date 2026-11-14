@@ -221,10 +221,23 @@ fn decided_as(
     let Some(lemmas) = lemmas(check)? else {
         return Ok(None);
     };
-    let hypotheses = match kept {
+    let mut hypotheses = match kept {
         Some(kept) => kept.to_vec(),
         None => crate::unify::hypotheses_in_scope(check, own)?,
     };
+    // The steps of the contents the goal and the equations read, as
+    // equations of their own.
+    let mut sides = Vec::new();
+    if let Goal::Equal { left, right, .. } = opened.goal {
+        sides.extend([left, right]);
+    }
+    for &(_, type_) in &hypotheses {
+        if let Some([_, left, right]) = check.equal_sides(type_)? {
+            sides.extend([left, right]);
+        }
+    }
+    let steps = check.nested(|check| crate::contents::content_steps(check, &sides, at))?;
+    hypotheses.extend(steps);
     let hypotheses = hypotheses.as_slice();
     match proved(check, &lemmas, unknown, opened, hypotheses)? {
         Outcome::Proved => Ok(Some(Decided::Filled)),
