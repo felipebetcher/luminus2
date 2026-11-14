@@ -98,3 +98,34 @@ grown = function (at: Pointer(Buffer), value: ghost Buffer, held: Access(at, val
     mutable at.data = more;
     (held = _)
 };
+
+// Below part 1 a `tracked` field comes out scaled by the part of the
+// access, where it has a part; a token with none keeps the record to
+// part 1.
+Holder = type { (count: u64, at: Pointer(u64), cell: Access(at, 5)) };
+peeked = function (h: Pointer(Holder), v: ghost Holder, held: Access(h, v, part = _)) -> (got: u64, held = _) {
+    x = h.at;
+    (got = x.dereference)
+};
+Sealed = type { (count: u64, key: Key) };
+sealed = function (at: Pointer(Sealed), value: ghost Sealed, held: Access(at, value, part = _))
+    -> (got: u64, held = _) {
+    (got = at.count) //~ ERROR LUS4019
+};
+
+// The mend gives the record of what the fields hold: an erased field
+// whose type is what it was stays, and a fact that reads a field written
+// is decided at the new fields, in a cell that held the record or none.
+Small = type { (count: u64, small: count < 10) };
+set = function (at: Pointer(Small), value: ghost Small, held: Access(at, value)) -> (held: Access(at, _)) {
+    mutable at.count = 3;
+    (held = _)
+};
+too_big = function (at: Pointer(Small), value: ghost Small, held: Access(at, value)) -> (held: Access(at, _)) {
+    mutable at.count = 30;
+    (held = _) //~ ERROR LUS3001
+};
+started = function (at: Pointer(Small), held: Access(at, .Uninitialized)) -> (held: Access(at, _)) {
+    mutable at.count = 4;
+    (held = _)
+};

@@ -854,7 +854,13 @@ fn mended_at(
                 }
                 found.push(held);
             }
-            luminus_kernel::Piece::Token { type_, single, .. } => {
+            luminus_kernel::Piece::Token {
+                type_,
+                single,
+                scaled,
+                ..
+            } => {
+                let type_ = crate::pieces::token_type(check, type_, scaled, part)?;
                 let token = if single {
                     token_of_type(check, type_)?
                 } else {
@@ -873,15 +879,15 @@ fn mended_at(
         Some(content) => content,
         None if same_content => held_content,
         _ => {
-            let Some(before) = check.content_value(held_content)?.flatten() else {
-                return Err(crate::expression::not_read(
-                    check,
-                    node,
-                    "a record mended from fields written into an empty cell",
+            let before = check.content_value(held_content)?.flatten();
+            let Some(record) = crate::pieces::record_of(check, node, of, before, &changed)? else {
+                return Err(check.run_mut().error(
+                    Code::ReadOfCellNotFull,
+                    at_node(node),
+                    Message::new(
+                        "a record is asked whole, and a field of it in the program holds no value",
+                    ),
                 ));
-            };
-            let Some(record) = crate::pieces::record_of(check, of, before, &changed)? else {
-                return Err(luminus_kernel::Wrong::Malformed.into());
             };
             crate::pieces::content(check, of, Some(record))?
         }
@@ -1104,7 +1110,7 @@ fn decided_address(
 }
 
 /// A goal decided where the search stands.
-enum Proved {
+pub(crate) enum Proved {
     Yes(Value<Unknown>),
     No(String),
     Stopped,
@@ -1112,7 +1118,7 @@ enum Proved {
 
 /// Decides a goal quietly, from the hypotheses where the search stands:
 /// its proof, or what was found against it.
-fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
+pub(crate) fn prove(check: &mut Ck<'_>, node: Node, goal: Value<Unknown>) -> Elab<Proved> {
     let trial = crate::elaboration::attempt(check);
     let made = (|| {
         let typed = check.written_typed(goal)?;

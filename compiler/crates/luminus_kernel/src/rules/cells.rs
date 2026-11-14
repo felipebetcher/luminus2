@@ -435,14 +435,17 @@ pub enum Piece<U> {
         value: Option<Value<U>>,
     },
     /// A `tracked` field out of the content: its number, its type at the
-    /// fields of the content, its value there, and whether every value of
+    /// fields of the content, its value there, whether every value of
     /// its type is one (`TypeClass::single`), so that the shell needs not
-    /// name it.
+    /// name it, and, where the access is below the whole, the place of
+    /// the part in its type, which comes out scaled by the part of the
+    /// access, `part_product(outer, inner)`.
     Token {
         field: u32,
         type_: Value<U>,
         value: Value<U>,
         single: bool,
+        scaled: Option<u32>,
     },
 }
 
@@ -607,14 +610,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             if !tracked || value.is_none() {
                 continue;
             }
-            if !whole {
-                return Err(Wrong::Cut.into());
-            }
+            let scaled = if whole {
+                None
+            } else {
+                // Below the whole only a token that has a part comes out.
+                match self.part_position(binder.type_)? {
+                    Some(position) => Some(position),
+                    None => return Err(Wrong::Cut.into()),
+                }
+            };
             pieces.push(Piece::Token {
                 field,
                 type_: binder.type_,
                 value: binder.local,
                 single: class.single(),
+                scaled,
             });
         }
         Ok(pieces)
@@ -654,8 +664,131 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                     _ => Err(Wrong::Cut.into()),
                 }
             }
-            Piece::Token { type_, .. } => self.fits(type_, stated),
+            Piece::Token {
+                type_,
+                scaled: None,
+                ..
+            } => self.fits(type_, stated),
+            Piece::Token {
+                type_,
+                scaled: Some(position),
+                ..
+            } => {
+                let (Value::Rigid(own), Value::Rigid(given)) =
+                    (self.weak_head(type_)?, self.weak_head(stated)?)
+                else {
+                    return Err(Wrong::Cut.into());
+                };
+                let (own, given) = (
+                    self.state.region.rigids[own.0],
+                    self.state.region.rigids[given.0],
+                );
+                let (Some(own_arguments), Some(given_arguments)) = (own.arguments, given.arguments)
+                else {
+                    return Err(Wrong::Cut.into());
+                };
+                if !self.state.same_global(own.global(), given.global())
+                    || own_arguments.count != given_arguments.count
+                {
+                    return Err(Wrong::Cut.into());
+                }
+                for at in 0..own_arguments.count {
+                    let mine = self
+                        .state
+                        .region
+                        .value(own_arguments.start + at)
+                        .ok_or(Wrong::Malformed)?;
+                    let theirs = self
+                        .state
+                        .region
+                        .value(given_arguments.start + at)
+                        .ok_or(Wrong::Malformed)?;
+                    if at == position {
+                        if !self.is_part_product(theirs, part, mine)? {
+                            return Err(Wrong::Cut.into());
+                        }
+                    } else {
+                        self.fits(mine, theirs)?;
+                    }
+                }
+                Ok(())
+            }
         }
+    }
+
+    /// The place of the part among the arguments of a token type: the
+    /// first binder of its former of type `Part`; none where it has
+    /// none.
+    pub fn part_position(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Option<u32>, R> {
+        let Value::Rigid(rigid) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let rigid = self.state.region.rigids[rigid.0];
+        let Some(arguments) = rigid.arguments else {
+            return Ok(None);
+        };
+        let declared = self.state.type_by_rule(&self.run, rigid.global())?;
+        let mut telescope = self.telescope(declared)?;
+        for at in 0..arguments.count {
+            if telescope.given() >= telescope.count() {
+                break;
+            }
+            let binder = self.parameter(&telescope)?;
+            if self.known_head(binder)? == Some(Known::Part) {
+                return Ok(Some(at));
+            }
+            let given = self
+                .state
+                .region
+                .value(arguments.start + at)
+                .ok_or(Wrong::Malformed)?;
+            self.give(&mut telescope, given)?;
+        }
+        Ok(None)
+    }
+
+    /// Whether a value is the product of two parts as written, a call of
+    /// the member stated to be the product of `Part`, at `outer` and
+    /// `inner`.
+    fn is_part_product(
+        &mut self,
+        value: Value<R::Unknown>,
+        outer: Value<R::Unknown>,
+        inner: Value<R::Unknown>,
+    ) -> Rule<'s, bool, R> {
+        let Value::Neutral(neutral) = self.force(value)? else {
+            return Ok(false);
+        };
+        let node = self.state.region.neutrals[neutral.0];
+        let (
+            crate::rules::value::Head::Definition(mention),
+            Some(crate::rules::value::Elimination::Apply(arguments)),
+        ) = (node.head, node.elimination)
+        else {
+            return Ok(false);
+        };
+        if !matches!(
+            self.known_name(mention.global()),
+            Some(Known::FractionFunction {
+                function: luminus_terms::FractionFunction::Product,
+                ..
+            })
+        ) || arguments.count != 2
+        {
+            return Ok(false);
+        }
+        let first = self
+            .state
+            .region
+            .value(arguments.start)
+            .ok_or(Wrong::Malformed)?;
+        let second = self
+            .state
+            .region
+            .value(arguments.start + 1)
+            .ok_or(Wrong::Malformed)?;
+        Ok(self.converts_as_it_stands(first, outer)?
+            && self.converts_as_it_stands(second, inner)?)
     }
 
     /// The address a field address is of, and the number of its field;

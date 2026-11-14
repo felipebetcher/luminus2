@@ -116,8 +116,29 @@ fn piece_type(
             let content = content(check, cell, value)?;
             library_at(check, Name::Access, &[cell, address, content, part])
         }
-        Piece::Token { type_, .. } => Ok(type_),
+        Piece::Token { type_, scaled, .. } => token_type(check, type_, scaled, part),
     }
+}
+
+/// The type a `tracked` field comes out of a cut at: its own, or below
+/// the whole, its part scaled by the part of the access `outer`.
+pub(crate) fn token_type(
+    check: &mut Ck<'_>,
+    type_: Value<Unknown>,
+    scaled: Option<u32>,
+    outer: Value<Unknown>,
+) -> Elab<Value<Unknown>> {
+    let Some(position) = scaled else {
+        return Ok(type_);
+    };
+    let weak = check.weak_head(type_)?;
+    let (Shape::Rigid(_, Some(arguments)), _) = check.shape(weak)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let inner = check.argument_at(arguments, position as usize)?;
+    let product = memory_value(check, Name::PartProduct, &[outer, inner])?
+        .ok_or(luminus_kernel::Wrong::Malformed)?;
+    Ok(check.replaced(type_, &[position], product)?)
 }
 
 /// The shell of a cut of an access of cell type, address, content and
@@ -223,7 +244,21 @@ pub(crate) fn cut(
         ));
     }
     let whole = check.is_whole(held.type_, part)?;
-    let pieces = check.cut_pieces(of, held_content, whole)?;
+    let pieces = match check.cut_pieces(of, held_content, whole) {
+        Ok(pieces) => pieces,
+        // Below the whole a content that holds a token with no part is
+        // not cut (`language/memory.md`, The cut).
+        Err(luminus_kernel::Refusal::Wrong(luminus_kernel::Wrong::Cut)) if !whole => {
+            return Err(check.run_mut().error(
+                luminus_diagnostics::Code::AccessNotWhole,
+                crate::elaboration::node(node),
+                luminus_diagnostics::Message::new(
+                    "the cell holds a token that has no part, so its record is cut at part 1 only",
+                ),
+            ));
+        }
+        Err(refusal) => return Err(refusal.into()),
+    };
     let Some(statement) = crate::front::statement_began(check) else {
         return Err(no_room(check, node));
     };
@@ -295,40 +330,102 @@ pub(crate) fn mend(
 }
 
 /// The value of a record of the cell type `of` whose fields are the
-/// values given, the erased ones and the parameters a some-type leaves
-/// out read off `before`, a value of the same type: what the second mend
-/// gives where no content is asked (`language/memory.md`, The mend).
+/// values given, what the second mend gives where no content is asked
+/// (`language/memory.md`, The mend). The parameters a some-type leaves
+/// out, the fields not given and the `tracked` ones are those of
+/// `before`, the content the shell holds; an erased field whose type is
+/// what it was is the shell's too, and any other is decided at the new
+/// fields, where it is a proposition. Where the shell holds no value,
+/// every field in the program must be given, and each erased one is
+/// decided.
 pub(crate) fn record_of(
     check: &mut Ck<'_>,
+    node: Node,
     of: Value<Unknown>,
-    before: Value<Unknown>,
+    before: Option<Value<Unknown>>,
     fields: &[(u32, Value<Unknown>)],
 ) -> Elab<Option<Value<Unknown>>> {
-    let Some(record) = check.cell_record(of)? else {
+    // The record within the cell type: the type itself, or the value of
+    // a some-type at the parameters `before` packs.
+    let outer = crate::some::fields(check, of)?;
+    let record = match (outer, before) {
+        (Some(count), Some(before)) => {
+            let weak = check.weak_head(of)?;
+            let mut telescope = check.open(weak)?;
+            for field in 0..count as u32 - 1 {
+                let given = check.field_of(before, field)?;
+                check.give(&mut telescope, given)?;
+            }
+            check.parameter(&telescope)?
+        }
+        (Some(_), None) => return Ok(None),
+        (None, _) => of,
+    };
+    let inner_before = match (outer, before) {
+        (Some(count), Some(before)) => Some(check.field_of(before, count as u32 - 1)?),
+        (_, before) => before,
+    };
+    // The types of the fields as the shell's content has them.
+    let mut old_types = Vec::new();
+    if let Some(inner_before) = inner_before
+        && let Some((old, _)) = crate::expression::field_signs(check, record)?
+        && let Some(mut telescope) = old.telescope
+    {
+        for field in 0..old.count as u32 {
+            old_types.push(check.parameter(&telescope)?);
+            let given = check.field_of(inner_before, field)?;
+            check.give(&mut telescope, given)?;
+        }
+    }
+    let Some((record_fields, signs)) = crate::expression::field_signs(check, record)? else {
         return Ok(None);
     };
-    // The value of the record within `before`: `before` itself, or the
-    // last field of a some-type.
-    let outer = match check.weak_head(of)? {
-        Value::TupleType(_) if !check.converts_as_it_stands(record, of)? => {
-            let count = crate::some::fields(check, of)?.unwrap_or(0);
-            Some(count)
-        }
-        _ => None,
-    };
-    let inner_before = match outer {
-        Some(count) if count > 0 => check.field_of(before, count as u32 - 1)?,
-        _ => before,
-    };
-    let Some((record_fields, _)) = crate::expression::field_signs(check, record)? else {
+    let Some(mut telescope) = record_fields.telescope else {
         return Ok(None);
     };
     let mut values = Vec::with_capacity(record_fields.count);
     for field in 0..record_fields.count as u32 {
-        values.push(match fields.iter().find(|(at, _)| *at == field) {
+        let type_ = check.parameter(&telescope)?;
+        let value = match fields.iter().find(|(at, _)| *at == field) {
             Some(&(_, value)) => value,
-            None => check.field_of(inner_before, field)?,
-        });
+            None => {
+                let mark = signs.get(field as usize).and_then(|sign| sign.mark);
+                let class = check.class_of(type_)?;
+                let erased = mark == Some(luminus_terms::Class::Ghost)
+                    || class.proposition
+                    || (mark != Some(luminus_terms::Class::Tracked)
+                        && class.in_program == luminus_kernel::Answer::No
+                        && class.used_once == luminus_kernel::Answer::No);
+                let kept = match (inner_before, old_types.get(field as usize)) {
+                    (Some(inner_before), Some(&old))
+                        if !erased || check.converts_as_it_stands(type_, old)? =>
+                    {
+                        Some(check.field_of(inner_before, field)?)
+                    }
+                    _ => None,
+                };
+                match kept {
+                    Some(kept) => kept,
+                    // An erased field that changed is decided at the new
+                    // fields, where it is a proposition.
+                    None if erased => match crate::tokens::prove(check, node, type_)? {
+                        crate::tokens::Proved::Yes(proof) => proof,
+                        crate::tokens::Proved::No(_) | crate::tokens::Proved::Stopped => {
+                            return Err(check.run_mut().error(
+                                luminus_diagnostics::Code::ArithmeticHoleFails,
+                                crate::elaboration::node(node),
+                                luminus_diagnostics::Message::new(
+                                    "a record is mended from the fields as they are, and a fact of it does not hold of them",
+                                ),
+                            ));
+                        }
+                    },
+                    None => return Ok(None),
+                }
+            }
+        };
+        check.give(&mut telescope, value)?;
+        values.push(value);
     }
     let built = match check.weak_head(record)? {
         Value::TupleType(_) => check.tuple_value(&values),
@@ -358,8 +455,8 @@ pub(crate) fn record_of(
             check.member_at(target, &all)?
         }
     };
-    Ok(Some(match outer {
-        Some(count) if count > 0 => {
+    Ok(Some(match (outer, before) {
+        (Some(count), Some(before)) => {
             let mut packed = Vec::with_capacity(count);
             for field in 0..count as u32 - 1 {
                 packed.push(check.field_of(before, field)?);
