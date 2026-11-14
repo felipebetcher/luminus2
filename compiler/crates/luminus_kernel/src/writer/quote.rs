@@ -438,7 +438,7 @@ impl Quote {
             }
             Shape::Local(local) => match self.local(check, local) {
                 Err(Escape::OutOfScope) => match check.local_value(local) {
-                    Some(bound_to) => self.value(check, bound_to),
+                    Some(bound_to) => self.by_value(check, local, bound_to),
                     None => Err(Escape::OutOfScope),
                 },
                 term => term,
@@ -897,7 +897,43 @@ impl Quote {
         let Some(value) = check.local_value(local) else {
             return Err(Escape::OutOfScope);
         };
-        self.write(check, value)
+        let depth = Self::builder(check).depth();
+        let term = self.by_value(check, local, value);
+        if term.is_err() {
+            Self::builder(check).abandon(depth);
+        }
+        term
+    }
+
+    /// A local written as its value where it is mentioned. A tuple and a
+    /// function have no type of their own, which the kernel's driver
+    /// finds only against one: such a value is the name of a sequence
+    /// that binds it with the type of the local, as the solution of an
+    /// unknown is (`Writer::bound_with_type`).
+    fn by_value<'s, R: Writes<'s>>(
+        &mut self,
+        check: &mut Check<'s, R>,
+        local: Local<Unknown>,
+        value: Value<Unknown>,
+    ) -> Result<Term, Escape> {
+        let checked_only = matches!(check.force(value)?, Value::Tuple(_) | Value::Function(_));
+        let term = self.value(check, value)?;
+        if !checked_only {
+            return Ok(term);
+        }
+        let type_ = check.local_type(local);
+        let type_term = self.value(check, type_)?;
+        let builder = Self::builder(check);
+        let level = builder.depth();
+        let variable = builder.bind();
+        let name = builder.at(level);
+        let statement = Bound::Bind {
+            type_: type_term,
+            mark: None,
+            constant: false,
+            value: term,
+        };
+        Ok(builder.sequence(&[statement], &[(variable, None)], name))
     }
 
     fn unknown<'s, R: Writes<'s>>(
