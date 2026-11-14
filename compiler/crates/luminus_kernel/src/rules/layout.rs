@@ -54,6 +54,7 @@ use luminus_structures::natural;
 use luminus_terms::{Class, Computed, Declaration, Kind, Known, Table};
 
 use crate::rules::check::Check;
+use crate::rules::crossing::CType;
 use crate::rules::class::Answer;
 use crate::rules::run::{Part, Refusal, Run, Wrong};
 use crate::rules::typing::{Numeric, Telescope};
@@ -94,21 +95,26 @@ const WORD: u64 = 8;
 /// What a layout is written with: `layout` itself, `Layout`, the kind of
 /// a scalar, its flag and the `Natural`, as values of the check.
 #[derive(Clone, Copy)]
-struct Words {
+pub(crate) struct Words {
     call: RigidNode,
     layout: Rigid,
     kind: Rigid,
     flag: Rigid,
     natural: Rigid,
+    /// Whether each layout found also gives its C reading
+    /// (`crossing.rs`).
+    pub(crate) crossing: bool,
 }
 
 /// A layout found: its value, and what a record around it reads of it.
-#[derive(Clone, Copy)]
-struct Laid<U> {
+#[derive(Clone)]
+pub(crate) struct Laid<U> {
     value: Value<U>,
-    size: u64,
+    pub(crate) size: u64,
     align: u64,
     niche: Option<Niche>,
+    /// How it crosses to C, where `Words::crossing` asked.
+    pub(crate) c: Option<CType>,
 }
 
 /// The values a scalar of `width` bytes at `offset` holds: from `low` to
@@ -211,7 +217,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
     /// Whether a value of a type is in the program; none where its class
     /// waits on an unknown, which a comparison that asked waits on.
-    fn in_program(&mut self, type_: Value<R::Unknown>) -> Result<Option<Answer>, Wrong> {
+    pub(crate) fn in_program(&mut self, type_: Value<R::Unknown>) -> Result<Option<Answer>, Wrong> {
         match self.class_of(type_) {
             Ok(class) => Ok(Some(class.in_program)),
             Err(Refusal::Stuck(unknown)) => {
@@ -240,7 +246,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the type of `layout` and the fields of `.Scalar`, which
     /// `known.rs` checked.
-    fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
+    pub(crate) fn layout_words(&mut self, call: RigidNode) -> Result<Option<Words>, Wrong> {
         let declared = self.state.declared_type(&self.run, call.mention)?;
         let Value::FunctionType(closure) = self.weak_head(declared)? else {
             return Ok(None);
@@ -265,6 +271,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             kind,
             flag,
             natural,
+            crossing: false,
         }))
     }
 
@@ -333,6 +340,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         signed: Option<bool>,
         size: u64,
         niche: Option<Niche>,
+        c: CType,
     ) -> Result<Laid<R::Unknown>, Wrong> {
         let kind = match signed {
             Some(signed) => {
@@ -359,6 +367,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             size,
             align: size,
             niche,
+            c: words.crossing.then_some(c),
         })
     }
 
@@ -377,13 +386,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             size: 0,
             align: 1,
             niche: None,
+            c: words.crossing.then(|| CType::Record(Vec::new())),
         })
     }
 
     /// The layout of a type, with its size, alignment and niche; none
     /// where it is stuck. `in_work` holds the `type`s whose layout asks
     /// this one.
-    fn laid(
+    pub(crate) fn laid(
         &mut self,
         words: Words,
         type_: Value<R::Unknown>,
@@ -413,7 +423,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 let telescope = self.telescope_of(closure)?;
                 match telescope.kind() {
                     Some(Kind::Runs) => self
-                        .laid_scalar(words, scalar::CODE, None, WORD, None)
+                        .laid_scalar(words, scalar::CODE, None, WORD, None, CType::Address)
                         .map(Some),
                     _ => Ok(None),
                 }
@@ -453,7 +463,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         bits: Some(bits),
                     }) => {
                         let bytes = u64::from(bits / 8);
-                        self.laid_scalar(words, scalar::NUMBER, Some(signed), bytes, None)
+                        let c = CType::Number {
+                            bytes: bytes as u8,
+                            signed,
+                        };
+                        self.laid_scalar(words, scalar::NUMBER, Some(signed), bytes, None, c)
                             .map(Some)
                     }
                     Err(Refusal::Stuck(unknown)) => {
@@ -470,7 +484,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 };
                 return match (table, given.count) {
                     (Table::Byte, 0) => self
-                        .laid_scalar(words, scalar::BYTE, None, 1, None)
+                        .laid_scalar(words, scalar::BYTE, None, 1, None, CType::Byte)
                         .map(Some),
                     (Table::Address, 1) => {
                         let niche = Niche {
@@ -479,7 +493,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             low: 1,
                             high: u128::from(u64::MAX),
                         };
-                        self.laid_scalar(words, scalar::ADDRESS, None, WORD, Some(niche))
+                        self.laid_scalar(
+                            words,
+                            scalar::ADDRESS,
+                            None,
+                            WORD,
+                            Some(niche),
+                            CType::Address,
+                        )
                             .map(Some)
                     }
                     (Table::Array, 2) => {
@@ -498,11 +519,15 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         };
                         let value =
                             self.laid_constructor(words, shape::ARRAY, &[element.value, count])?;
+                        let c = element
+                            .c
+                            .map(|element| CType::Array(Box::new(element), count_word));
                         Ok(Some(Laid {
                             value,
                             size,
                             align: element.align,
                             niche: None,
+                            c,
                         }))
                     }
                     (Table::Unaligned, 1) => {
@@ -516,6 +541,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             size: inner.size,
                             align: 1,
                             niche: inner.niche,
+                            c: inner.c.map(|inner| CType::Unaligned(Box::new(inner))),
                         }))
                     }
                     (Table::Float, 1) => {
@@ -525,7 +551,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                             Some((_, 1)) => 8,
                             _ => return Ok(None),
                         };
-                        self.laid_scalar(words, scalar::NUMBER, Some(false), bytes, None)
+                        let c = CType::Float { bytes: bytes as u8 };
+                        self.laid_scalar(words, scalar::NUMBER, Some(false), bytes, None, c)
                             .map(Some)
                     }
                     _ => Ok(None),
@@ -629,6 +656,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 size,
                 align,
                 niche: None,
+                c: variant(words, records, size, align, 0),
             }));
         }
         let others = (records.len() - 1) as u128;
@@ -656,11 +684,22 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 self.laid_number(words, u128::from(align)),
             ];
             let value = self.laid_constructor(words, shape::NICHE, &fields)?;
+            // The values left out of the niche are the other constructors,
+            // so a record of one address alone crosses as the address
+            // that may be null (`language/compilation.md`, Declared
+            // functions).
+            let c = match &records[held].c {
+                Some(CType::Record(fields)) if fields[..] == [CType::Address] => {
+                    Some(CType::Address)
+                }
+                _ => variant(words, records, size, align, 0),
+            };
             return Ok(Some(Laid {
                 value,
                 size,
                 align,
                 niche: Some(Niche { low, ..niche }),
+                c,
             }));
         }
         let last = others;
@@ -699,6 +738,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             value,
             size,
             align,
+            c: variant(words, records, size, align, tag),
             niche: Some(Niche {
                 offset: 0,
                 width: tag,
@@ -1061,13 +1101,51 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let align_value = self.laid_number(words, u128::from(align));
         let value =
             self.laid_constructor(words, shape::RECORD, &[chain, size_value, align_value])?;
+        // A C struct has the fields with bytes, in order.
+        let c = if words.crossing {
+            fields
+                .iter()
+                .flatten()
+                .filter(|field| field.size > 0)
+                .map(|field| field.c.clone())
+                .collect::<Option<Vec<_>>>()
+                .map(CType::Record)
+        } else {
+            None
+        };
         Ok(Some(Laid {
             value,
             size,
             align,
             niche,
+            c,
         }))
     }
+}
+
+/// How a value of several constructors crosses to C, where `words` asks:
+/// the C struct of its layout, read off the records, the bytes and the
+/// tag that fix it.
+fn variant<U>(
+    words: Words,
+    records: &[Laid<U>],
+    size: u64,
+    align: u64,
+    tag: u32,
+) -> Option<CType> {
+    if !words.crossing {
+        return None;
+    }
+    let records = records
+        .iter()
+        .map(|record| record.c.clone())
+        .collect::<Option<Vec<_>>>()?;
+    Some(CType::Variant {
+        records,
+        size,
+        align,
+        tag: tag as u8,
+    })
 }
 
 /// `value` rounded up to a multiple of `align`, above zero; none past

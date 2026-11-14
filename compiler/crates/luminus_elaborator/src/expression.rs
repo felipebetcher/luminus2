@@ -2429,6 +2429,20 @@ fn of_signature(check: &Ck<'_>, binders: &[Node]) -> Vec<Item> {
     items
 }
 
+/// The node of a binder of the function type written at `node`, by its
+/// number among the binders of the type: a binder or a `_`.
+pub(crate) fn signature_binder(check: &Ck<'_>, node: Node, position: u32) -> Option<Node> {
+    let statement = check.run().statement;
+    let Expression::Function { binders, .. } = statement.expression(node) else {
+        return None;
+    };
+    let binders: Vec<Node> = binders.collect();
+    match of_signature(check, &binders).get(position as usize)? {
+        Item::Binder(node) | Item::Hole(node) => Some(*node),
+        Item::Closed(..) => None,
+    }
+}
+
 /// How many binders of the function type written at `node` stand before
 /// its `...`, where it writes one: those its signature has, `_` in the
 /// place of an argument included.

@@ -444,6 +444,8 @@ pub(crate) struct Elaboration<'s> {
 
     pub(crate) diagnostics: Vec<Diagnostic<Place>>,
     pub(crate) not_checked: Vec<NotChecked>,
+    /// The externals of the block that cross to C (`crossing.rs`).
+    pub(crate) symbols: Vec<crate::names::ExternalSymbol>,
     pub(crate) places: Vec<Place>,
     /// Where each site was written, for what its levels refuse.
     pub(crate) site_places: Vec<(Site, Place)>,
@@ -621,6 +623,7 @@ impl<'s> Elaboration<'s> {
             mentions_untyped: None,
             diagnostics: Vec::new(),
             not_checked: Vec::new(),
+            symbols: Vec::new(),
             places: Vec::new(),
             site_places: Vec::new(),
             rule_mentions: HashMap::new(),

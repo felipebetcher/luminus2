@@ -1,0 +1,73 @@
+//! An `external` at the C boundary (`language/compilation.md`, Declared
+//! functions): the kernel's rule reads its prototype (`luminus_kernel`,
+//! `crossing.rs`), and this reports what does not cross, LUS6010 and
+//! LUS6013, at the binder written, and keeps the prototype with the
+//! symbol for the table of the run (LUS6006, `luminus_cli`).
+//!
+//! Time: what the kernel's rule costs, and the binders of the signature
+//! for each refusal.
+
+use luminus_diagnostics::{Code, Message};
+use luminus_kernel::{CrossingRefused, Place as CrossingPlace, Value};
+use luminus_syntax::{Expression, Node, Token};
+use luminus_terms::Unknown;
+
+use crate::contents::library_value;
+use crate::elaboration::{Ck, Elab, node as at_node, token as at_token};
+use crate::library::Name;
+use crate::names::ExternalSymbol;
+
+/// Reads how the declared function of type `type_`, written at `node`,
+/// crosses to C, says what does not cross, and keeps its symbol: the
+/// string after `=` where one is written, else the name.
+pub(crate) fn declared(
+    check: &mut Ck<'_>,
+    name: Token,
+    symbol: Option<Token>,
+    node: Node,
+    type_: Value<Unknown>,
+    variadic: Option<u32>,
+) -> Elab<()> {
+    let Some(layout) = library_value(check, Name::LayoutOf, &[])? else {
+        return Ok(());
+    };
+    let Some(crossing) = check.crossing(layout, type_, variadic)? else {
+        return Ok(());
+    };
+    let statement = check.run().statement;
+    for (place, refused) in crossing.prototype.refusals() {
+        let at = match place {
+            CrossingPlace::Parameter(number) => {
+                crate::expression::signature_binder(check, node, crossing.binders[number])
+            }
+            CrossingPlace::Result => match statement.expression(node) {
+                Expression::Function { result, .. } => result,
+                _ => None,
+            },
+        };
+        let at = at.map_or(at_node(node), at_node);
+        let (code, message) = match refused {
+            CrossingRefused::Array => (
+                Code::ArrayCrossesByValue,
+                "pass a `Pointer` to it, or a record that holds it",
+            ),
+            CrossingRefused::Promoted => (
+                Code::PromotedArgument,
+                "declare the type C promotes it to: an integer of 32 bits or more, or an `f64`",
+            ),
+        };
+        let _ = check.run_mut().error(code, at, Message::new(message));
+    }
+    let written = match symbol {
+        Some(symbol) => luminus_syntax::string_bytes(statement.token_text(symbol)),
+        None => statement.token_text(name).as_bytes().to_vec(),
+    };
+    let run = check.run_mut();
+    let place = run.place(at_token(symbol.unwrap_or(name)));
+    run.symbols.push(ExternalSymbol {
+        symbol: written,
+        prototype: crossing.prototype,
+        place,
+    });
+    Ok(())
+}

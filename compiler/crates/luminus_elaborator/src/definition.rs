@@ -311,6 +311,7 @@ pub fn elaborate<'s>(
         places: run.places,
         diagnostics,
         not_checked: run.not_checked,
+        symbols: run.symbols,
         reads,
         names_read,
         rules,
@@ -535,7 +536,7 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
             name,
             public,
             declared_type,
-            ..
+            symbol,
         } => {
             crate::attributes::tagged(check, attributes, false)?;
             let written = new_name(check, name)?;
@@ -559,8 +560,12 @@ fn statement<'s>(check: &mut Ck<'s>, exports: &mut Vec<Export>) -> Elab<()> {
                     .run_mut()
                     .writer
                     .external(member, typed, mark, variadic);
-                member
+                (member, variadic)
             });
+            if let (Some((_, variadic)), Ok((_, type_))) = (member, &declared) {
+                crate::crossing::declared(check, name, symbol, unmarked, *type_, variadic)?;
+            }
+            let member = member.map(|(member, _)| member);
             state_known(check, written, member);
             exports.push(export(written, public, member, Vec::new()));
             untyped(check, written, declared.map(|_| ()))

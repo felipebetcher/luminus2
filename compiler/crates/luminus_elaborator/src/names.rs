@@ -163,6 +163,18 @@ pub struct Elaborated {
     /// The rules of computation its lemmas state, each asked what
     /// LUS2051 asks: they are in force in the blocks after this one.
     pub rules: Vec<Arc<Rule>>,
+    /// The externals that cross to C, in the order they are written.
+    pub symbols: Vec<ExternalSymbol>,
+}
+
+/// An `external` that crosses to C: its symbol, its C type and where it
+/// is written (`language/compilation.md`, Declared functions).
+#[derive(Clone, Debug)]
+pub struct ExternalSymbol {
+    /// The bytes of the symbol.
+    pub symbol: Vec<u8>,
+    pub prototype: luminus_kernel::Prototype,
+    pub place: Place,
 }
 
 pub(crate) struct Named {

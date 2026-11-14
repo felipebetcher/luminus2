@@ -1,0 +1,227 @@
+//! The C boundary: how a declared function that runs crosses to C
+//! (`language/compilation.md`, Declared functions).
+//!
+//! **The C type.** A value crosses as its layout (`layout.rs`) with its
+//! floats told apart, since C passes a `float` where it passes no
+//! integer: the walk that lays a type out reads it to C as it goes
+//! (`Words::crossing`), so each shape is read in one place. An integer is
+//! `uintN_t` or `intN_t`, a `Byte` `unsigned char`, a float `float` or
+//! `double`; a `Pointer`, a `Thread` and a function value are an address;
+//! a record is the C struct of its fields with bytes, packed where a field
+//! is `Unaligned`; a value of several constructors is the C struct of its
+//! layout, but where the niche of one address alone holds the others,
+//! which is the address that may be null, as an `Option(Pointer(T))`.
+//!
+//! What an address points at is no part of its C type. It changes no
+//! call and no link: an object file and LLVM see one address (LLVM's
+//! pointers have no pointee since LLVM 15), as C's own `void *` does. So
+//! two declarations of one symbol that differ only there are one C
+//! function.
+//!
+//! **The prototype** is the binders that have bytes, in order, how many
+//! of them stand before `...`, and the result where it has bytes. Two
+//! declarations of one symbol agree where their prototypes are equal
+//! (LUS6006, `luminus_cli`).
+//!
+//! **What does not cross** (`refusals`): an array by value, as a binder
+//! or the result (LUS6010), and after `...` what C promotes there, an
+//! integer narrower than 32 bits, a `Byte`, a `float` or a variant
+//! (LUS6013).
+//!
+//! Time: O(the nodes of the layout of each binder and of the result).
+//! Space: the C type, one node for each node of the layout that has bytes.
+
+use luminus_terms::{Class, Kind};
+
+use crate::rules::check::Check;
+use crate::rules::class::Answer;
+use crate::rules::run::{Run, Wrong};
+use crate::rules::value::{RigidNode, Value};
+
+/// How a value crosses to C.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum CType {
+    /// `uintN_t` or `intN_t`, of its bytes.
+    Number { bytes: u8, signed: bool },
+    /// `unsigned char`.
+    Byte,
+    /// `float` or `double`, of its bytes.
+    Float { bytes: u8 },
+    /// A pointer, to data or to a function, null or not.
+    Address,
+    /// `count` of an element in a row, which crosses only inside a struct.
+    Array(Box<CType>, u64),
+    /// A field at alignment 1, in a packed struct.
+    Unaligned(Box<CType>),
+    /// A struct of these fields, at the offsets their alignments give.
+    Record(Vec<CType>),
+    /// The C struct of the layout of a value of several constructors:
+    /// the record of each, its bytes, its alignment and the bytes of its
+    /// tag, none in the niche shape and with no tag.
+    Variant {
+        records: Vec<CType>,
+        size: u64,
+        align: u64,
+        tag: u8,
+    },
+}
+
+impl CType {
+    /// Whether C promotes a value of it given after `...`: an integer
+    /// narrower than an `int`, a `float`, or a variant
+    /// (`language/compilation.md`, Declared functions).
+    #[must_use]
+    pub fn promoted(&self) -> bool {
+        match self {
+            Self::Number { bytes, .. } => *bytes < 4,
+            Self::Byte | Self::Variant { .. } => true,
+            Self::Float { bytes } => *bytes == 4,
+            Self::Address | Self::Array(..) | Self::Unaligned(_) | Self::Record(_) => false,
+        }
+    }
+}
+
+/// The C type of a declared function that runs.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Prototype {
+    /// The binders that have bytes, in order.
+    pub parameters: Vec<CType>,
+    /// How many of `parameters` stand before `...`, where it is written.
+    pub variadic: Option<usize>,
+    /// The result, none where it has no byte.
+    pub result: Option<CType>,
+}
+
+/// Where a prototype holds what does not cross.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// A parameter, by its number in `Prototype::parameters`.
+    Parameter(usize),
+    Result,
+}
+
+/// What does not cross to C.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CrossingRefused {
+    /// An array by value (LUS6010).
+    Array,
+    /// What C promotes, after `...` (LUS6013).
+    Promoted,
+}
+
+impl Prototype {
+    /// What does not cross, with where it stands, in order.
+    #[must_use]
+    pub fn refusals(&self) -> Vec<(Place, CrossingRefused)> {
+        let mut refused = Vec::new();
+        for (number, parameter) in self.parameters.iter().enumerate() {
+            if matches!(parameter, CType::Array(..)) {
+                refused.push((Place::Parameter(number), CrossingRefused::Array));
+            } else if self.variadic.is_some_and(|before| number >= before) && parameter.promoted()
+            {
+                refused.push((Place::Parameter(number), CrossingRefused::Promoted));
+            }
+        }
+        if matches!(self.result, Some(CType::Array(..))) {
+            refused.push((Place::Result, CrossingRefused::Array));
+        }
+        refused
+    }
+}
+
+/// A prototype with the binder each parameter is, by its number among
+/// the binders of the function type.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Crossing {
+    pub prototype: Prototype,
+    pub binders: Vec<u32>,
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// How a declared function of type `type_` crosses to C, with `...`
+    /// after `variadic` of its binders where it writes one; `layout` is
+    /// the member `layout`. None where the type is no function type that
+    /// runs, or where the layout of a part is stuck.
+    ///
+    /// # Errors
+    ///
+    /// At the bound of the check, and for a value no typed term has.
+    pub fn crossing(
+        &mut self,
+        layout: Value<R::Unknown>,
+        type_: Value<R::Unknown>,
+        variadic: Option<u32>,
+    ) -> Result<Option<Crossing>, Wrong> {
+        let Value::Rigid(layout) = self.weak_head(layout)? else {
+            return Ok(None);
+        };
+        let call = RigidNode {
+            mention: self.state.region.rigids[layout.0].mention,
+            arguments: None,
+        };
+        let Some(mut words) = self.layout_words(call)? else {
+            return Ok(None);
+        };
+        words.crossing = true;
+        let Value::FunctionType(closure) = self.weak_head(type_)? else {
+            return Ok(None);
+        };
+        let mut telescope = self.telescope_of(closure)?;
+        if telescope.kind() != Some(Kind::Runs) {
+            return Ok(None);
+        }
+        let mut parameters = Vec::new();
+        let mut binders = Vec::new();
+        let mut before = None;
+        let mut in_work = Vec::new();
+        let mut position = 0;
+        while telescope.given() < telescope.count() {
+            if variadic == Some(position) {
+                before = Some(parameters.len());
+            }
+            let held = self.next_binder(&telescope)?.mark;
+            let type_ = self.parameter(&telescope)?;
+            if !matches!(held, Some(Class::Ghost | Class::Tracked))
+                && self.in_program(type_)? != Some(Answer::No)
+            {
+                let Some(laid) = self.laid(words, type_, &mut in_work)? else {
+                    return Ok(None);
+                };
+                if laid.size > 0 {
+                    parameters.push(across(laid.c.ok_or(Wrong::Malformed)?));
+                    binders.push(position);
+                }
+            }
+            self.bind(&mut telescope)?;
+            position += 1;
+        }
+        if variadic == Some(position) {
+            before = Some(parameters.len());
+        }
+        let result = self.result(&telescope)?;
+        let Some(laid) = self.laid(words, result, &mut in_work)? else {
+            return Ok(None);
+        };
+        let result = match laid.size {
+            0 => None,
+            _ => Some(across(laid.c.ok_or(Wrong::Malformed)?)),
+        };
+        Ok(Some(Crossing {
+            prototype: Prototype {
+                parameters,
+                variadic: before,
+                result,
+            },
+            binders,
+        }))
+    }
+}
+
+/// A value that crosses alone: an `Unaligned(T)` is `T`, since only a
+/// struct is packed.
+fn across(c: CType) -> CType {
+    match c {
+        CType::Unaligned(inner) => across(*inner),
+        other => other,
+    }
+}
