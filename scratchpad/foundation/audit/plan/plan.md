@@ -1,6 +1,6 @@
 # The work left on the compiler, cut into units
 
-This plan cuts what is left into 62 units, in the order they are built.
+This plan cuts what is left into 63 units, in the order they are built.
 When the last is done, the compiler builds every rule of `language/` and
 fast checking stands as `scratchpad/foundation/cache.md` asks. Every one
 of the 299 rows of the seven maps is closed by exactly one unit. Where a
@@ -8,7 +8,8 @@ row is cut in two, each half is named with the unit that closes it.
 
 **Numbers are names.** Sessions use the numbers of the units, so a
 unit keeps its number when the order changes. The order is the order of
-the sections: unit 22 comes third, and unit 16b follows unit 16.
+the sections: unit 22 comes third, unit 6b follows unit 6, and unit 16b follows
+unit 16.
 
 **How rows are cited.** `a3.17` is the 17th row of the table of
 `a3/map2.md`, counted from the top. A program is cited by its path under
@@ -1969,11 +1970,11 @@ but none of these builds the compiler.
 
 | Stage | Units | Hours |
 |---|---|---|
-| 1. Defects | 18 (1 to 16, 16b, and 22) | about 47 |
+| 1. Defects | 19 (1 to 16, 6b, 16b, and 22) | about 48 |
 | 2. The checker whole | 34 (17 to 51, less 22) | about 94 |
 | 3. The cache | 4 (52 to 55) | about 12 |
 | 4. Code generation | 6 (56 to 61) | about 18 |
-| **Total** | **62** | **about 171** |
+| **Total** | **63** | **about 172** |
 
 The hours are session time on the main line, a third of it in builds and
 tests. They do not count the coordinator's reading of plans and reports.
@@ -2005,10 +2006,10 @@ about 7 days around the clock.
 ## 5. For the user: the plan in a page
 
 The compiler checks about two thirds of the language today. What is left
-comes in 62 pieces of work. Each is about one session of two to three
+comes in 63 pieces of work. Each is about one session of two to three
 and a half hours, and has a fixed list of rules it must make true.
 
-**Stage 1: fix what is wrong (18 pieces, about 47 hours).**
+**Stage 1: fix what is wrong (19 pieces, about 48 hours).**
 - First the compiler stops accepting wrong programs, and stops crashing.
 - The worst defect is a soundness hole: an `external` type former counts
   as positive, so `Bad = ghost type { Make(n: Neg(Self)) }` proves
@@ -2076,5 +2077,5 @@ estimate).**
 - **The text.** Settle the few small points it still leaves open, each
   before the piece that needs it.
 
-**Total:** about 171 hours of sessions, about a week around the clock
+**Total:** about 172 hours of sessions, about a week around the clock
 with one session at a time.
