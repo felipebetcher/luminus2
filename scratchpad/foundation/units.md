@@ -48,6 +48,18 @@ of the tests until the library checks whole. An `external` it adds gets
 its row and its lemma in `model/` in the same commit, which the commit
 hook refuses without them (`model/CLAUDE.md`).
 
+A second way to do what the compiler already does is a defect, and two
+units that each build the same thing do not combine. So your plan names,
+with their paths, the mechanisms on `main` it stands on, and each
+mechanism it adds that another unit will call, with the shape it is
+called by. What exists is in `compiler/architecture.md` and in the
+`CLAUDE.md` of each crate, a line per module; where the one that exists
+falls short, change it rather than write one beside it. The plan
+(`audit/plan/plan.md`, "Who owns what") gives the unit that owns each
+shared mechanism: a unit that needs a change to one it does not own asks
+its owner through the coordinator. What you add for others gets its line
+in those documents in the commit that lands it.
+
 Send your plan to the coordinator (#494) when it is written, and go on
 building: it reads the plan, and writes only where something in it is
 unclear or seems off course; it does not decide for you. The decisions
