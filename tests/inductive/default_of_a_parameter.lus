@@ -1,0 +1,19 @@
+// A type former is an erased callee: a parameter of a `type` takes a
+// default whatever its class, and a former erases it (syntax.md,
+// Defaults; Some value of a type). A field of a type that runs is a binder
+// that runs, and takes none.
+Stack = type (n: u64 = 3) {
+    (head: u64, more: u64),
+};
+Counted = type (n: u64 = 0) {
+    (
+        x: u64,
+    ),
+};
+Fielded = type (n: u64 = 0) {
+    (x: u64 = 1), //~ ERROR LUS2022
+};
+// Where nothing fixes the parameter, the default is taken.
+three: Stack = .(head = 1, more = 2);
+four: Stack(n = 4) = .(head = 1, more = 2);
+one: Counted = .(x = 1);

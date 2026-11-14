@@ -200,7 +200,7 @@ pub(crate) fn fueled_type(
         luminus_kernel::Fresh::NEW,
         count + 1,
         kind,
-        false,
+        None,
         |check, position, _| {
             if position == count {
                 let binders: Vec<(Option<&str>, Value<Unknown>)> = check.run().scope[depth..]

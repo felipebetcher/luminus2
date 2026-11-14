@@ -58,9 +58,14 @@
 //! ends, and the stage of the search answers one that waited there.
 //!
 //! **The decisions of proofs.** First the hypothesis in scope: an unknown
-//! whose type is a proposition, or a fact of a declared former, takes the
+//! whose type is a proposition, a fact of a declared former, or a `type`
+//! of class `ghost` stated of values (`Check::found_in_scope`), takes the
 //! innermost variable in scope, or field at any depth of a record or of a
-//! tuple in scope, whose type converts with it. The hypotheses of the
+//! tuple in scope, whose type converts with it. Those whose type still
+//! holds an unknown when the other stages of the statement are done are
+//! answered together, by the hypotheses that unify with each, innermost
+//! first, the next tried where a later one is left with no answer
+//! (`propositions_with_unknowns`). The hypotheses of the
 //! scope are kept by the head of their type and entered when one is first
 //! asked for, so a question costs the hypotheses of one former
 //! (`Hypotheses`). Then the judgments, decided arithmetic and decided
@@ -1457,7 +1462,10 @@ fn propositions_with_unknowns(check: &mut Ck<'_>, since: usize) -> Elab<()> {
         next += 1;
         let entry = &check.run().unknowns.at(index);
         if entry.dead
-            || !matches!(entry.role, Role::Binder { default: None, .. } | Role::Hole { .. })
+            || !matches!(
+                entry.role,
+                Role::Binder { default: None, .. } | Role::Hole { .. }
+            )
             || check.run().writer.solution(entry.unknown).is_some()
         {
             continue;

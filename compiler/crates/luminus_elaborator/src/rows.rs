@@ -1413,7 +1413,7 @@ impl Rows {
             Fresh::NEW,
             given.len() + facts.len(),
             Some(kind),
-            false,
+            None,
             |check, position, _| {
                 // A fact of the paths, after the names, is no name.
                 if let Some(&fact) = position
@@ -2176,7 +2176,7 @@ fn excluded(
         Fresh::NEW,
         count + 1,
         Some(luminus_terms::Kind::Erased),
-        false,
+        None,
         |check, position, _| {
             let type_ = {
                 let (fields, bound) = &*state.lock().map_err(|_| Wrong::Malformed)?;
@@ -2470,7 +2470,7 @@ fn difference(check: &mut Ck<'_>, node: Node, sides: [Value<Unknown>; 3]) -> Ela
         Fresh::NEW,
         1,
         Some(luminus_terms::Kind::Erased),
-        false,
+        None,
         |check, _, _| {
             let equal = crate::expression::equal_in_file(check, node, sides)?;
             Ok::<_, Stop>(BinderPart {

@@ -1196,7 +1196,7 @@ fn signature<'s>(
         Fresh::NEW,
         fuel_at + usize::from(fuel.is_some()),
         Some(kind),
-        false,
+        None,
         |check, position, _| match given.get(position) {
             Some(&(name, type_, mark)) => {
                 // What is carried is typed over the binders before it.
@@ -2014,7 +2014,7 @@ fn label_signature<'s>(
         Fresh::NEW,
         given.len(),
         Some(kind),
-        false,
+        None,
         |check, position, _| {
             let (name, type_) = given[position];
             let type_ = rebinding.written(check, type_, depth, position)?;

@@ -416,7 +416,7 @@ type Begun<U> = (Parameter<U>, Raised, Option<Entry>);
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
-type Defaulted<U> = (Option<Class>, Value<U>, bool);
+type Defaulted<U> = (usize, Option<Class>, Value<U>, bool);
 
 /// A function type typed, its kind, and the level of the sort of each of
 /// its binders.
@@ -2996,9 +2996,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// A default stands on a binder that does not run, or on any binder
     /// of an erased function, and a token takes `= _` alone
     /// (`language/syntax.md`, Defaults). `builds` says the binders are
-    /// the fields of a constructor: its type says nothing of a call, and
-    /// a default on a field is judged by the class of the type it
-    /// builds, an erased callee where that is `ghost`.
+    /// those of a constructor, the given number of them the binders of
+    /// its former and the rest its fields: its type says nothing of a
+    /// call, a default on a binder of the former is the former's, an
+    /// erased callee, and a default on a field is judged by the class of
+    /// the type it builds, an erased callee where that is `ghost`.
     ///
     /// The answer is the type of the function type, a sort, and its kind:
     /// the one `stated`, or, where none is, erased where the result is a
@@ -3019,7 +3021,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         count: usize,
         stated: Option<Kind>,
-        builds: bool,
+        builds: Option<usize>,
         binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E> + Send,
         default: impl FnMut(
             &mut Self,
@@ -3043,7 +3045,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         count: usize,
         stated: Option<Kind>,
-        builds: bool,
+        builds: Option<usize>,
         mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
         + Send,
         mut default: impl FnMut(
@@ -3078,7 +3080,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 node,
                 environment,
                 count,
-                (ghost, !builds),
+                (ghost, builds.is_none()),
                 &mut binder,
                 &mut default,
                 &mut bound,
@@ -3104,18 +3106,18 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         };
         // Only a default asks whether the function runs.
         let runs = !defaults.is_empty() && self.kind_value(kind)? != Kind::Erased;
-        for (mark, type_, given) in defaults {
-            let owed = if builds {
-                Obligation::DefaultedField {
+        for (position, mark, type_, given) in defaults {
+            let owed = match builds {
+                // A binder of the former, an erased callee.
+                Some(former) if position < former => continue,
+                Some(_) => Obligation::DefaultedField {
                     result: result_value,
                     mark,
                     type_,
                     given,
-                }
-            } else if runs {
-                Obligation::Defaulted { mark, type_, given }
-            } else {
-                continue;
+                },
+                None if runs => Obligation::Defaulted { mark, type_, given },
+                None => continue,
             };
             self.oblige(owed).map_err(refusal)?;
         }
@@ -3242,14 +3244,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 DefaultPart::Written => Default::Written,
                 DefaultPart::Found => {
                     if !part.constant {
-                        defaults.push((mark, type_, false));
+                        defaults.push((position, mark, type_, false));
                     }
                     Default::Found
                 }
                 DefaultPart::Given(given) => {
                     self.part_at::<E>(&given, asked)?;
                     if !part.constant {
-                        defaults.push((mark, type_, true));
+                        defaults.push((position, mark, type_, true));
                     }
                     Default::Given(self.here(&given))
                 }
@@ -3688,7 +3690,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             Form::Array { .. } => self.infer_array(term, environment),
             Form::Sized { .. } => self.infer_sized(term, environment),
             Form::Sequence { .. } => self.infer_sequence(term, environment),
-            Form::FunctionType { .. } => self.infer_function_type(term, environment, false),
+            Form::FunctionType { .. } => self.infer_function_type(term, environment, None),
             Form::Application { .. } => self.infer_application(term, environment),
             Form::Match { .. } => self.infer_match(term, environment),
         }
@@ -4291,12 +4293,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// term holds is stated: whoever wrote the term found it where the
     /// source wrote none, and a type written back keeps the kind it had
     /// before its parameters were given, which the rule would no longer
-    /// find. `builds` says the term is the type of a constructor.
+    /// find. `builds` says the term is the type of a constructor, with
+    /// how many binders of its former it starts with.
     pub(crate) fn infer_function_type(
         &mut self,
         term: Term,
         environment: Environment,
-        builds: bool,
+        builds: Option<usize>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
         self.infer_function_type_levels(term, environment, builds)
             .map(|(typed, _)| typed)
@@ -4308,7 +4311,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         term: Term,
         environment: Environment,
-        builds: bool,
+        builds: Option<usize>,
     ) -> Rule<'s, (Typed<R::Unknown>, Vec<Found>), R> {
         let Form::FunctionType {
             kind,

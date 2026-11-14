@@ -1859,7 +1859,7 @@ fn type_labelled(
     let former_type = if binders_of.is_empty() {
         sort(check)?
     } else {
-        binders_to(check, None, false, &binders_of, sort)?.0
+        binders_to(check, None, None, &binders_of, sort)?.0
     };
     finish(check, first)?;
     let written_stated = stated_parameters(check, &all, &declared);
@@ -1959,7 +1959,14 @@ fn type_labelled(
         } else {
             // Building a value is no call: the kind of the type of a
             // constructor says nothing, and is not found.
-            binders_to(check, Some(Kind::Runs), true, &items, result)?.0
+            binders_to(
+                check,
+                Some(Kind::Runs),
+                Some(items.len() - fields.len()),
+                &items,
+                result,
+            )?
+            .0
         };
         finish(check, first)?;
         let at = form.name.map_or(at_node(constructor), at_token);

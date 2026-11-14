@@ -2698,12 +2698,13 @@ impl<'a> SourceBinders<'a> {
 
 /// The rule of a function type over the binders of the source, with what
 /// gives the result: the type typed, and its kind, the one `stated` or
-/// the one the rule finds. `builds` says the binders are the fields of a
-/// constructor. The scope is left as it was found.
+/// the one the rule finds. `builds` says the binders are those of a
+/// constructor, with how many of them are the binders of its former. The
+/// scope is left as it was found.
 pub(crate) fn binders_to<'s>(
     check: &mut Ck<'s>,
     stated: Option<Kind>,
-    builds: bool,
+    builds: Option<usize>,
     binders: &[Item],
     result: impl FnOnce(&mut Ck<'s>) -> Elab<Typed<Unknown>> + Send,
 ) -> Elab<(Typed<Unknown>, Kinded<Unknown>)> {
@@ -3950,7 +3951,7 @@ fn function_with<'s>(
     binders_of.extend(of_signature(check, &binders));
     let binders = binders_of;
     let since = Since::begin(check);
-    let (signature, _) = binders_to(check, stated, false, &binders, |check| match result {
+    let (signature, _) = binders_to(check, stated, None, &binders, |check| match result {
         Some(result) => {
             // A result that is no tuple has no field to add.
             let mut holes = Vec::new();
@@ -4415,7 +4416,7 @@ fn family_of(
         Fresh::NEW,
         1,
         Some(Kind::Erased),
-        false,
+        None,
         |check, _, _| {
             Ok::<_, Stop>(BinderPart {
                 name: None,
