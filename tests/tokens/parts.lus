@@ -41,3 +41,12 @@ overwritten = function (at: Pointer(Coin), held: Access(at, Coin.Heads)) -> (hel
     mutable at.dereference = .Tails; //~ ERROR LUS4006
     (held = _)
 };
+
+// One access answers two open requests of one call: a half each.
+external same_cells: function (a: Pointer(u64), b: Pointer(u64), x: ghost u64 = _, y: ghost u64 = _,
+                               left: Access(a, x, part = _) = _, right: Access(b, y, part = _) = _)
+    -> (left, right);
+compared = function (at: Pointer(u64), value: ghost u64, held: Access(at, value)) -> (held: Access(at, value)) {
+    same_cells(a = at, b = at);
+    (held = _)
+};

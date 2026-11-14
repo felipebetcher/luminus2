@@ -166,7 +166,7 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
         return Ok(());
     };
     let asked = call.asked.clone();
-    let mut found = Vec::with_capacity(asked.len());
+    let mut found: Vec<(usize, Answer)> = Vec::with_capacity(asked.len());
     for (position, type_) in asked {
         let held = match find(check, node, type_, true)? {
             Found::Token(held) => Answer::Held(held),
@@ -176,10 +176,62 @@ pub(crate) fn search_call(check: &mut Ck<'_>, node: Node) -> Elab<()> {
         };
         found.push((position, held));
     }
+    // Several requests of the call one access answers take a half of
+    // what is left each, in order, and the last the rest.
+    for first in 0..found.len() {
+        let Answer::Held(held) = found[first].1.clone() else {
+            continue;
+        };
+        let sharing: Vec<usize> = (first + 1..found.len())
+            .filter(|&other| {
+                matches!(&found[other].1, Answer::Held(same)
+                if same.local == held.local && same.path == held.path)
+            })
+            .collect();
+        let Some(&last) = sharing.last() else {
+            continue;
+        };
+        let mut rest = held;
+        for at in std::iter::once(first).chain(sharing.iter().copied()) {
+            if at == last {
+                found[at].1 = Answer::Held(rest.clone());
+                break;
+            }
+            let (half, other) = halved(check, node, rest)?;
+            found[at].1 = Answer::Held(half);
+            rest = other;
+        }
+    }
     if let Some(call) = check.run_mut().calls.last_mut() {
         call.found = Some(found);
     }
     Ok(())
+}
+
+/// An access split into two halves of its part by `split_part`.
+fn halved(check: &mut Ck<'_>, node: Node, held: Held) -> Elab<(Held, Held)> {
+    let Some(asked) = read(check, held.type_)? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let (Some(at), Some(part)) = (asked.roles.address, asked.roles.part) else {
+        return Err(several(check, node, std::iter::once(&held)));
+    };
+    let has = asked.arguments[part];
+    let Some(half) = memory_value(check, Name::PartHalf, &[has])? else {
+        return Err(luminus_kernel::Wrong::Malformed.into());
+    };
+    let address = value_operand(check, node, asked.arguments[at])?;
+    let p = value_operand(check, node, half)?;
+    let q = value_operand(check, node, half)?;
+    let access = token_operand(check, node, &held)?;
+    let made = moved(
+        check,
+        node,
+        Name::SplitPart,
+        vec![("at", address), ("p", p), ("q", q), ("access", access)],
+        2,
+    )?;
+    Ok((held_local(check, made[0])?, held_local(check, made[1])?))
 }
 
 /// The token for a binder of the call in work given last, asked again:
