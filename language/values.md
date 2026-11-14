@@ -372,8 +372,9 @@ inside it. `self` names the innermost `function`, never a loop
   expected it is an unknown made outside the loop ([`match`](syntax.md#match)).
   Where no value is expected the loop is a statement. A loop with no exit has
   any type and agrees with any tokens, as a `match` with no branch does. An
-  exit whose value holds an `Exited` gives nothing beside it
-  ([`match`](syntax.md#match)).
+  exit whose value holds a value of a type no constructor of which can be
+  built, as an `Exited`, has ended, and gives nothing beside it
+  ([`match`](syntax.md#match), A path that has ended).
 - **After the loop** each written variable holds the value it had at the exit
   taken, at its type read over those values, and the type of the value may
   name them. What else is known is what the value of the exit says. An
