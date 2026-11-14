@@ -15,8 +15,10 @@
 //! its value is given, each cell it bound ends, the last first, by
 //! `end_cell` with its mark, which only `end_cell` takes (LUS4031).
 //!
-//! Not here: a field of a cell, which the cut of phase 24 reaches, and a
-//! jump out of a block that bound a cell, which ends the cell first.
+//! A jump out of a block that bound a cell, and an end of a part around
+//! it, end the cell first, on that path (`loops.rs`, `end`).
+//!
+//! Not here: a field of a cell, which the cut by field reaches.
 //!
 //! Time: O(the statements after the binding) to tell a local has an
 //! address, each read of its syntax once; O(1) calls for each binding,
@@ -311,8 +313,25 @@ pub(crate) fn written<'s>(
 }
 
 /// The ends of the cells bound since the scope stood at `depth`, the
-/// last first, each a statement of the block in work.
+/// last first, each a statement of the block in work; they are no cells
+/// after it.
 pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()> {
+    let ending = ended_at(check, node, depth)?;
+    for at in ending {
+        check.run_mut().cells.remove(&at);
+    }
+    Ok(())
+}
+
+/// The ends of the cells bound since the scope stood at `depth`, the last
+/// first, written where a path leaves their scope by a jump or an end of
+/// a part: they stay cells on the other paths. The answer is the
+/// addresses ended. O(the binders since `depth`).
+pub(crate) fn ended_at<'s>(
+    check: &mut Ck<'s>,
+    node: Node,
+    depth: usize,
+) -> Elab<Vec<Local<Unknown>>> {
     let ending: Vec<(Local<Unknown>, Cell)> = check.run().scope[depth..]
         .iter()
         .rev()
@@ -321,6 +340,7 @@ pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()
             _ => None,
         })
         .collect();
+    let mut ended = Vec::with_capacity(ending.len());
     for (at, cell) in ending {
         let home = home(check, node)?;
         let end = library_in(check, node, Name::EndCell, home)?;
@@ -349,9 +369,9 @@ pub(crate) fn ended<'s>(check: &mut Ck<'s>, node: Node, depth: usize) -> Elab<()
         let since = crate::unify::Since::begin(check);
         crate::expression::bind_walked(check, node, &mut walk)?;
         crate::unify::settle_statement(check, since)?;
-        check.run_mut().cells.remove(&at);
+        ended.push(at);
     }
-    Ok(())
+    Ok(ended)
 }
 
 /// The statement `write(at, value)`, its access found by the search.

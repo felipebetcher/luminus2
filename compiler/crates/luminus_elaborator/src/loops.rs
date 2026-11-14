@@ -64,6 +64,9 @@ pub(crate) struct Ends<'s> {
     /// label's sequence stands, so that a jump of that part's stands at
     /// an end of this one too.
     label: Option<(luminus_kernel::Local<Unknown>, usize)>,
+    /// How deep the scope was where it began: a cell bound deeper ends
+    /// at each of its ends.
+    depth: usize,
 }
 
 /// A loop in work.
@@ -421,6 +424,13 @@ pub(crate) fn end<'s>(
     let statement = check.run().statement;
     if let Some(value) = value {
         if let Some(jump) = jump(check, value) {
+            // The cells bound inside what the jump leaves end before it.
+            let depth = if jump.breaks {
+                check.run().ends[check.run().loops[jump.of].ends].depth
+            } else {
+                check.run().loops[jump.of].depth
+            };
+            crate::cells::ended_at(check, node, depth)?;
             return jumped(check, value, jump, ends, expected);
         }
         // A part that ends the block ends the part in work at its own
@@ -432,6 +442,9 @@ pub(crate) fn end<'s>(
             return check_against(check, value, expected);
         }
     }
+    // The cells bound inside the part end before its end.
+    let depth = check.run().ends[ends].depth;
+    crate::cells::ended_at(check, node, depth)?;
     exit(check, node, ends, value, expected)
 }
 
@@ -704,6 +717,7 @@ pub(crate) fn loop_<'s>(
             };
             let result = result_type(check, &handed.0, &handed.1, value.type_())?;
             let result = check.as_expected(&result)?;
+            let depth = check.run().scope.len();
             let run = check.run_mut();
             run.ends.push(Ends {
                 result,
@@ -711,6 +725,7 @@ pub(crate) fn loop_<'s>(
                 carried: handed.1.clone(),
                 value: value.type_(),
                 label: None,
+                depth,
             });
             (run.ends.len() - 1, Some(value))
         }
@@ -1560,6 +1575,7 @@ pub(crate) fn label<'s>(
         // The label is a name of the sequence with no name of the source.
         check.run_mut().enter(None, binding.name());
         crate::unify::fits(check, own.type_(), result.type_(), at_node(node))?;
+        let depth = check.run().scope.len();
         check.run_mut().ends.push(Ends {
             result: own,
             written: written.clone(),
@@ -1569,6 +1585,7 @@ pub(crate) fn label<'s>(
                 Value::Local(local) => Some((local, outer)),
                 _ => None,
             },
+            depth,
         });
         // The entry is a body of its own, where what it binds in front
         // stands.
@@ -1702,12 +1719,14 @@ pub(crate) fn writing_part<'s>(
     };
     let result = result_type(check, &written, &[], value.type_())?;
     let asked = check.as_expected(&result)?;
+    let depth = check.run().scope.len();
     check.run_mut().ends.push(Ends {
         result: asked,
         written: written.clone(),
         carried: Vec::new(),
         value: value.type_(),
         label: None,
+        depth,
     });
     // A constant the part writes is a constant after it: the checker
     // computes it there, which a branch on a value of the program stops

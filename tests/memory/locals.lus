@@ -46,3 +46,16 @@ kept = function () -> u8 { //~ ERROR LUS4006
     p = c.pointer;
     3
 };
+
+// A jump out of a block that holds a cell, and an end of a part around
+// it, end the cell first, on that path.
+counted = function (n: u64, small: n < 100) -> u64 {
+    i: u64 = 0;
+    loop step {
+        .Yes = i < n else { .No { i } };
+        x: u64 = i;
+        p = x.pointer;
+        mutable i = i + 1;
+        step()
+    }
+};

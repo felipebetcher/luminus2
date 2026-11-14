@@ -3282,14 +3282,11 @@ fn ended_value<'s>(
     expected: Option<Expected<Unknown>>,
     depth: usize,
 ) -> Elab<Typed<Unknown>> {
-    if crate::loops::ends_of(check, expected).is_some()
-        || value.is_some_and(|value| crate::loops::is_jump(check, value))
+    // A jump, or an end of a part, ends the cells itself.
+    if let Some(ends) = crate::loops::ends_of(check, expected)
+        && let Some(expected) = expected
     {
-        return Err(not_read(
-            check,
-            node,
-            "a jump out of a block that holds a local with an address",
-        ));
+        return crate::loops::end(check, node, value, ends, expected);
     }
     let named = match value {
         Some(value) => {

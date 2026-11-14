@@ -110,8 +110,9 @@ a `match` is handed the scrutinee by its rule (`Offer::given_back`).
   where it is bound, opened into its address (its name), its access and
   its frame mark, then the write of its value; a read by name,
   `mutable x = e;`, `x.pointer` and `x[i]` through its address; at the
-  end of its block, before the value, `forget` where free and
-  `end_cell`. A jump out of such a block is not read yet.
+  end of its block, before the value, `end_cell`, the search forgetting
+  a free content; at a jump out of the block, or an end of a part around
+  it, the cell ends first on that path (`loops.rs`, `end`).
 - `library`: the names of the library the compiler knows, each a
   variant of `Name` with its spelling written once, and the one lookup
   of each: the names the rules know, what an operator, a literal or a
@@ -489,8 +490,8 @@ label.
 Any other form is LUS9003, "the compiler does not read this yet". Not
 there yet: the value unification
 would give, in the message of LUS2021; a write through a field or an
-index of a local with an address, a jump out of a block that holds a
-cell and the loop that carries one (phase 24); a part whose walk waited on an unknown and that then gives a
+index of a local with an address and the loop that carries one (phase
+24); a part whose walk waited on an unknown and that then gives a
 new value, which has no statement to be bound in front of (LUS2002);
 a loop whose carried token changes its type,
 which waits for the search for tokens; a
