@@ -60,7 +60,7 @@ Fixpoint erase_expr (e : expr) : expr :=
   | NewProph => Skip
   | Resolve e0 _ _ => erase_expr e0
   | Ghost g c el => Ghost g c (map erase_expr el)
-  | CallFrame id e => CallFrame id (erase_expr e)
+  | Runs id e => Runs id (erase_expr e)
   end.
 
 Lemma erase_expr_closed X e : is_closed X e → is_closed X (erase_expr e).
@@ -192,7 +192,7 @@ Definition erase_ectx_item (Ki : ectx_item) : ectx_item :=
   | CaseCtx el => CaseCtx (map erase_expr el)
   | RmwLCtx w op or ow e2 => RmwLCtx w op or ow (erase_expr e2)
   | RmwRCtx w op or ow v1 => RmwRCtx w op or ow (erase_val v1)
-  | CallFrameCtx id => CallFrameCtx id
+  | RunsCtx id => RunsCtx id
   end.
 
 Lemma erase_fill_item Ki e :

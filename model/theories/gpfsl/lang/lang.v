@@ -59,7 +59,7 @@
    [seq_cst] of RC11: model/README.md says in which two cases, and what the
    target pays for them.
 
-   The rule of waits. [Ghost] and [CallFrame] are expressions this machine
+   The rule of waits. [Ghost] and [Runs] are expressions this machine
    has no step for: [waits/machine.v] is the machine that steps them, over
    this one and the ghost state of the rule.
 
@@ -263,25 +263,27 @@ Inductive wide_op :=
   | WideRmw (op : bin_op) (or ow : memOrder).
 
 (** The ghost operations of the rule of waits: a call, a turn of a loop, a
-    turn that waits, a spawn, a new signal, and a store that sets a signal.
+    turn that waits, a return, a spawn, a new signal, and a store that sets
+    a signal.
     The machine of this file has no step for them; [waits/machine.v] gives
     them their meaning, and how many operands of each kind follow. *)
 Inductive ghost_kind :=
-  | GhostCall | GhostSelfCall | GhostWait | GhostSpawn | GhostMake | GhostSet.
+  | GhostCall | GhostSelfCall | GhostWait | GhostReturn | GhostSpawn | GhostMake
+  | GhostSet.
 
 Global Instance ghost_kind_dec_eq : EqDecision ghost_kind.
 Proof. solve_decision. Defined.
 
 Definition ghost_kind_code (g : ghost_kind) : Z :=
   match g with
-  | GhostCall => 0 | GhostSelfCall => 1 | GhostWait => 2
-  | GhostSpawn => 3 | GhostMake => 4 | GhostSet => 5
+  | GhostCall => 0 | GhostSelfCall => 1 | GhostWait => 2 | GhostReturn => 3
+  | GhostSpawn => 4 | GhostMake => 5 | GhostSet => 6
   end.
 
 Definition ghost_kind_of_code (z : Z) : ghost_kind :=
   match z with
-  | 0 => GhostCall | 1 => GhostSelfCall | 2 => GhostWait
-  | 3 => GhostSpawn | 4 => GhostMake | _ => GhostSet
+  | 0 => GhostCall | 1 => GhostSelfCall | 2 => GhostWait | 3 => GhostReturn
+  | 4 => GhostSpawn | 5 => GhostMake | _ => GhostSet
   end%Z.
 
 Lemma ghost_kind_code_inv g : ghost_kind_of_code (ghost_kind_code g) = g.
@@ -329,11 +331,12 @@ Module base.
   (* The rule of waits ([waits/machine.v]). [Ghost g counts el] is a ghost
      operation whose operands [el] are values, or an instruction for
      [GhostSet]; [counts] says how many there are of each kind.
-     [CallFrame id e] marks the call whose frame has the id [id]: [e] is
-     evaluated in it, and it ends when [e] is a value. No program writes a
-     [CallFrame]; a call makes one. The machine of this file has no step for either. *)
+     [Runs t e] is a thread of the rule of waits: [e] runs in it, as thread
+     [t] of the ghost state of the rule. No program writes it; a spawn puts it
+     at the root of the thread it makes. The machine of this file has no
+     step for either. *)
   | Ghost (g : ghost_kind) (counts : list nat) (el : list expr)
-  | CallFrame (id : nat) (e : expr).
+  | Runs (thread : nat) (e : expr).
 
   Notation Rmw := (RmwAt RmwWord).
   Notation RmwB := (RmwAt RmwByte).
@@ -360,7 +363,7 @@ Module base.
   #[global] Arguments Wide _ _ _%_E _%_E _%_E.
   #[global] Arguments Resolve _%_E _%_E _%_E.
   #[global] Arguments Ghost _ _ _%_E.
-  #[global] Arguments CallFrame _ _%_E.
+  #[global] Arguments Runs _ _%_E.
 
   Fixpoint is_closed (X : list string) (e : expr) : bool :=
     match e with
@@ -370,7 +373,7 @@ Module base.
     | BinOp _ e1 e2 | Write _ e1 e2 | Free e1 e2 | RmwAt _ _ e1 e2 _ _ =>
       is_closed X e1 && is_closed X e2
     | App e el | Case e el => is_closed X e && forallb (is_closed X) el
-    | UnOp _ e | Read _ e | Fork e | Alloc _ e | CallFrame _ e => is_closed X e
+    | UnOp _ e | Read _ e | Fork e | Alloc _ e | Runs _ e => is_closed X e
     | CAS e0 e1 e2 _ _ _ | Resolve e0 e1 e2 | Wide _ _ e0 e1 e2 =>
       is_closed X e0 && is_closed X e1 && is_closed X e2
     | Ghost _ _ el => forallb (is_closed X) el
@@ -426,7 +429,7 @@ Module base.
   | CaseCtx (el : list expr)
   | RmwLCtx (w : rmw_form) (op : bin_op) (or ow : memOrder) (e2 : expr)
   | RmwRCtx (w : rmw_form) (op : bin_op) (or ow : memOrder) (v1 : val)
-  | CallFrameCtx (id : nat).
+  | RunsCtx (thread : nat).
   (* No part of a [Resolve] is evaluated in a context. The instruction under
      it is an instruction already, and takes its one step with the
      [Resolve]; the name and the value it carries are values already. So a
@@ -452,7 +455,7 @@ Module base.
     | CaseCtx el => Case e el
     | RmwLCtx w op or ow e2 => RmwAt w op e e2 or ow
     | RmwRCtx w op or ow v1 => RmwAt w op (of_val v1) e or ow
-    | CallFrameCtx id => CallFrame id e
+    | RunsCtx id => Runs id e
     end.
 
   Definition fill (K : list ectx_item) (e : expr) : expr := foldl (flip fill_item) e K.
@@ -483,7 +486,7 @@ Module base.
     | FenceRel => FenceRel
     | FenceSC => FenceSC
     | Ghost g counts el => Ghost g counts (map (subst x es) el)
-    | CallFrame id e => CallFrame id (subst x es e)
+    | Runs id e => Runs id (subst x es e)
     end.
 
   Definition subst' (mx : binder) (es : expr) : expr → expr :=
@@ -1129,7 +1132,7 @@ Module base.
     | FenceAcq, FenceAcq | FenceRel, FenceRel | FenceSC, FenceSC => true
     | Ghost g c el, Ghost g' c' el' =>
       bool_decide (g = g') && bool_decide (c = c') && expr_list_beq el el'
-    | CallFrame id e, CallFrame id' e' => bool_decide (id = id') && expr_beq e e'
+    | Runs id e, Runs id' e' => bool_decide (id = id') && expr_beq e e'
     | _, _ => false
     end.
 
@@ -1209,7 +1212,7 @@ Module base.
          GenNode 25 (GenLeaf (inl $ inr $ inr (LitInt (ghost_kind_code g))) ::
                      GenNode 0 ((λ n, GenLeaf (inl $ inr $ inr (LitInt (Z.of_nat n)))) <$> c) ::
                      (go <$> el))
-       | CallFrame id e =>
+       | Runs id e =>
          GenNode 26 [GenLeaf $ inl $ inr $ inr (LitInt (Z.of_nat id)); go e]
        end)
       (fix go t := match t with
@@ -1260,7 +1263,7 @@ Module base.
                   | _ => 0%nat
                   end) <$> c)
            (go <$> el)
-       | GenNode 26 [GenLeaf (inl (inr (inr (LitInt id)))); e] => CallFrame (Z.to_nat id) (go e)
+       | GenNode 26 [GenLeaf (inl (inr (inr (LitInt id)))); e] => Runs (Z.to_nat id) (go e)
        | _ => Lit LitPoison
        end) _).
     fix FIX 1. intros []; try (rename select rmw_form into w; destruct w);
